@@ -39,7 +39,7 @@ const BILINGUAL_DICT: readonly BilingualEntry[] = [
     subreddits: ["headphones", "headphoneadvice", "earbuds", "running"],
   },
   {
-    patterns: [/便携式电源|便携电源|户外电源|储能电源|portable\s+power\s+station/i],
+    patterns: [/便携式电源|便携电源|户外电源|储能电源|便携式储能|portable\s+power\s+station/i],
     english: '"portable power station" OR (ecoflow OR jackery OR bluetti)',
     exactPhrase: '"portable power station"',
     aliases: ["portable power station", "EcoFlow", "Jackery", "Bluetti"],
@@ -99,7 +99,7 @@ const BILINGUAL_DICT: readonly BilingualEntry[] = [
     english: 'cursor AND (coding OR editor OR ide OR ai OR composer)',
     exactPhrase: '"cursor ide" OR "cursor ai"',
     aliases: ["Cursor", "Cursor IDE", "Cursor AI"],
-    expanded: ["Cursor Composer", "AI code editor"],
+    expanded: ["Cursor Composer", "Claude Code", "Windsurf", "AI code editor"],
     subreddits: ["cursor", "localllama"],
     ambiguity: "Cursor 同时是鼠标指针的常用词，归档检索补充编程上下文。",
   },
@@ -170,6 +170,24 @@ export function sanitizeArchiveQuery(raw: string): string {
   // Strip pure CJK characters when building an R4 Latin-indexed FTS expression
   const stripped = trimmed.replace(/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+/g, " ").replace(/\s+/g, " ").trim();
   return stripped.slice(0, 240);
+}
+
+export function candidateConcepts(
+  docs: ReadonlyArray<{ title: string; text: string }>, anchors: string[],
+): string[] {
+  const seeds = anchors.map((term) => term.toLowerCase()).filter(Boolean);
+  const counts = new Map<string, number>();
+  const titles = docs.slice(0, 120);
+  for (const { title, text } of titles) {
+    if (!seeds.some((seed) => `${title} ${text.slice(0, 500)}`.toLowerCase().includes(seed))) continue;
+    const phrases = title.match(/\b(?:[A-Z][a-zA-Z0-9-]+\s){1,2}[A-Z][a-zA-Z0-9-]+\b|\b[A-Za-z][A-Za-z-]+\d[A-Za-z0-9-]*\b/g) ?? [];
+    for (const phrase of new Set(phrases.map((value) => value.toLowerCase()))) {
+      if (seeds.some((seed) => phrase.includes(seed) || seed.includes(phrase))) continue;
+      counts.set(phrase, (counts.get(phrase) ?? 0) + 1);
+    }
+  }
+  return [...counts].filter(([, count]) => count >= 2)
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 3).map(([phrase]) => phrase);
 }
 
 export function parseResearchQuery(input: {

@@ -107,7 +107,7 @@ async function authorizeAuthenticatedRequest(
   const actor = request.actor;
   if (!actor || policy.publicRoute) return;
   if (actor.role === "viewer" && !policy.viewerAllowed) fail(403, "Administrator access required");
-  if (actor.role === "viewer" && actor.clientKind === "browser" && /^\/v1\/(?:explore|reports|workspace)(?:\/|$)/.test(request.routeOptions.url ?? "")) {
+  if (actor.role === "viewer" && actor.clientKind === "browser" && /^\/v1\/(?:explore|projects|reports|workspace)(?:\/|$)/.test(request.routeOptions.url ?? "")) {
     const { allowedSourceIds } = await loadEffectivePolicyForUser(options.pool, actor.userId);
     if (allowedSourceIds !== null) {
       actor.allowedSourceIds = actor.allowedSourceIds === null ? allowedSourceIds
@@ -357,7 +357,7 @@ export async function buildApp(options: {
     },
   });
   options.onArchiveRuntime?.(archiveRuntime);
-  await registerProjectsModule(app, options.pool, providers);
+  await registerProjectsModule(app, options.pool, providers, archiveRuntime.projectStudySummaries);
   await registerWorkspaceModule(app, options.pool, contentVisibility);
   await registerFeedModule(app, options.pool, contentVisibility);
   await registerIntelligenceModule(app, options.pool, providers, assertProjectWritable);

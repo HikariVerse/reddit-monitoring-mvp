@@ -1,4 +1,4 @@
-import type { ReportTemplateType } from "../../../packages/contracts/src/reports";
+import type { ReportSectionScope, ReportTemplateType, ReportWindow } from "../../../packages/contracts/src/reports";
 import type { ResearchAccess } from "../archive-analysis/index";
 
 export interface ReportScopeSummary {
@@ -7,6 +7,7 @@ export interface ReportScopeSummary {
   sourceLabel: string;
   query: string;
   range: { from: string | null; to: string | null; activeDays: number };
+  requestedWindow?: ReportWindow;
   dataVersion: string;
   matchedCount: number | null;
   matchedUnit: string;
@@ -21,6 +22,7 @@ export interface ReportScopeSummary {
   batchIds?: string[];
   monitorId?: string | null;
   studyId?: string | null;
+  rootStudyId?: string;
   researchAccess?: ResearchAccess;
 }
 
@@ -124,6 +126,7 @@ export interface ReportSectionData {
   evidenceIds: string[];
   method: string;
   warnings: string[];
+  scopeBreakdown?: ReportSectionScope[];
   narrative?: ReportNarrative | null;
   pinned?: boolean;
 }

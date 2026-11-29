@@ -35,6 +35,8 @@ import {
   type ResourceDiscoveryResponse,
 } from '../../api/reports';
 import { formatApiError, useProjectsQuery } from '../../api/hooks';
+import { apiClient } from '../../api/client';
+import type { ResearchPlanPreviewResponse } from '../../contracts/api';
 import { SOURCE_GROUPS } from '../../lib/sourceLabels';
 
 const TEMPLATE_OPTIONS: Array<{ id: ReportTemplateType; label: string; desc: string }> = [
@@ -264,10 +266,31 @@ export function ReportWizardView({
   const [collectTargetValue, setCollectTargetValue] = useState('');
   const [collectLimit, setCollectLimit] = useState(100);
   const [collectLookbackDays, setCollectLookbackDays] = useState(7);
-  const [confirmPaidOrTracking, setConfirmPaidOrTracking] = useState(false);
+  const [confirmedPlan, setConfirmedPlan] = useState<string | null>(null);
+  const [collectionPreview, setCollectionPreview] = useState<{ plan: string; result?: ResearchPlanPreviewResponse; error?: string }>();
 
   // Optional Periodic Report Schedule (when mode === 'continuous')
   const [scheduleCadence, setScheduleCadence] = useState<'daily' | 'weekly'>('daily');
+  const planSignature = JSON.stringify([topic, focus, template, mode, platform, fromDate, toDate, englishQuery, projectId,
+    extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence]);
+  const confirmPaidOrTracking = confirmedPlan === planSignature;
+
+  const previewCollection = async () => {
+    const until = Math.min(Date.now(), toDate ? Date.parse(`${toDate}T00:00:00Z`) + 86_400_000 : Infinity);
+    const since = Math.max(fromDate ? Date.parse(`${fromDate}T00:00:00Z`) : -Infinity, until - collectLookbackDays * 86_400_000);
+    setCollectionPreview({ plan: planSignature });
+    try {
+      const result = await apiClient.previewResearchPlan({
+        platform: collectPlatform, targetType: collectTargetType === 'keyword' ? 'search' : collectTargetType,
+        targetValue: collectTargetValue.trim(),
+        limit: collectLimit, includeComments, from: new Date(since).toISOString(), to: new Date(until).toISOString(),
+        projectId: projectId || undefined,
+      });
+      setCollectionPreview({ plan: planSignature, result });
+    } catch (error) {
+      setCollectionPreview({ plan: planSignature, error: formatApiError(error) });
+    }
+  };
 
   // Step 3: Ordered sections
   const [selectedSections, setSelectedSections] = useState<string[]>([]);
@@ -348,13 +371,13 @@ export function ReportWizardView({
     try {
       const res = await reportsApi.discoverResources(
         {
-          topic: topic.trim() || (template === 'industry' ? '行业情报' : ''),
+          topic: topic.trim(),
           question: focus.trim() || undefined,
           template,
           mode,
           englishQuery: (opts?.overrideEnglish ?? englishQuery).trim() || undefined,
           from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
-          to: toDate ? new Date(`${toDate}T23:59:59Z`).toISOString() : null,
+          to: toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
           platforms: platform ? [platform] : undefined,
           subreddits: subs.length ? subs : undefined,
           sourceGroup: sourceGroup || undefined,
@@ -895,6 +918,30 @@ export function ReportWizardView({
                     )}
                   </div>
 
+                  {discovery.platforms?.map((coverage) => (
+                    <div className="ds-card" key={coverage.platform} style={{ padding: '8px 12px', fontSize: 12 }}>
+                      <strong>{coverage.platform === 'web' ? '资讯信息流' : coverage.platform === 'x' ? 'X' : 'Reddit'}</strong>
+                      <p style={{ margin: '4px 0' }}>{coverage.note}</p>
+                      <div style={{ color: 'var(--muted)' }}>
+                        {coverage.onlineMatches != null && <span>站内命中 {coverage.onlineMatches.toLocaleString()} 条 · 窗口尾段 {coverage.recentOnlineMatches?.toLocaleString()} 条 · 活跃 {coverage.activeOnlineDays} 天</span>}
+                        {coverage.archiveThreads != null && <span> · 归档命中 {coverage.archiveThreads.toLocaleString()} 个讨论串</span>}
+                        {coverage.latest && <span> · 最新 {coverage.latest.slice(0, 10)}</span>}
+                      </div>
+                      {coverage.platform !== 'web' && template !== 'industry' && coverage.suggestedSearches.map(({ role, query }) => (
+                        <button type="button" className="ds-btn ds-btn--ghost" key={role}
+                          onClick={() => {
+                            setExtraCollect(true);
+                            setCollectPlatform(coverage.platform === 'x' ? 'x' : 'reddit');
+                            setCollectTargetType('keyword');
+                            setCollectTargetValue(query);
+                            setConfirmedPlan(null);
+                          }}>
+                          {role === 'core' ? '补充核心词' : '补充关联词'} · {query}
+                        </button>
+                      ))}
+                    </div>
+                  ))}
+
                   {/* Three Source Cards */}
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
                     {/* Card 1: PG Content */}
@@ -1044,7 +1091,7 @@ export function ReportWizardView({
                           checked={extraCollect}
                           onChange={(e) => {
                             setExtraCollect(e.target.checked);
-                            setConfirmPaidOrTracking(false);
+                            setConfirmedPlan(null);
                           }}
                         />
                         <span>额外获取近期社媒研究资料（需确认额度与目标）</span>
@@ -1091,6 +1138,23 @@ export function ReportWizardView({
                               </div>
                             </div>
                           </div>
+                          <div>
+                            <button type="button" className="ds-btn ds-btn--ghost" disabled={!collectTargetValue.trim()}
+                              onClick={() => void previewCollection()}>
+                              查看授权与预估用量
+                            </button>
+                            <p style={{ margin: '4px 0', fontSize: 12 }}>
+                              为当前研究补充已选词的近期资料。采集等待最多 2 分钟，届时使用已获得的资料继续。
+                            </p>
+                            {collectionPreview?.plan === planSignature && (
+                              <div role="status" style={{ fontSize: 12 }}>
+                                {collectionPreview.result ? <>
+                                  <div>预计最多 {collectionPreview.result.estimate.requests} 次请求 · 个人额度 {collectionPreview.result.estimate.personalResources} · 系统额度 {collectionPreview.result.estimate.systemResources}</div>
+                                  {collectionPreview.result.blockers.map((reason) => <div key={reason}>{reason}</div>)}
+                                </> : collectionPreview.error ?? '正在检查授权与额度…'}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       )}
                       {mode === 'continuous' && (
@@ -1105,7 +1169,7 @@ export function ReportWizardView({
                       )}
                       {(extraCollect || mode === 'continuous') && (
                         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#92400e', background: '#fffbeb', padding: '8px 10px', borderRadius: 6 }}>
-                          <input type="checkbox" checked={confirmPaidOrTracking} onChange={(e) => setConfirmPaidOrTracking(e.target.checked)} />
+                          <input type="checkbox" checked={confirmPaidOrTracking} onChange={(e) => setConfirmedPlan(e.target.checked ? planSignature : null)} />
                           <span>我已核对采集目标、规模与持续计划，确认按账号当前配额执行。</span>
                         </label>
                       )}

@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { ExploreAnalyzeResponse, ExploreMetricResult, ExplorePanelResult } from "../../../packages/contracts/src/explore";
-import type { ReportRunCreateInputType } from "../../../packages/contracts/src/reports";
+import type { ReportRunCreateInputType, ReportWindow } from "../../../packages/contracts/src/reports";
 import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
 import { contentVisibility } from "../collection/index";
 import { computeStoryInsights, readStoryWindow } from "../content/index";
@@ -21,6 +21,9 @@ export interface AdaptedAnalysisBundle {
   dataVersion: string;
   studyId?: string | null;
 }
+
+const newsExploreModules = new Set(["scope_overview", "discussion_trend", "lexical_features", "topic_clusters",
+  "temporal_rhythm", "anomaly_events"]);
 
 function asArray<T = Record<string, unknown>>(val: unknown): T[] {
   return Array.isArray(val) ? (val as T[]) : [];
@@ -391,6 +394,7 @@ export async function adaptExploreAnalysis(
     archiveRefId?: string | null;
     sourceIds?: string[];
     batchIds?: string[];
+    requestedWindow?: ReportWindow;
     researchAccess?: ReportScopeSummary["researchAccess"];
   },
   scopeId = "S1",
@@ -400,21 +404,39 @@ export async function adaptExploreAnalysis(
       ? [adaptExploreAnalysis(study, actor, archiveRuntime, extraScopeMeta, `S${index + 1}`)]
       : []));
     const sectionsById = new Map<string, ReportSectionData>();
+    const evidence: ReportEvidenceItem[] = [];
     for (const bundle of bundles) {
       const scope = bundle.scopes[0];
+      scope.rootStudyId = explore.studyId;
       for (const section of bundle.sectionsById.values()) {
-        const id = `${section.id}-${scope.id}`;
-        sectionsById.set(id, {
-          ...section,
-          id,
-          title: `${section.title} · ${scope.sourceLabel}`,
-          metrics: section.metrics.map((metric) => ({ ...metric, id: `${scope.id}-${metric.id}` })),
-          charts: section.charts.map((chart) => ({ ...chart, id: `${scope.id}-${chart.id}` })),
-        });
+        if (scope.analyzedUnit === "去重资讯事件" && !newsExploreModules.has(section.moduleId)) continue;
+        const metrics = section.metrics.map((metric) => ({ ...metric, id: `${scope.id}-${metric.id}` }));
+        const charts = section.charts.map((chart) => ({ ...chart, id: `${scope.id}-${chart.id}` }));
+        const group = {
+          scopeId: scope.id, sourceLabel: scope.sourceLabel, stateMessage: section.stateMessage,
+          sampleCount: section.sampleCount, denominatorLabel: section.denominatorLabel,
+          metricIds: metrics.map(({ id }) => id), chartIds: charts.map(({ id }) => id), evidenceIds: section.evidenceIds,
+        };
+        const existing = sectionsById.get(section.id);
+        if (!existing) {
+          sectionsById.set(section.id, {
+            ...section, stateMessage: "以下按来源展示适用指标和有效分母。", unit: "",
+            denominatorLabel: "各来源独立计算", sampleCount: 0, metrics, charts, scopeBreakdown: [group],
+          });
+          continue;
+        }
+        if (section.state === "ready" || (section.state === "exploratory" && existing.state !== "ready")) existing.state = section.state;
+        existing.metrics.push(...metrics);
+        existing.charts.push(...charts);
+        existing.evidenceIds = [...new Set([...existing.evidenceIds, ...section.evidenceIds])];
+        existing.warnings = [...new Set([...existing.warnings, ...section.warnings])];
+        existing.scopeBreakdown!.push(group);
       }
+      evidence.push(...bundle.evidence.filter((item) =>
+        scope.analyzedUnit !== "去重资讯事件" || newsExploreModules.has(item.moduleId)));
     }
-    return { scopes: bundles.flatMap((bundle) => bundle.scopes), sectionsById,
-      evidence: bundles.flatMap((bundle) => bundle.evidence), dataVersion: explore.dataVersion, studyId: explore.studyId };
+    return { scopes: bundles.flatMap((bundle) => bundle.scopes), sectionsById, evidence,
+      dataVersion: explore.dataVersion, studyId: explore.studyId };
   }
   const sp = explore.sourceProfile;
   const panelById = new Map<string, ExplorePanelResult>(explore.panels.map((p) => [p.panel_id, p]));
@@ -425,6 +447,7 @@ export async function adaptExploreAnalysis(
     sourceLabel: sp.sourceLabel,
     query: explore.query || "全范围",
     range: sp.timeRange,
+    requestedWindow: extraScopeMeta?.requestedWindow,
     dataVersion: explore.dataVersion,
     matchedCount: sp.rawDocuments,
     matchedUnit: sp.sourceMode === "archive" ? "讨论串" : sp.sampleUnit === "article_event" ? "资讯文章" : "记录",
@@ -516,6 +539,10 @@ export async function adaptExploreAnalysis(
     const refId = (obj as { evidence_ref?: { id?: string } } | undefined)?.evidence_ref?.id;
     if (refId) refJobs.push(() => pullEvidenceRef(moduleId, refId, reason, groupLabel, maxTake));
   };
+  if (explore.semanticContext?.relatedEvidence) {
+    queueRef("scope_overview", { evidence_ref: explore.semanticContext.relatedEvidence },
+      "本条原文支持关联研究线索，核心指标继续按各自分母计算", "关联资料", 3);
+  }
 
   const sentLabelZh: Record<string, string> = {
     positive: "正向评价",
@@ -653,6 +680,7 @@ export async function adaptExploreAnalysis(
   // P01 Discussion Trend
   const sl01 = findMetric(p01, "SL01");
   const sl02 = findMetric(p01, "SL02");
+  const archiveShare = sl02?.data.rate ?? sl02?.data.overall_share;
   const dayPoints = asArray(sl01?.data.days ?? sl01?.data.series);
   const p01State = mapMetricState(sl01?.state);
   sectionsById.set("discussion_trend", {
@@ -670,8 +698,9 @@ export async function adaptExploreAnalysis(
     metrics: [
       { id: "M_P01_DAYS", label: "活跃天数", value: dayPoints.length, formatted: fmtInt(dayPoints.length), unit: "天" },
       { id: "M_P01_PEAK", label: "单日峰值", value: Math.max(0, ...dayPoints.map((d) => asNum(d.count ?? d.documents))), formatted: fmtInt(Math.max(0, ...dayPoints.map((d) => asNum(d.count ?? d.documents)))), unit: "条" },
-      ...(sl02 && sl02.state === "ready" && typeof sl02.data.overall_share === "number"
-        ? [{ id: "M_SL02_SHARE", label: "全归档声量占比", value: sl02.data.overall_share, formatted: `${(asNum(sl02.data.overall_share) * 10000).toFixed(2)}‱`, unit: "（万分比）" }]
+      ...(sl02?.state === "ready" && typeof archiveShare === "number"
+        ? [{ id: "M_SL02_SHARE", label: "全归档声量占比", value: archiveShare, formatted: `${(archiveShare * 10000).toFixed(2)}‱`,
+          unit: "万分比", denominator: `同范围归档讨论串（n=${fmtInt(asNum(sl02.data.denominator))}）` }]
         : []),
     ],
     charts: dayPoints.length
@@ -913,8 +942,12 @@ export async function adaptExploreAnalysis(
   const sl09 = findMetric(p09, "SL09");
   const sl08 = findMetric(p09, "SL08");
   const sentDist = asArray(sl07?.data.labels ?? sl07?.data.distribution);
-  const negRate = asNum(sl09?.data.negative_rate ?? sl09?.data.rate);
-  const netSent = typeof sl08?.data.net_sentiment === "number" ? sl08.data.net_sentiment : null;
+  const polarityN = asNum(sl09?.data.denominator);
+  const rawNegRate = sl09?.data.negative_rate ?? sl09?.data.rate;
+  const negRate = polarityN > 0 && typeof rawNegRate === "number" ? rawNegRate : null;
+  const rawNetSent = sl09?.data.net_sentiment ?? sl08?.data.net_sentiment;
+  const netSent = polarityN > 0 && typeof rawNetSent === "number" ? rawNetSent : null;
+  const polarityDenominator = `明确正负评价（n=${fmtInt(polarityN)}）`;
   const sentRuntime = (sl07?.data.runtime as { device?: string; model?: string; weightFile?: string } | undefined) ?? undefined;
   const p09State = mapMetricState(sl07?.state);
   // Reuse sentLabelZh declared above for P09 sentiment labels
@@ -931,11 +964,11 @@ export async function adaptExploreAnalysis(
     denominatorLabel: "有效去重样本",
     sampleCount: sl07?.selected_documents ?? sp.analyzedDocuments,
     metrics: [
-      { id: "M_NEG_RATE", label: "负面评价占比", value: negRate, formatted: fmtPct(negRate), unit: "", denominator: "明确正负评价" },
+      { id: "M_NEG_RATE", label: "负面评价占比", value: negRate, formatted: negRate === null ? "—" : fmtPct(negRate), unit: "", denominator: polarityDenominator },
       ...(netSent !== null
-        ? [{ id: "M_NET_SENTIMENT", label: "净情感指数 (SL08)", value: netSent, formatted: netSent >= 0 ? `+${netSent.toFixed(2)}` : netSent.toFixed(2), unit: "", denominator: "明确正负评价 [-1,+1]" }]
+        ? [{ id: "M_NET_SENTIMENT", label: "净情感指数 (SL08)", value: netSent, formatted: netSent >= 0 ? `+${netSent.toFixed(2)}` : netSent.toFixed(2), unit: "", denominator: polarityDenominator }]
         : []),
-      ...sentDist.slice(0, 4).map((row) => ({
+      ...sentDist.map((row) => ({
         id: `M_SENT_${String(row.label ?? "x").toUpperCase()}`,
         label: sentLabelZh[String(row.label ?? "")] ?? String(row.label ?? ""),
         value: asNum(row.documents ?? row.count),
@@ -968,7 +1001,9 @@ export async function adaptExploreAnalysis(
   const od03 = findMetric(p10, "OD03");
   const od04 = findMetric(p10, "OD04");
   const demandStates = asArray(od03?.data.states ?? od04?.data.states ?? pr02?.data.states);
-  const activeDemandCount = asNum(pr02?.data.documents ?? pr02?.data.count ?? demandStates.reduce((s, r) => s + asNum(r.documents ?? r.count), 0));
+  const activeDemandCount = asNum(pr02?.data.documents ?? pr02?.data.hits ?? pr02?.data.count);
+  const demandN = asNum(pr02?.data.denominator ?? pr02?.selected_documents);
+  const demandRate = demandN > 0 ? activeDemandCount / demandN : null;
   const p10State = mapMetricState(od03?.state ?? pr02?.state);
   const demandZh: Record<string, string> = {
     recommendation_request: "求推荐",
@@ -989,11 +1024,12 @@ export async function adaptExploreAnalysis(
     stateMessage: friendlyStateMessage(p10State, od03?.reason ?? ""),
     engineSource: "Explore P10 (PR02/OD03/OD04)",
     unit: "条",
-    denominatorLabel: `有效去重样本 N=${sp.analyzedDocuments}`,
-    sampleCount: pr02?.selected_documents ?? sp.analyzedDocuments,
+    denominatorLabel: `需求指标合格样本 N=${demandN}`,
+    sampleCount: demandN,
     metrics: [
       { id: "M_DEMAND_DOCS", label: "主动需求文档", value: activeDemandCount, formatted: fmtInt(activeDemandCount), unit: "条" },
-      { id: "M_DEMAND_RATE", label: "主动需求密度", value: sp.analyzedDocuments > 0 ? activeDemandCount / sp.analyzedDocuments : 0, formatted: fmtPct(sp.analyzedDocuments > 0 ? activeDemandCount / sp.analyzedDocuments : 0), unit: "" },
+      { id: "M_DEMAND_RATE", label: "主动需求密度", value: demandRate, formatted: demandRate === null ? "—" : fmtPct(demandRate), unit: "",
+        denominator: `需求指标合格样本（n=${demandN}）` },
     ],
     charts: demandStates.length
       ? [
@@ -1063,7 +1099,8 @@ export async function adaptExploreAnalysis(
   const mi24 = findMetric(p12, "MI24");
   const mi28 = findMetric(p12, "MI28");
   const priceDocs = asNum(pr24?.data.documents);
-  const priceRate = asNum(pr24?.data.rate);
+  const priceN = asNum(pr24?.data.denominator);
+  const priceRate = priceN > 0 && typeof pr24?.data.rate === "number" ? pr24.data.rate : null;
   const stages = asArray(mi28?.data.stages);
   const cohorts = asArray(mi24?.data.cohorts).slice(0, 8);
   const p12State = mapMetricState(mi28?.state ?? pr24?.state);
@@ -1091,7 +1128,8 @@ export async function adaptExploreAnalysis(
     sampleCount: pr24?.selected_documents ?? sp.analyzedDocuments,
     metrics: [
       { id: "M_PRICE_DOCS", label: "价格关注文本", value: priceDocs, formatted: fmtInt(priceDocs), unit: "条" },
-      { id: "M_PRICE_RATE", label: "价格敏感度占比", value: priceRate, formatted: fmtPct(priceRate), unit: "" },
+      { id: "M_PRICE_RATE", label: "价格关注占比", value: priceRate, formatted: priceRate === null ? "—" : fmtPct(priceRate), unit: "",
+        denominator: `价格指标合格样本（n=${priceN}）` },
       { id: "M_PRICE_COHORTS", label: "识别价位组", value: cohorts.length, formatted: fmtInt(cohorts.length), unit: "组" },
     ],
     charts: [
@@ -1120,7 +1158,7 @@ export async function adaptExploreAnalysis(
               table: {
                 columns: ["币种/周期", "提及次数", "中位价", "区间 (P25–P75)"],
                 rows: cohorts.map((c) => [
-                  `${String(c.currency ?? "USD")}${c.period ? ` / ${String(c.period)}` : ""}`,
+                  `${String(c.currency ?? "币种待定")}${c.period ? ` / ${String(c.period)}` : ""}`,
                   fmtInt(asNum(c.count ?? c.mentions)),
                   typeof c.median === "number" ? c.median.toFixed(1) : "—",
                   typeof c.p25 === "number" && typeof c.p75 === "number" ? `${c.p25.toFixed(0)}–${c.p75.toFixed(0)}` : "—",

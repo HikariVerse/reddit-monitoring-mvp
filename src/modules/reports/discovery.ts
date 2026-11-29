@@ -1,8 +1,8 @@
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { Filter } from "../../../packages/contracts/src/content";
-import type { ResourceDiscoverRequestType } from "../../../packages/contracts/src/reports";
-import { AppError } from "../../shared/errors";
+import type { ResearchPlatformAvailability, ResourceDiscoverRequestType } from "../../../packages/contracts/src/reports";
+import { AppError, fail } from "../../shared/errors";
 import type { ArchiveFastDiscoveryResult, ArchiveRuntimeFacade } from "../archive-analysis/index";
 import { contentVisibility } from "../collection/index";
 import {
@@ -65,12 +65,13 @@ export interface ResourceDiscoveryResponse {
   generatedAt: string;
   elapsedMs: number;
   parsedQuery: ParsedResearchQuery;
+  platforms: ResearchPlatformAvailability[];
   pgChannel: {
     status: "exact" | "empty" | "unavailable" | "error";
     matchedContentCount: number;
     undatedCount: number;
     dateRange: { earliest: string | null; latest: string | null };
-    byPlatform: Array<{ platform: string; count: number }>;
+    byPlatform: Array<{ platform: string; count: number; latest: string | null; recent: number; activeDays: number }>;
     byKind: Array<{ kind: string; count: number }>;
     topCommunities: Array<{ community: string; count: number }>;
     batches: DiscoveredBatchCandidate[];
@@ -149,12 +150,17 @@ function buildPgDiscoveryFilter(req: ResourceDiscoverRequestType, parsed: Parsed
   if (req.subreddits?.length) filter.communities = req.subreddits;
   if (req.languages?.length) filter.languages = req.languages;
   if (req.sourceGroup) filter.sourceGroup = req.sourceGroup;
-  if (parsed.pgTerms.length === 1) {
-    filter.query = parsed.pgTerms[0];
-  } else if (parsed.pgTerms.length > 1) {
-    filter.anyTerms = parsed.pgTerms;
+  const terms = discoveryTerms(parsed);
+  if (terms.length === 1) {
+    filter.query = terms[0];
+  } else if (terms.length > 1) {
+    filter.anyTerms = terms;
   }
   return filter;
+}
+
+function discoveryTerms(parsed: ParsedResearchQuery): string[] {
+  return [...new Set([...parsed.coreTerms, ...parsed.aliases])].slice(0, 8);
 }
 
 async function discoverPgChannel(
@@ -162,6 +168,7 @@ async function discoverPgChannel(
   actor: Actor,
   req: ResourceDiscoverRequestType,
   parsed: ParsedResearchQuery,
+  recentFrom: Date,
 ): Promise<ResourceDiscoveryResponse["pgChannel"]> {
   const t0 = Date.now();
   const isViewer = actor.role === "viewer";
@@ -169,6 +176,7 @@ async function discoverPgChannel(
     const filter = buildPgDiscoveryFilter(req, parsed);
     const compiled = compileContentFilter(actor, filter, undefined, {}, false, contentVisibility(actor));
     const fromTables = compiled.needsSearchDocument ? contentTables : contentSourceTables;
+    const recentParameter = "$" + (compiled.values.length + 1);
 
     // 1. Authorized deduplicated content aggregation
     const aggSql = `
@@ -182,8 +190,12 @@ async function discoverPgChannel(
         (SELECT COUNT(*) FILTER (WHERE created_at_source IS NULL)::int FROM matched) AS undated_count,
         (SELECT MIN(created_at_source) FROM matched) AS earliest,
         (SELECT MAX(created_at_source) FROM matched) AS latest,
-        COALESCE((SELECT jsonb_agg(jsonb_build_object('platform', platform, 'count', cnt) ORDER BY cnt DESC)
-          FROM (SELECT platform, COUNT(*)::int AS cnt FROM matched GROUP BY platform) x), '[]'::jsonb) AS by_platform,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('platform', platform, 'count', cnt, 'latest', latest,
+          'recent', recent, 'activeDays', active_days) ORDER BY cnt DESC)
+          FROM (SELECT platform, COUNT(*)::int AS cnt, MAX(created_at_source) AS latest,
+              COUNT(*) FILTER (WHERE created_at_source >= ${recentParameter}::timestamptz)::int AS recent,
+              COUNT(DISTINCT (created_at_source AT TIME ZONE 'UTC')::date)::int AS active_days
+            FROM matched GROUP BY platform) x), '[]'::jsonb) AS by_platform,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', kind, 'count', cnt) ORDER BY cnt DESC)
           FROM (SELECT kind, COUNT(*)::int AS cnt FROM matched GROUP BY kind) x), '[]'::jsonb) AS by_kind,
         COALESCE((SELECT jsonb_agg(jsonb_build_object('community', community_name, 'count', cnt) ORDER BY cnt DESC)
@@ -194,10 +206,10 @@ async function discoverPgChannel(
       undated_count: number;
       earliest: Date | null;
       latest: Date | null;
-      by_platform: Array<{ platform: string; count: number }>;
+      by_platform: ResourceDiscoveryResponse["pgChannel"]["byPlatform"];
       by_kind: Array<{ kind: string; count: number }>;
       top_communities: Array<{ community: string; count: number }>;
-    }>(aggSql, compiled.values);
+    }>(aggSql, [...compiled.values, recentFrom]);
 
     const matchedCount = agg?.total_count ?? 0;
 
@@ -603,9 +615,10 @@ async function discoverStoriesChannel(
       },
       Date.now(),
       contentVisibility,
+      req.from || req.to ? { from: req.from, to: req.to } : undefined,
     );
 
-    const needles = parsed.pgTerms.map((t) => t.toLowerCase()).filter((t) => t.length >= 2);
+    const needles = discoveryTerms(parsed).map((t) => t.toLowerCase());
     const allItems = win.latest;
     const filtered =
       req.template === "industry" && (!parsed.originalTopic || needles.length === 0)
@@ -617,7 +630,7 @@ async function discoverStoriesChannel(
             })
           : allItems;
 
-    const effective = filtered.length > 0 ? filtered : req.template === "industry" ? allItems : [];
+    const effective = filtered;
     const sources = new Set<string>();
     const channelCounts = new Map<string, number>();
     for (const s of effective) {
@@ -699,6 +712,11 @@ export async function discoverResearchResources(
   const t0 = Date.now();
   const cacheKey = buildDiscoveryCacheKey(actor, req);
   const now = Date.now();
+  const windowEnd = req.to ? Date.parse(req.to) : now;
+  const windowStart = req.from ? Date.parse(req.from) : -Infinity;
+  if (!Number.isFinite(windowEnd) || Number.isNaN(windowStart) || windowStart >= windowEnd) fail(400, "invalid_research_window");
+  const shortWindow = windowEnd - windowStart <= 30 * 86_400_000;
+  const recentFrom = new Date(Math.max(windowStart, windowEnd - (req.mode === "recent" ? 7 : 30) * 86_400_000));
   const hit = discoveryCache.get(cacheKey);
   if (hit && hit.expiresAt > now) {
     return {
@@ -715,12 +733,12 @@ export async function discoverResearchResources(
     englishQuery: req.englishQuery,
   });
 
-  const skipArchiveForIndustry =
-    req.template === "industry" && !(req.platforms && req.platforms.includes("reddit"));
+  const layouts = req.platforms?.length ? req.platforms : req.template === "industry" ? ["web"] : ["web", "reddit", "x"];
+  const skipArchive = !layouts.includes("reddit");
 
   const [pgChannel, archiveChannel, storiesChannel] = await Promise.all([
-    discoverPgChannel(pool, actor, req, parsed),
-    skipArchiveForIndustry
+    discoverPgChannel(pool, actor, req, parsed, recentFrom),
+    skipArchive
       ? Promise.resolve<ResourceDiscoveryResponse["archiveChannel"]>({
           status: "unavailable",
           available: false,
@@ -736,7 +754,7 @@ export async function discoverResearchResources(
           topCommunities: [],
           samples: [],
           elapsedMs: 0,
-          message: "行业情报简报优先使用平台实时资讯流；如需叠加历史 Reddit 社区讨论，请切换社媒/电商研究或在高级筛选中指定 Reddit。",
+          message: "本次研究范围不包含 Reddit。",
         })
       : discoverArchiveChannel(archiveRuntime, actor, req, parsed),
     discoverStoriesChannel(pool, actor, req, parsed),
@@ -749,6 +767,46 @@ export async function discoverResearchResources(
   const reusableContinuousSourceIds = pgChannel.continuousSources
     .filter((s) => s.reusableForTracking)
     .map((s) => s.sourceId);
+  const platformAvailability: ResearchPlatformAvailability[] = [];
+  for (const platform of new Set(layouts)) {
+    if (platform !== "web" && platform !== "reddit" && platform !== "x") continue;
+    const online = pgChannel.byPlatform.find((item) => item.platform === platform);
+    const onlineKnown = pgChannel.status === "exact" || pgChannel.status === "empty";
+    const archiveKnown = platform !== "reddit" || archiveChannel.status === "exact" || archiveChannel.status === "empty";
+    const archiveThreads = platform === "reddit" && ["exact", "candidate", "empty"].includes(archiveChannel.status)
+      ? archiveChannel.matchedThreads : null;
+    const latest = [online?.latest, platform === "reddit" ? archiveChannel.dateRange.latest : null]
+      .filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
+    const totalSignal = Math.max(online?.count ?? 0, archiveThreads ?? 0);
+    const enough = totalSignal >= (platform === "web" ? 8 : 20);
+    const recentArchiveMonths = platform === "reddit" && archiveChannel.status === "exact"
+      ? archiveChannel.byMonth.filter(({ month }) => {
+        const first = new Date(`${month}-01T00:00:00Z`);
+        return first >= recentFrom && first.getTime() < windowEnd;
+      }).reduce((sum, row) => sum + row.count, 0) : 0;
+    const recent = (online?.recent ?? 0) >= (platform === "web" ? 3 : 8) || recentArchiveMonths >= 8;
+    const state = enough ? !shortWindow && !recent && archiveKnown && onlineKnown ? "recent_gap" : "ready"
+      : !onlineKnown || !archiveKnown ? "uncertain" : totalSignal ? "qualitative" : "empty";
+    const notes = {
+      ready: "已发现可用于分析的资料。有效指标分母以分析结果为准。",
+      qualitative: "相关资料较少，适合从原文做初步定性探索。",
+      recent_gap: "较早资料可用于研究，窗口尾段的相关资料证据偏少，可按需补充。",
+      empty: "当前授权范围内无匹配资料。可调整词或时间范围。",
+      uncertain: platform === "reddit" && !archiveKnown
+        ? `历史归档检查状态为 ${archiveChannel.status}。已发现资料仍可使用。`
+        : "站内索引暂未完成检查，无法判断全部可用资料。",
+    };
+    const firstCore = parsed.coreTerms.find((term) => /[a-z0-9]{2,}/i.test(term)) ?? parsed.coreTerms[0];
+    const firstRelated = parsed.expandedTerms.find((term) => term.toLowerCase() !== firstCore?.toLowerCase());
+    const suggestedSearches: ResearchPlatformAvailability["suggestedSearches"] = [];
+    if (platform !== "web" && state !== "ready" && state !== "uncertain" && firstCore) {
+      suggestedSearches.push({ role: "core", query: firstCore });
+      if (firstRelated) suggestedSearches.push({ role: "related", query: firstRelated });
+    }
+    platformAvailability.push({ platform, state, onlineMatches: onlineKnown ? online?.count ?? 0 : null,
+      archiveThreads, latest, recentOnlineMatches: onlineKnown ? online?.recent ?? 0 : null,
+      activeOnlineDays: onlineKnown ? online?.activeDays ?? 0 : null, note: notes[state], suggestedSearches });
+  }
 
   let primarySource: ResourceDiscoveryResponse["recommendation"]["primarySource"] = "archive";
   let primaryLabel = "历史消费者与社媒讨论（Reddit 归档）";
@@ -851,6 +909,7 @@ export async function discoverResearchResources(
     generatedAt: new Date().toISOString(),
     elapsedMs: Date.now() - t0,
     parsedQuery: parsed,
+    platforms: platformAvailability,
     pgChannel,
     archiveChannel,
     storiesChannel,

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { Value } from "@sinclair/typebox/value";
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
+import { ReportRunCreateInput, summarizeReportScopes, type ReportRunCreateInputType } from "../../../packages/contracts/src/reports";
 import type { ExploreAnalyzeRequest, ExploreAnalyzeResponse } from "../../../packages/contracts/src/explore";
 import type {
   ReportDraftUpsertInputType,
@@ -171,8 +173,9 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
         response: rows[0].response_json,
       };
     },
-    async saveAsProject(actor, studyId, name) {
+    async saveAsProject(actor, studyId, name, existingProjectId) {
       return transaction(pool, async (client) => {
+        if (existingProjectId && !(await projectSources(client, actor, existingProjectId)).can_edit) fail(403, "project_not_writable");
         const { rows: [study] } = await client.query<{
           project_id: string | null; request_json: ExploreAnalyzeRequest; response_json: ExploreAnalyzeResponse;
         }>(
@@ -181,7 +184,8 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
           [studyId, actor.userId],
         );
         if (!study) fail(404, "study_not_found");
-        const projectId = study.project_id ?? (await writeProject(client, actor, {
+        if (existingProjectId && study.project_id && existingProjectId !== study.project_id) fail(409, "study_already_assigned");
+        const projectId = existingProjectId ?? study.project_id ?? (await writeProject(client, actor, {
           name,
           datasetMode: "batch",
           visibility: "private",
@@ -209,6 +213,14 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
          ORDER BY created_at DESC, study_id LIMIT 1`, [projectId, ownerUserId],
       );
       return study?.study_id ?? null;
+    },
+    async latestProjectStudyIds(projectIds, ownerUserId) {
+      const { rows } = await pool.query<{ project_id: string; study_id: string }>(
+        `SELECT DISTINCT ON (project_id) project_id, study_id FROM report_explore_study
+         WHERE project_id = ANY($1::uuid[]) AND owner_user_id = $2 AND expires_at > NOW()
+         ORDER BY project_id, created_at DESC, study_id`, [projectIds, ownerUserId],
+      );
+      return rows;
     },
   };
 }
@@ -438,6 +450,7 @@ export async function deleteReportForActor(pool: Pool, actor: Actor, reportId: s
 
 export function formatReportSummary(row: ReportDocumentRow) {
   const scopes = row.scope_json?.scopes ?? [];
+  const coverage = summarizeReportScopes(scopes);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -454,8 +467,8 @@ export function formatReportSummary(row: ReportDocumentRow) {
     mode: row.mode,
     sectionCount: Array.isArray(row.sections_json) ? row.sections_json.length : 0,
     evidenceCount: Array.isArray(row.evidence_json) ? row.evidence_json.length : 0,
-    primarySourceLabel: scopes[0]?.sourceLabel ?? "",
-    analyzedCount: scopes.reduce((s, sc) => s + (sc.analyzedCount || 0), 0),
+    primarySourceLabel: coverage.sourceLabel,
+    analyzedCount: coverage.analyzedCount,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
@@ -475,20 +488,44 @@ export function formatReportDetail(row: ReportDocumentRow) {
 
 // ---------------- Schedules ----------------
 
-export function computeNextRunAt(
+export function validateScheduleConfig(config: Record<string, unknown>, projectId?: string | null): {
+  kind: "report" | "analysis" | "collection";
+  collectionAction?: ReportRunCreateInputType["collectionAction"];
+} {
+  const kind = config.kind ?? "report";
+  if (kind !== "report" && kind !== "analysis" && kind !== "collection") fail(422, "invalid_research_schedule_kind");
+  if (kind !== "report" && !projectId) fail(422, "research_schedule_project_required");
+  const action = config.collectionAction;
+  if (kind === "collection") {
+    if (!Value.Check(ReportRunCreateInput.properties.collectionAction, action) || !action.enabled || !action.confirmed ||
+        !["x", "reddit", "bluesky"].includes(action.platform) || !action.targetValue.trim()) {
+      fail(422, "research_schedule_collection_confirmation_required");
+    }
+  }
+  return { kind, collectionAction: kind === "collection" ? action as ReportRunCreateInputType["collectionAction"] : undefined };
+}
+
+export async function computeNextRunAt(
+  db: Pool | PoolClient,
   cadence: "daily" | "weekly" | "monthly" | "custom_interval",
   intervalMinutes: number | null | undefined,
+  timezone: string,
   fromDate = new Date(),
-): Date {
-  const base = fromDate.getTime();
-  if (cadence === "custom_interval" && intervalMinutes && intervalMinutes >= 1) {
-    return new Date(base + intervalMinutes * 60_000);
-  }
-  if (cadence === "weekly") return new Date(base + 7 * 86_400_000);
-  if (cadence === "monthly") return new Date(base + 30 * 86_400_000);
-  // Daily: next 08:00 Asia/Shanghai (= 00:00 UTC next day)
-  const nextUtcMidnight = Math.floor(base / 86_400_000 + 1) * 86_400_000;
-  return new Date(nextUtcMidnight);
+): Promise<Date> {
+  const { rows: [row] } = await db.query<{ next_at: Date }>(
+    `SELECT CASE $2::text
+      WHEN 'custom_interval' THEN $1::timestamptz + make_interval(mins => $4)
+      WHEN 'weekly' THEN (local_time + interval '7 days') AT TIME ZONE z.name
+      WHEN 'monthly' THEN (local_time + interval '1 month') AT TIME ZONE z.name
+      ELSE (date_trunc('day', local_time) + interval '8 hours'
+        + CASE WHEN local_time::time >= time '08:00' THEN interval '1 day' ELSE interval '0 days' END) AT TIME ZONE z.name
+      END AS next_at
+      FROM pg_timezone_names z CROSS JOIN LATERAL (SELECT $1::timestamptz AT TIME ZONE z.name AS local_time) local
+      WHERE z.name = $3`,
+    [fromDate, cadence, timezone, intervalMinutes ?? 5],
+  );
+  if (!row) fail(422, "invalid_schedule_timezone");
+  return row.next_at;
 }
 
 export async function listSchedules(pool: Pool, actor: Actor, projectId?: string) {
@@ -503,10 +540,13 @@ export async function listSchedules(pool: Pool, actor: Actor, projectId?: string
 }
 
 export async function createSchedule(pool: Pool | PoolClient, actor: Actor, input: ReportScheduleCreateInputType, scheduleId: string = randomUUID()) {
+  const { kind } = validateScheduleConfig(input.config, input.projectId);
   if (input.projectId) {
-    await projectSources(pool, actor, input.projectId);
+    const project = await projectSources(pool, actor, input.projectId);
+    if (kind !== "report" && !project.can_edit) fail(403, "project_not_writable");
   }
-  const nextRun = computeNextRunAt(input.cadence, input.intervalMinutes);
+  const timezone = input.timezone ?? "Asia/Shanghai";
+  const nextRun = await computeNextRunAt(pool, input.cadence, input.intervalMinutes, timezone);
   const { rows } = await pool.query<ReportScheduleRow>(
     `INSERT INTO report_schedule (
        id, owner_user_id, project_id, monitor_id, name, template, config_json,
@@ -524,7 +564,7 @@ export async function createSchedule(pool: Pool | PoolClient, actor: Actor, inpu
       JSON.stringify(input.config ?? {}),
       input.cadence,
       input.intervalMinutes ?? null,
-      input.timezone ?? "Asia/Shanghai",
+      timezone,
       input.windowHours ?? (input.cadence === "weekly" ? 168 : 24),
       input.enabled ?? true,
       nextRun.toISOString(),
@@ -545,10 +585,17 @@ export async function updateSchedule(pool: Pool, actor: Actor, id: string, patch
   );
   if (!existing.rows[0]) fail(404, "Report schedule not found");
   const cur = existing.rows[0];
+  if (cur.last_status === "project_removed" && patch.enabled) fail(409, "research_schedule_project_removed");
+  const config = patch.config ?? cur.config_json;
+  if (patch.config || patch.enabled) {
+    const { kind } = validateScheduleConfig(config, cur.project_id);
+    if (kind !== "report" && cur.project_id && !(await projectSources(pool, actor, cur.project_id)).can_edit) fail(403, "project_not_writable");
+  }
   const nextCadence = patch.cadence ?? cur.cadence;
   const nextInterval = patch.intervalMinutes !== undefined ? patch.intervalMinutes : cur.interval_minutes;
-  const nextRun = patch.cadence || patch.intervalMinutes !== undefined
-    ? computeNextRunAt(nextCadence, nextInterval)
+  const timezone = patch.timezone ?? cur.timezone;
+  const nextRun = patch.cadence || patch.intervalMinutes !== undefined || patch.timezone !== undefined || (patch.enabled && !cur.enabled)
+    ? await computeNextRunAt(pool, nextCadence, nextInterval, timezone)
     : cur.next_run_at;
   const { rows } = await pool.query<ReportScheduleRow>(
     `UPDATE report_schedule
@@ -562,10 +609,10 @@ export async function updateSchedule(pool: Pool, actor: Actor, id: string, patch
       patch.name?.trim() || cur.name,
       nextCadence,
       nextInterval,
-      patch.timezone ?? cur.timezone,
+      timezone,
       patch.windowHours ?? cur.window_hours,
       patch.enabled ?? cur.enabled,
-      JSON.stringify(patch.config ?? cur.config_json),
+      JSON.stringify(config),
       patch.maxDailyTokens ?? cur.max_daily_tokens,
       nextRun.toISOString(),
     ],

@@ -140,7 +140,7 @@ export function ResearchAllStudiesView({
             ? t('Quick Research', '快速研究')
             : t('Topic Research', '专题研究');
 
-      const sampleCount = p.data_summary?.item_count ?? 0;
+      const sampleCount = p.study_snapshot?.analyzedCount ?? p.data_summary?.item_count ?? 0;
       const batchCount = p.enabled_batch_count ?? 0;
       const archiveRefCount = p.data_summary?.archive_ref_count ?? 0;
       const reportAnalyzed = p.data_summary?.latest_report_analyzed_count ?? 0;
@@ -156,6 +156,8 @@ export function ResearchAllStudiesView({
         materialLabel = linkedSchedule.enabled
           ? t('Schedule · Active', '周期计划 · 运行中')
           : t('Schedule · Paused', '周期计划 · 已暂停');
+      } else if (p.study_snapshot) {
+        materialLabel = t(`Saved study · ${sampleCount.toLocaleString()} analyzed`, `已保存分析 · ${sampleCount.toLocaleString()} 条资料`);
       } else if (sampleCount > 0) {
         materialLabel = t(`${sampleCount.toLocaleString()} project items`, `站内批次 · ${sampleCount.toLocaleString()} 条`);
       } else if (reportAnalyzed > 0) {

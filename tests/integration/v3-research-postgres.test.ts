@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
+import Fastify from "fastify";
 import type { ExploreAnalyzeResponse } from "../../packages/contracts/src/explore";
 import { buildApp } from "../../apps/api/src/app";
+import type { ContentProvider } from "../../src/connectors/shared/content-provider.interface";
 import { bootstrapOwner } from "../../src/modules/access/sql";
+import { registerArchiveAnalysisModule } from "../../src/modules/archive-analysis/index";
+import { workOnce } from "../../src/modules/collection/worker";
 import { commitContentBatch, prepareContentBatch } from "../../src/modules/content/index";
+import { triggerReportScheduleOnce } from "../../src/modules/reports/orchestrator";
+import { computeNextRunAt, createPgExploreStudyStore, type ReportScheduleRow } from "../../src/modules/reports/sql";
 import { transaction } from "../../src/storage/db";
 import { testDatabase } from "../helpers/database";
 import { batchItem } from "../helpers/content-batch-fixtures";
@@ -15,8 +21,26 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const email = "owner@v3.test";
   const password = "only-for-isolated-v3-tests";
   const origin = "http://v3-research.test";
+  const executedQueries: string[] = [];
+  const provider: ContentProvider = {
+    capability: { platform: "x", provider: "twitterapis", enabled: true, contentKinds: ["post"], targetTypes: ["search"],
+      keywordSearch: "global", metrics: [], observationModel: "snapshot", limitations: [], requestResourceUpperBound: 20 },
+    normalizeTarget(target) { return target; },
+    async collectPage({ source }) {
+      assert.equal(source.target.type, "search");
+      executedQueries.push(source.target.query);
+      const fetchedAt = new Date().toISOString();
+      const item = batchItem(source.id, { platform: "x", kind: "post", externalId: "555000005", title: "Headphones isolation findings",
+        text: "Separate findings about how headphones fit and isolate a noisy commute.",
+        url: "https://x.com/i/status/555000005", publishedAt: "2026-01-29T00:00:00.000Z", fetchedAt,
+        platformDetails: { platform: "x", conversationId: "555000005", isReply: false, isRepost: false, isQuote: false, sensitive: false } });
+      item.observation = { ...item.observation, provider: "twitterapis", fetchedAt, sourceObservedAt: null, metrics: {} };
+      return { items: [item], nextCheckpoint: null, exhausted: true, coverage: "partial", warning: null };
+    },
+  };
   await bootstrapOwner(db.pool, password, email);
-  const app = await buildApp({ pool: db.pool, origin, secureCookies: false, providers: [], publicRegistration: true,
+  await db.pool.query("UPDATE source_provider_budget SET enabled=true,daily_requests=20,monthly_requests=20,daily_resources=1000,monthly_resources=1000 WHERE provider='twitterapis'");
+  const app = await buildApp({ pool: db.pool, origin, secureCookies: false, providers: [provider], publicRegistration: true, rateLimitMax: 500,
     sessionSecret: "v3-isolated-research".repeat(3) });
   t.after(() => app.close());
 
@@ -79,7 +103,7 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.equal((await submit("Modified request")).statusCode, 409);
 
   async function awaitState(id: string, expected: string, headers = owner) {
-    for (let attempt = 0; attempt < 100; attempt++) {
+    for (let attempt = 0; attempt < 200; attempt++) {
       const run = (await app.inject({ url: `/v1/reports/runs/${id}`, headers })).json().run;
       if (run.state === expected) return run;
       assert.ok(!["failed", "needs_action", "ready", "canceled"].includes(run.state), JSON.stringify(run));
@@ -110,6 +134,13 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.equal(reopened.statusCode, 200, reopened.body);
   assert.deepEqual(reopened.json().study, study);
   assert.equal((await app.inject({ url: savedPath, headers: viewer })).statusCode, 404);
+  const projectDetail = await app.inject({ url: `/v1/projects/${saved.json().projectId}`, headers: owner });
+  assert.equal(projectDetail.statusCode, 200, projectDetail.body);
+  assert.equal(projectDetail.json().study_snapshot.analyzedCount, study.sourceProfile.analyzedDocuments);
+  assert.equal(projectDetail.json().study_snapshot.studyId, study.studyId);
+  const projectList = await app.inject({ url: "/v1/projects", headers: owner });
+  assert.deepEqual(projectList.json().projects.find((project: { id: string }) => project.id === saved.json().projectId).study_snapshot,
+    projectDetail.json().study_snapshot);
 
   function evidenceId(value: unknown): string | undefined {
     if (!value || typeof value !== "object") return;
@@ -157,6 +188,25 @@ test("V3 study is temporary until saved and a reused result produces one immutab
     [["S1", 0], ["S2", 1]]);
   assert.ok(multiDetail.evidence.length);
   assert.ok(multiDetail.evidence.every((entry: { scopeId: string }) => entry.scopeId === "S2"));
+  assert.deepEqual(multiDetail.scopes.map((scope: { rootStudyId: string; requestedWindow: unknown }) =>
+    [scope.rootStudyId, scope.requestedWindow]), [[multiStudy.studyId, { from, to }], [multiStudy.studyId, { from, to }]]);
+  assert.ok(multiDetail.subtitle.includes(multiDetail.scopes[0].sourceLabel));
+  assert.ok(multiDetail.subtitle.includes(multiDetail.scopes[1].sourceLabel));
+  assert.equal(new Set(multiDetail.sections.map((section: { moduleId: string }) => section.moduleId)).size, multiDetail.sections.length);
+  const overview = multiDetail.sections.find((section: { moduleId: string }) => section.moduleId === "scope_overview");
+  assert.deepEqual(overview.scopeBreakdown.map((group: { scopeId: string }) => group.scopeId), ["S1", "S2"]);
+  const html = await app.inject({ url: `/v1/reports/${multiDone.reportId}/export`, headers: owner });
+  assert.equal(html.statusCode, 200, html.body);
+  assert.match(html.body, /2026-01-01/);
+  assert.ok(html.body.includes(multiDetail.scopes[0].sourceLabel) && html.body.includes(multiDetail.scopes[1].sourceLabel));
+  const discovery = await app.inject({ method: "POST", url: "/v1/research/resources/discover", headers: owner,
+    payload: { topic: "Headphones", template: "commerce", platforms: ["web", "x"], from, to } });
+  assert.equal(discovery.statusCode, 200, discovery.body);
+  const [webCoverage, xCoverage] = discovery.json().platforms;
+  assert.equal(webCoverage.state, "empty", discovery.json().pgChannel.note);
+  assert.equal(xCoverage.state, "qualitative");
+  assert.ok(xCoverage.onlineMatches > 0 && xCoverage.activeOnlineDays > 0 && xCoverage.latest >= from);
+  assert.deepEqual(xCoverage.suggestedSearches, [{ role: "core", query: "Headphones" }]);
 
   const tracking = await submit("V3 tracking", owner, {
     idempotencyKey: "v3-tracking", reuseStudyId: multiStudy.studyId, mode: "continuous",
@@ -199,4 +249,138 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   await setViewerSources([firstSource]);
   assert.equal((await app.inject({ url: viewerStudyPath, headers: viewer })).statusCode, 200);
   assert.equal((await app.inject({ url: viewerReportPath, headers: viewer })).statusCode, 200);
+
+  const selected = { enabled: true, confirmed: true, platform: "x", targetType: "keyword", targetValue: "Headphones isolation", limit: 10 };
+  const outOfScope = await submit("Wrong platform", owner, { idempotencyKey: "v3-collection-wrong-platform",
+    collectionAction: { ...selected, platform: "reddit" } });
+  assert.equal(outOfScope.statusCode, 200, outOfScope.body);
+  assert.equal((await awaitState(outOfScope.json().run.id, "needs_action")).errorCode, "collection_outside_research_scope");
+  assert.equal(await count("source_collection_job"), initialJobs);
+
+  const requestCollection = () => submit("Collected material in a single report", owner,
+    { idempotencyKey: "v3-collection-confirmed", collectionAction: selected });
+  const [collected, duplicate] = await Promise.all([requestCollection(), requestCollection()]);
+  assert.equal(collected.statusCode, 200, collected.body);
+  assert.equal(duplicate.statusCode, 200, duplicate.body);
+  assert.equal(collected.json().run.id, duplicate.json().run.id);
+  const collectionRunId = collected.json().run.id;
+  for (let attempt = 0; await count("source_collection_job") === initialJobs && attempt < 100; attempt++) await delay(30);
+  assert.equal(await count("source_collection_job"), initialJobs + 1);
+  assert.equal(await workOnce(db.pool, [provider]), true);
+  const collectedRun = await awaitState(collectionRunId, "ready");
+  assert.deepEqual(executedQueries, ["Headphones isolation"]);
+  const collectedReport = (await app.inject({ url: `/v1/reports/${collectedRun.reportId}`, headers: owner })).json().report;
+  assert.ok(collectedReport.scopes[0].analyzedCount > study.sourceProfile.analyzedDocuments);
+  assert.ok(collectedReport.evidence.some((entry: { url?: string }) => entry.url?.endsWith("/555000005")));
+  const collectedAgain = await requestCollection();
+  assert.equal(collectedAgain.statusCode, 200, collectedAgain.body);
+  assert.equal(collectedAgain.json().run.reportId, collectedRun.reportId);
+  assert.deepEqual((await app.inject({ url: reportPath, headers: owner })).json(), detail.json());
+
+  assert.equal((await computeNextRunAt(db.pool, "daily", undefined, "America/New_York", new Date("2026-03-07T13:00:00Z"))).toISOString(),
+    "2026-03-08T12:00:00.000Z");
+  assert.equal((await computeNextRunAt(db.pool, "monthly", undefined, "Asia/Shanghai", new Date("2026-01-31T01:30:00Z"))).toISOString(),
+    "2026-02-28T01:30:00.000Z");
+  const scheduledProjectId = trackingDone.projectId;
+  const schedulePath = `/v1/reports/schedules/${trackingRun.id}`;
+  const toggleSchedule = (enabled: boolean) => app.inject({ method: "PATCH", url: schedulePath, headers: owner, payload: { enabled } });
+  assert.equal((await toggleSchedule(false)).json().schedule.enabled, false);
+  assert.equal((await toggleSchedule(true)).json().schedule.enabled, true);
+  const { rows: [scheduled] } = await db.pool.query<ReportScheduleRow>(
+    "UPDATE report_schedule SET next_run_at=$2 WHERE id=$1 RETURNING *", [trackingRun.id, to]);
+  const analysisApp = Fastify();
+  t.after(() => analysisApp.close());
+  const archiveRuntime = await registerArchiveAnalysisModule(analysisApp, db.pool, { studyStore: createPgExploreStudyStore(db.pool) });
+  const runDeps = { pool: db.pool, archiveRuntime };
+  const [period, samePeriod] = await Promise.all([triggerReportScheduleOnce(runDeps, scheduled), triggerReportScheduleOnce(runDeps, scheduled)]);
+  assert.equal(period.runId, samePeriod.runId);
+  const { rows: [slot] } = await db.pool.query(
+    "SELECT plan_json, schedule_slot FROM report_run WHERE id=$1", [period.runId]);
+  assert.equal(slot.plan_json.from, "2026-01-25T00:00:00.000Z");
+  assert.equal(slot.plan_json.to, to);
+  assert.equal(slot.schedule_slot, `${trackingRun.id}:${to}`);
+  assert.ok(period.runId);
+  const periodicReport = await awaitState(period.runId, "ready");
+  assert.notEqual(periodicReport.reportId, trackingDone.reportId);
+
+  const createPlan = (config: Record<string, unknown>) => app.inject({ method: "POST", url: "/v1/reports/schedules", headers: owner,
+    payload: { name: `Tracking ${config.kind}`, template: "commerce", projectId: scheduledProjectId, cadence: "weekly", config } });
+  const commonPlan = { primarySource: "platforms", topic: "Headphones", platforms: ["x"], skipLlm: true, windowMode: "period" };
+  const unsafePlan = await createPlan({ ...commonPlan, kind: "collection", collectionAction: { ...selected, confirmed: false } });
+  assert.equal(unsafePlan.statusCode, 422);
+  const newAnalysis = await createPlan({ ...commonPlan, kind: "analysis" });
+  const newCollection = await createPlan({ ...commonPlan, kind: "collection", collectionAction: selected });
+  assert.equal(newAnalysis.statusCode, 200, newAnalysis.body);
+  assert.equal(newCollection.statusCode, 200, newCollection.body);
+  const scheduleAtSlot = async (id: string) => (await db.pool.query<ReportScheduleRow>(
+    "UPDATE report_schedule SET next_run_at=$2 WHERE id=$1 RETURNING *", [id, to])).rows[0];
+  const reportsBeforeSeparatePlans = await count("report_document");
+  const jobsBeforeSeparatePlans = await count("source_collection_job");
+  const analysisPlan = await scheduleAtSlot(newAnalysis.json().schedule.id);
+  const analysisPeriod = await triggerReportScheduleOnce(runDeps, analysisPlan);
+  assert.ok(analysisPeriod.runId);
+  const analysisOnly = await awaitState(analysisPeriod.runId, "ready");
+  assert.equal(analysisOnly.reportId, null);
+  assert.equal(await count("source_collection_job"), jobsBeforeSeparatePlans);
+  const refreshedProject = (await app.inject({ url: `/v1/projects/${scheduledProjectId}`, headers: owner })).json();
+  assert.ok(refreshedProject.study_snapshot.analyzedCount > 0);
+  const collectionPlan = await scheduleAtSlot(newCollection.json().schedule.id);
+  const collectPeriod = await triggerReportScheduleOnce({ ...runDeps, providers: [provider] }, collectionPlan);
+  assert.ok(collectPeriod.runId);
+  for (let attempt = 0; await count("source_collection_job") === jobsBeforeSeparatePlans && attempt < 100; attempt++) await delay(30);
+  assert.equal(await count("source_collection_job"), jobsBeforeSeparatePlans + 1);
+  assert.equal(await workOnce(db.pool, [provider]), true);
+  assert.equal((await awaitState(collectPeriod.runId, "ready")).reportId, null);
+  assert.equal(await count("report_document"), reportsBeforeSeparatePlans);
+  assert.deepEqual(executedQueries, ["Headphones isolation", "Headphones isolation"]);
+  for (const id of [analysisPlan.id, collectionPlan.id]) {
+    const paused = await app.inject({ method: "PATCH", url: `/v1/reports/schedules/${id}`, headers: owner, payload: { enabled: false } });
+    assert.equal(paused.json().schedule.enabled, false);
+    assert.equal((await triggerReportScheduleOnce(runDeps, await scheduleAtSlot(id))).status, "skipped");
+    const resumed = await app.inject({ method: "PATCH", url: `/v1/reports/schedules/${id}`, headers: owner, payload: { enabled: true } });
+    assert.equal(resumed.json().schedule.enabled, true);
+  }
+  for (const [mode, scheduleAt, fromWindow] of [
+    ["rolling", "2026-02-02T00:00:00.000Z", "2026-01-29T00:00:00.000Z"], ["cumulative", "2026-02-03T00:00:00.000Z", from],
+  ] as const) {
+    const { rows: [windowPlan] } = await db.pool.query<ReportScheduleRow>(
+      "UPDATE report_schedule SET next_run_at=$2,window_hours=96,config_json=config_json||$3::jsonb WHERE id=$1 RETURNING *",
+      [analysisPlan.id, scheduleAt, { windowMode: mode, windowStart: from }],
+    );
+    const triggered = await triggerReportScheduleOnce(runDeps, windowPlan);
+    assert.ok(triggered.runId);
+    const result = await awaitState(triggered.runId, "ready");
+    assert.equal(result.reportId, null);
+    const { rows: [calculated] } = await db.pool.query("SELECT plan_json FROM report_run WHERE id=$1", [triggered.runId]);
+    assert.equal(calculated.plan_json.to, scheduleAt);
+    assert.equal(calculated.plan_json.from, fromWindow);
+  }
+  const trackedProject = (await app.inject({ url: `/v1/projects/${scheduledProjectId}`, headers: owner })).json();
+  const deleted = await app.inject({ method: "DELETE", headers: owner, url: `/v1/projects/${scheduledProjectId}?revision=${trackedProject.revision}` });
+  assert.equal(deleted.statusCode, 200, deleted.body);
+  const afterDelete = (await db.pool.query("SELECT project_id,enabled,last_status FROM report_schedule WHERE id=$1", [trackingRun.id])).rows[0];
+  assert.deepEqual(afterDelete, { project_id: null, enabled: false, last_status: "project_removed" });
+  const survivingPlans = await db.pool.query("SELECT id FROM report_schedule WHERE id=ANY($1::uuid[]) AND enabled",
+    [[trackingRun.id, newAnalysis.json().schedule.id, newCollection.json().schedule.id]]);
+  assert.equal(survivingPlans.rows.length, 0);
+  assert.equal((await toggleSchedule(true)).statusCode, 409);
+  const removedPlan = await app.inject({ method: "DELETE", url: `/v1/reports/schedules/${analysisPlan.id}`, headers: owner });
+  assert.equal(removedPlan.statusCode, 200, removedPlan.body);
+  assert.equal((await db.pool.query("SELECT id FROM report_schedule WHERE id=$1", [analysisPlan.id])).rowCount, 0);
+  assert.equal((await app.inject({ url: `/v1/reports/${trackingDone.reportId}`, headers: owner })).statusCode, 200);
+
+  const jobsBeforeCancel = await count("source_collection_job");
+  const willCancel = await submit("Cancel queued collection", owner, { idempotencyKey: "v3-collection-cancel", collectionAction: selected });
+  assert.equal(willCancel.statusCode, 200, willCancel.body);
+  const cancelRunId = willCancel.json().run.id;
+  for (let attempt = 0; await count("source_collection_job") === jobsBeforeCancel && attempt < 100; attempt++) await delay(30);
+  const cancel = await app.inject({ method: "POST", url: `/v1/reports/runs/${cancelRunId}/action`, headers: owner, payload: { action: "cancel" } });
+  assert.equal(cancel.statusCode, 200, cancel.body);
+  assert.equal((await awaitState(cancelRunId, "canceled")).reportId, null);
+  const { rows: [canceledJob] } = await db.pool.query(
+    "SELECT j.status,j.request_count FROM source_collection_job j JOIN report_run r ON j.id::text=r.step_progress_json->>'collectionJobId' WHERE r.id=$1",
+    [cancelRunId],
+  );
+  assert.deepEqual(canceledJob, { status: "cancelled", request_count: 0 });
+  assert.deepEqual(executedQueries, ["Headphones isolation", "Headphones isolation"]);
 });

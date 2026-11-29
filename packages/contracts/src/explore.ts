@@ -155,7 +155,7 @@ export const ExploreSourceProfile = Type.Object({
   impactNotes: Type.Array(Type.String()),
   coverage: Type.Optional(Type.Object({
     cutoff: Type.String(),
-    archive: Type.Union([Type.Literal("used"), Type.Literal("unavailable"), Type.Literal("forbidden"), Type.Literal("out_of_window")]),
+    archive: Type.Union([Type.Literal("used"), Type.Literal("unavailable"), Type.Literal("forbidden"), Type.Literal("out_of_window"), Type.Literal("query_unsupported")]),
     archiveMatchedPosts: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
     archiveRetrieved: Type.Integer({ minimum: 0 }),
     onlineRetrieved: Type.Integer({ minimum: 0 }),
@@ -204,12 +204,19 @@ export const ExploreStudyResult = Type.Object({
     warnings: Type.Array(Type.String()),
     method: Type.String(),
     model: Type.Optional(Type.String()),
+    passes: Type.Optional(Type.Array(Type.Object({
+      source: Type.Union([Type.Literal("pg"), Type.Literal("r4")]),
+      terms: Type.Array(Type.String()),
+      read: Type.Integer({ minimum: 0 }),
+      added: Type.Integer({ minimum: 0 }),
+    }))),
   })),
   semanticContext: Type.Optional(Type.Object({
     state: Type.Union([Type.Literal("sampled_embedding"), Type.Literal("lexical_only"), Type.Literal("insufficient_anchors")]),
     scoredCandidates: Type.Integer({ minimum: 0 }),
     backgroundCandidates: Type.Integer({ minimum: 0 }),
     unscoredCandidates: Type.Integer({ minimum: 0 }),
+    relatedCandidates: Type.Optional(Type.Integer({ minimum: 0 })),
     relatedEvidence: Type.Optional(Type.Object({ id: Type.String(), member_count: Type.Integer({ minimum: 0 }) })),
   })),
 });

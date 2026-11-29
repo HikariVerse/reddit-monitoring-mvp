@@ -2,10 +2,34 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { validateAndGroundNarrative, buildPureDataNarrative, expandResearchTerms, readReportLlmConfig } from "../../src/modules/reports/llm";
 import { renderStandaloneReportHtml } from "../../src/modules/reports/html-export";
-import { parseResearchQuery } from "../../src/shared/text/research-query";
+import { candidateConcepts, parseResearchQuery } from "../../src/shared/text/research-query";
+import { scoreBilingualSentiment } from "../../src/shared/text/sentiment";
 import type { ReportSectionData } from "../../src/modules/reports/types";
 
 describe("reports security, grounding, HTML export & query parser", () => {
+  it("uses recurring anchored titles and separates stated preferences from plain similes", () => {
+    assert.deepEqual(candidateConcepts([
+      { title: "Fit on the AeroFit2", text: "This is a choice for open ear headphones." },
+      { title: "LinkBuds alternative", text: "These open ear headphones are light." },
+      { title: "Charging the AeroFit2", text: "Another choice for open ear headphones." },
+    ], ["open ear headphones"]), ["aerofit2"]);
+    assert.equal(scoreBilingualSentiment("Models like ChatGPT and Gemini.", true).label, "unclassified");
+    assert.equal(scoreBilingualSentiment("I like ChatGPT.", true).label, "positive");
+  });
+
+  it("drops valid references when attached to a different scope and infers scoped references when omitted", () => {
+    const result = validateAndGroundNarrative({ summary: "Source-based result", findings: [
+      { title: "Wrong scope", text: "This refers to the other source.", kind: "observation", scopeIds: ["S1"], metricIds: ["S2-M1"], evidenceIds: ["S2-E1"] },
+      { title: "Correct scope", text: "This is based on scoped evidence.", kind: "observation", metricIds: ["S2-M1"], evidenceIds: ["S2-E1"] },
+    ] }, {
+      sectionId: "topic_clusters", fallbackHeading: "Topics", allowedScopeIds: new Set(["S1", "S2"]),
+      allowedMetricIds: new Set(["S2-M1"]), allowedEvidenceIds: new Set(["S2-E1"]),
+      referenceScopes: new Map([["S2-M1", "S2"], ["S2-E1", "S2"]]),
+    });
+    assert.ok(result.ok);
+    assert.deepEqual(result.narrative.findings.map(({ title, scopeIds }) => [title, scopeIds]), [["Correct scope", ["S2"]]]);
+  });
+
   it("uses bounded model term proposals and falls back without retrying or retaining invalid syntax", async () => {
     const config = readReportLlmConfig(null, {
       REPORT_LLM_BASE_URL: "https://research-model.example.test/v1",

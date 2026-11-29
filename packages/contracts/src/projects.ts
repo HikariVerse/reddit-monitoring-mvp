@@ -2,6 +2,13 @@ import { Type } from "@sinclair/typebox";
 import { Id } from "./common";
 import { ContentFilter } from "./content";
 
+export interface ProjectStudySummary {
+  studyId: string;
+  analyzedCount: number;
+  generatedAt: string;
+  platforms: Array<{ platform: string; count: number }>;
+}
+
 export const ProjectDatasetMode = Type.Union([
   Type.Literal("source_filter"),
   Type.Literal("batch"),

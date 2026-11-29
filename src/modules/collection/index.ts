@@ -15,6 +15,7 @@ export { createCredentialVault, credentialRoutes, type CredentialLookupName, typ
 export { enqueueHydrationForScope } from "./hydrate";
 export { jobRoutes } from "./jobs";
 export {
+  cancelUnstartedResearchCollection,
   enqueueCollectionForSource,
   enqueueOnDemandCollection,
   ensureManagedSource,

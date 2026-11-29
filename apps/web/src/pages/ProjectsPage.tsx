@@ -906,7 +906,7 @@ export function ProjectsPage({
         </div>
       ) : activeView === 'jobs' && selectedProject ? (
         <div style={{ display: 'grid', gap: 16 }}>
-          <ReportSchedulesPanel projectId={selectedProject.id} onNavigate={go} />
+          <ReportSchedulesPanel projectId={selectedProject.id} projectName={selectedProject.name} onNavigate={go} />
           <ProjectJobsView
             key={selectedProject.id}
             actor={actor}

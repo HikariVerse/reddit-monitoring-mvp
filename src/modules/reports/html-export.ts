@@ -1,3 +1,4 @@
+import { formatReportWindow, summarizeReportScopes } from "../../../packages/contracts/src/reports";
 import type {
   ReportChartSpec,
   ReportEvidenceItem,
@@ -273,12 +274,9 @@ export function renderStandaloneReportHtml(doc: {
     pure_data: "纯数据统计报告",
   };
 
-  const totalAnalyzed = doc.scopes.reduce((sum, s) => sum + (s.analyzedCount || 0), 0);
-  const primaryRange = doc.scopes[0]?.range;
-  const rangeLabel =
-    primaryRange?.from || primaryRange?.to
-      ? `${primaryRange.from?.slice(0, 10) || "—"} 至 ${primaryRange.to?.slice(0, 10) || "—"}`
-      : "当前窗口";
+  const coverage = summarizeReportScopes(doc.scopes);
+  const requestedWindow = doc.scopes.find((s) => s.requestedWindow)?.requestedWindow;
+  const rangeLabel = coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : "无可用日期";
 
   const tocHtml = doc.sections
     .map(
@@ -289,8 +287,8 @@ export function renderStandaloneReportHtml(doc: {
 
   const sectionsHtml = doc.sections
     .map((sec, idx) => {
-      const kpis = sec.metrics.length
-        ? `<div class="kpi-grid">${sec.metrics
+      const renderKpis = (metrics: ReportSectionData["metrics"]) => metrics.length
+        ? `<div class="kpi-grid">${metrics
             .map(
               (m) => `<div class="kpi-card">
                 <div class="kpi-label">${esc(m.label)}</div>
@@ -321,7 +319,7 @@ export function renderStandaloneReportHtml(doc: {
         return { ...ch, xLabels: nextLabels };
       };
 
-      const charts = sec.charts
+      const renderCharts = (charts: ReportChartSpec[]) => charts
         .map((rawCh) => {
           const ch = resolveChartLabels(rawCh);
           return `<div class="chart-card">
@@ -336,6 +334,16 @@ export function renderStandaloneReportHtml(doc: {
           </div>`;
         })
         .join("");
+
+      const resultHtml = (sec.scopeBreakdown ?? [null]).map((scope) => {
+        const metrics = renderKpis(sec.metrics.filter((metric) => !scope || scope.metricIds.includes(metric.id)));
+        const charts = renderCharts(sec.charts.filter((chart) => !scope || scope.chartIds.includes(chart.id)));
+        if (!scope) return metrics + charts;
+        return `<div class="scope-result"><h3>${esc(scope.sourceLabel)}</h3>
+          <p>${esc(scope.denominatorLabel)} · ${esc(scope.sampleCount.toLocaleString())} · ${esc(scope.stateMessage)}</p>
+          ${scope.evidenceIds.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(scope.evidenceIds.join(","))}" data-ev-title="${esc(scope.sourceLabel)}">查看来源证据</button>` : ""}
+          ${metrics}${charts}</div>`;
+      }).join("");
 
       const findings = sec.narrative?.findings?.length
         ? `<div class="findings">${sec.narrative.findings
@@ -404,8 +412,7 @@ export function renderStandaloneReportHtml(doc: {
         </div>
         <div class="sec-summary ${isExec ? "sec-summary--callout" : ""}">${summaryHtml}</div>
         ${topicPills}
-        ${kpis}
-        ${charts}
+        ${resultHtml}
         ${findings}
         ${evAccordion}
         ${limHtml}
@@ -472,7 +479,8 @@ export function renderStandaloneReportHtml(doc: {
   .layout { display:grid; grid-template-columns:256px minmax(0,1fr); max-width:1280px; margin:0 auto; gap:26px; padding:24px; }
   .toc { position:sticky; top:18px; align-self:start; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; box-shadow:var(--shadow); max-height:calc(100vh - 36px); overflow-y:auto; }
   .toc h3 { margin:0 0 10px; font-size:11px; letter-spacing:.1em; color:var(--muted); text-transform:uppercase; }
-  .toc-link { display:flex; gap:8px; padding:7px 9px; border-radius:8px; text-decoration:none; color:var(--ink-2); font-size:12.5px; transition:all .15s; align-items:baseline; }
+  .toc-link { display:flex; gap:8px; padding:7px 9px; border-radius:8px; text-decoration:none; color:var(--ink-2); font-size:12.5px; transition:all .15s; align-items:baseline; overflow-wrap:anywhere; }
+  .scope-result { min-width:0; margin:14px 0; }
   .toc-link:hover { background:var(--teal-soft); color:var(--teal); }
   .toc-link.is-active { background:var(--teal-soft); color:var(--teal); font-weight:650; border-left:3px solid var(--teal); padding-left:6px; }
   .toc-num { font-family:ui-monospace,SFMono-Regular,monospace; color:var(--teal); font-weight:700; font-size:11.5px; flex-shrink:0; }
@@ -621,10 +629,13 @@ export function renderStandaloneReportHtml(doc: {
           <span class="tag">生成于 ${esc(doc.createdAt.slice(0, 16).replace("T", " "))} UTC</span>
         </div>
         <h1>${esc(doc.title)}</h1>
-        <p class="hero-sub">${esc(doc.subtitle || doc.summary)}</p>
+        <p class="hero-sub">${esc(coverage.composition || doc.subtitle || doc.summary)}</p>
+        ${requestedWindow ? `<p>研究窗口（截止不含） · ${esc(formatReportWindow(requestedWindow))}</p>` : ""}
+        <ul>${doc.scopes.map((s) => `<li>${esc(s.sourceLabel)} · ${esc(s.analyzedCount)} ${esc(s.analyzedUnit)}
+          ${s.range.from || s.range.to ? ` · ${esc(formatReportWindow(s.range))}` : ""}</li>`).join("")}</ul>
         <div class="hero-kpis">
-          <div class="hero-kpi"><small>有效分析样本</small><strong>${esc(totalAnalyzed.toLocaleString())}</strong></div>
-          <div class="hero-kpi"><small>时间覆盖窗口</small><strong>${esc(rangeLabel)}</strong></div>
+          <div class="hero-kpi"><small>已分析资料合计</small><strong>${esc(coverage.analyzedCount.toLocaleString())}</strong></div>
+          <div class="hero-kpi"><small>实际发表范围</small><strong>${esc(rangeLabel)}</strong></div>
           <div class="hero-kpi"><small>研究章节</small><strong>${doc.sections.length} 章</strong></div>
           <div class="hero-kpi"><small>可溯源原文证据</small><strong>${doc.evidence.length} 条</strong></div>
         </div>

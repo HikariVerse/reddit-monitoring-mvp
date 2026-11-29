@@ -587,6 +587,7 @@ export interface Project {
   enabled_batch_count?: number;
   total_batch_count?: number;
   data_summary?: ProjectDataSummary;
+  study_snapshot?: import('../../../../packages/contracts/src/projects.js').ProjectStudySummary;
   hydration?: Record<string, unknown>;
   created_at?: string;
   updated_at?: string;

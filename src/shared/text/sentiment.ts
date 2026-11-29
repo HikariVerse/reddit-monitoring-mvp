@@ -152,7 +152,7 @@ function scoreChineseSpans(clause: string): { score: number; hits: number } {
  * expanded Chinese social/tech lexicon, negation/intensifier windows,
  * and contrastive-clause weighting. Never fabricates polarity when 0 cues match.
  */
-export function scoreBilingualSentiment(raw: string | null | undefined): {
+export function scoreBilingualSentiment(raw: string | null | undefined, qualifyLike = false): {
   label: "positive" | "neutral" | "negative" | "unclassified";
   score: number;
 } {
@@ -170,7 +170,12 @@ export function scoreBilingualSentiment(raw: string | null | undefined): {
   let totalHits = 0;
 
   for (const { text: clause, weight } of clauses) {
-    const enRes = sentimentAnalyzer.analyze(clause, { language: "en_siftline" });
+    const english = qualifyLike ? clause.replace(/\blike\b/giu, (word: string, offset: number) => {
+      const left = clause.slice(Math.max(0, offset - 38), offset);
+      const statedPreference = /\b(?:i|we|you|they)\s+(?:(?:really|actually|still|just|don't|do not|didn't)\s+)?$/iu.test(left);
+      return statedPreference ? word : " ";
+    }) : clause;
+    const enRes = sentimentAnalyzer.analyze(english, { language: "en_siftline" });
     const enHits = enRes.calculation.length;
     // Scale AFINN [-5..+5] down gently so EN and ZH signals remain balanced
     const enNormalized = enRes.score / 2.2;

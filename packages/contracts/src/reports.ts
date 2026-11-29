@@ -3,6 +3,52 @@ import { Id, Platform } from "./common";
 
 const strict = { additionalProperties: false };
 
+export interface ReportWindow {
+  from: string | null;
+  to: string | null;
+}
+
+export interface ReportSectionScope {
+  scopeId: string;
+  sourceLabel: string;
+  stateMessage: string;
+  sampleCount: number;
+  denominatorLabel: string;
+  metricIds: string[];
+  chartIds: string[];
+  evidenceIds: string[];
+}
+
+export interface ResearchPlatformAvailability {
+  platform: "web" | "reddit" | "x";
+  state: "ready" | "qualitative" | "recent_gap" | "empty" | "uncertain";
+  onlineMatches: number | null;
+  archiveThreads: number | null;
+  latest: string | null;
+  recentOnlineMatches: number | null;
+  activeOnlineDays: number | null;
+  note: string;
+  suggestedSearches: Array<{ role: "core" | "related"; query: string }>;
+}
+
+export function summarizeReportScopes(scopes: ReadonlyArray<{
+  sourceLabel: string; analyzedCount: number; analyzedUnit: string; range: ReportWindow;
+}>) {
+  const starts = scopes.flatMap(({ range }) => range.from ? [range.from] : []).sort();
+  const ends = scopes.flatMap(({ range }) => range.to ? [range.to] : []).sort();
+  return {
+    analyzedCount: scopes.reduce((sum, scope) => sum + scope.analyzedCount, 0),
+    sourceLabel: [...new Set(scopes.map((scope) => scope.sourceLabel))].join(" / "),
+    composition: scopes.map((scope) => `${scope.sourceLabel} ${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}`).join(" / "),
+    range: { from: starts[0] ?? null, to: ends.at(-1) ?? null },
+  };
+}
+
+export function formatReportWindow(window: ReportWindow) {
+  const display = (bound: string | null) => bound?.replace("T", " ").replace(/(?:\.\d+)?Z$/, " UTC") ?? "不限";
+  return `${display(window.from)} 至 ${display(window.to)}`;
+}
+
 export const ReportTemplate = Type.Union([
   Type.Literal("industry"),
   Type.Literal("commerce"),

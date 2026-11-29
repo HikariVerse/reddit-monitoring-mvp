@@ -266,6 +266,7 @@ export function validateAndGroundNarrative(
     allowedScopeIds: Set<string>;
     allowedMetricIds: Set<string>;
     allowedEvidenceIds: Set<string>;
+    referenceScopes?: ReadonlyMap<string, string>;
     allowedPercentages?: Set<number>;
   },
 ): { ok: true; narrative: ReportNarrative } | { ok: false; reason: string } {
@@ -320,8 +321,16 @@ export function validateAndGroundNarrative(
     const scopeIds = filterIds(f.scopeIds, constraints.allowedScopeIds, "scopeId");
     const metricIds = filterIds(f.metricIds, constraints.allowedMetricIds, "metricId");
     const evidenceIds = filterIds(f.evidenceIds, constraints.allowedEvidenceIds, "evidenceId");
+    const linkedScopes = [...new Set([...metricIds, ...evidenceIds].flatMap((id) => {
+      const scope = constraints.referenceScopes?.get(id);
+      return scope ? [scope] : [];
+    }))];
+    if (scopeIds.length && linkedScopes.some((scope) => !scopeIds.includes(scope))) {
+      validationNotes.push("Dropped finding with cross-scope references");
+      continue;
+    }
     if (scopeIds.length === 0 && constraints.allowedScopeIds.size > 0) {
-      scopeIds.push([...constraints.allowedScopeIds][0]);
+      scopeIds.push(...(linkedScopes.length ? linkedScopes : [[...constraints.allowedScopeIds][0]]));
     }
     findings.push({ title, text, kind, scopeIds, metricIds, evidenceIds });
   }
@@ -377,9 +386,17 @@ function parseJsonStrict(text: string): unknown {
 }
 
 export function buildPureDataNarrative(section: ReportSectionData, lang: "zh" | "en"): ReportNarrative {
-  const metricSummary = section.metrics
-    .slice(0, 4)
-    .map((m) => `${m.label}：${m.formatted}${m.unit ? ` ${m.unit}` : ""}`)
+  const groups = section.scopeBreakdown;
+  const headlineIds = groups ? groups.flatMap((group) => group.metricIds.slice(0, 1)) : [];
+  const headline = [...headlineIds.map((id) => section.metrics.find((metric) => metric.id === id)),
+    ...section.metrics.filter((metric) => !headlineIds.includes(metric.id))]
+    .filter((metric) => metric !== undefined).slice(0, 4);
+  const attributed = headline.map((metric) => {
+    const scope = groups?.find((group) => group.metricIds.includes(metric.id));
+    return { metric, scope, name: scope ? `${scope.sourceLabel} · ${metric.label}` : metric.label };
+  });
+  const metricSummary = attributed
+    .map(({ name, metric: m }) => `${name}：${m.formatted}${m.unit ? ` ${m.unit}` : ""}`)
     .join("；");
   const summary =
     section.state === "ready" || section.state === "exploratory"
@@ -388,13 +405,13 @@ export function buildPureDataNarrative(section: ReportSectionData, lang: "zh" | 
         : `${section.title} computed from authorized data. ${metricSummary}.`
       : section.stateMessage;
 
-  const findings: ReportFinding[] = section.metrics.slice(0, 4).map((m) => ({
-    title: m.label,
-    text: `${m.label}为 ${m.formatted}${m.unit ? ` ${m.unit}` : ""}${m.denominator ? `（口径：${m.denominator}）` : ""}${m.note ? `。${m.note}` : ""}`,
+  const findings: ReportFinding[] = attributed.map(({ name, metric: m, scope }) => ({
+    title: name,
+    text: `${name}为 ${m.formatted}${m.unit ? ` ${m.unit}` : ""}${m.denominator ? `（口径：${m.denominator}）` : ""}${m.note ? `。${m.note}` : ""}`,
     kind: "observation",
-    scopeIds: [section.scopeId],
+    scopeIds: [scope?.scopeId ?? section.scopeId],
     metricIds: [m.id],
-    evidenceIds: section.evidenceIds.slice(0, 2),
+    evidenceIds: (scope?.evidenceIds ?? section.evidenceIds).slice(0, 2),
   }));
 
   return {
@@ -556,11 +573,12 @@ export async function synthesizeSectionNarrative(params: {
     };
   }
 
-  const sectionScopes = params.scopes.filter((scope) => scope.id === params.section.scopeId);
-  const sectionEvidence = params.evidence
-    .filter((ev) => ev.scopeId === params.section.scopeId &&
-      (params.section.evidenceIds.includes(ev.id) || ev.moduleId === params.section.moduleId))
-    .slice(0, 8);
+  const groups = params.section.scopeBreakdown;
+  const sectionScopes = params.scopes.filter((scope) => groups
+    ? groups.some((group) => group.scopeId === scope.id) : scope.id === params.section.scopeId);
+  const sectionEvidence = sectionScopes.flatMap((scope) => params.evidence
+    .filter((ev) => ev.scopeId === scope.id && params.section.evidenceIds.includes(ev.id))
+    .slice(0, Math.max(2, Math.floor(8 / sectionScopes.length))));
 
   const compactPacket = {
     request: {
@@ -582,7 +600,8 @@ export async function synthesizeSectionNarrative(params: {
     section: {
       sectionId: params.section.id,
       title: params.section.title,
-      scopeId: params.section.scopeId,
+      scopeIds: sectionScopes.map(({ id }) => id),
+      scopeBreakdown: groups,
       state: params.section.state,
       stateMessage: params.section.stateMessage,
       method: params.section.method,
@@ -631,6 +650,12 @@ export async function synthesizeSectionNarrative(params: {
     allowedMetricIds: new Set(params.section.metrics.map((m) => m.id)),
     allowedEvidenceIds: new Set(sectionEvidence.map((e) => e.id)),
     allowedPercentages: measuredPercentages([params.section]),
+    referenceScopes: new Map([
+      ...params.section.metrics.map((metric): [string, string] => [
+        metric.id, groups?.find((group) => group.metricIds.includes(metric.id))?.scopeId ?? params.section.scopeId,
+      ]),
+      ...sectionEvidence.map((ev): [string, string] => [ev.id, ev.scopeId]),
+    ]),
   };
 
   const commercialGuard =

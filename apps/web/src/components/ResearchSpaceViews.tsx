@@ -124,7 +124,10 @@ export function ProjectContextHeader({
           <p className="page-desc">
             {project.research_goal || project.description || t('Research workspace consolidating data materials, deep analysis, tracking, and reports.', '集中管理该主题的研究资料、深度分析、持续追踪与交付报告。')}
             {' · '}
-            {project.dataset_mode === 'batch'
+            {project.study_snapshot ? t(
+              `${project.study_snapshot.analyzedCount.toLocaleString()} analyzed in saved study`,
+              `已保存分析 · ${project.study_snapshot.analyzedCount.toLocaleString()} 条资料`,
+            ) : project.dataset_mode === 'batch'
               ? t(`${batchCount} active datasets · ${sampleCount.toLocaleString()} items`, `${batchCount} 份启用资料 · ${sampleCount.toLocaleString()} 条样本`)
               : t(`${project.source_ids.length} bound sources`, `${project.source_ids.length} 个绑定来源`)}
           </p>
@@ -134,7 +137,7 @@ export function ProjectContextHeader({
           <button
             type="button"
             className="ds-btn ds-btn--brand"
-            onClick={() => onNavigate(`/reports/new?projectId=${pid}`)}
+            onClick={() => onNavigate(`/reports/new?projectId=${pid}${project.study_snapshot ? `&studyId=${encodeURIComponent(project.study_snapshot.studyId)}` : ''}`)}
           >
             <FileText size={13} />
             <span>{t('Generate Report', '生成报告')}</span>
@@ -279,7 +282,7 @@ export function ProjectSummaryView({
         <div className="ds-card" style={{ padding: '14px 16px' }}>
           <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('Research Samples', '已纳入样本数')}</div>
           <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, fontFamily: 'var(--font-mono)' }}>
-            {(ds?.item_count ?? 0).toLocaleString()}
+            {(project.study_snapshot?.analyzedCount ?? ds?.item_count ?? 0).toLocaleString()}
           </div>
           <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 2 }}>
             {t(`${project.enabled_batch_count ?? 0} active datasets`, `${project.enabled_batch_count ?? 0} 份启用资料`)}
@@ -288,7 +291,9 @@ export function ProjectSummaryView({
         <div className="ds-card" style={{ padding: '14px 16px' }}>
           <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('Platforms Covered', '覆盖渠道')}</div>
           <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-            {ds?.platforms.length ? ds.platforms.map((p) => p.toUpperCase()).join(' / ') : t('None yet', '待补充')}
+            {project.study_snapshot?.platforms.length
+              ? project.study_snapshot.platforms.map(({ platform, count }) => `${platform.toUpperCase()} ${count.toLocaleString()}`).join(' / ')
+              : ds?.platforms.length ? ds.platforms.map((p) => p.toUpperCase()).join(' / ') : t('None yet', '待补充')}
           </div>
           <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 2 }}>
             {ds?.source_labels.slice(0, 2).join(' · ') || t('Add materials to start', '补充资料后自动统计')}

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { formatReportWindow, summarizeReportScopes } from '../../../../../packages/contracts/src/reports';
 import {
   ArrowLeft,
   Check,
@@ -144,11 +145,9 @@ export function ReportDetailView({
     model?: string | null;
     usage?: { totalTokens?: number; callCount?: number; requestIds?: string[] };
   };
-  const primaryRange = report.scopes[0]?.range;
-  const rangeLabel =
-    primaryRange?.from || primaryRange?.to
-      ? `${primaryRange.from?.slice(0, 10) || '—'} 至 ${primaryRange.to?.slice(0, 10) || '—'}`
-      : '当前窗口';
+  const coverage = summarizeReportScopes(report.scopes);
+  const requestedWindow = report.scopes.find((scope) => scope.requestedWindow)?.requestedWindow;
+  const studyId = report.scopes.find((scope) => scope.rootStudyId)?.rootStudyId ?? report.scopes[0]?.studyId;
 
   const handleCopySummary = async () => {
     const execText = report.sections[0]?.narrative?.summary || report.summary;
@@ -198,13 +197,13 @@ export function ReportDetailView({
               <span>继续研究</span>
             </button>
           )}
-          {report.scopes[0]?.studyId && (
+          {studyId && (
             <button
               type="button"
               className="ds-btn ds-btn--ghost"
               onClick={() =>
                 onNavigate(
-                  `/explore?studyId=${encodeURIComponent(report.scopes[0].studyId!)}${report.projectId ? `&projectId=${encodeURIComponent(report.projectId)}` : ''}`,
+                  `/explore?studyId=${encodeURIComponent(studyId)}${report.projectId ? `&projectId=${encodeURIComponent(report.projectId)}` : ''}`,
                 )
               }
             >
@@ -231,7 +230,7 @@ export function ReportDetailView({
 
       {/* Main Layout: Sticky TOC + Editorial Research Document */}
       <div style={{ display: 'grid', gridTemplateColumns: '232px minmax(0, 1fr)', gap: 18, alignItems: 'start' }}>
-        <aside className="ds-card" style={{ padding: 14, position: 'sticky', top: 16 }}>
+        <aside className="ds-card" style={{ padding: 14, position: 'sticky', top: 16, minWidth: 0, maxHeight: 'calc(100vh - 90px)', overflowY: 'auto' }}>
           <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--muted)', marginBottom: 8 }}>
             报告目录 · CONTENTS
           </div>
@@ -253,7 +252,7 @@ export function ReportDetailView({
                 <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--wb-purple-deep)', fontWeight: 700 }}>
                   {String(idx + 1).padStart(2, '0')}
                 </span>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sec.title}</span>
+                <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{sec.title}</span>
               </a>
             ))}
           </nav>
@@ -274,7 +273,7 @@ export function ReportDetailView({
           </div>
         </aside>
 
-        <article className="ds-card" style={{ padding: '28px 34px', display: 'grid', gap: 22 }}>
+        <article className="ds-card" style={{ padding: '28px 34px', display: 'grid', gap: 22, minWidth: 0 }}>
           {/* Executive Hero Cover Band */}
           <header
             style={{
@@ -290,14 +289,14 @@ export function ReportDetailView({
             <p style={{ fontSize: 14, color: 'var(--ink-3)', margin: 0, lineHeight: 1.6 }}>{report.subtitle}</p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 10, marginTop: 16 }}>
               <div style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 8, padding: '9px 12px' }}>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>有效分析样本</div>
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>已分析资料合计</div>
                 <div style={{ fontSize: 16, fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: 2 }}>
                   {report.analyzedCount.toLocaleString()}
                 </div>
               </div>
               <div style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 8, padding: '9px 12px' }}>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>时间覆盖窗口</div>
-                <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 4 }}>{rangeLabel}</div>
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>实际发表范围</div>
+                <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 4 }}>{coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : '无可用日期'}</div>
               </div>
               <div style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 8, padding: '9px 12px' }}>
                 <div style={{ fontSize: 11, color: 'var(--muted)' }}>研究章节</div>
@@ -312,6 +311,11 @@ export function ReportDetailView({
                 </div>
               </div>
             </div>
+            {requestedWindow && <p>研究窗口（截止不含） · {formatReportWindow(requestedWindow)}</p>}
+            <ul>
+              {report.scopes.map((scope) => <li key={scope.id}>{scope.sourceLabel} · {scope.analyzedCount.toLocaleString()} {scope.analyzedUnit}
+                {(scope.range.from || scope.range.to) && ` · ${formatReportWindow(scope.range)}`}</li>)}
+            </ul>
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 10, fontSize: 11.5, color: 'var(--faint)' }}>
               <span>版本 v{report.reportVersion}</span>
               <span>· 历史报告快照（项目后续变动不影响本报告内容）</span>
@@ -482,10 +486,17 @@ export function ReportDetailView({
                   </div>
                 )}
 
-                {/* KPI Metrics */}
-                {sec.metrics.length > 0 && (
+                {(sec.scopeBreakdown ?? [null]).map((group) => (
+                  <div key={group?.scopeId ?? sec.id} style={{ display: 'grid', gap: 12, minWidth: 0 }}>
+                    {group && <div>
+                      <h3 style={{ marginBottom: 4 }}>{group.sourceLabel}</h3>
+                      <p style={{ margin: 0 }}>{group.denominatorLabel} · {group.sampleCount.toLocaleString()} · {group.stateMessage}</p>
+                      {!!group.evidenceIds.length && <button type="button" className="ds-btn ds-btn--ghost"
+                        onClick={() => openEvidence(group.evidenceIds, group.sourceLabel)}>查看来源证据 ({group.evidenceIds.length})</button>}
+                    </div>}
+                {sec.metrics.some((m) => !group || group.metricIds.includes(m.id)) && (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-                    {sec.metrics.map((m) => (
+                    {sec.metrics.filter((m) => !group || group.metricIds.includes(m.id)).map((m) => (
                       <div
                         key={m.id}
                         style={{
@@ -508,7 +519,7 @@ export function ReportDetailView({
                 )}
 
                 {/* Charts */}
-                {sec.charts.map((ch) => {
+                {sec.charts.filter((ch) => !group || group.chartIds.includes(ch.id)).map((ch) => {
                   const mappedChart =
                     ch.id === 'C_P05_TOPICS' && sec.narrative?.topicLabels?.length && ch.xLabels?.length
                       ? {
@@ -524,6 +535,8 @@ export function ReportDetailView({
                       : ch;
                   return <ReportChartRenderer key={ch.id} chart={mappedChart} onSelectEvidence={openEvidence} />;
                 })}
+                  </div>
+                ))}
 
                 {/* Verified Findings */}
                 {visibleFindings.length > 0 && (

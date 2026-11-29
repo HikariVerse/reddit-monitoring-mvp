@@ -11,7 +11,9 @@ import {
   ProjectForkInput,
   ProjectInput,
   ProjectPublishInput,
+  type ProjectStudySummary,
 } from "../../../packages/contracts/src/projects";
+import type { Actor } from "../../../packages/contracts/src/access";
 import { AnalysisScopeInput } from "../../../packages/contracts/src/research";
 import type { ContentProvider } from "../../connectors/shared/content-provider.interface";
 import { notifyChannel } from "../../platform/pg-notify";
@@ -30,21 +32,30 @@ import {
   publishProject,
   resolveProjectScope,
   writeProject,
+  type Project,
 } from "./sql";
 
 import { attachBatchToProject, listProjectBatches, moveBatchBetweenProjects, updateProjectBatchStatus } from "./batches";
 
 const Revision = Type.Object({ revision: Type.Integer({ minimum: 1 }) }, { additionalProperties: false });
 
-export async function projectRoutes(app: FastifyInstance, pool: Pool, providers: ContentProvider[]) {
+export async function projectRoutes(app: FastifyInstance, pool: Pool, providers: ContentProvider[],
+  projectStudySummaries?: (actor: Actor, ids: string[]) => Promise<Map<string, ProjectStudySummary>>,
+) {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   const readAuth = { auth: { access: "authenticated" as const, machineScope: "read" as const } };
   const writeAuth = { auth: { access: "viewer_write" as const, machineScope: "projects:write" as const } };
+  async function includeStudies(actor: Actor, projects: Project[]) {
+    if (actor.clientKind !== "browser" || !projectStudySummaries) return projects;
+    const summaries = await projectStudySummaries(actor, projects.filter((project) => project.owner_user_id === actor.userId)
+      .map((project) => project.id));
+    return projects.map((project) => ({ ...project, study_snapshot: summaries.get(project.id) }));
+  }
 
   api.get(
     "/v1/projects",
     { config: readAuth },
-    async (request) => ({ projects: await listProjects(pool, request.actor!) }),
+    async (request) => ({ projects: await includeStudies(request.actor!, await listProjects(pool, request.actor!)) }),
   );
   api.post(
     "/v1/projects",
@@ -54,7 +65,7 @@ export async function projectRoutes(app: FastifyInstance, pool: Pool, providers:
   api.get(
     "/v1/projects/:id",
     { config: readAuth, schema: { params: ParamsId } },
-    (request) => projectSources(pool, request.actor!, request.params.id),
+    async (request) => (await includeStudies(request.actor!, [await projectSources(pool, request.actor!, request.params.id)]))[0],
   );
   api.patch(
     "/v1/projects/:id",

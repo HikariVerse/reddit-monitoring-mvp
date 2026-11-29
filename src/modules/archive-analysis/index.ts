@@ -240,6 +240,8 @@ export interface ArchiveRuntimeFacade {
   resolveEvidence: (actor: Actor, req: ExploreEvidenceRequest) => Promise<ExploreEvidenceResponse>;
   loadStudy: (actor: Actor, studyId: string) => ReturnType<typeof loadAuthorizedStudy>;
   reverifyResearchAccess: (actor: Actor, access: ResearchAccess) => Promise<void>;
+  projectStudySummaries: (actor: Actor, projectIds: string[]) => Promise<Map<string, import("../../../packages/contracts/src/projects").ProjectStudySummary>>;
+  saveStudyToProject: (actor: Actor, studyId: string, projectId: string) => Promise<void>;
 }
 
 export async function registerArchiveAnalysisModule(
@@ -444,6 +446,30 @@ export async function registerArchiveAnalysisModule(
     runExplore: (actor, req) => executeExploreAnalysis(pool, bridge, actor, req),
     resolveEvidence: (actor, req) => executeExploreEvidence(pool, bridge, actor, req),
     loadStudy: (actor, studyId) => loadAuthorizedStudy(pool, bridge, actor, studyId),
+    async projectStudySummaries(actor, projectIds) {
+      const summaries = new Map<string, import("../../../packages/contracts/src/projects").ProjectStudySummary>();
+      if (!projectIds.length || !bridge.studyStore) return summaries;
+      const latest = await bridge.studyStore.latestProjectStudyIds(projectIds, actor.userId);
+      for (const entry of latest) {
+        try {
+          const { response } = await loadAuthorizedStudy(pool, bridge, actor, entry.study_id);
+          summaries.set(entry.project_id, {
+            studyId: response.studyId,
+            generatedAt: response.generatedAt,
+            analyzedCount: response.sourceProfile.analyzedDocuments,
+            platforms: response.sourceProfile.platformBreakdown.map(({ platform, documents }) => ({ platform, count: documents })),
+          });
+        } catch (error) {
+          if (!(error instanceof AppError) || ![403, 404].includes(error.statusCode)) throw error;
+        }
+      }
+      return summaries;
+    },
+    async saveStudyToProject(actor, studyId, projectId) {
+      if (!bridge.studyStore) fail(503, "study_persistence_unavailable");
+      await loadAuthorizedStudy(pool, bridge, actor, studyId);
+      await bridge.studyStore.saveAsProject(actor, studyId, "", projectId);
+    },
     reverifyResearchAccess: (actor, access) => assertResearchAccess(pool, bridge, actor, access),
   };
 }

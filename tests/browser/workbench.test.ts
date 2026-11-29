@@ -170,7 +170,8 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   await xScope.click();
   await xScope.and(page.locator('[aria-pressed="true"]')).waitFor();
   await page.getByRole("button", { name: "保存为项目" }).waitFor();
-  const target = "output/playwright/siftline-v3-phase-one";
+  const continuation = process.env.CAPTURE_V3_CONTINUATION === "1";
+  const target = continuation ? "output/playwright/siftline-v3-phase-one-continuation" : "output/playwright/siftline-v3-phase-one";
   if (process.env.CAPTURE_V3_RESEARCH === "1") {
     await mkdir(target, { recursive: true });
     await platforms.scrollIntoViewIfNeeded();
@@ -189,6 +190,10 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   await page.getByRole("group", { name: "分平台查看结果" }).getByRole("button", { name: /^X ·/ }).waitFor();
   await page.reload();
   await page.getByRole("button", { name: "将结果生成报告" }).waitFor();
+  const projectId = new URL(page.url()).searchParams.get("projectId");
+  const projectReply = await page.request.get(`${origin}/api/v1/projects/${projectId}`);
+  assert.equal(projectReply.status(), 200);
+  assert.equal((await projectReply.json()).study_snapshot.analyzedCount, research.sourceProfile.analyzedDocuments);
   if (process.env.CAPTURE_V3_RESEARCH === "1") {
     await page.screenshot({ path: `${target}/project-reopened.png` });
   }
@@ -205,6 +210,9 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   assert.equal(report.mode, "pure_data");
   assert.deepEqual(report.scopes.map((scope: { analyzedCount: number }) => scope.analyzedCount),
     research.platformStudies.map(({ study }: { study: { sourceProfile: { analyzedDocuments: number } } }) => study.sourceProfile.analyzedDocuments));
+  assert.equal(new Set(report.sections.map((section: { moduleId: string }) => section.moduleId)).size, report.sections.length);
+  assert.ok(report.scopes.every((scope: { sourceLabel: string; rootStudyId?: string }) =>
+    report.subtitle.includes(scope.sourceLabel) && scope.rootStudyId === research.studyId));
   await page.getByText("ChatGPT", { exact: false }).first().waitFor();
   if (process.env.CAPTURE_V3_RESEARCH === "1") await page.screenshot({ path: `${target}/pure-data-report.png` });
 
@@ -234,6 +242,49 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     await page.goto(`${origin}/reports/${industryReportId}`);
     await page.getByText("ChatGPT 资讯简报", { exact: true }).first().waitFor();
     await page.screenshot({ path: `${target}/industry-brief.png` });
+    if (continuation) {
+      const scheduleReply = await post("/reports/schedules", { name: "ChatGPT 行业周期简报", template: "industry", cadence: "daily",
+        config: { kind: "report", topic: "ChatGPT", primarySource: "stories", skipLlm: true,
+          windowMode: "cumulative", windowStart: "2026-11-18T00:00:00Z" } });
+      assert.equal(scheduleReply.status(), 200, await scheduleReply.text());
+      const { schedule } = await scheduleReply.json();
+      const triggered = await post(`/reports/schedules/${schedule.id}/trigger`, {});
+      assert.equal(triggered.status(), 200, await triggered.text());
+      const { runId: scheduledRunId } = await triggered.json();
+      await page.goto(`${origin}/reports/runs/${scheduledRunId}`);
+      await page.getByRole("button", { name: "立即查看报告" }).click();
+      await page.waitForURL(/\/reports\/[0-9a-f-]+$/);
+      assert.ok(!page.url().endsWith(industryReportId));
+      const scheduledReply = await page.request.get(`${origin}/api/v1/reports/runs/${scheduledRunId}`);
+      const { run: scheduledRun } = await scheduledReply.json();
+      assert.equal(scheduledRun.projectId, null);
+      assert.equal(scheduledRun.stepProgress.collectionJobId, undefined);
+      await page.screenshot({ path: `${target}/scheduled-industry-report.png` });
+      const examples = [["commerce", reportId], ["industry", industryReportId]];
+      for (const template of ["social", "custom"] as const) {
+        const chosen = template === "custom" ? ["topic_clusters", "discussion_trend"] : undefined;
+        const created = await post("/reports/runs", { idempotencyKey: `v3-browser-${template}`, template, title: `ChatGPT ${template}`,
+          topic: "ChatGPT", primarySource: "explore_study", reuseStudyId: research.studyId, sections: chosen, skipLlm: true });
+        assert.equal(created.status(), 200, await created.text());
+        const run = (await created.json()).run;
+        await page.goto(`${origin}/reports/runs/${run.id}`);
+        await page.getByRole("button", { name: "立即查看报告" }).click();
+        await page.waitForURL(/\/reports\/[0-9a-f-]+$/);
+        const id = new URL(page.url()).pathname.split("/").at(-1);
+        assert.ok(id);
+        const { report: generated } = await (await page.request.get(`${origin}/api/v1/reports/${id}`)).json();
+        assert.equal(generated.template, template);
+        if (chosen) assert.deepEqual(generated.sections.map(({ id: sectionId }: { id: string }) => sectionId).filter((sectionId: string) => chosen.includes(sectionId)), chosen);
+        await page.getByText(`ChatGPT ${template}`, { exact: true }).first().waitFor();
+        await page.screenshot({ path: `${target}/${template}-report.png` });
+        examples.push([template, id]);
+      }
+      for (const [template, id] of examples) {
+        const exported = await page.request.get(`${origin}/api/v1/reports/${id}/export`);
+        assert.equal(exported.status(), 200);
+        await writeFile(`${target}/${template}-sample.html`, await exported.body());
+      }
+    }
     const projectReply = await post("/projects", { name: "Validation sample", datasetMode: "source_filter",
       sourceIds: [sampleSources.get("x")], visibility: "private" });
     assert.equal(projectReply.status(), 200, await projectReply.text());
@@ -272,7 +323,8 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     }
     assert.equal(comparison.length, 2);
     const xStudy = research.platformStudies[1].study;
-    await writeFile("output/deliverables/SIFTLINE_V3_阶段一/x-same-sample-comparison.json", JSON.stringify({
+    const comparisonName = continuation ? "x-same-sample-comparison-continuation.json" : "x-same-sample-comparison.json";
+    await writeFile(`output/deliverables/SIFTLINE_V3_阶段一/${comparisonName}`, JSON.stringify({
       inputCount: samples.filter((sample) => sample.platform === "x").length,
       industry: { sampleCount: industry.scopes[0].analyzedCount, engine: industry.scopes[0].engineLabel,
         range: industry.scopes[0].range },

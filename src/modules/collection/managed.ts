@@ -245,6 +245,17 @@ export async function enqueueOnDemandCollection(
   return { ...res, sourceId };
 }
 
+export async function cancelUnstartedResearchCollection(db: Pool | PoolClient, jobId: string, ownerUserId: string) {
+  const result = await db.query(
+    `UPDATE source_collection_job
+     SET status='cancelled',finished_at=NOW(),lease_token=NULL,lease_until=NULL
+     WHERE id=$1 AND requested_by_user_id=$2 AND requested_by_client_kind='browser'
+       AND status IN ('queued','retrying') AND request_count=0 AND provider_state='{}'::jsonb`,
+    [jobId, ownerUserId],
+  );
+  return Boolean(result.rowCount);
+}
+
 export interface ProviderDailyUsageSummary {
   provider: string;
   enabled: boolean;

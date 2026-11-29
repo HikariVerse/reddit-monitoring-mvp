@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
+import { summarizeReportScopes } from "../../../packages/contracts/src/reports";
 import type {
   ReportRunActionInputType,
   ReportRunCreateInputType,
@@ -13,7 +14,7 @@ import { notifyChannel } from "../../platform/pg-notify";
 import { transaction } from "../../storage/db";
 import { getUserRoleStatus } from "../access/index";
 import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
-import { enqueueOnDemandCollection, loadEffectivePolicyForUser } from "../collection/index";
+import { cancelUnstartedResearchCollection, enqueueOnDemandCollection, loadEffectivePolicyForUser } from "../collection/index";
 import { attachBatchToProject, projectSources, writeProject } from "../projects/index";
 import {
   adaptExploreAnalysis,
@@ -35,6 +36,7 @@ import {
   createSchedule,
   formatRun,
   insertReportDocumentAtomic,
+  validateScheduleConfig,
   type ReportRunRow,
   type ReportScheduleRow,
 } from "./sql";
@@ -226,14 +228,12 @@ function assembleOrderedSections(
   if (!orderedIds.includes("scope_overview")) orderedIds.splice(1, 0, "scope_overview");
   if (!orderedIds.includes("sources_appendix")) orderedIds.push("sources_appendix");
 
-  return orderedIds.flatMap((id): ReportSectionData[] => {
-    if (id === "sources_appendix") return [buildAppendixSection(bundle.scopes, bundle.evidence)];
+  return orderedIds.map((id): ReportSectionData => {
+    if (id === "sources_appendix") return buildAppendixSection(bundle.scopes, bundle.evidence);
     const existing = bundle.sectionsById.get(id);
-    if (existing) return [existing];
-    const perScope = [...bundle.sectionsById.values()].filter((section) => section.moduleId === id);
-    if (perScope.length) return perScope;
+    if (existing) return existing;
     const spec = catalogMap.get(id);
-    return [{
+    return {
       id,
       moduleId: id,
       title: spec?.title ?? id,
@@ -256,7 +256,7 @@ function assembleOrderedSections(
       method: "受控模板模块",
       warnings: [],
       pinned: spec?.pinned,
-    }];
+    };
   });
 }
 
@@ -310,6 +310,8 @@ export async function executeReportRun(
   const { rows: [runRow] } = await pool.query<ReportRunRow>("SELECT * FROM report_run WHERE id = $1", [runId]);
   if (!runRow || runRow.report_id || runRow.state === "canceled") return;
   if (runRow.cancel_requested) {
+    const job = runRow.step_progress_json?.collectionJobId;
+    if (typeof job === "string") await cancelUnstartedResearchCollection(pool, job, runRow.owner_user_id);
     await updateRunState(pool, runId, { state: "canceled", stageLabel: "任务已取消", finishedAt: true });
     return;
   }
@@ -327,6 +329,9 @@ export async function executeReportRun(
   }
 
   const plan = runRow.plan_json as unknown as ReportRunCreateInputType;
+  const executionKind = runRow.plan_json.executionKind;
+  const analysisOnly = executionKind === "analysis";
+  const collectionOnly = executionKind === "collection";
   const lang = plan.language ?? "zh";
   const progress: Record<string, unknown> = { ...(runRow.step_progress_json ?? {}) };
   const collection = progress.skipCollection === true ? undefined : plan.collectionAction;
@@ -335,6 +340,7 @@ export async function executeReportRun(
     let projectId = runRow.project_id ?? plan.projectId ?? null;
     let archiveRefId = plan.archiveRefId ?? null;
     let batchIds = [...(plan.batchIds ?? [])];
+    const reuseId = plan.primarySource === "explore_study" ? plan.reuseStudyId : undefined;
 
     // ---------------- PHASE 1: Preparing (Auto-create/reuse project, attach batches/archiveRef) ----------------
     const hasExistingSnapshot = Boolean(runRow.snapshot_json && options?.retryFrom !== "analysis");
@@ -450,6 +456,19 @@ export async function executeReportRun(
 
       // ---------------- PHASE 2: Optional Real Collection (F03) ----------------
       if (collection?.enabled) {
+        const reusedRequest = reuseId && archiveRuntime ? (await archiveRuntime.loadStudy(actor, reuseId)).request : null;
+        const researchMode = reusedRequest?.sourceMode ?? plan.primarySource;
+        const selectedPlatforms = reusedRequest?.platforms ?? plan.platforms;
+        if ((selectedPlatforms?.length && !selectedPlatforms.includes(collection.platform)) ||
+            (["archive", "reddit_pool", "reddit_api"].includes(researchMode) && collection.platform !== "reddit") ||
+            (researchMode === "x_api" && collection.platform !== "x") ||
+            researchMode === "info_stream" || researchMode === "stories") {
+          await updateRunState(pool, runId, {
+            state: "needs_action", stageLabel: "补采平台超出当前研究范围",
+            errorCode: "collection_outside_research_scope", errorMessage: "请选择研究范围内的平台，或使用已有资料继续。",
+          });
+          return;
+        }
         await updateRunState(pool, runId, {
           state: "collecting",
           stageLabel: `正在提交并执行补充采集（${collection.platform.toUpperCase()} · ${collection.targetValue}）`,
@@ -473,28 +492,44 @@ export async function executeReportRun(
           if (!jobId) {
             progress.collectionDeadline = deadline;
             await updateRunState(pool, runId, { stepProgress: progress });
-            const toMs = plan.to ? Math.min(runRow.created_at.getTime(), Date.parse(plan.to)) : runRow.created_at.getTime();
-            const fromMs = plan.from ? Math.max(toMs - (ca.lookbackDays ?? 7) * 86_400_000, Date.parse(plan.from)) :
+            const researchFrom = reusedRequest?.from ?? plan.from;
+            const researchTo = reusedRequest?.to ?? plan.to;
+            const toMs = researchTo ? Math.min(runRow.created_at.getTime(), Date.parse(researchTo)) : runRow.created_at.getTime();
+            const fromMs = researchFrom ? Math.max(toMs - (ca.lookbackDays ?? 7) * 86_400_000, Date.parse(researchFrom)) :
               toMs - (ca.lookbackDays ?? 7) * 86_400_000;
             if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) fail(422, "invalid_collection_window");
-            const enqueued = await transaction(pool, (client) => enqueueOnDemandCollection(client, actor, providers ?? [], {
-              platform: ca.platform as "reddit" | "x" | "bluesky",
-              targetType: ca.targetType === "keyword" ? "search" : ca.targetType,
-              targetValue: ca.targetValue,
-              projectId: projectId ?? undefined,
-              limit: ca.limit,
-              from: new Date(fromMs).toISOString(),
-              to: new Date(toMs).toISOString(),
-              includeComments: Boolean(ca.includeComments),
-              requestKey: `report-run:${runId}:collect`,
-            }));
+            const enqueued = await transaction(pool, async (client) => {
+              const { rows: [current] } = await client.query<{ cancel_requested: boolean }>(
+                "SELECT cancel_requested FROM report_run WHERE id=$1 FOR UPDATE", [runId],
+              );
+              if (!current || current.cancel_requested) return null;
+              const queued = await enqueueOnDemandCollection(client, actor, providers ?? [], {
+                platform: ca.platform as "reddit" | "x" | "bluesky",
+                targetType: ca.targetType === "keyword" ? "search" : ca.targetType,
+                targetValue: ca.targetValue,
+                projectId: projectId ?? undefined,
+                limit: ca.limit,
+                from: new Date(fromMs).toISOString(),
+                to: new Date(toMs).toISOString(),
+                includeComments: Boolean(ca.includeComments),
+                requestKey: `report-run:${runId}:collect`,
+              });
+              await updateRunState(client, runId, { stepProgress: { ...progress, collectionJobId: queued.jobId,
+                collectionSourceId: queued.sourceId, collectionStatus: "running" } });
+              return queued;
+            });
+            if (!enqueued) {
+              await updateRunState(pool, runId, { state: "canceled", stageLabel: "任务已取消", finishedAt: true });
+              return;
+            }
             jobId = enqueued.jobId;
+            progress.collectionSourceId = enqueued.sourceId;
             progress.collectionJobId = jobId;
-            await updateRunState(pool, runId, { stepProgress: { ...progress, collectionStatus: "running" } });
             if (enqueued.created) await notifyChannel(pool, "collection_jobs_ready");
           }
           const outcome = await waitForCollectionJob(pool, jobId, runId, deadline);
           if (outcome.status === "canceled") {
+            await cancelUnstartedResearchCollection(pool, jobId, actor.userId);
             await updateRunState(pool, runId, { state: "canceled", stageLabel: "任务已取消", finishedAt: true });
             return;
           }
@@ -523,6 +558,50 @@ export async function executeReportRun(
 
     if (await isRunCancelled(pool, runId)) {
       await updateRunState(pool, runId, { state: "canceled", stageLabel: "任务已取消", finishedAt: true });
+      return;
+    }
+
+    if (collectionOnly) {
+      const success = progress.collectionStatus === "succeeded" || progress.collectionStatus === "completed";
+      await updateRunState(pool, runId, {
+        state: success ? "ready" : "needs_action", finishedAt: success,
+        stageLabel: success ? "持续采集已完成" : "持续采集需要处理",
+        errorCode: success ? null : String(progress.collectionStatus ?? "collection_unavailable"),
+        stepProgress: progress,
+      });
+      return;
+    }
+
+    if (analysisOnly) {
+      if (!projectId || !archiveRuntime) fail(503, "scheduled_analysis_unavailable");
+      await updateRunState(pool, runId, { state: "analyzing", stageLabel: "正在更新项目研究结果" });
+      const primary = plan.primarySource;
+      const sourceMode = primary === "project" ? "project_content" : primary === "stories" ? "info_stream"
+        : primary === "archive" || primary === "reddit_pool" || primary === "pg_content"
+          ? primary === "pg_content" ? "live_content" : primary : "platforms";
+      const study = await archiveRuntime.runExplore(actor, {
+        query: plan.topic, purpose: plan.question ?? plan.focus, sourceMode,
+        projectId: sourceMode === "project_content" ? projectId : undefined,
+        from: plan.from, to: plan.to, cutoff: runRow.created_at.toISOString(),
+        platforms: plan.platforms, subreddits: plan.subreddits, profile: plan.profile,
+        includeComments: plan.includeComments, limit: plan.sampleLimit,
+      });
+      if (await isRunCancelled(pool, runId)) {
+        await updateRunState(pool, runId, { state: "canceled", stageLabel: "任务已取消", finishedAt: true });
+        return;
+      }
+      const n = study.sourceProfile.analyzedDocuments;
+      if (n === 0) {
+        await updateRunState(pool, runId, {
+          state: "needs_action", stageLabel: "本周期暂无有效样本", errorCode: "research_no_usable_material", stepProgress: progress,
+        });
+        return;
+      }
+      const refreshedActor = await hydrateActorByUserId(pool, runRow.owner_user_id);
+      if (!refreshedActor) fail(403, "actor_revoked");
+      await archiveRuntime.saveStudyToProject(refreshedActor, study.studyId, projectId);
+      await updateRunState(pool, runId, { state: "ready", stageLabel: "本周期分析已更新", finishedAt: true,
+        dataVersion: study.dataVersion, stepProgress: { ...progress, studyId: study.studyId, analyzedDocuments: n } });
       return;
     }
 
@@ -558,13 +637,33 @@ export async function executeReportRun(
       } else if (plan.primarySource === "monitor" && plan.monitorId) {
         const days = plan.from && plan.to ? Math.max(1, Math.ceil((Date.parse(plan.to) - Date.parse(plan.from)) / 86_400_000)) : 14;
         bundle = await adaptMonitorAnalysis(pool, refreshedActor, plan.monitorId, days);
-      } else if (plan.primarySource === "explore_study" && plan.reuseStudyId) {
+      } else if (reuseId) {
         if (!archiveRuntime) fail(503, "Analysis runtime unavailable");
-        const saved = await archiveRuntime.loadStudy(refreshedActor, plan.reuseStudyId);
+        const original = await archiveRuntime.loadStudy(refreshedActor, reuseId);
+        let saved = original;
+        const supplementalBatch = typeof progress.collectionBatchId === "string" ? progress.collectionBatchId : null;
+        if (supplementalBatch && Number(progress.collectionProcessed) > 0) {
+          const request = original.request;
+          const analysisCutoff = typeof progress.analysisCutoff === "string" ? progress.analysisCutoff : new Date().toISOString();
+          progress.analysisCutoff = analysisCutoff;
+          await updateRunState(pool, runId, { stepProgress: progress });
+          const fresh = await archiveRuntime.runExplore(refreshedActor, {
+            ...request,
+            runId: `rep_${runId.replace(/-/g, "").slice(0, 16)}`,
+            cutoff: analysisCutoff,
+            sourceMode: request.sourceMode === "archive" && !request.archiveRefId ? "reddit_pool" : request.sourceMode,
+            batchIds: request.batchIds?.length ? [...new Set([...request.batchIds, supplementalBatch])] : undefined,
+            sourceIds: request.sourceIds?.length && typeof progress.collectionSourceId === "string"
+              ? [...new Set([...request.sourceIds, progress.collectionSourceId])] : request.sourceIds,
+            useModelTerms: false,
+          });
+          saved = await archiveRuntime.loadStudy(refreshedActor, fresh.studyId);
+        }
         bundle = await adaptExploreAnalysis(saved.response, refreshedActor, archiveRuntime, {
           projectId: saved.projectId ?? projectId,
           archiveRefId: saved.archiveRefId ?? archiveRefId,
           researchAccess: saved.request.researchAccess,
+          requestedWindow: { from: saved.request.from ?? null, to: saved.request.to ?? null },
         });
       } else {
         if (!archiveRuntime) fail(503, "Analysis runtime unavailable");
@@ -612,6 +711,7 @@ export async function executeReportRun(
           batchIds,
           sourceIds: plan.sourceIds,
           researchAccess: saved.request.researchAccess,
+          requestedWindow: { from: saved.request.from ?? null, to: saved.request.to ?? null },
         });
 
       }
@@ -814,7 +914,7 @@ export async function executeReportRun(
         scheduleId: runRow.schedule_id,
         template: plan.template,
         title: plan.title,
-        subtitle: `${scopes[0]?.sourceLabel ?? ""} · 有效样本 ${scopes.reduce((s, sc) => s + sc.analyzedCount, 0).toLocaleString()} 条`,
+        subtitle: summarizeReportScopes(scopes).composition,
         summary: execSummary,
         mode,
         scopes,
@@ -893,7 +993,7 @@ export async function startOrReuseReportRun(
   deps: ReportOrchestratorDeps,
   actor: Actor,
   input: ReportRunCreateInputType,
-  extra?: { scheduleId?: string | null; scheduleSlot?: string | null },
+  extra?: { scheduleId?: string | null; scheduleSlot?: string | null; executionKind?: "report" | "analysis" | "collection" },
 ) {
   const { pool } = deps;
   if (input.tracking && input.mode !== "continuous") fail(400, "continuous_tracking_not_enabled");
@@ -921,7 +1021,7 @@ export async function startOrReuseReportRun(
       input.title.trim(),
       input.projectId ?? null,
       scopeHash,
-      JSON.stringify(input),
+      JSON.stringify({ ...input, executionKind: extra?.executionKind }),
     ],
   );
   if (!inserted) {
@@ -1031,6 +1131,9 @@ export async function triggerReportScheduleOnce(
   slotOverride?: string,
 ): Promise<{ runId: string | null; status: string; skippedReason?: string }> {
   const { pool } = deps;
+  if (schedule.last_status === "project_removed" || (!slotOverride && !schedule.enabled)) {
+    return { runId: null, status: "skipped", skippedReason: "schedule_disabled" };
+  }
   const actor = await hydrateActorByUserId(pool, schedule.owner_user_id);
   if (!actor) {
     await pool.query(
@@ -1041,7 +1144,8 @@ export async function triggerReportScheduleOnce(
   }
   if (schedule.project_id) {
     try {
-      await projectSources(pool, actor, schedule.project_id);
+      const project = await projectSources(pool, actor, schedule.project_id);
+      if (schedule.config_json?.kind && schedule.config_json.kind !== "report" && !project.can_edit) fail(403, "project_not_writable");
     } catch {
       await pool.query(
         "UPDATE report_schedule SET enabled = FALSE, last_status = 'revoked', last_error = 'Project access revoked', updated_at = NOW() WHERE id = $1",
@@ -1056,6 +1160,7 @@ export async function triggerReportScheduleOnce(
   const windowTo = end.toISOString();
   const slot = slotOverride ?? `${schedule.id}:${windowTo}`;
   const cfg = schedule.config_json ?? {};
+  const { kind, collectionAction } = validateScheduleConfig(cfg, schedule.project_id);
   let windowStart = new Date(end.getTime() - schedule.window_hours * 3_600_000);
   if (cfg.windowMode === "cumulative") {
     const start = typeof cfg.windowStart === "string" ? Date.parse(cfg.windowStart) : schedule.created_at.getTime();
@@ -1084,7 +1189,9 @@ export async function triggerReportScheduleOnce(
     mode: "continuous",
     projectId: schedule.project_id,
     monitorId: schedule.monitor_id,
-    primarySource: (cfg.primarySource as ReportRunCreateInputType["primarySource"]) ?? (schedule.template === "industry" ? "stories" : schedule.monitor_id ? "monitor" : schedule.project_id ? "project" : "stories"),
+    primarySource: (cfg.primarySource as ReportRunCreateInputType["primarySource"]) ?? (
+      kind === "analysis" ? "platforms" : schedule.template === "industry" ? "stories" : schedule.monitor_id ? "monitor" : schedule.project_id ? "project" : "stories"
+    ),
     sourceGroup: typeof cfg.sourceGroup === "string" ? cfg.sourceGroup : undefined,
     englishQuery: typeof cfg.englishQuery === "string" ? cfg.englishQuery : undefined,
     from: windowStart.toISOString(),
@@ -1096,12 +1203,12 @@ export async function triggerReportScheduleOnce(
     profile: cfg.profile === "deep" || cfg.profile === "balanced" ? cfg.profile : "fast",
     includeComments: cfg.includeComments === true,
     skipLlm: cfg.skipLlm === true,
-    // Periodic reports strictly read already-collected/monitored data — never trigger paid external collection automatically!
+    collectionAction,
   };
 
-  const run = await startOrReuseReportRun(deps, actor, runInput, { scheduleId: schedule.id, scheduleSlot: slot });
+  const run = await startOrReuseReportRun(deps, actor, runInput, { scheduleId: schedule.id, scheduleSlot: slot, executionKind: kind });
   if (!slotOverride) {
-    const nextRunAt = computeNextRunAt(schedule.cadence, schedule.interval_minutes, now);
+    const nextRunAt = await computeNextRunAt(pool, schedule.cadence, schedule.interval_minutes, schedule.timezone, now);
     await pool.query(
       `UPDATE report_schedule
        SET last_run_at = NOW(), last_run_id = $2, last_status = 'triggered', last_error = NULL,

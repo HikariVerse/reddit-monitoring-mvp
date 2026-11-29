@@ -297,6 +297,30 @@ def _merge_reddit_documents(archive_docs, online_docs):
     return list(selected.values())
 
 
+def _study_time_range(study):
+    days = sorted({study.rows[index]["day"] for index in study.core if study.rows[index]["day"]})
+    return {"from": days[0] if days else None, "to": days[-1] if days else None, "activeDays": len(days)}
+
+
+def _archive_related_terms(posts, request):
+    from research.entities import discover_domain_terms
+    from research import lexicon
+
+    anchors = [str(term).lower() for term in request.get("anchors", [])[:8] if term]
+    given = [str(term).strip().lower() for term in request.get("candidateTerms", [])[:4]]
+    docs = []
+    for post in posts[:100]:
+        text = f"{post.get('title') or ''}\n{post.get('body') or ''}"[:840]
+        if any(seed in text.lower() for seed in anchors):
+            docs.append({"raw": text, "tokens": re.findall(r"[a-z0-9][a-z0-9-]+", text.lower())[:100]})
+    found = discover_domain_terms(docs, anchors, top_k=4, min_df=3, max_docs=100)
+    terms = [row["term"] for family in ("brands", "categories", "phrases") for row in found[family]
+             if row["seed_cooccur"] >= .7 and " " in row["term"] and not row["known_attr"] and not row["known_scenario"]
+             and not any(seed in row["term"] or row["term"] in seed for seed in anchors)]
+    return list(dict.fromkeys(term for term in [*given[:2], *terms, *given[2:]]
+                              if lexicon.is_valid_phrase(term) and re.fullmatch(r"[a-z0-9][a-z0-9 -]{1,59}", term)))[:4]
+
+
 def _research_context(study, request):
     if not isinstance(request, dict) or not request.get("query"):
         return None
@@ -316,21 +340,54 @@ def _research_context(study, request):
     anchors = sorted(core)[:16]
     query = str(request["query"])[:256]
     purpose = str(request.get("purpose") or "")[:240]
+    if "anchors" not in request:
+        try:
+            vectors = study.embed([f"{query}\n{purpose}", *[study.rows[i]["focus"][:840] for i in anchors],
+                                   *[study.rows[i]["norm"][:840] for i in sample]], 256)
+            units = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-8)
+            scores = units[1:] @ units[0]
+            floor = max(0., float(np.quantile(scores[:len(anchors)], .25)))
+            related = sorted(((float(score), index) for index, score in zip(sample, scores[len(anchors):], strict=True)
+                              if score >= floor), key=lambda item: (-item[0], item[1]))
+            shown = [index for _, index in related[:30]]
+            result.update(state="sampled_embedding", scoredCandidates=len(sample), backgroundCandidates=len(sample) - len(related),
+                          unscoredCandidates=len(candidates) - len(sample) + len(related) - len(shown))
+            if shown:
+                result["relatedEvidence"] = study.evidence(shown, role="related_embedding_candidate", method="anchor_lower_quartile_v1")
+        except (ValueError, RuntimeError, OSError, MemoryError):
+            pass
+        return result
+
+    from research.relevance import pattern
+    query = " / ".join(dict.fromkeys([query, *map(str, request.get("anchors", [])[:6])]))
+    supporting_terms = [str(term) for term in request.get("candidateTerms", [])[:5] if term]
+    supporting_match = pattern(supporting_terms) if supporting_terms else None
     try:
-        vectors = study.embed([f"{query}\n{purpose}", *[study.rows[i]["focus"][:840] for i in anchors],
+        vectors = study.embed([query[:420], purpose or query[:420], *[study.rows[i]["focus"] for i in anchors],
                                *[study.rows[i]["norm"][:840] for i in sample]], 256)
         units = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-8)
-        scores = units[1:] @ units[0]
-        anchor_floor = float(np.quantile(scores[:len(anchors)], .25))
-        related = sorted(((float(score), index) for index, score in zip(sample, scores[len(anchors):], strict=True)
-                          if score >= max(0., anchor_floor)), key=lambda item: (-item[0], item[1]))
+        core_units = units[2:len(anchors) + 2]
+        centroid = core_units.mean(axis=0)
+        centroid /= max(1e-8, np.linalg.norm(centroid))
+        anchor_sim = core_units @ units[0]
+        candidate_units = units[len(anchors) + 2:]
+        topical = candidate_units @ units[0]
+        similarity = candidate_units @ centroid
+        intent = candidate_units @ units[1]
+        topical_floor = max(.20, float(np.quantile(anchor_sim, .25)) - .14)
+        neighborhood_floor = max(.30, float(np.quantile(core_units @ centroid, .25)) - .22)
+        related = sorted(((float(.50 * t + .40 * s + .10 * q), index)
+                          for index, t, s, q in zip(sample, topical, similarity, intent, strict=True)
+                          if t >= topical_floor and s >= neighborhood_floor
+                          and (supporting_match is None or supporting_match.search(study.rows[index]["norm"][:3000]))),
+                         key=lambda item: (-item[0], item[1]))
         shown = [index for _, index in related[:30]]
         result.update(state="sampled_embedding", scoredCandidates=len(sample),
                       backgroundCandidates=len(sample) - len(related),
-                      unscoredCandidates=len(candidates) - len(sample) + len(related) - len(shown))
+                      relatedCandidates=len(related), unscoredCandidates=len(candidates) - len(sample))
         if shown:
             result["relatedEvidence"] = study.evidence(shown, role="related_embedding_candidate",
-                                                        method="anchor_lower_quartile_v1")
+                                                        method="query_and_anchor_neighborhood_with_text_support_v3")
     except (ValueError, RuntimeError, OSError, MemoryError):
         pass  # Related evidence is optional; preserve measured results if semantic ranking fails.
     return result
@@ -379,6 +436,7 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "potionModelReady": _get_encoder() is not None,
         "analyzedDocuments": len(study.core),
         "rawDocuments": len(docs),
+        "timeRange": _study_time_range(study),
         **({"duplicateIdentities": candidate_count - len(docs)} if reddit_pool else {}),
         "elapsedMs": round((time.perf_counter() - t0) * 1000),
         "panels": panels,
@@ -469,6 +527,7 @@ def analyze_archive_scope(
     scope_namespace: str = "",
     analysis_seeds: tuple[str, ...] = (),
     research_context: dict | None = None,
+    secondary_recall: bool = False,
 ) -> dict[str, Any]:
     """Query open-corpus-v1 via DuckDB + FTS5 and run V2 analytics over matched documents."""
     t0 = time.perf_counter()
@@ -498,6 +557,7 @@ def analyze_archive_scope(
             online_version,
             analysis_seeds,
             research_context,
+            secondary_recall,
         ],
         ensure_ascii=False,
     )
@@ -510,9 +570,8 @@ def analyze_archive_scope(
 
     _update_progress(run_id, stage="retrieving", stageLabel=f"正在通过 DuckDB + FTS5 检索 {len(packages)} 个月归档并执行按日分层抽样", percent=10)
     capped_limit = max(25, min(limit, MAX_ARCHIVE_ANALYSIS_DOCS))
-    selection = select_archive_for_analysis(
-        packages,
-        QuerySpec(
+    secondary_budget = min(60, capped_limit // 4, MAX_ARCHIVE_ANALYSIS_DOCS - capped_limit) if secondary_recall and research_context and capped_limit >= 50 else 0
+    spec = QuerySpec(
             query=query,
             subreddits=subreddits,
             from_iso=from_iso,
@@ -521,12 +580,25 @@ def analyze_archive_scope(
             include_comments=include_comments,
             max_comments_per_post=5,
             allow_unscoped=True,
-        ),
-        config=duckdb_config,
     )
+    selection = select_archive_for_analysis(packages, spec, config=duckdb_config)
     total_matched = int(selection.stats.get("totalMatched") or len(selection.posts))
     retrieval_by_day = selection.stats.get("retrievalByDay") or []
     is_sampled = total_matched > len(selection.posts)
+    secondary_pass = None
+    if secondary_budget:
+        terms = _archive_related_terms(selection.posts, research_context)
+        if terms:
+            secondary = select_archive_for_analysis(packages, replace(spec,
+                query=" OR ".join(f'"{term}"' for term in terms), limit=secondary_budget), config=duckdb_config)
+            first_keys = {(row["month"], row["doc_id"]) for row in selection.posts}
+            added = [row for row in secondary.posts if (row["month"], row["doc_id"]) not in first_keys]
+            added_keys = {(row["month"], row["doc_id"]) for row in added}
+            selection.posts.extend(added)
+            selection.comments.extend(row for row in secondary.comments
+                                      if (row["month"], row["post_doc_id"]) in added_keys)
+            secondary_pass = {"terms": terms, "read": len(secondary.posts), "added": len(added)}
+            is_sampled = is_sampled or int(secondary.stats.get("totalMatched") or 0) > len(secondary.posts)
     _update_progress(
         run_id,
         stage="ingesting",
@@ -670,24 +742,17 @@ def analyze_archive_scope(
         "matchedPosts": len(selection.posts),
         "matchedComments": len(selection.comments),
         "isTruncated": is_sampled,
-        "timeRange": {
-            "from": selection.stats.get("earliestDay"),
-            "to": selection.stats.get("latestDay"),
-            "activeDays": int(selection.stats.get("activeDays") or len(retrieval_by_day)),
-        },
+        "timeRange": _study_time_range(study),
         "elapsedMs": round((time.perf_counter() - t0) * 1000),
         "panels": panels,
         "semanticContext": semantic_context,
+        "secondaryPass": secondary_pass,
+        "sampleCap": capped_limit + secondary_budget,
     }
     if online_documents is not None:
-        selected_days = sorted({datetime.fromtimestamp(doc.created_utc, timezone.utc).date().isoformat()
-                                for doc in docs if doc.created_utc is not None})
         payload.update(archiveRetrieved=archive_retrieved, onlineRetrieved=online_retrieved,
                        duplicateIdentities=duplicate_identities, candidateCount=len(docs),
-                       archiveMatchedPosts=total_matched,
-                       timeRange={"from": selected_days[0] if selected_days else None,
-                                  "to": selected_days[-1] if selected_days else None,
-                                  "activeDays": len(selected_days)})
+                       archiveMatchedPosts=total_matched)
     with _RESULT_LOCK:
         _RESULT_CACHE[cache_key] = payload
         _RESULT_CACHE.move_to_end(cache_key)

@@ -10,6 +10,9 @@ import {
 } from '../../api/reports';
 import { formatApiError } from '../../api/hooks';
 
+const planLabels = { report: '周期报告', analysis: '定期分析', collection: '持续采集' } as const;
+type PlanKind = keyof typeof planLabels;
+
 export function ReportSchedulesPanel({
   projectId,
   projectName,
@@ -30,6 +33,13 @@ export function ReportSchedulesPanel({
   const [template, setTemplate] = useState<ReportTemplateType>(projectId ? 'social' : 'industry');
   const [cadence, setCadence] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [windowHours, setWindowHours] = useState(24);
+  const [kind, setKind] = useState<PlanKind>('report');
+  const [windowMode, setWindowMode] = useState<'period' | 'rolling' | 'cumulative'>('rolling');
+  const [timezone, setTimeZone] = useState('Asia/Shanghai');
+  const [topic, setTopic] = useState('');
+  const [platform, setPlatform] = useState<'x' | 'reddit'>('x');
+  const [collectionLimit, setCollectionLimit] = useState(20);
+  const [confirmCollection, setConfirmCollection] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -40,20 +50,32 @@ export function ReportSchedulesPanel({
     setErr(null);
     setNotice(null);
     try {
+      if (kind === 'collection' && !confirmCollection) {
+        setErr('请确认周期采集的范围及额度。');
+        return;
+      }
       await createMut.mutateAsync({
-        name: name.trim() || '定期研究报告',
+        name: name.trim() || planLabels[kind],
         template,
         projectId: projectId ?? null,
         cadence,
         windowHours,
+        timezone: timezone.trim(),
         enabled: true,
         config: {
-          topic: projectName || name.trim(),
-          primarySource: template === 'industry' ? 'stories' : projectId ? 'project' : 'stories',
+          kind,
+          topic: topic.trim() || projectName || name.trim(),
+          windowMode,
+          primarySource: kind === 'analysis' ? 'platforms' : template === 'industry' && kind === 'report' ? 'stories' : projectId ? 'project' : 'stories',
+          ...(kind === 'collection' ? {
+            platforms: [platform],
+            collectionAction: { enabled: true, confirmed: confirmCollection, platform, targetType: 'keyword',
+              targetValue: topic.trim(), limit: collectionLimit, lookbackDays: Math.min(365, Math.max(1, Math.ceil(windowHours / 24))) },
+          } : {}),
         },
       });
       setOpenForm(false);
-      setNotice('定期报告计划已创建。暂停定期报告不会影响全站公共数据源。');
+      setNotice(`${planLabels[kind]}计划已启用。`);
     } catch (e2) {
       setErr(formatApiError(e2));
     }
@@ -65,15 +87,15 @@ export function ReportSchedulesPanel({
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 700, fontSize: 14 }}>
             <CalendarClock size={15} color="var(--wb-purple-deep)" />
-            <span>定期自动报告计划</span>
+            <span>周期研究计划</span>
           </div>
           <p style={{ fontSize: 12, color: 'var(--muted)', margin: '3px 0 0' }}>
-            按日/周自动基于已入库或持续监测数据生成报告，不会自动触发额外付费采集；停用个人报告计划不影响全站共享来源。
+            {projectId ? '可分别开启持续采集、定期分析和周期报告。采集按账号当前额度执行。' : '按选定的时间窗口定期从已入库资料生成独立报告。'}
           </p>
         </div>
         <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setOpenForm((v) => !v)}>
           <Plus size={13} />
-          <span>新建定期报告</span>
+          <span>{projectId ? '新建周期计划' : '新建定期报告'}</span>
         </button>
       </div>
 
@@ -83,10 +105,26 @@ export function ReportSchedulesPanel({
       {openForm && (
         <form onSubmit={(e) => void handleCreate(e)} style={{ padding: 12, background: '#f8fafc', borderRadius: 8, border: '1px solid var(--line)', display: 'grid', gap: 10 }}>
           <div className="wb-grid-2">
-            <div className="wb-field">
+            {projectId && <div className="wb-field">
+              <label htmlFor="research-schedule-kind">计划类型</label>
+              <select id="research-schedule-kind" className="wb-select" value={kind} onChange={(e) => {
+                const next = e.target.value as PlanKind;
+                setKind(next);
+                setName(`${projectName || ''} ${planLabels[next]}`.trim());
+                setConfirmCollection(false);
+              }}>
+                {Object.entries(planLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </div>}
+            {kind === 'report' && <div className="wb-field">
               <label>计划名称</label>
               <input className="wb-input" required value={name} onChange={(e) => setName(e.target.value)} />
-            </div>
+            </div>}
+            {projectId && <div className="wb-field">
+              <label htmlFor="research-schedule-topic">{kind === 'collection' ? '采集查询词' : '研究关键词'}</label>
+              <input id="research-schedule-topic" className="wb-input" required={kind !== 'report'} value={topic}
+                onChange={(e) => { setTopic(e.target.value); setConfirmCollection(false); }} />
+            </div>}
             <div className="wb-field">
               <label>报告模板</label>
               <select className="wb-select" value={template} onChange={(e) => setTemplate(e.target.value as ReportTemplateType)}>
@@ -107,18 +145,45 @@ export function ReportSchedulesPanel({
                   const next = e.target.value as 'daily' | 'weekly' | 'monthly';
                   setCadence(next);
                   setWindowHours(next === 'weekly' ? 168 : next === 'monthly' ? 720 : 24);
+                  setConfirmCollection(false);
                 }}
               >
-                <option value="daily">每日（默认 08:00 北京时间）</option>
-                <option value="weekly">每周（过去 7 天窗口）</option>
-                <option value="monthly">每月（过去 30 天窗口）</option>
+                <option value="daily">每日 08:00（所选时区）</option>
+                <option value="weekly">每周</option>
+                <option value="monthly">每月</option>
+              </select>
+            </div>
+            {(windowMode === 'rolling' || kind === 'collection') && <div className="wb-field">
+              <label>回溯数据窗口（小时）</label>
+              <input type="number" className="wb-input" min={1} max={8760} value={windowHours}
+                onChange={(e) => { setWindowHours(Number(e.target.value) || 24); setConfirmCollection(false); }} />
+            </div>}
+            <div className="wb-field">
+              <label htmlFor="research-window-mode">窗口方式</label>
+              <select id="research-window-mode" className="wb-select" value={windowMode} onChange={(e) => {
+                setWindowMode(e.target.value as typeof windowMode); setConfirmCollection(false);
+              }}>
+                <option value="period">按执行周期</option><option value="rolling">滚动回溯</option><option value="cumulative">从计划创建起累计</option>
               </select>
             </div>
             <div className="wb-field">
-              <label>回溯数据窗口（小时）</label>
-              <input type="number" className="wb-input" min={1} max={720} value={windowHours} onChange={(e) => setWindowHours(Number(e.target.value) || 24)} />
+              <label htmlFor="research-schedule-timezone">时区</label>
+              <input id="research-schedule-timezone" className="wb-input" required value={timezone}
+                onChange={(e) => { setTimeZone(e.target.value); setConfirmCollection(false); }} />
             </div>
           </div>
+          {kind === 'collection' && <div className="wb-grid-2">
+            <label className="wb-field">采集平台
+              <select className="wb-select" value={platform} onChange={(e) => { setPlatform(e.target.value as 'x' | 'reddit'); setConfirmCollection(false); }}>
+                <option value="x">X</option><option value="reddit">Reddit</option>
+              </select>
+            </label>
+            <label className="wb-field">每周期获取上限
+              <input type="number" className="wb-input" required min={10} max={5000} value={collectionLimit}
+                onChange={(e) => { setCollectionLimit(Number(e.target.value)); setConfirmCollection(false); }} />
+            </label>
+            <label><input type="checkbox" checked={confirmCollection} onChange={(e) => setConfirmCollection(e.target.checked)} /> 按上述范围和上限使用账号采集额度</label>
+          </div>}
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="submit" className="ds-btn" disabled={createMut.isPending}>保存并启用</button>
             <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setOpenForm(false)}>取消</button>
@@ -128,7 +193,7 @@ export function ReportSchedulesPanel({
 
       {schedules.length === 0 ? (
         <div style={{ fontSize: 12.5, color: 'var(--muted)', padding: '10px 0' }}>
-          暂未配置定期自动报告计划。
+          暂未配置周期计划。
         </div>
       ) : (
         <div style={{ display: 'grid', gap: 8 }}>
@@ -137,6 +202,7 @@ export function ReportSchedulesPanel({
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <b style={{ fontSize: 13 }}>{s.name}</b>
+                  <span className="tag">{planLabels[s.config.kind === 'analysis' || s.config.kind === 'collection' ? s.config.kind : 'report']}</span>
                   <span className={`tag ${s.enabled ? 'tag--mint' : ''}`} style={{ fontSize: 10.5 }}>
                     {s.enabled ? '运行中' : '已暂停'}
                   </span>
@@ -155,20 +221,20 @@ export function ReportSchedulesPanel({
                   type="button"
                   className="ds-btn ds-btn--ghost"
                   style={{ fontSize: 11.5 }}
-                  disabled={triggerMut.isPending}
+                  disabled={triggerMut.isPending || s.lastStatus === 'project_removed'}
                   onClick={async () => {
                     const res = await triggerMut.mutateAsync(s.id);
                     if (res.runId) onNavigate(`/reports/runs/${encodeURIComponent(res.runId)}`);
                   }}
                 >
                   <Zap size={12} />
-                  <span>立即生成一次</span>
+                  <span>立即执行一次</span>
                 </button>
                 <button
                   type="button"
                   className="ds-btn ds-btn--ghost"
                   style={{ fontSize: 11.5 }}
-                  disabled={updateMut.isPending}
+                  disabled={updateMut.isPending || s.lastStatus === 'project_removed'}
                   onClick={() => void updateMut.mutateAsync({ id: s.id, body: { enabled: !s.enabled } })}
                 >
                   {s.enabled ? <Pause size={12} /> : <Play size={12} />}
@@ -179,7 +245,7 @@ export function ReportSchedulesPanel({
                   className="ds-btn ds-btn--quiet"
                   disabled={deleteMut.isPending}
                   onClick={() => {
-                    if (window.confirm(`确定删除定期报告计划“${s.name}”？`)) {
+                    if (window.confirm(`确定删除周期计划“${s.name}”？`)) {
                       void deleteMut.mutateAsync(s.id);
                     }
                   }}

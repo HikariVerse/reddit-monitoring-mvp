@@ -183,8 +183,8 @@ export function resolveBuiltinEvidence(
 
 export function runBuiltinExploreAnalysis(
   rawDocs: readonly CanonicalExploreDoc[],
-  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[] },
-): { studyId: string; analyzedDocuments: number; duplicateIdentities: number; panels: ExplorePanelResult[] } {
+  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[]; qualifyOpinion?: boolean },
+) {
   const studyId = stableHash([SCHEMA_VERSION, opts.ownerUserId ?? "anon", opts.dataVersion, opts.groupBy, opts.query,
     rawDocs.map((doc) => [doc.document_id, doc.observed_at, doc.text, doc.engagement_channels])]);
   const evidences = new Map<string, CachedEvidenceBucket>();
@@ -619,16 +619,16 @@ export function runBuiltinExploreAnalysis(
   );
 
   // --- P09: SL07, SL09 ---
-  const sentBuckets: Record<string, number[]> = { positive: [], negative: [], neutral: [], mixed: [] };
-  const sentByDay = new Map<string, { positive: number; negative: number; neutral: number }>();
+  const sentBuckets = { positive: [] as number[], negative: [] as number[], neutral: [] as number[], unknown: [] as number[] };
+  const sentByDay = new Map<string, { positive: number; negative: number; neutral: number; unknown?: number }>();
   for (const i of keptIndices) {
-    const scored = scoreBilingualSentiment(allDocs[i].focus);
-    const label = scored.label === "positive" || scored.label === "negative" ? scored.label : "neutral";
+    const scored = scoreBilingualSentiment(allDocs[i].focus, opts.qualifyOpinion);
+    const label = scored.label === "unclassified" ? opts.qualifyOpinion ? "unknown" : "neutral" : scored.label;
     sentBuckets[label].push(i);
     const day = allDocs[i].day;
     if (day) {
       const cur = sentByDay.get(day) ?? { positive: 0, negative: 0, neutral: 0 };
-      cur[label]++;
+      cur[label] = (cur[label] ?? 0) + 1;
       sentByDay.set(day, cur);
     }
   }
@@ -647,8 +647,11 @@ export function runBuiltinExploreAnalysis(
         { label: "positive", documents: posN, share: n > 0 ? posN / n : 0, evidence_ref: registerEvidence(sentBuckets.positive, { sentiment: "positive" }) },
         { label: "negative", documents: negN, share: n > 0 ? negN / n : 0, evidence_ref: registerEvidence(sentBuckets.negative, { sentiment: "negative" }) },
         { label: "neutral", documents: sentBuckets.neutral.length, share: n > 0 ? sentBuckets.neutral.length / n : 0, evidence_ref: registerEvidence(sentBuckets.neutral, { sentiment: "neutral" }) },
+        ...(opts.qualifyOpinion ? [{ label: "unknown", documents: sentBuckets.unknown.length, share: n ? sentBuckets.unknown.length / n : 0,
+          evidence_ref: registerEvidence(sentBuckets.unknown, { sentiment: "unknown" }) }] : []),
       ],
-      coverage: n > 0 ? polDen / n : 0,
+      ...(opts.qualifyOpinion ? { denominator: n } : {}),
+      coverage: n > 0 ? (opts.qualifyOpinion ? n - sentBuckets.unknown.length : polDen) / n : 0,
       by_day: [...sentByDay.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([day, c]) => ({ date: day, ...c })),
@@ -665,6 +668,8 @@ export function runBuiltinExploreAnalysis(
       positive: posN,
       negative: negN,
       denominator: polDen,
+      ...(opts.qualifyOpinion ? { research_documents: n, unknown: sentBuckets.unknown.length,
+        coverage: n ? polDen / n : null, net_sentiment: polDen ? (posN - negN) / polDen : null } : {}),
       positive_rate: polDen > 0 ? posN / polDen : null,
       negative_rate: polDen > 0 ? negN / polDen : null,
       positive_evidence: registerEvidence(sentBuckets.positive, { sentiment: "positive" }),
@@ -848,5 +853,12 @@ export function runBuiltinExploreAnalysis(
   pruneStudyCache();
   studyCache.set(studyId, { studyId, ownerUserId: opts.ownerUserId, createdAt: Date.now(), docs: allDocs, evidences });
 
-  return { studyId, analyzedDocuments: n, duplicateIdentities: opts.redditIdentityOnly ? allDocs.length - n : 0, panels };
+  const days = [...new Set(keptIndices.flatMap((index) => allDocs[index].day ? [allDocs[index].day] : []))].sort();
+  return {
+    studyId,
+    analyzedDocuments: n,
+    duplicateIdentities: opts.redditIdentityOnly ? allDocs.length - n : 0,
+    timeRange: { from: days[0] ?? null, to: days.at(-1) ?? null, activeDays: days.length },
+    panels,
+  };
 }

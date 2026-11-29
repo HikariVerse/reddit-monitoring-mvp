@@ -6,7 +6,10 @@ import type {
   ReportRunCreateInputType,
   ReportScheduleCreateInputType,
   ReportSchedulePatchInputType,
+  ReportSectionScope,
   ReportTemplateType,
+  ReportWindow,
+  ResearchPlatformAvailability,
   ResourceDiscoverRequestType,
 } from '../../../../packages/contracts/src/reports';
 
@@ -18,6 +21,7 @@ export interface ReportScopeSummary {
   sourceLabel: string;
   query: string;
   range: { from: string | null; to: string | null; activeDays: number };
+  requestedWindow?: ReportWindow;
   dataVersion: string;
   matchedCount: number | null;
   matchedUnit: string;
@@ -32,6 +36,7 @@ export interface ReportScopeSummary {
   batchIds?: string[];
   monitorId?: string | null;
   studyId?: string | null;
+  rootStudyId?: string;
 }
 
 export interface ReportEvidenceItem {
@@ -123,6 +128,7 @@ export interface ReportSectionData {
   evidenceIds: string[];
   method: string;
   warnings: string[];
+  scopeBreakdown?: ReportSectionScope[];
   narrative?: ReportNarrative | null;
   pinned?: boolean;
 }
@@ -204,6 +210,7 @@ export interface ResourceDiscoveryResponse {
   generatedAt: string;
   elapsedMs: number;
   parsedQuery: ParsedResearchQuery;
+  platforms?: ResearchPlatformAvailability[];
   pgChannel: {
     status: 'exact' | 'empty' | 'unavailable' | 'error';
     matchedContentCount: number;
