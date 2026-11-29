@@ -77,6 +77,48 @@ def test_catalog_rejects_empty_or_incomplete_package(tmp_path):
         service.execute(root, "archives", None, TOKEN, {})
 
 
+def test_reddit_pool_merges_identity_without_summing_observations(archive):
+    from zst_archive.analytics import _merge_reddit_documents, _parse_input_documents, analyze_archive_scope
+
+    catalog, packages = service._catalog(archive)
+    args = {"version": catalog["version"], "query": "DuckDB", "profile": "fast", "subreddits": (),
+            "from_iso": None, "to_iso": None, "group_by": "group", "limit": 25, "duckdb_config": {},
+            "include_comments": True, "scope_namespace": "fixture-owner", "accel_mode": "off"}
+    selected = [pkg for pkg in packages if pkg.month == "2026-10"]
+    archive_only = analyze_archive_scope(selected, **args, online_documents=[])
+    assert archive_only["archiveRetrieved"] >= 2
+    assert archive_only["onlineRetrieved"] == 0
+    common = {"source_type": "reddit", "source_id": "pg:reddit", "dataset_id": "fixture",
+              "created_utc": 1791000000, "observed_at": 1791100000, "text": "DuckDB short text"}
+    online = [
+        {**common, "kind": "post", "source_document_id": "t3_abc101", "document_id": "online-a",
+         "engagement_channels": {"score": 31, "reported_comments": 4}},
+        {**common, "kind": "comment", "source_document_id": "t1_abc101", "document_id": "online-b",
+         "thread_id": "t3_abc101"},
+        {**common, "kind": "post", "source_document_id": "t3_abc999", "document_id": "online-c"},
+        {**common, "kind": "post", "source_document_id": "t3_abc998", "document_id": "online-d",
+         "source_type": "x"},
+    ]
+    pooled = analyze_archive_scope(selected, **args, online_documents=online)
+    assert pooled["onlineRetrieved"] == 3
+    assert pooled["duplicateIdentities"] == 1
+    assert pooled["candidateCount"] == archive_only["candidateCount"] + 2
+    assert pooled["analyzedDocuments"] == archive_only["analyzedDocuments"] + 2
+    assert pooled["studyId"] != archive_only["studyId"]
+    from analysis_core import InputDocument
+
+    original = InputDocument(source_id="archive", source_type="reddit_archive", dataset_id="fixture",
+                             document_id="2026-10:1", canonical_id="reddit:post:abc101",
+                             thread_id="reddit:post:abc101", kind="post", text="Archived text with more context.",
+                             engagement_channels={"score": 120, "reported_comments": 18})
+    post, comment, other = _merge_reddit_documents([original], _parse_input_documents(online, reddit_only=True))
+    assert (post.canonical_id, comment.canonical_id, other.canonical_id) == (
+        "reddit:post:abc101", "reddit:comment:abc101", "reddit:post:abc999")
+    assert post.thread_id == comment.thread_id == "reddit:post:abc101"
+    assert post.engagement_channels == {"score": 31, "reported_comments": 4}
+    assert post.text == original.text
+
+
 def test_catalog_refuses_paths_that_escape_root(tmp_path):
     external = create_synthetic_package(tmp_path)
     root = tmp_path / "archive"

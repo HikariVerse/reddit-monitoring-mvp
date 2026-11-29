@@ -64,6 +64,8 @@ export const EXPLORE_SCENARIOS: Array<{
 ];
 
 export const SOURCE_MODE_LABELS: Record<ExploreSourceMode, string> = {
+  platforms: "跨平台研究",
+  reddit_pool: "Reddit 研究资料",
   archive: "全量离线 Reddit 归档（R4 DuckDB）",
   live_content: "站内全部已入库数据（信息流 + Reddit + X）",
   info_stream: "站内资讯信息流（RSS / Web）",
@@ -84,7 +86,11 @@ export function buildSourceImpactNotes(
   },
 ): string[] {
   const notes: string[] = [];
-  if (sourceMode === "archive") {
+  if (sourceMode === "platforms") {
+    notes.push("各平台结果、证据与分母可单独查看。平台间的互动量不合并计算。");
+  } else if (sourceMode === "reddit_pool") {
+    notes.push("按 Reddit 帖子和评论的原始身份合并授权归档与站内样本。互动数取现有观测，覆盖取决于本次可访问的数据。");
+  } else if (sourceMode === "archive") {
     notes.push(
       "数据来源于本地 R4 历史归档（DuckDB + FTS5 引擎直查），覆盖所选归档月份的完整历史讨论，适合长周期趋势、社区对比与深度语义挖掘。",
     );
@@ -111,7 +117,9 @@ export function buildSourceImpactNotes(
 
   if (opts.isSampled) {
     notes.push(
-      sourceMode === "archive"
+      sourceMode === "reddit_pool"
+        ? `归档按日选样，站内按近期发表读取。合并两边实际读到的资料后，${opts.analyzedDocuments.toLocaleString()} 条有效样本进入明细分析。`
+        : sourceMode === "archive"
         ? `当前全库命中总量超过单次探索明细样本上限（${opts.sampleCap.toLocaleString()} 条），全库日声量比（SL02）基于真实全量命中计数计算，其余明细面板基于按日分层等比抽样的 ${opts.analyzedDocuments.toLocaleString()} 条有效去重样本计算；建议通过时间区间或更精确关键词收窄范围以获得全量明细精度。`
         : `当前匹配总量超过单次探索计算上限（${opts.sampleCap.toLocaleString()} 条），本次基于按时间最新的 ${opts.analyzedDocuments.toLocaleString()} 条有效去重样本计算；建议通过时间区间或更精确关键词收窄范围以获得全量精度。`,
     );

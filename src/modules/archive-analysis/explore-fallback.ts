@@ -28,6 +28,7 @@ export interface CanonicalExploreDoc {
   dataset_id: string;
   document_id: string;
   source_document_id?: string;
+  related_links?: string[];
   thread_id: string;
   parent_id: string;
   author_key: string;
@@ -182,9 +183,10 @@ export function resolveBuiltinEvidence(
 
 export function runBuiltinExploreAnalysis(
   rawDocs: readonly CanonicalExploreDoc[],
-  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string },
-): { studyId: string; analyzedDocuments: number; panels: ExplorePanelResult[] } {
-  const studyId = stableHash([SCHEMA_VERSION, opts.ownerUserId ?? "anon", opts.dataVersion, opts.groupBy, opts.query, rawDocs.length]);
+  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[] },
+): { studyId: string; analyzedDocuments: number; duplicateIdentities: number; panels: ExplorePanelResult[] } {
+  const studyId = stableHash([SCHEMA_VERSION, opts.ownerUserId ?? "anon", opts.dataVersion, opts.groupBy, opts.query,
+    rawDocs.map((doc) => [doc.document_id, doc.observed_at, doc.text, doc.engagement_channels])]);
   const evidences = new Map<string, CachedEvidenceBucket>();
 
   const registerEvidence = (indices: number[], predicate: Record<string, unknown>) => {
@@ -200,10 +202,13 @@ export function runBuiltinExploreAnalysis(
   const dedupeGroups = new Map<number, number[]>();
   const keptIndices: number[] = [];
 
-  for (const raw of rawDocs) {
+  const ranked = opts.redditIdentityOnly ? [...rawDocs].sort((a, b) => (b.observed_at ?? -1) - (a.observed_at ?? -1)) : rawDocs;
+  const anchors = opts.coreTerms?.map((term) => term.toLowerCase()) ?? [];
+  for (const raw of ranked) {
     const focus = cleanTextForAnalysis(raw.text, false);
     if (!focus) continue;
     const norm = focus.toLowerCase().replace(/\s+/gu, " ").trim();
+    if (anchors.length && !anchors.some((anchor) => norm.includes(anchor))) continue;
     const groupValue =
       opts.groupBy === "source"
         ? raw.source_type || raw.source_id
@@ -217,13 +222,19 @@ export function runBuiltinExploreAnalysis(
     const docIdx = allDocs.length;
     allDocs.push({ ...raw, day: utcDayFromEpoch(raw.created_utc), focus, norm, groupValue });
 
-    const existing = seenNorm.get(norm);
+    const fullId = raw.source_document_id?.trim().toLowerCase().replace(`reddit:${raw.kind}:`, "");
+    const prefix = raw.kind === "comment" ? "t1_" : "t3_";
+    const external = fullId?.startsWith(prefix) ? fullId.slice(3) : fullId;
+    const key = opts.redditIdentityOnly
+      ? external && /^[a-z0-9]+$/.test(external) ? `${raw.kind}:${external}` : raw.document_id
+      : opts.identityOnly ? raw.document_id : norm;
+    const existing = seenNorm.get(key);
     if (existing !== undefined) {
       const list = dedupeGroups.get(existing) ?? [];
       list.push(docIdx);
       dedupeGroups.set(existing, list);
     } else {
-      seenNorm.set(norm, docIdx);
+      seenNorm.set(key, docIdx);
       keptIndices.push(docIdx);
     }
   }
@@ -837,5 +848,5 @@ export function runBuiltinExploreAnalysis(
   pruneStudyCache();
   studyCache.set(studyId, { studyId, ownerUserId: opts.ownerUserId, createdAt: Date.now(), docs: allDocs, evidences });
 
-  return { studyId, analyzedDocuments: n, panels };
+  return { studyId, analyzedDocuments: n, duplicateIdentities: opts.redditIdentityOnly ? allDocs.length - n : 0, panels };
 }

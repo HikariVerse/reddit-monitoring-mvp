@@ -6,7 +6,7 @@ import Fastify, { type FastifyRequest } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import { registerArchiveAnalysisModule, type ArchiveRuntimeFacade } from "../../../src/modules/archive-analysis/index";
-import { createPgExploreStudyStore, registerReportsModule } from "../../../src/modules/reports/index";
+import { createPgExploreStudyStore, expandResearchTerms, readReportLlmConfig, registerReportsModule } from "../../../src/modules/reports/index";
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { ContentProvider } from "../../../src/connectors/shared/content-provider.interface";
@@ -31,6 +31,7 @@ import {
   createCredentialVault,
   credentialRoutes,
   jobRoutes,
+  loadEffectivePolicyForUser,
   policyRoutes,
   refreshRoutes,
   registerCollectionModule,
@@ -106,6 +107,13 @@ async function authorizeAuthenticatedRequest(
   const actor = request.actor;
   if (!actor || policy.publicRoute) return;
   if (actor.role === "viewer" && !policy.viewerAllowed) fail(403, "Administrator access required");
+  if (actor.role === "viewer" && actor.clientKind === "browser" && /^\/v1\/(?:explore|reports|workspace)(?:\/|$)/.test(request.routeOptions.url ?? "")) {
+    const { allowedSourceIds } = await loadEffectivePolicyForUser(options.pool, actor.userId);
+    if (allowedSourceIds !== null) {
+      actor.allowedSourceIds = actor.allowedSourceIds === null ? allowedSourceIds
+        : actor.allowedSourceIds.filter((id) => allowedSourceIds.includes(id));
+    }
+  }
   if (actor.clientKind === "browser" && actor.role !== "viewer" && policy.requiresRecentMfa) {
     await requireRecentMfa(options.pool, actor, Boolean(options.mfa?.required));
   }
@@ -314,9 +322,6 @@ export async function buildApp(options: {
   await registerContentModule(app, options.pool, shutdown.signal,
     actor => assertBrowserExportAllowed(options.pool, actor), resolveProjectScope, contentVisibility);
   await registerDocsModule(app, options.pool);
-  const studyStore = createPgExploreStudyStore(options.pool);
-  const archiveRuntime = await registerArchiveAnalysisModule(app, options.pool, { studyStore });
-  options.onArchiveRuntime?.(archiveRuntime);
   const aiVault = options.aiCredentialVault ?? createAiCredentialVault(options.pool, options.sessionSecret);
   await registerAiModule(app, options.pool, readCollectionWorkerHealth, aiVault);
   const resolveReportLlm = async () => {
@@ -330,6 +335,28 @@ export async function buildApp(options: {
       model: resolved.config.model,
     };
   };
+  const termCache = new Map<string, { expiresAt: number; result: ReturnType<typeof expandResearchTerms> }>();
+  let pendingTermCalls = 0;
+  const archiveRuntime = await registerArchiveAnalysisModule(app, options.pool, {
+    studyStore: createPgExploreStudyStore(options.pool),
+    expandResearchTerms: async (actor, input) => {
+      const config = readReportLlmConfig(await resolveReportLlm());
+      if (!config.enabled) return null;
+      const key = JSON.stringify([actor.userId, config.model, config.baseUrl, input.keywords, input.purpose]);
+      const cached = termCache.get(key);
+      if (cached && cached.expiresAt > Date.now()) return cached.result;
+      if (pendingTermCalls >= 2) return null;
+      if (termCache.size >= 100) {
+        const oldest = termCache.keys().next().value;
+        if (oldest) termCache.delete(oldest);
+      }
+      pendingTermCalls++;
+      const result = expandResearchTerms(input, config).finally(() => { pendingTermCalls--; });
+      termCache.set(key, { expiresAt: Date.now() + 300_000, result });
+      return result;
+    },
+  });
+  options.onArchiveRuntime?.(archiveRuntime);
   await registerProjectsModule(app, options.pool, providers);
   await registerWorkspaceModule(app, options.pool, contentVisibility);
   await registerFeedModule(app, options.pool, contentVisibility);

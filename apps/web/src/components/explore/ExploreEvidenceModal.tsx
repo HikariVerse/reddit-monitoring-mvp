@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, FileText, X } from 'lucide-react';
+import { ExternalLink, FileText, Star, X } from 'lucide-react';
 import type { ExploreEvidenceItem, ExploreEvidenceResponse } from '../../../../../packages/contracts/src/explore';
 import { liveFetch } from '@/api/client';
+import { useSaveAnnotationMutation } from '@/api/hooks';
 import { useI18n } from '@/i18n/translations';
 import { safeHttpUrl } from '@/lib/sourceLabels';
 import { Alert } from '../ui/alert';
@@ -36,6 +37,10 @@ function renderHighlightedFocus(focus: string, claim?: Record<string, unknown>) 
 
 function EvidenceCard({ item }: { item: ExploreEvidenceItem }) {
   const { t } = useI18n();
+  const favorite = useSaveAnnotationMutation();
+  const onlineId = item.source_type !== 'reddit_archive'
+    ? [item.source_document_id, item.document_id].find((id) => id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))
+    : undefined;
   const safeUrl = safeHttpUrl(item.url);
   const displayFocus = item.focus || item.text || '';
   const channelEntries = Object.entries(item.engagement_channels ?? {});
@@ -78,18 +83,28 @@ function EvidenceCard({ item }: { item: ExploreEvidenceItem }) {
             </span>
           ))}
         </div>
-        {safeUrl && (
-          <a
-            href={safeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-primary hover:underline"
-          >
-            <span>{t('Open source', '打开原文')}</span>
-            <ExternalLink size={11} />
-          </a>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onlineId && (
+            <Button type="button" variant="ghost" size="xs" disabled={favorite.isPending || favorite.isSuccess}
+              onClick={() => favorite.mutate({ contentId: onlineId })}>
+              <Star size={12} />
+              {favorite.isSuccess ? t('Saved to favorites', '已收藏') : t('Favorite this evidence', '收藏这条证据')}
+            </Button>
+          )}
+          {safeUrl && (
+            <a
+              href={safeUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-primary hover:underline"
+            >
+              <span>{t('Open source', '打开原文')}</span>
+              <ExternalLink size={11} />
+            </a>
+          )}
+        </div>
       </div>
+      {favorite.error && <p role="alert" className="m-0 text-destructive">{t('Unable to save this evidence.', '当前无法收藏这条证据。')}</p>}
     </article>
   );
 }

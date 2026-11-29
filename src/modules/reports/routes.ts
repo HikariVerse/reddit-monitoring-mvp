@@ -135,7 +135,7 @@ export async function registerReportsRoutes(
   api.get(
     "/v1/reports",
     { config: read, schema: { querystring: ReportListQuery } },
-    async (request) => ({ reports: await listReports(pool, request.actor!, request.query) }),
+    async (request) => ({ reports: await listReports(pool, request.actor!, request.query, archiveRuntime) }),
   );
 
   api.get(

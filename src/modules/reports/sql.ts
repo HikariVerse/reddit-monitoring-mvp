@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
-import type { ExploreAnalyzeResponse } from "../../../packages/contracts/src/explore";
+import type { ExploreAnalyzeRequest, ExploreAnalyzeResponse } from "../../../packages/contracts/src/explore";
 import type {
   ReportDraftUpsertInputType,
   ReportListQuery,
@@ -11,10 +11,11 @@ import type {
   ReportTemplateType,
 } from "../../../packages/contracts/src/reports";
 import type { Static } from "@sinclair/typebox";
-import { fail } from "../../shared/errors";
+import { AppError, fail } from "../../shared/errors";
+import { transaction } from "../../storage/db";
 import { loadAuthorizedBatches } from "../collection/index";
-import { projectSources } from "../projects/index";
-import type { ArchiveRuntimeFacade, ExploreStudyStore } from "../archive-analysis/index";
+import { projectSources, writeProject } from "../projects/index";
+import type { ArchiveRuntimeFacade, ExploreStudyStore, ResearchAccess } from "../archive-analysis/index";
 import type {
   ReportEvidenceItem,
   ReportScopeSummary,
@@ -118,16 +119,15 @@ export interface ReportScheduleRow {
 export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
   return {
     async saveStudy(entry) {
-      await pool.query(
+      const { rows: [stored] } = await pool.query<{ response_json: ExploreAnalyzeResponse }>(
         `INSERT INTO report_explore_study (
            study_id, owner_user_id, project_id, archive_ref_id, source_mode,
            scope_hash, data_version, request_json, response_json, expires_at
          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb, NOW() + INTERVAL '7 days')
          ON CONFLICT (study_id) DO UPDATE SET
-           response_json = EXCLUDED.response_json,
-           request_json = EXCLUDED.request_json,
-           expires_at = EXCLUDED.expires_at
-         WHERE report_explore_study.owner_user_id = EXCLUDED.owner_user_id`,
+           expires_at = GREATEST(report_explore_study.expires_at, EXCLUDED.expires_at)
+         WHERE report_explore_study.owner_user_id = EXCLUDED.owner_user_id
+         RETURNING response_json`,
         [
           entry.studyId,
           entry.ownerUserId,
@@ -140,6 +140,8 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
           JSON.stringify(entry.response),
         ],
       );
+      if (!stored) fail(409, "study_identity_conflict");
+      return stored.response_json;
     },
     async loadStudyForOwner(studyId, ownerUserId) {
       const { rows } = await pool.query<{
@@ -149,7 +151,7 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
         source_mode: string;
         scope_hash: string;
         data_version: string;
-        request_json: unknown;
+        request_json: ExploreAnalyzeRequest & { researchAccess?: ResearchAccess };
         response_json: ExploreAnalyzeResponse;
       }>(
         `SELECT study_id, project_id, archive_ref_id, source_mode, scope_hash, data_version, request_json, response_json
@@ -169,12 +171,44 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
         response: rows[0].response_json,
       };
     },
-    async verifyStudyOwner(studyId, ownerUserId) {
-      const { rows } = await pool.query<{ owner_user_id: string }>(
-        "SELECT owner_user_id FROM report_explore_study WHERE study_id = $1",
-        [studyId],
+    async saveAsProject(actor, studyId, name) {
+      return transaction(pool, async (client) => {
+        const { rows: [study] } = await client.query<{
+          project_id: string | null; request_json: ExploreAnalyzeRequest; response_json: ExploreAnalyzeResponse;
+        }>(
+          `SELECT project_id, request_json, response_json FROM report_explore_study
+           WHERE study_id = $1 AND owner_user_id = $2 AND expires_at > NOW() FOR UPDATE`,
+          [studyId, actor.userId],
+        );
+        if (!study) fail(404, "study_not_found");
+        const projectId = study.project_id ?? (await writeProject(client, actor, {
+          name,
+          datasetMode: "batch",
+          visibility: "private",
+          originKind: "manual",
+          researchGoal: study.request_json.query || null,
+        })).id;
+        await client.query(
+          "UPDATE report_explore_study SET project_id = $2, expires_at = 'infinity' WHERE study_id = $1",
+          [studyId, projectId],
+        );
+        const children = study.response_json.platformStudies?.flatMap(({ study: child }) => child ? [child.studyId] : []);
+        if (children?.length) {
+          await client.query(
+            "UPDATE report_explore_study SET expires_at = 'infinity' WHERE owner_user_id = $1 AND study_id = ANY($2::text[])",
+            [actor.userId, children],
+          );
+        }
+        return { projectId };
+      });
+    },
+    async latestProjectStudyId(projectId, ownerUserId) {
+      const { rows: [study] } = await pool.query<{ study_id: string }>(
+        `SELECT study_id FROM report_explore_study
+         WHERE project_id = $1 AND owner_user_id = $2 AND expires_at > NOW()
+         ORDER BY created_at DESC, study_id LIMIT 1`, [projectId, ownerUserId],
       );
-      return Boolean(rows[0] && rows[0].owner_user_id === ownerUserId);
+      return study?.study_id ?? null;
     },
   };
 }
@@ -320,6 +354,13 @@ export async function assertReportAccessReverified(
   }
   const scopes = row.scope_json?.scopes ?? [];
   for (const scope of scopes) {
+    if (scope.researchAccess) {
+      if (!archiveRuntime) fail(503, "analysis_runtime_unavailable");
+      await archiveRuntime.reverifyResearchAccess(actor, scope.researchAccess);
+    }
+    if (actor.allowedSourceIds !== null && scope.sourceIds?.some((id) => !actor.allowedSourceIds?.includes(id))) {
+      fail(403, "report_source_revoked");
+    }
     if (scope.sourceKind === "archive" && archiveRuntime) {
       const st = await archiveRuntime.checkStatus(actor);
       if (st.state === "archive_forbidden") {
@@ -346,7 +387,7 @@ export async function assertReportAccessReverified(
   }
 }
 
-export async function listReports(pool: Pool, actor: Actor, query: Static<typeof ReportListQuery>) {
+export async function listReports(pool: Pool, actor: Actor, query: Static<typeof ReportListQuery>, archiveRuntime?: ArchiveRuntimeFacade) {
   const searchPattern = query.search?.trim() ? `%${query.search.trim().toLowerCase()}%` : null;
   const { rows } = await pool.query<ReportDocumentRow>(
     `SELECT * FROM report_document
@@ -359,7 +400,16 @@ export async function listReports(pool: Pool, actor: Actor, query: Static<typeof
      LIMIT $5`,
     [actor.userId, query.template ?? null, query.projectId ?? null, searchPattern, query.limit ?? 50],
   );
-  return rows.map(formatReportSummary);
+  const summaries = await Promise.all(rows.map(async (row) => {
+    try {
+      await assertReportAccessReverified(pool, actor, row, archiveRuntime);
+      return formatReportSummary(row);
+    } catch (error) {
+      if (error instanceof AppError && error.statusCode === 403) return null;
+      throw error;
+    }
+  }));
+  return summaries.filter((summary) => summary !== null);
 }
 
 export async function getReportForActor(
@@ -412,10 +462,11 @@ export function formatReportSummary(row: ReportDocumentRow) {
 }
 
 export function formatReportDetail(row: ReportDocumentRow) {
+  const scopes = (row.scope_json?.scopes ?? []).map(({ researchAccess: _researchAccess, ...scope }) => scope);
   return {
     ...formatReportSummary(row),
-    scopes: row.scope_json?.scopes ?? [],
-    scopeMeta: row.scope_json,
+    scopes,
+    scopeMeta: { ...row.scope_json, scopes },
     sections: row.sections_json ?? [],
     evidence: row.evidence_json ?? [],
     provenance: row.provenance_json ?? {},
@@ -451,7 +502,7 @@ export async function listSchedules(pool: Pool, actor: Actor, projectId?: string
   return rows.map(formatSchedule);
 }
 
-export async function createSchedule(pool: Pool, actor: Actor, input: ReportScheduleCreateInputType) {
+export async function createSchedule(pool: Pool | PoolClient, actor: Actor, input: ReportScheduleCreateInputType, scheduleId: string = randomUUID()) {
   if (input.projectId) {
     await projectSources(pool, actor, input.projectId);
   }
@@ -461,9 +512,10 @@ export async function createSchedule(pool: Pool, actor: Actor, input: ReportSche
        id, owner_user_id, project_id, monitor_id, name, template, config_json,
        cadence, interval_minutes, timezone, window_hours, enabled, next_run_at, max_daily_tokens
      ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,$14)
+     ON CONFLICT (id) DO NOTHING
      RETURNING *`,
     [
-      randomUUID(),
+      scheduleId,
       actor.userId,
       input.projectId ?? null,
       input.monitorId ?? null,
@@ -479,7 +531,11 @@ export async function createSchedule(pool: Pool, actor: Actor, input: ReportSche
       input.maxDailyTokens ?? 120_000,
     ],
   );
-  return formatSchedule(rows[0]);
+  const schedule = rows[0] ?? (await pool.query<ReportScheduleRow>(
+    "SELECT * FROM report_schedule WHERE id = $1 AND owner_user_id = $2", [scheduleId, actor.userId],
+  )).rows[0];
+  if (!schedule) fail(409, "schedule_identity_conflict");
+  return formatSchedule(schedule);
 }
 
 export async function updateSchedule(pool: Pool, actor: Actor, id: string, patch: ReportSchedulePatchInputType) {
@@ -571,17 +627,7 @@ export async function insertReportDocumentAtomic(
        title, subtitle, summary, visibility, mode, scope_json,
        sections_json, evidence_json, provenance_json
      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'private',$10,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb)
-     ON CONFLICT (run_id) DO UPDATE SET
-       title = EXCLUDED.title,
-       subtitle = EXCLUDED.subtitle,
-       summary = EXCLUDED.summary,
-       mode = EXCLUDED.mode,
-       scope_json = EXCLUDED.scope_json,
-       sections_json = EXCLUDED.sections_json,
-       evidence_json = EXCLUDED.evidence_json,
-       provenance_json = EXCLUDED.provenance_json,
-       report_version = report_document.report_version + 1,
-       updated_at = NOW()
+     ON CONFLICT (run_id) DO NOTHING
      RETURNING *`,
     [
       randomUUID(),
@@ -600,5 +646,8 @@ export async function insertReportDocumentAtomic(
       JSON.stringify(input.provenance),
     ],
   );
-  return rows[0];
+  if (rows[0]) return rows[0];
+  const existing = await client.query<ReportDocumentRow>("SELECT * FROM report_document WHERE run_id = $1", [input.runId]);
+  if (!existing.rows[0]) fail(409, "report_document_conflict");
+  return existing.rows[0];
 }

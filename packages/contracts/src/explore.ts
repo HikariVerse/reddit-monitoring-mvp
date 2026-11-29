@@ -4,6 +4,8 @@ import { Id, Platform } from "./common";
 const strict = { additionalProperties: false };
 
 export const ExploreSourceMode = Type.Union([
+  Type.Literal("platforms"),
+  Type.Literal("reddit_pool"),
   Type.Literal("archive"),
   Type.Literal("live_content"),
   Type.Literal("info_stream"),
@@ -73,9 +75,15 @@ export const ExploreAnalyzeRequest = Type.Object(
   {
     runId: Type.Optional(Type.String({ minLength: 4, maxLength: 80, pattern: "^[a-zA-Z0-9_-]+$" })),
     query: Type.String({ maxLength: 256 }),
+    purpose: Type.Optional(Type.String({ maxLength: 600 })),
+    retrievalWidth: Type.Optional(Type.Union([Type.Literal("exact"), Type.Literal("balanced"), Type.Literal("broad")])),
+    useModelTerms: Type.Optional(Type.Boolean()),
     sourceMode: ExploreSourceMode,
     projectId: Type.Optional(Id),
     archiveRefId: Type.Optional(Id),
+    batchIds: Type.Optional(Type.Array(Id, { maxItems: 100 })),
+    sourceIds: Type.Optional(Type.Array(Id, { maxItems: 100 })),
+    cutoff: Type.Optional(Type.String({ format: "date-time" })),
     platforms: Type.Optional(Type.Array(Platform, { maxItems: 6 })),
     subreddits: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 64 }), { maxItems: 32 })),
     from: Type.Optional(Type.Union([Type.String({ maxLength: 35 }), Type.Null()])),
@@ -129,6 +137,7 @@ export const ExploreSourceProfile = Type.Object({
   potionModelReady: Type.Boolean(),
   rawDocuments: Type.Integer({ minimum: 0 }),
   analyzedDocuments: Type.Integer({ minimum: 0 }),
+  sampleUnit: Type.Optional(Type.Union([Type.Literal("document"), Type.Literal("article_event")])),
   isSampled: Type.Boolean(),
   sampleCap: Type.Integer({ minimum: 0 }),
   timeRange: Type.Object({
@@ -144,6 +153,16 @@ export const ExploreSourceProfile = Type.Object({
     }),
   ),
   impactNotes: Type.Array(Type.String()),
+  coverage: Type.Optional(Type.Object({
+    cutoff: Type.String(),
+    archive: Type.Union([Type.Literal("used"), Type.Literal("unavailable"), Type.Literal("forbidden"), Type.Literal("out_of_window")]),
+    archiveMatchedPosts: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
+    archiveRetrieved: Type.Integer({ minimum: 0 }),
+    onlineRetrieved: Type.Integer({ minimum: 0 }),
+    duplicateIdentities: Type.Integer({ minimum: 0 }),
+    candidateCount: Type.Integer({ minimum: 0 }),
+    countIsLowerBound: Type.Boolean(),
+  })),
 });
 
 export const ExploreGuidedStep = Type.Object({
@@ -168,7 +187,7 @@ export const ExploreGuidedStep = Type.Object({
   evidenceRefId: Type.Optional(Type.String()),
 });
 
-export const ExploreAnalyzeResponse = Type.Object({
+export const ExploreStudyResult = Type.Object({
   studyId: Type.String(),
   dataVersion: Type.String(),
   query: Type.String(),
@@ -177,6 +196,31 @@ export const ExploreAnalyzeResponse = Type.Object({
   sourceProfile: ExploreSourceProfile,
   panels: Type.Array(ExplorePanelResult),
   guidedNextSteps: Type.Array(ExploreGuidedStep),
+  retrieval: Type.Optional(Type.Object({
+    purpose: Type.Optional(Type.String()),
+    archiveQuery: Type.Optional(Type.String()),
+    onlineTerms: Type.Array(Type.String()),
+    coreTerms: Type.Array(Type.String()),
+    warnings: Type.Array(Type.String()),
+    method: Type.String(),
+    model: Type.Optional(Type.String()),
+  })),
+  semanticContext: Type.Optional(Type.Object({
+    state: Type.Union([Type.Literal("sampled_embedding"), Type.Literal("lexical_only"), Type.Literal("insufficient_anchors")]),
+    scoredCandidates: Type.Integer({ minimum: 0 }),
+    backgroundCandidates: Type.Integer({ minimum: 0 }),
+    unscoredCandidates: Type.Integer({ minimum: 0 }),
+    relatedEvidence: Type.Optional(Type.Object({ id: Type.String(), member_count: Type.Integer({ minimum: 0 }) })),
+  })),
+});
+
+export const ExploreAnalyzeResponse = Type.Object({
+  ...ExploreStudyResult.properties,
+  platformStudies: Type.Optional(Type.Array(Type.Object({
+    platform: Type.Union([Type.Literal("web"), Type.Literal("reddit"), Type.Literal("x")]),
+    study: Type.Union([ExploreStudyResult, Type.Null()]),
+    reason: Type.Optional(Type.String()),
+  }))),
 });
 
 export const ExploreEvidenceRequest = Type.Object(

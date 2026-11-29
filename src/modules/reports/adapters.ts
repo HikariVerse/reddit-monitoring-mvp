@@ -71,22 +71,18 @@ export async function adaptStoriesAnalysis(
       view,
       ...(req.storyDate && view === "digest" ? { date: req.storyDate } : {}),
       ...(req.sourceGroup ? { sourceGroup: req.sourceGroup } : {}),
-      ...(req.language ? { language: req.language === "zh" ? undefined : "en" } : {}),
     },
     Date.now(),
     contentVisibility,
-  );
-  const { insights } = computeStoryInsights(
-    win,
-    { view, sourceGroup: req.sourceGroup, lang: req.language ?? "zh" },
-    Date.now(),
+    req.from || req.to ? { from: req.from, to: req.to } : undefined,
   );
 
   const list = view === "latest" ? win.latest : win.hottest;
   const topicFilter = (req.topic || "").trim().toLowerCase();
   const topicWords = topicFilter
-    .replace(/(行业情报|简报|日报|周报|行业|资讯|动态|报告)/g, " ")
-    .split(/[\s,，/]+/)
+    .replace(/(行业情报|简报|日报|周报|行业|资讯|动态|报告|本期|本周|今日|昨日|全站|速览)/g, " ")
+    .replace(/\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b/g, " ")
+    .split(/[\s,，/：:·]+/)
     .filter((w) => w.length >= 2);
   const matchedList =
     topicWords.length > 0
@@ -95,7 +91,11 @@ export async function adaptStoriesAnalysis(
           return topicWords.some((w) => hay.includes(w));
         })
       : list;
-  const effectiveStories = matchedList.length >= 3 ? matchedList : list;
+  const effectiveStories = matchedList;
+  const matchedIds = new Set(effectiveStories.map((story) => story.storyKey));
+  const matchedWindow = { ...win, latest: win.latest.filter((story) => matchedIds.has(story.storyKey)),
+    hottest: win.hottest.filter((story) => matchedIds.has(story.storyKey)) };
+  const { insights } = computeStoryInsights(matchedWindow, { view, sourceGroup: req.sourceGroup, lang: req.language ?? "zh" }, Date.now());
 
   // Query published AI release events in window (if any)
   const aiEventsRes = await pool
@@ -111,8 +111,11 @@ export async function adaptStoriesAnalysis(
       `SELECT id, title, vendor_slug, event_type, published_date::text, summary_zh, primary_url
        FROM ai_event
        WHERE status = 'published'
+         AND published_date::timestamptz >= $1 AND published_date::timestamptz < $2
+         AND (cardinality($3::text[]) = 0 OR EXISTS (SELECT 1 FROM unnest($3::text[]) term
+           WHERE strpos(lower(concat_ws(' ', title, summary_zh)), term) > 0))
        ORDER BY published_date DESC NULLS LAST, updated_at DESC
-       LIMIT 8`,
+       LIMIT 8`, [win.from, win.to, topicWords],
     )
     .catch(() => ({ rows: [] }));
 
@@ -128,9 +131,9 @@ export async function adaptStoriesAnalysis(
       activeDays: Math.max(1, insights.activityTrend.buckets.filter((b) => b.count > 0).length),
     },
     dataVersion: `stories:${view}:${win.to.slice(0, 13)}`,
-    matchedCount: win.totalRankedCount,
+    matchedCount: topicWords.length ? effectiveStories.length : win.totalRankedCount,
     matchedUnit: "去重事件",
-    matchedStatus: "exact",
+    matchedStatus: topicWords.length && win.totalRankedCount > list.length ? "truncated" : "exact",
     analyzedCount: effectiveStories.length,
     analyzedUnit: "去重事件",
     samplingNote:
@@ -138,6 +141,8 @@ export async function adaptStoriesAnalysis(
         ? "沿用上海时间 08:00 截止的 24 小时日报窗口，按去重事件聚合。"
         : `分析窗口覆盖 ${win.from.slice(0, 10)} 至 ${win.to.slice(0, 10)}，共 ${insights.quality.activeSourceCount} 个独立来源。`,
     engineLabel: "StoryFeed + StoryInsights 资讯分析引擎",
+    researchAccess: { onlineDocumentIds: [...new Set(effectiveStories.flatMap((story) =>
+      [story.representative.id, ...story.related.map((item) => item.id)]))] },
   };
 
   const evidence: ReportEvidenceItem[] = [];
@@ -386,26 +391,50 @@ export async function adaptExploreAnalysis(
     archiveRefId?: string | null;
     sourceIds?: string[];
     batchIds?: string[];
+    researchAccess?: ReportScopeSummary["researchAccess"];
   },
+  scopeId = "S1",
 ): Promise<AdaptedAnalysisBundle> {
-  const scopeId = "S1";
+  if (explore.platformStudies) {
+    const bundles = await Promise.all(explore.platformStudies.flatMap(({ study }, index) => study
+      ? [adaptExploreAnalysis(study, actor, archiveRuntime, extraScopeMeta, `S${index + 1}`)]
+      : []));
+    const sectionsById = new Map<string, ReportSectionData>();
+    for (const bundle of bundles) {
+      const scope = bundle.scopes[0];
+      for (const section of bundle.sectionsById.values()) {
+        const id = `${section.id}-${scope.id}`;
+        sectionsById.set(id, {
+          ...section,
+          id,
+          title: `${section.title} · ${scope.sourceLabel}`,
+          metrics: section.metrics.map((metric) => ({ ...metric, id: `${scope.id}-${metric.id}` })),
+          charts: section.charts.map((chart) => ({ ...chart, id: `${scope.id}-${chart.id}` })),
+        });
+      }
+    }
+    return { scopes: bundles.flatMap((bundle) => bundle.scopes), sectionsById,
+      evidence: bundles.flatMap((bundle) => bundle.evidence), dataVersion: explore.dataVersion, studyId: explore.studyId };
+  }
   const sp = explore.sourceProfile;
   const panelById = new Map<string, ExplorePanelResult>(explore.panels.map((p) => [p.panel_id, p]));
 
   const scope: ReportScopeSummary = {
     id: scopeId,
-    sourceKind: sp.sourceMode === "archive" ? "archive" : sp.sourceMode === "project_content" ? "project" : "pg_content",
+    sourceKind: sp.sourceMode === "archive" || sp.coverage?.archive === "used" ? "archive" : sp.sourceMode === "project_content" ? "project" : "pg_content",
     sourceLabel: sp.sourceLabel,
     query: explore.query || "全范围",
     range: sp.timeRange,
     dataVersion: explore.dataVersion,
     matchedCount: sp.rawDocuments,
-    matchedUnit: sp.sourceMode === "archive" ? "讨论串" : "记录",
-    matchedStatus: sp.isSampled ? "truncated" : "exact",
+    matchedUnit: sp.sourceMode === "archive" ? "讨论串" : sp.sampleUnit === "article_event" ? "资讯文章" : "记录",
+    matchedStatus: sp.isSampled ? "truncated" : sp.coverage?.countIsLowerBound ? "candidate" : "exact",
     analyzedCount: sp.analyzedDocuments,
-    analyzedUnit: "有效去重样本",
-    samplingNote: sp.isSampled
-      ? `匹配总量超出单次明细上限（${sp.sampleCap.toLocaleString()}），已按日分层抽样 ${sp.analyzedDocuments.toLocaleString()} 条有效样本。`
+    analyzedUnit: sp.sampleUnit === "article_event" ? "去重资讯事件" : "有效去重样本",
+    samplingNote: sp.coverage
+      ? `截止 ${sp.coverage.cutoff}，归档读取 ${sp.coverage.archiveRetrieved} 条，站内读取 ${sp.coverage.onlineRetrieved} 条，按身份合并 ${sp.coverage.duplicateIdentities} 条重复记录。实际用于分析 ${sp.analyzedDocuments} 条。覆盖以可用样本为准。`
+      : sp.isSampled
+      ? `命中超出本次明细上限（${sp.sampleCap.toLocaleString()}）。${sp.engine === "duckdb_potion_worker" ? "归档按日分层抽样" : "站内按近期发表取样"}，有效样本 ${sp.analyzedDocuments.toLocaleString()} 条。`
       : `全量分析 ${sp.analyzedDocuments.toLocaleString()} 条去重有效样本。`,
     engineLabel: sp.engineLabel,
     projectId: extraScopeMeta?.projectId ?? null,
@@ -413,6 +442,7 @@ export async function adaptExploreAnalysis(
     sourceIds: extraScopeMeta?.sourceIds,
     batchIds: extraScopeMeta?.batchIds,
     studyId: explore.studyId,
+    researchAccess: extraScopeMeta?.researchAccess,
   };
 
   // Harvest durable representative evidence from Explore panels while study cache is live!
@@ -436,7 +466,8 @@ export async function adaptExploreAnalysis(
         const key = `${item.document_id}:${moduleId}`;
         if (seenDocIds.has(key)) continue;
         seenDocIds.add(key);
-        const id = `E-${String(evidence.length + 1).padStart(2, "0")}`;
+        const id = scopeId === "S1" ? `E-${String(evidence.length + 1).padStart(2, "0")}`
+          : `${scopeId}-E-${String(evidence.length + 1).padStart(2, "0")}`;
         evidence.push({
           id,
           scopeId,

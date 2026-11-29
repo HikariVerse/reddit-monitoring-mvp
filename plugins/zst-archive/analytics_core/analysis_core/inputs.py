@@ -48,6 +48,7 @@ class InputDocument:
     url: str = ""
     language: str = ""
     engagement_channels: dict | None = None
+    canonical_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,7 @@ class Config:
     top: int = 20
     accel_mode: str | None = None
     use_v2_sentiment: bool = True
+    identity_only: bool = False
 
     def __post_init__(self):
         if self.profile in {"standard", "deep"}:

@@ -256,8 +256,14 @@ export async function readStoryWindow(
   query: Query,
   now = Date.now(),
   resolveContentVisibility?: ContentVisibilityResolver,
+  researchWindow?: { from?: string | null; to?: string | null },
 ) {
-  const { view, from, lookback, to } = dateWindow(query, now);
+  const defaultWindow = dateWindow(query, now);
+  const { view } = defaultWindow;
+  const from = researchWindow?.from ? Date.parse(researchWindow.from) : defaultWindow.from;
+  const to = researchWindow?.to ? Date.parse(researchWindow.to) : defaultWindow.to;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) fail(400, "invalid_story_research_window");
+  const lookback = researchWindow ? from : defaultWindow.lookback;
   const toDate = new Date(to);
   const { discovery, values } = compileContentFilter(
     actor,
@@ -269,6 +275,8 @@ export async function readStoryWindow(
   );
   const start = `$${values.push(new Date(lookback))}`;
   const end = `$${values.push(toDate)}`;
+  const fetchedBefore = researchWindow ? `$${values.push(new Date(now))}` : end;
+  const publishedOnly = researchWindow ? "AND c.created_at_source IS NOT NULL" : "";
   const platform = query.platform ? `AND p.code=$${values.push(query.platform)}` : "";
   const scopeSql = query.channelScope === "info"
     ? "AND p.code='web'"
@@ -307,7 +315,7 @@ export async function readStoryWindow(
     FROM candidates k JOIN ${contentSourceTables} ON c.id=k.id
     JOIN content_discovery d ON d.content_id=c.id JOIN collection_source cs ON cs.id=d.collection_source_id
     WHERE ${discovery} ${excludeTrends} ${activeOnly} AND COALESCE(c.created_at_source,d.first_fetched_at) >= ${start}
-      AND d.first_fetched_at < ${end} AND c.kind<>'comment' AND c.availability NOT IN ('removed','deleted')
+      AND d.first_fetched_at < ${fetchedBefore} ${publishedOnly} AND c.kind<>'comment' AND c.availability NOT IN ('removed','deleted')
       AND COALESCE(NULLIF(btrim(c.title),''),NULLIF(btrim(left(c.body_text,240)),'')) IS NOT NULL ${platform} ${scopeSql} ${language}
     ORDER BY event_at,c.id,cs.tier,cs.id LIMIT $${values.push(MAX_STORY_DISCOVERIES + 1)}`, values);
   if (rows.length > MAX_STORY_DISCOVERIES)

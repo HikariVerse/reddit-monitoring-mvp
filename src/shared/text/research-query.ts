@@ -13,6 +13,12 @@ export interface ParsedResearchQuery {
   translationSource: "passthrough" | "dictionary" | "user_override" | "fallback";
 }
 
+export interface ResearchQueryExpansion {
+  model: string;
+  aliases: string[];
+  related: string[];
+}
+
 interface BilingualEntry {
   patterns: RegExp[];
   english: string;
@@ -87,6 +93,15 @@ const BILINGUAL_DICT: readonly BilingualEntry[] = [
     aliases: ["ChatGPT", "OpenAI ChatGPT"],
     expanded: ["GPT-4o", "GPT-5", "OpenAI"],
     subreddits: ["chatgpt", "openai", "artificial"],
+  },
+  {
+    patterns: [/\bcursor\b|光标编辑器/i],
+    english: 'cursor AND (coding OR editor OR ide OR ai OR composer)',
+    exactPhrase: '"cursor ide" OR "cursor ai"',
+    aliases: ["Cursor", "Cursor IDE", "Cursor AI"],
+    expanded: ["Cursor Composer", "AI code editor"],
+    subreddits: ["cursor", "localllama"],
+    ambiguity: "Cursor 同时是鼠标指针的常用词，归档检索补充编程上下文。",
   },
   {
     patterns: [/扫地机器人|洗地机|robot\s+vacuum/i],

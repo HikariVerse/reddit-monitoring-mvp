@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from dataclasses import replace
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import threading
 import time
@@ -226,12 +229,119 @@ def _run_panels(study: Any, panel_ids: tuple[str, ...] = PANEL_IDS, run_id: str 
     return results
 
 
+def _reddit_identity(kind: str, identifier: str) -> str:
+    if kind not in ("post", "comment"):
+        return ""
+    key = identifier.strip().lower().removeprefix(f"reddit:{kind}:")
+    prefix = "t1_" if kind == "comment" else "t3_"
+    if not re.fullmatch(r"(?:t[13]_)?[a-z0-9]+", key) or (
+        key.startswith(("t1_", "t3_")) and not key.startswith(prefix)
+    ):
+        return ""
+    return f"reddit:{kind}:{key.removeprefix(prefix)}"
+
+
+def _parse_input_documents(raw_docs, *, reddit_only=False):
+    from analysis_core import InputDocument
+
+    if not isinstance(raw_docs, list):
+        raise ValueError("documents must be a list")
+    docs = []
+    for item in raw_docs:
+        if not isinstance(item, dict) or (reddit_only and item.get("source_type") != "reddit"):
+            continue
+        kind = str(item.get("kind") or "post")
+        canonical = _reddit_identity(kind, str(item.get("source_document_id") or "")) if reddit_only else ""
+        thread_id = str(item.get("thread_id") or "")
+        if reddit_only:
+            thread_id = (_reddit_identity("post", thread_id) if kind == "comment" else canonical) or thread_id
+        docs.append(InputDocument(
+            source_id=str(item.get("source_id") or "system"),
+            source_type=str(item.get("source_type") or "unknown"),
+            dataset_id=str(item.get("dataset_id") or "default"),
+            document_id=str(item.get("document_id") or ""),
+            text=str(item.get("text") or ""),
+            thread_id=thread_id,
+            parent_id=str(item.get("parent_id") or ""),
+            author_key=str(item.get("author_key") or ""),
+            group=str(item.get("group") or ""),
+            kind=kind,
+            created_utc=item.get("created_utc"),
+            observed_at=item.get("observed_at"),
+            title=str(item.get("title") or ""),
+            url=str(item.get("url") or ""),
+            language=str(item.get("language") or ""),
+            engagement_channels=item.get("engagement_channels") if isinstance(item.get("engagement_channels"), dict) else None,
+            canonical_id=canonical,
+        ))
+    return docs
+
+
+def _merge_reddit_documents(archive_docs, online_docs):
+    def observation_rank(item):
+        return (item.observed_at if item.observed_at is not None else -1,
+                item.source_type == "reddit", item.document_id)
+
+    selected = {}
+    for doc in (*archive_docs, *online_docs):
+        key = doc.canonical_id or (doc.source_id, doc.dataset_id, doc.document_id)
+        old = selected.get(key)
+        if old is None:
+            selected[key] = doc
+            continue
+        newest = max((old, doc), key=observation_rank)
+        # A sparse new observation can still carry the newest counters.
+        richest = max((old, doc), key=lambda item: (len(item.text), observation_rank(item)))
+        selected[key] = replace(newest, text=richest.text, title=richest.title or newest.title,
+                                group=newest.group or richest.group, url=newest.url or richest.url)
+    return list(selected.values())
+
+
+def _research_context(study, request):
+    if not isinstance(request, dict) or not request.get("query"):
+        return None
+    core = set(study.core)
+    candidates = [i for i, row in enumerate(study.rows) if i not in core and not row["focus"]
+                  and len(row["norm"]) >= study.config.min_chars and not row["admission"].startswith("excluded:")]
+    result = {"state": "lexical_only", "scoredCandidates": 0, "backgroundCandidates": 0,
+              "unscoredCandidates": len(candidates)}
+    if not study.encoder or not candidates:
+        return result
+    if len(core) < 3:
+        result["state"] = "insufficient_anchors"
+        return result
+    import numpy as np
+
+    sample = candidates[:96 if study.config.profile == "fast" else 240]
+    anchors = sorted(core)[:16]
+    query = str(request["query"])[:256]
+    purpose = str(request.get("purpose") or "")[:240]
+    try:
+        vectors = study.embed([f"{query}\n{purpose}", *[study.rows[i]["focus"][:840] for i in anchors],
+                               *[study.rows[i]["norm"][:840] for i in sample]], 256)
+        units = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-8)
+        scores = units[1:] @ units[0]
+        anchor_floor = float(np.quantile(scores[:len(anchors)], .25))
+        related = sorted(((float(score), index) for index, score in zip(sample, scores[len(anchors):], strict=True)
+                          if score >= max(0., anchor_floor)), key=lambda item: (-item[0], item[1]))
+        shown = [index for _, index in related[:30]]
+        result.update(state="sampled_embedding", scoredCandidates=len(sample),
+                      backgroundCandidates=len(sample) - len(related),
+                      unscoredCandidates=len(candidates) - len(sample) + len(related) - len(shown))
+        if shown:
+            result["relatedEvidence"] = study.evidence(shown, role="related_embedding_candidate",
+                                                        method="anchor_lower_quartile_v1")
+    except (ValueError, RuntimeError, OSError, MemoryError):
+        pass  # Related evidence is optional; preserve measured results if semantic ranking fails.
+    return result
+
+
 def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Run potion-analysis-core over canonical InputDocument records supplied by the API."""
     t0 = time.perf_counter()
     run_id = str(payload.get("runId") or "") or None
     _ensure_core_path()
-    from analysis_core import Config, InputDocument, Study
+    from analysis_core import Config, Study
 
     raw_docs = payload.get("documents")
     if not isinstance(raw_docs, list):
@@ -247,35 +357,18 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     requested_panels = payload.get("panels")
     panel_ids = tuple(p for p in requested_panels if p in PANEL_IDS) if isinstance(requested_panels, list) and requested_panels else PANEL_IDS
 
-    docs = []
-    for item in raw_docs:
-        if not isinstance(item, dict):
-            continue
-        docs.append(
-            InputDocument(
-                source_id=str(item.get("source_id") or "system"),
-                source_type=str(item.get("source_type") or "unknown"),
-                dataset_id=str(item.get("dataset_id") or "default"),
-                document_id=str(item.get("document_id") or ""),
-                text=str(item.get("text") or ""),
-                thread_id=str(item.get("thread_id") or ""),
-                parent_id=str(item.get("parent_id") or ""),
-                author_key=str(item.get("author_key") or ""),
-                group=str(item.get("group") or ""),
-                kind=str(item.get("kind") or "post"),
-                created_utc=item.get("created_utc"),
-                observed_at=item.get("observed_at"),
-                title=str(item.get("title") or ""),
-                url=str(item.get("url") or ""),
-                language=str(item.get("language") or ""),
-                engagement_channels=item.get("engagement_channels") if isinstance(item.get("engagement_channels"), dict) else None,
-            )
-        )
+    reddit_pool = payload.get("researchPool") == "reddit"
+    docs = _parse_input_documents(raw_docs, reddit_only=reddit_pool)
+    candidate_count = len(docs)
+    if reddit_pool:
+        docs = _merge_reddit_documents([], docs)
 
-    config = Config(seeds=seeds, profile=profile, group_by=group_by, accel_mode=accel_mode, use_v2_sentiment=use_v2_sent)
+    config = Config(seeds=seeds, profile=profile, group_by=group_by, accel_mode=accel_mode, use_v2_sentiment=use_v2_sent,
+                    identity_only=reddit_pool or bool(payload.get("identityOnly")))
     study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days, encoder=_get_encoder())
     _update_progress(run_id, stage="computing_panels", stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始计算分析面板", percent=30, rawDocuments=len(docs), analyzedDocuments=len(study.core))
     panels = _run_panels(study, panel_ids, run_id=run_id)
+    semantic_context = _research_context(study, payload.get("researchContext"))
     _cache_study(study)
     _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
 
@@ -286,8 +379,10 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "potionModelReady": _get_encoder() is not None,
         "analyzedDocuments": len(study.core),
         "rawDocuments": len(docs),
+        **({"duplicateIdentities": candidate_count - len(docs)} if reddit_pool else {}),
         "elapsedMs": round((time.perf_counter() - t0) * 1000),
         "panels": panels,
+        "semanticContext": semantic_context,
     }
 
 
@@ -370,6 +465,10 @@ def analyze_archive_scope(
     run_id: str | None = None,
     accel_mode: str | None = None,
     use_v2_sentiment: bool = True,
+    online_documents: list | None = None,
+    scope_namespace: str = "",
+    analysis_seeds: tuple[str, ...] = (),
+    research_context: dict | None = None,
 ) -> dict[str, Any]:
     """Query open-corpus-v1 via DuckDB + FTS5 and run V2 analytics over matched documents."""
     t0 = time.perf_counter()
@@ -378,6 +477,9 @@ def analyze_archive_scope(
     import v2_runtime
 
     eff_accel = v2_runtime.get_accel_mode(accel_mode)
+    online_version = None if online_documents is None else sha256(
+        json.dumps(online_documents, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()[:24]
     cache_key = json.dumps(
         [
             version[:16],
@@ -392,12 +494,16 @@ def analyze_archive_scope(
             limit,
             eff_accel,
             use_v2_sentiment,
+            scope_namespace,
+            online_version,
+            analysis_seeds,
+            research_context,
         ],
         ensure_ascii=False,
     )
     with _RESULT_LOCK:
         cached = _RESULT_CACHE.get(cache_key)
-        if cached is not None:
+        if cached is not None and _load_cached_study(cached["studyId"]) is not None:
             _RESULT_CACHE.move_to_end(cache_key)
             _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, analyzedDocuments=cached["analyzedDocuments"])
             return {**cached, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
@@ -435,6 +541,7 @@ def analyze_archive_scope(
 
     docs: list[InputDocument] = []
     coverage_days: dict[str, str] = {}
+    post_threads: dict[tuple[str, int], str] = {}
     for post in selection.posts:
         created = post.get("created_utc")
         if isinstance(created, (int, float)):
@@ -451,13 +558,16 @@ def analyze_archive_scope(
         if post.get("reported_comments") is not None:
             channels["reported_comments"] = post["reported_comments"]
         doc_key = f"{post['month']}:{post['doc_id']}"
+        canonical = _reddit_identity("post", str(post.get("content_key") or ""))
+        if canonical:
+            post_threads[post["month"], post["doc_id"]] = canonical
         docs.append(
             InputDocument(
                 source_id="reddit_archive",
                 source_type="reddit_archive",
                 dataset_id=f"open-corpus-v1:{version[:12]}",
                 document_id=doc_key,
-                thread_id=str(post.get("content_key") or doc_key),
+                thread_id=(canonical or doc_key) if online_documents is not None else str(post.get("content_key") or doc_key),
                 author_key=str(post.get("author_key") or ""),
                 group=str(post.get("community") or ""),
                 kind="post",
@@ -465,6 +575,7 @@ def analyze_archive_scope(
                 title=title,
                 text=text,
                 engagement_channels=channels or None,
+                canonical_id=canonical if online_documents is not None else "",
             )
         )
 
@@ -485,7 +596,8 @@ def analyze_archive_scope(
                 source_type="reddit_archive",
                 dataset_id=f"open-corpus-v1:{version[:12]}",
                 document_id=f"{comment['month']}:c:{comment['comment_id']}",
-                thread_id=f"{comment['month']}:{comment['post_doc_id']}",
+                thread_id=post_threads.get((comment["month"], comment["post_doc_id"]), f"{comment['month']}:{comment['post_doc_id']}")
+                if online_documents is not None else f"{comment['month']}:{comment['post_doc_id']}",
                 parent_id=str(comment.get("parent_key") or ""),
                 author_key=str(comment.get("author_key") or ""),
                 group="",
@@ -493,21 +605,28 @@ def analyze_archive_scope(
                 created_utc=int(created) if isinstance(created, (int, float)) else None,
                 text=body,
                 engagement_channels=channels or None,
+                canonical_id=_reddit_identity("comment", str(comment["comment_id"])) if online_documents is not None else "",
             )
         )
 
-    seeds = tuple(tok for tok in query.replace('"', " ").split() if tok.upper() not in {"AND", "OR", "NOT"} and len(tok) >= 2)[:8]
-    archive_meta, ledger_coverage = _build_archive_ledger_meta(
-        packages,
-        retrieval_by_day,
-        version=version,
-        query=query,
-        subreddits=subreddits,
-        from_iso=from_iso,
-        to_iso=to_iso,
-        seeds=seeds,
-    )
-    merged_coverage = {**ledger_coverage, **coverage_days}
+    seeds = analysis_seeds or tuple(tok for tok in re.findall(r"[^\W_][\w-]+", query, flags=re.UNICODE)
+                                    if tok.upper() not in {"AND", "OR", "NOT"})[:8]
+    archive_meta = None
+    merged_coverage = None
+    archive_retrieved = len(docs)
+    online_retrieved = 0
+    duplicate_identities = 0
+    if online_documents is not None:
+        online = _parse_input_documents(online_documents, reddit_only=True)
+        online_retrieved = len(online)
+        docs = _merge_reddit_documents(docs, online)
+        duplicate_identities = archive_retrieved + online_retrieved - len(docs)
+    else:
+        archive_meta, ledger_coverage = _build_archive_ledger_meta(
+            packages, retrieval_by_day, version=version, query=query, subreddits=subreddits,
+            from_iso=from_iso, to_iso=to_iso, seeds=seeds,
+        )
+        merged_coverage = {**ledger_coverage, **coverage_days}
     resolved_group = group_by if group_by in ("group", "source", "dataset", "kind", "language") else "group"
     resolved_profile = profile if profile in ("fast", "balanced", "standard", "deep") else "fast"
     config = Config(
@@ -516,15 +635,18 @@ def analyze_archive_scope(
         group_by=resolved_group,
         accel_mode=accel_mode,
         use_v2_sentiment=use_v2_sentiment,
+        identity_only=online_documents is not None,
     )
+    data_version = ":".join(part for part in ("archive", version[:16], scope_namespace, online_version) if part)
     study = Study.ingest(
         docs,
-        data_version=f"archive:{version[:16]}",
+        data_version=data_version,
         config=config,
         coverage_days=merged_coverage or None,
         encoder=_get_encoder(),
     )
-    study.archive_meta = archive_meta
+    if archive_meta is not None:
+        study.archive_meta = archive_meta
     _update_progress(
         run_id,
         stage="computing_panels",
@@ -534,6 +656,7 @@ def analyze_archive_scope(
         analyzedDocuments=len(study.core),
     )
     panels = _run_panels(study, PANEL_IDS, run_id=run_id)
+    semantic_context = _research_context(study, research_context)
     _cache_study(study)
     _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
 
@@ -554,7 +677,17 @@ def analyze_archive_scope(
         },
         "elapsedMs": round((time.perf_counter() - t0) * 1000),
         "panels": panels,
+        "semanticContext": semantic_context,
     }
+    if online_documents is not None:
+        selected_days = sorted({datetime.fromtimestamp(doc.created_utc, timezone.utc).date().isoformat()
+                                for doc in docs if doc.created_utc is not None})
+        payload.update(archiveRetrieved=archive_retrieved, onlineRetrieved=online_retrieved,
+                       duplicateIdentities=duplicate_identities, candidateCount=len(docs),
+                       archiveMatchedPosts=total_matched,
+                       timeRange={"from": selected_days[0] if selected_days else None,
+                                  "to": selected_days[-1] if selected_days else None,
+                                  "activeDays": len(selected_days)})
     with _RESULT_LOCK:
         _RESULT_CACHE[cache_key] = payload
         _RESULT_CACHE.move_to_end(cache_key)

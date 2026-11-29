@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { execFile, execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
@@ -102,6 +102,190 @@ function resolveChromiumPath(): string | undefined {
         ].find((p) => existsSync(p)))
   );
 }
+
+test("browser: V3 explore shows separate platform results and reopens an explicitly saved study", async (t) => {
+  const db = await testDatabase();
+  t.after(db.close);
+  const email = "owner@v3-browser.test";
+  const password = "isolated-v3-browser-fixture";
+  await bootstrapOwner(db.pool, password, email);
+  const sampleJson = process.env.SIFTLINE_V3_SAMPLE_JSON;
+  const samples = sampleJson ? JSON.parse(sampleJson) as Array<{
+    platform: "x" | "web"; externalId: string; title: string | null; text: string; publishedAt: string; url: string;
+  }> : [{ platform: "x" as const, externalId: "221234500001", title: "ChatGPT test",
+    text: "ChatGPT helps with research in this browser fixture.", publishedAt: new Date(Date.now() - 86_400_000).toISOString(),
+    url: "https://x.com/i/status/221234500001" }];
+  const fetchedAt = new Date(Date.now() - 1000).toISOString();
+  const sampleSources = new Map<string, string>();
+  await transaction(db.pool, async (client) => {
+    for (const platform of ["web", "x"] as const) {
+      const records = samples.filter((item) => item.platform === platform);
+      if (!records.length) continue;
+      const provider = platform === "web" ? "feed" : "twitterapis";
+      const kind = platform === "web" ? "article" : "post";
+      const { rows: [source] } = await client.query<{ id: string; platform_id: string }>(
+        `INSERT INTO collection_source(id,platform_id,primary_provider,label,target,content_kind,delivery_mode,created_at,updated_at)
+         SELECT gen_random_uuid(),id,$2,'V3 analysis validation','{"type":"search","query":"ChatGPT"}',$3,'pull',$4,$4
+         FROM source WHERE code=$1 RETURNING id,platform_id`, [platform, provider, kind, fetchedAt],
+      );
+      sampleSources.set(platform, source.id);
+      const items = records.map(({ externalId, title, text, publishedAt, url }) => {
+        const item = batchItem(source.id, { platform, kind, externalId, title, text, url, publishedAt, fetchedAt,
+          platformDetails: platform === "web"
+            ? { platform, publisher: new URL(url).hostname, canonicalUrl: url, feedUrl: null }
+            : { platform, conversationId: externalId, isReply: false, isRepost: false, isQuote: false, sensitive: false } });
+        item.observation = { ...item.observation, provider, fetchedAt, sourceObservedAt: null, metrics: {} };
+        return item;
+      });
+      await commitContentBatch(client, { id: source.id, platformId: source.platform_id, platform, provider, contentKinds: [kind] },
+        prepareContentBatch(items), fetchedAt);
+    }
+  });
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const app = await buildApp({ pool: db.pool, providers: [], origin, secureCookies: false,
+    sessionSecret: "v3-browser-validation".repeat(3), rateLimitMax: 350 });
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  t.after(() => app.close());
+  await launchVite(t, address, port, origin);
+  const browser = await chromium.launch({ executablePath: resolveChromiumPath(), args: ["--no-sandbox"] });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, timezoneId: "Asia/Shanghai" });
+  const login = await page.request.post(`${origin}/api/v1/auth/login`, { headers: { origin }, data: { email, password } });
+  assert.equal(login.status(), 200);
+
+  await page.goto(`${origin}/explore`);
+  await page.getByRole("textbox", { name: "研究关键词" }).fill("ChatGPT");
+  await page.getByRole("textbox", { name: "研究目的", exact: true }).fill("了解产品使用场景");
+  await page.getByRole("checkbox", { name: "Reddit", exact: true }).uncheck();
+  const done = page.waitForResponse((response) => response.url().includes("/v1/explore/analyze") && response.request().method() === "POST");
+  await page.getByRole("button", { name: "开始探索", exact: true }).click();
+  const studyResponse = await done;
+  assert.equal(studyResponse.status(), 200);
+  const research = await studyResponse.json();
+  assert.deepEqual(research.platformStudies.map((result: { platform: string }) => result.platform), ["web", "x"]);
+  assert.ok(research.platformStudies[1].study.sourceProfile.analyzedDocuments > 0);
+  const platforms = page.getByRole("group", { name: "分平台查看结果" });
+  const xScope = platforms.getByRole("button", { name: /^X ·/ });
+  await xScope.click();
+  await xScope.and(page.locator('[aria-pressed="true"]')).waitFor();
+  await page.getByRole("button", { name: "保存为项目" }).waitFor();
+  const target = "output/playwright/siftline-v3-phase-one";
+  if (process.env.CAPTURE_V3_RESEARCH === "1") {
+    await mkdir(target, { recursive: true });
+    await platforms.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${target}/explore-platforms.png` });
+  }
+  await page.getByRole("button", { name: "回查原文证据" }).first().click();
+  const evidence = page.getByRole("dialog", { name: "证据原文回查" });
+  await evidence.getByRole("button", { name: "收藏这条证据" }).first().click();
+  await evidence.getByRole("button", { name: "已收藏", exact: true }).waitFor();
+  const favorites = await page.request.get(`${origin}/api/v1/workspace/annotations`);
+  assert.equal(favorites.status(), 200);
+  assert.equal((await favorites.json()).annotations.filter((annotation: { favorite: boolean }) => annotation.favorite).length, 1);
+  await evidence.getByRole("button", { name: "关闭", exact: true }).click();
+  await page.getByRole("button", { name: "保存为项目" }).click();
+  await page.waitForURL(/\/projects\?view=overview&projectId=/);
+  await page.getByRole("group", { name: "分平台查看结果" }).getByRole("button", { name: /^X ·/ }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "将结果生成报告" }).waitFor();
+  if (process.env.CAPTURE_V3_RESEARCH === "1") {
+    await page.screenshot({ path: `${target}/project-reopened.png` });
+  }
+  await page.getByRole("button", { name: "将结果生成报告" }).click();
+  await page.waitForURL(/\/reports\/new/);
+  assert.equal(new URL(page.url()).searchParams.get("studyId"), research.studyId);
+  await page.getByRole("button", { name: "开始研究并生成报告" }).click();
+  await page.getByRole("button", { name: "立即查看报告" }).click();
+  await page.waitForURL(/\/reports\/[0-9a-f-]+$/);
+  const reportId = new URL(page.url()).pathname.split("/").at(-1);
+  const reportReply = await page.request.get(`${origin}/api/v1/reports/${reportId}`);
+  assert.equal(reportReply.status(), 200);
+  const report = (await reportReply.json()).report;
+  assert.equal(report.mode, "pure_data");
+  assert.deepEqual(report.scopes.map((scope: { analyzedCount: number }) => scope.analyzedCount),
+    research.platformStudies.map(({ study }: { study: { sourceProfile: { analyzedDocuments: number } } }) => study.sourceProfile.analyzedDocuments));
+  await page.getByText("ChatGPT", { exact: false }).first().waitFor();
+  if (process.env.CAPTURE_V3_RESEARCH === "1") await page.screenshot({ path: `${target}/pure-data-report.png` });
+
+  if (sampleJson && process.env.CAPTURE_V3_RESEARCH === "1") {
+    const post = (path: string, data: object) => page.request.post(`${origin}/api/v1${path}`, { headers: { origin }, data });
+    const independent = await post("/reports/runs", { idempotencyKey: "v3-browser-industry", template: "industry",
+      title: "ChatGPT 资讯简报", topic: "ChatGPT", primarySource: "stories", from: "2026-11-18T00:00:00Z",
+      to: "2026-11-29T00:00:00Z", skipLlm: true });
+    assert.equal(independent.status(), 200, await independent.text());
+    const industryRun = (await independent.json()).run.id;
+    let industryReportId: string | undefined;
+    for (let i = 0; i < 40; i++) {
+      const reply = await page.request.get(`${origin}/api/v1/reports/runs/${industryRun}`);
+      const { run } = await reply.json();
+      if (run.state === "ready") {
+        assert.equal(run.projectId, null);
+        industryReportId = run.reportId;
+        break;
+      }
+      assert.ok(!["failed", "canceled", "needs_action"].includes(run.state), JSON.stringify(run));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.ok(industryReportId);
+    const { report: industry } = await (await page.request.get(`${origin}/api/v1/reports/${industryReportId}`)).json();
+    assert.ok(industry.scopes[0].analyzedCount > 0);
+    assert.equal(industry.scopes[0].sourceKind, "stories");
+    await page.goto(`${origin}/reports/${industryReportId}`);
+    await page.getByText("ChatGPT 资讯简报", { exact: true }).first().waitFor();
+    await page.screenshot({ path: `${target}/industry-brief.png` });
+    const projectReply = await post("/projects", { name: "Validation sample", datasetMode: "source_filter",
+      sourceIds: [sampleSources.get("x")], visibility: "private" });
+    assert.equal(projectReply.status(), 200, await projectReply.text());
+    const legacyPath = `/projects/${(await projectReply.json()).id}/research`;
+    const scope = { platforms: ["x"], timeBasis: "published" };
+    const startL1 = performance.now();
+    const l1Reply = await post(`${legacyPath}/l1`, scope);
+    assert.equal(l1Reply.status(), 200, await l1Reply.text());
+    const l1Ms = Math.round(performance.now() - startL1);
+    const l1 = await l1Reply.json();
+    const startL2 = performance.now();
+    const l2Reply = await post(`${legacyPath}/l2`, { ...scope, compareMode: "target", topN: 10 });
+    assert.equal(l2Reply.status(), 200, await l2Reply.text());
+    const l2Ms = Math.round(performance.now() - startL2);
+    const l2 = await l2Reply.json();
+    const comparison = [];
+    for (const taskType of ["sentiment", "topic_modeling"]) {
+      const started = performance.now();
+      const issued = await post(`${legacyPath}/tasks`, { taskType, scope, config: { sampleLimit: 30, numTopics: 4 } });
+      assert.equal(issued.status(), 202, await issued.text());
+      const taskId = (await issued.json()).task.id;
+      for (let i = 0; i < 80; i++) {
+        const fetched = await page.request.get(`${origin}/api/v1${legacyPath}/tasks/${taskId}`);
+        assert.equal(fetched.status(), 200);
+        const { task } = await fetched.json();
+        if (task.status === "succeeded") {
+          const { summary } = task;
+          comparison.push({ taskType, elapsedMs: Math.round(performance.now() - started), algorithmVersion: task.algorithmVersion,
+            sampleCount: summary.sampleCount, counts: summary.counts, classifiedCount: summary.classifiedCount,
+            unclassifiedCount: summary.unclassifiedCount, numTopics: summary.numTopics, unassignedCount: summary.unassignedCount });
+          break;
+        }
+        assert.ok(["running", "queued"].includes(task.status), task.errorMessage ?? task.status);
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      }
+    }
+    assert.equal(comparison.length, 2);
+    const xStudy = research.platformStudies[1].study;
+    await writeFile("output/deliverables/SIFTLINE_V3_阶段一/x-same-sample-comparison.json", JSON.stringify({
+      inputCount: samples.filter((sample) => sample.platform === "x").length,
+      industry: { sampleCount: industry.scopes[0].analyzedCount, engine: industry.scopes[0].engineLabel,
+        range: industry.scopes[0].range },
+      l1: { elapsedMs: l1Ms, dataVersion: l1.dataVersion, scale: l1.analyses.scale.data },
+      l2: { elapsedMs: l2Ms, sampledCount: l2.sampledCount, totalInScope: l2.totalInScope },
+      l3: comparison,
+      explore: { engine: xStudy.sourceProfile.engine, elapsedMs: xStudy.elapsedMs,
+        rawDocuments: xStudy.sourceProfile.rawDocuments, analyzedDocuments: xStudy.sourceProfile.analyzedDocuments,
+        panels: xStudy.panels.map((panel: { panel_id: string; metrics: { metric_id: string; state: string }[] }) =>
+          ({ id: panel.panel_id, metrics: panel.metrics.map(({ metric_id, state }) => ({ id: metric_id, state })) })) },
+    }, null, 2), "utf8");
+  }
+});
 
 test("browser: source operations by domain, scheduling, paid block and role boundaries", async (t) => {
   const db = await testDatabase();

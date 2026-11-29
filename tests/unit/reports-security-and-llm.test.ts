@@ -1,11 +1,38 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { validateAndGroundNarrative, buildPureDataNarrative } from "../../src/modules/reports/llm";
+import { validateAndGroundNarrative, buildPureDataNarrative, expandResearchTerms, readReportLlmConfig } from "../../src/modules/reports/llm";
 import { renderStandaloneReportHtml } from "../../src/modules/reports/html-export";
-import { parseResearchQuery } from "../../src/modules/reports/query-parser";
+import { parseResearchQuery } from "../../src/shared/text/research-query";
 import type { ReportSectionData } from "../../src/modules/reports/types";
 
 describe("reports security, grounding, HTML export & query parser", () => {
+  it("uses bounded model term proposals and falls back without retrying or retaining invalid syntax", async () => {
+    const config = readReportLlmConfig(null, {
+      REPORT_LLM_BASE_URL: "https://research-model.example.test/v1",
+      REPORT_LLM_API_KEY: "fixture-model-key",
+      REPORT_LLM_MODEL: "v3-expansion-fixture",
+    });
+    let calls = 0;
+    const provider: typeof fetch = async (_url, init) => {
+      calls++;
+      const body = JSON.parse(String(init?.body));
+      assert.equal(body.max_tokens, 256);
+      assert.deepEqual(JSON.parse(body.messages[1].content), { keywords: "开放式耳机", purpose: "通勤场景" });
+      return new Response(JSON.stringify({ model: config.model, choices: [{ message: { content: JSON.stringify({
+        aliases: ["open ear headphones", "open ear headphones", "AND", "<script>", "https://example.test"],
+        related: ["bone conduction"],
+      }) } }] }));
+    };
+    assert.deepEqual(await expandResearchTerms({ keywords: "开放式耳机", purpose: "通勤场景" }, config, provider), {
+      model: config.model, aliases: ["open ear headphones"], related: ["bone conduction"],
+    });
+    assert.equal(calls, 1);
+    const failing: typeof fetch = async () => { calls++; return new Response(null, { status: 503 }); };
+    assert.equal(await expandResearchTerms({ keywords: "开放式耳机" }, config, failing), null);
+    assert.equal(calls, 2);
+    assert.equal(await expandResearchTerms({ keywords: "开放式耳机" }, { ...config, enabled: false }, failing), null);
+    assert.equal(calls, 2);
+  });
   it("rejects unsafe script markup and strips hallucinated scope/metric/evidence IDs", () => {
     const allowedScopes = new Set(["S1"]);
     const allowedMetrics = new Set(["M1"]);
@@ -60,6 +87,18 @@ describe("reports security, grounding, HTML export & query parser", () => {
       assert.deepEqual(grounded.narrative.findings[0].metricIds, ["M1"]);
       assert.deepEqual(grounded.narrative.findings[0].evidenceIds, ["E-01"]);
     }
+  });
+
+  it("rejects unmeasured percentages and removes unsupported numeric findings", () => {
+    const constraints = { sectionId: "section", fallbackHeading: "样本", allowedScopeIds: new Set(["S1"]),
+      allowedMetricIds: new Set(["M1"]), allowedEvidenceIds: new Set(["E-01"]), allowedPercentages: new Set([25, 8.5]) };
+    assert.equal(validateAndGroundNarrative({ summary: "达到 99%", findings: [] }, constraints).ok, false);
+    const result = validateAndGroundNarrative({ summary: "样本中占 25％。", findings: [
+      { title: "观察", text: "样本中为 8.5%", scopeIds: ["S1"], metricIds: ["M1"], evidenceIds: ["E-01"] },
+      { title: "未经确认", text: "样本中为 90%" },
+    ] }, constraints);
+    assert.ok(result.ok);
+    assert.equal(result.narrative.findings.length, 1);
   });
 
   it("escapes HTML and rejects javascript: URLs in standalone offline HTML export", () => {

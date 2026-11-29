@@ -1,4 +1,5 @@
 import type { ReportTemplateType } from "../../../packages/contracts/src/reports";
+import type { ResearchAccess } from "../archive-analysis/index";
 
 export interface ReportScopeSummary {
   id: string;
@@ -20,6 +21,7 @@ export interface ReportScopeSummary {
   batchIds?: string[];
   monitorId?: string | null;
   studyId?: string | null;
+  researchAccess?: ResearchAccess;
 }
 
 export interface ReportEvidenceItem {

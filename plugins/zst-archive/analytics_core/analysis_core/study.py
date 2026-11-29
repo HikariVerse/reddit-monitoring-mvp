@@ -161,7 +161,9 @@ class Study:
             if config.group_by == "language" and not group:
                 group = detect_language(document.text)[0]
             rows.append({**fields, "source_document_id": document.document_id,
-                         "document_id": identity(*ns, document.document_id), "thread_id": identity(*ns, document.thread_id),
+                         "document_id": identity(*ns, document.document_id),
+                         "thread_id": identity("reddit", "platform", document.thread_id)
+                         if config.identity_only and document.thread_id.startswith("reddit:post:") else identity(*ns, document.thread_id),
                          "parent_id": identity(*ns, document.parent_id), "author_key": identity(*ns, document.author_key),
                          "created_utc": stamp, "observed_at": utc_seconds(document.observed_at),
                          "day": utc_day(stamp), "group": group, "engagement_channels": channels(document.engagement_channels)})
@@ -183,10 +185,14 @@ class Study:
                        focus_coordinates=admitted.get("focus_coordinates", ()))
             if row["focus"] and len(norm) >= config.min_chars:
                 candidates.append({"doc_id": row["document_id"], "norm": norm, "text": row["text"]})
-        with operator("selected_dedupe"):
-            kept, dedupe = features.dedupe(pd.DataFrame(candidates, columns=["doc_id", "norm", "text"]),
-                                           near=config.near_duplicates)
-        keep = set(kept.doc_id)
+        if config.identity_only:
+            keep = {item["doc_id"] for item in candidates}
+            dedupe = {"raw": len(candidates), "exact_dup": 0, "near_dup": 0, "kept": len(keep), "pairs": []}
+        else:
+            with operator("selected_dedupe"):
+                kept, dedupe = features.dedupe(pd.DataFrame(candidates, columns=["doc_id", "norm", "text"]),
+                                               near=config.near_duplicates)
+            keep = set(kept.doc_id)
         return cls(rows, (i for i, row in enumerate(rows) if row["document_id"] in keep), config=config,
                    data_version=data_version, study_id=study_id, dedupe=dedupe, coverage_days=coverage_days,
                    encoder=encoder)

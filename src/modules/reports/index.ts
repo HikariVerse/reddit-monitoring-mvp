@@ -14,7 +14,8 @@ export {
   tickDueReportSchedules,
   type ReportOrchestratorDeps,
 } from "./orchestrator";
-export { parseResearchQuery } from "./query-parser";
+export { parseResearchQuery } from "../../shared/text/research-query";
+export { expandResearchTerms } from "./llm";
 export { registerReportsRoutes as registerReportsModule } from "./routes";
 export { createPgExploreStudyStore } from "./sql";
 export { defaultSectionsForTemplate, REPORT_MODULE_CATALOG } from "./types";

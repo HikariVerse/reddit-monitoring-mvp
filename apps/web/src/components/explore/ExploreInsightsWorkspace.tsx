@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Database, FileText, Info, Layers, Lock, Sparkles, Unlock } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, ArrowRight, Database, FileText, FolderPlus, Info, Layers, Lock, Sparkles, Unlock } from 'lucide-react';
 import '../../styles/explore.css';
 import type {
   ExploreAnalyzeRequest,
@@ -26,56 +26,12 @@ import { Card, CardContent } from '../ui/card';
 import { Collapsible, CollapsibleTrigger } from '../ui/collapsible';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { ExploreCapabilityPreview } from './ExploreCapabilityPreview';
-import { ExploreControlPanel, type ExploreHistoryEntry } from './ExploreControlPanel';
+import { ExploreControlPanel } from './ExploreControlPanel';
 import { ExploreEvidenceModal } from './ExploreEvidenceModal';
 import { ExplorePanelCard } from './ExplorePanelCard';
 import { ExploreProgressPanel } from './ExploreProgressPanel';
 import { buildExplorePanelRules, EXPLORE_SCENARIO_LIST } from './explorePanelMeta';
-import { EXPLORE_SOURCE_OPTIONS, formatExploreError } from './exploreSources';
-
-const HISTORY_STORAGE_KEY = 'siftline.explore.history.v1';
-const MAX_HISTORY_ITEMS = 10;
-
-function loadStoredHistory(): ExploreHistoryEntry[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.sessionStorage.getItem(HISTORY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is ExploreHistoryEntry => Boolean(item && typeof item === 'object' && typeof (item as ExploreHistoryEntry).id === 'string'))
-      .slice(0, MAX_HISTORY_ITEMS)
-      .map((item) => ({ ...item, hasCachedResult: false }));
-  } catch {
-    return [];
-  }
-}
-
-function saveStoredHistory(entries: readonly ExploreHistoryEntry[]) {
-  if (typeof window === 'undefined') return;
-  try {
-    if (entries.length === 0) {
-      window.sessionStorage.removeItem(HISTORY_STORAGE_KEY);
-    } else {
-      window.sessionStorage.setItem(
-        HISTORY_STORAGE_KEY,
-        JSON.stringify(
-          entries.slice(0, MAX_HISTORY_ITEMS).map((item) => ({
-            id: item.id,
-            query: item.query,
-            sourceMode: item.sourceMode,
-            projectId: item.projectId,
-            analyzedDocuments: item.analyzedDocuments,
-            createdAt: item.createdAt,
-          })),
-        ),
-      );
-    }
-  } catch {
-    // ignore storage quota errors
-  }
-}
+import { EXPLORE_PLATFORMS, EXPLORE_SOURCE_OPTIONS, formatExploreError, type ExploreResearchPlatform } from './exploreSources';
 
 function createRunId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -88,6 +44,7 @@ export function ExploreInsightsWorkspace({
   initialProjectId,
   initialArchiveRefId,
   initialStudyId,
+  savedProjectStudy,
   initialQuery,
   returnTo,
   onNavigate,
@@ -95,11 +52,13 @@ export function ExploreInsightsWorkspace({
   initialProjectId?: string;
   initialArchiveRefId?: string;
   initialStudyId?: string;
+  savedProjectStudy?: ExploreAnalyzeResponse;
   initialQuery?: string;
   returnTo?: string;
   onNavigate?: (path: string) => void;
 }) {
   const { t } = useI18n();
+  const queryClient = useQueryClient();
   const projectsQuery = useProjectsQuery(true);
   const capabilitiesQuery = useQuery({
     queryKey: ['explore-capabilities'],
@@ -116,14 +75,18 @@ export function ExploreInsightsWorkspace({
       ? initialArchiveRefId
         ? 'archive'
         : 'project_content'
-      : cap?.archiveAvailable
-        ? 'archive'
-        : 'live_content';
+      : 'platforms';
 
-  const [queryText, setQueryText] = useState(initialQuery ?? '');
+  const [queryText, setQueryText] = useState(initialQuery ?? savedProjectStudy?.query ?? '');
+  const [purpose, setPurpose] = useState('');
+  const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>('balanced');
+  const [useModelTerms, setUseModelTerms] = useState(false);
   const [sourceMode, setSourceMode] = useState<ExploreSourceMode | null>(
     hasOriginProject ? (initialArchiveRefId ? 'archive' : 'project_content') : null,
   );
+  const [platforms, setPlatforms] = useState<ExploreResearchPlatform[]>(() =>
+    savedProjectStudy?.platformStudies?.map(({ platform }) => platform) ?? ['web', 'reddit', 'x']);
+  const [activePlatform, setActivePlatform] = useState<ExploreResearchPlatform | null>(null);
   const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const [archiveRefId, setArchiveRefId] = useState(initialArchiveRefId ?? '');
   const [subredditsText, setSubredditsText] = useState('');
@@ -142,16 +105,14 @@ export function ExploreInsightsWorkspace({
   // Live progress run tracking
   const [activeRun, setActiveRun] = useState<{ runId: string; query: string; sourceLabel: string } | null>(null);
 
-  // History entries & in-memory instant-restore cache
-  const [history, setHistory] = useState<ExploreHistoryEntry[]>(loadStoredHistory);
-  const resultCacheRef = useRef<Map<string, ExploreAnalyzeResponse>>(new Map());
   const [displayedResult, setDisplayedResult] = useState<ExploreAnalyzeResponse | null>(null);
-  const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
 
   // Restore persisted study when studyId is present in URL
   const restoredStudyQuery = useQuery({
     queryKey: ['explore-study', initialStudyId],
-    queryFn: ({ signal }) => liveFetch<ExploreAnalyzeResponse>(`/explore/studies/${encodeURIComponent(initialStudyId!)}`, { signal }),
+    queryFn: async ({ signal }) => (await liveFetch<{ response: ExploreAnalyzeResponse }>(
+      `/explore/studies/${encodeURIComponent(initialStudyId!)}`, { signal },
+    )).response,
     enabled: Boolean(initialStudyId),
     retry: false,
   });
@@ -161,7 +122,7 @@ export function ExploreInsightsWorkspace({
     [initialProjectId, projects],
   );
 
-  const effectiveRestored = displayedResult ? null : restoredStudyQuery.data ?? null;
+  const effectiveRestored = displayedResult ? null : savedProjectStudy ?? restoredStudyQuery.data ?? null;
   const resolvedSourceMode = sourceMode ?? effectiveRestored?.sourceProfile.sourceMode ?? defaultSourceMode;
   const effectiveProjectId = projectId || projects[0]?.id || '';
 
@@ -171,32 +132,28 @@ export function ExploreInsightsWorkspace({
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: (data, variables) => {
-      setDisplayedResult(data);
-      const entryId = `${variables.sourceMode}:${data.studyId}`;
-      resultCacheRef.current.set(entryId, data);
-      setActiveHistoryId(entryId);
-      setHistory((prev) => {
-        const nextItem: ExploreHistoryEntry = {
-          id: entryId,
-          query: data.query,
-          sourceMode: variables.sourceMode,
-          projectId: variables.projectId,
-          analyzedDocuments: data.sourceProfile.analyzedDocuments,
-          createdAt: data.generatedAt,
-          hasCachedResult: true,
-        };
-        const deduped = [nextItem, ...prev.filter((item) => item.id !== entryId)].slice(0, MAX_HISTORY_ITEMS);
-        saveStoredHistory(deduped);
-        return deduped;
-      });
-    },
+    onSuccess: setDisplayedResult,
     onSettled: () => {
       setActiveRun(null);
     },
   });
 
-  const result = displayedResult ?? restoredStudyQuery.data ?? null;
+  const research = displayedResult ?? effectiveRestored;
+  const platformStudies = research?.platformStudies;
+  const platformResult = platformStudies?.find(({ platform, study }) => platform === activePlatform && study) ??
+    platformStudies?.find(({ study }) => Boolean(study?.sourceProfile.analyzedDocuments)) ??
+    platformStudies?.find(({ study }) => study);
+  const result = platformResult?.study ?? research;
+  const saveProject = useMutation({
+    mutationFn: (study: ExploreAnalyzeResponse) => liveFetch<{ projectId: string }>(
+      `/explore/studies/${encodeURIComponent(study.studyId)}/project`,
+      { method: 'POST', body: JSON.stringify({ name: study.query.trim().slice(0, 80) || t('Saved research', '已保存的研究') }) },
+    ),
+    onSuccess: ({ projectId: savedId }) => {
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      onNavigate?.(`/projects?view=overview&projectId=${encodeURIComponent(savedId)}`);
+    },
+  });
 
   const panelMap = useMemo(() => {
     const map = {} as Record<ExplorePanelId, ExplorePanelResult | undefined>;
@@ -246,18 +203,22 @@ export function ExploreInsightsWorkspace({
     const payload: ExploreAnalyzeRequest = {
       runId,
       query: nextQuery,
+      purpose: purpose.trim() || undefined,
+      retrievalWidth,
+      useModelTerms: useModelTerms && retrievalWidth !== 'exact',
       sourceMode: nextMode,
+      platforms: nextMode === 'platforms' ? platforms : undefined,
       projectId:
         nextMode === 'project_content' || (inheritProjectScope && archiveRefId)
           ? (overridesReq?.projectId ?? effectiveProjectId) || undefined
           : undefined,
       archiveRefId: inheritProjectScope && archiveRefId ? archiveRefId : undefined,
-      subreddits: (nextMode === 'archive' || nextMode === 'reddit_api') && subreddits.length > 0 ? subreddits : undefined,
+      subreddits: (nextMode === 'archive' || nextMode === 'reddit_pool' || nextMode === 'reddit_api' || nextMode === 'platforms') && subreddits.length > 0 ? subreddits : undefined,
       from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
-      to: toDate ? new Date(`${toDate}T23:59:59Z`).toISOString() : null,
+      to: toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
       groupBy,
       profile,
-      includeComments: nextMode === 'archive' ? includeComments : undefined,
+      includeComments: nextMode === 'archive' || nextMode === 'reddit_pool' || nextMode === 'platforms' ? includeComments : undefined,
       limit: resolvedLimit,
       ...overridesReq,
     };
@@ -271,31 +232,6 @@ export function ExploreInsightsWorkspace({
     setGroupBy('group');
     setProfile('fast');
     setSampleLimitText('2000');
-  };
-
-  const handleSelectHistory = (entry: ExploreHistoryEntry) => {
-    setQueryText(entry.query);
-    setSourceMode(entry.sourceMode);
-    if (entry.projectId) setProjectId(entry.projectId);
-
-    const cached = resultCacheRef.current.get(entry.id);
-    if (cached) {
-      setDisplayedResult(cached);
-      setActiveHistoryId(entry.id);
-      return;
-    }
-    runExplore({
-      query: entry.query,
-      sourceMode: entry.sourceMode,
-      projectId: entry.projectId,
-    });
-  };
-
-  const handleClearHistory = () => {
-    resultCacheRef.current.clear();
-    setHistory([]);
-    setActiveHistoryId(null);
-    saveStoredHistory([]);
   };
 
   const handleGuidedAction = (step: ExploreGuidedStep) => {
@@ -329,7 +265,7 @@ export function ExploreInsightsWorkspace({
   return (
     <section className="explore-page-wrap">
       {/* Project Context Inheritance Banner (when entered from a research study) */}
-      {hasOriginProject && (
+      {hasOriginProject && !savedProjectStudy && (
         <div
           className="wb-alert wb-alert--info"
           style={{
@@ -366,7 +302,7 @@ export function ExploreInsightsWorkspace({
                     setSourceMode(initialArchiveRefId ? 'archive' : 'project_content');
                   } else {
                     setArchiveRefId('');
-                    if (cap?.archiveAvailable) setSourceMode('archive');
+                    setSourceMode('platforms');
                   }
                 }}
               />
@@ -388,7 +324,7 @@ export function ExploreInsightsWorkspace({
       )}
 
       {/* Top Header */}
-      <header className="explore-top-header">
+      {!savedProjectStudy && <header className="explore-top-header">
         <div>
           <div className="explore-breadcrumb">{t('Explore / Smart Insights', '探索 / 智能洞察探索')}</div>
           <h1 className="explore-title">{t('Smart Insights Explore', '智能洞察探索')}</h1>
@@ -450,14 +386,23 @@ export function ExploreInsightsWorkspace({
             </PopoverContent>
           </Popover>
         </div>
-      </header>
+      </header>}
 
-      {/* Search, Quick Prompts, Input History, Data Scope, Project Picker, Advanced Filters */}
-      <ExploreControlPanel
+      {/* Search, quick prompts and data scope */}
+      {!savedProjectStudy && <ExploreControlPanel
         queryText={queryText}
         onQueryChange={setQueryText}
+        purpose={purpose}
+        onPurposeChange={setPurpose}
+        retrievalWidth={retrievalWidth}
+        onRetrievalWidthChange={setRetrievalWidth}
+        useModelTerms={useModelTerms}
+        onUseModelTermsChange={setUseModelTerms}
         sourceMode={resolvedSourceMode}
         onSourceModeChange={setSourceMode}
+        platforms={platforms}
+        onTogglePlatform={(platform) => setPlatforms((selected) => selected.includes(platform)
+          ? selected.filter((value) => value !== platform) : [...selected, platform])}
         projects={projects}
         projectId={effectiveProjectId}
         onProjectIdChange={setProjectId}
@@ -483,13 +428,10 @@ export function ExploreInsightsWorkspace({
         capabilities={cap}
         isAnalyzing={analyzeMut.isPending}
         onSubmit={(overrideQuery) => runExplore(overrideQuery !== undefined ? { query: overrideQuery } : undefined)}
-        history={history}
-        activeHistoryId={activeHistoryId}
-        onSelectHistory={handleSelectHistory}
-        onClearHistory={handleClearHistory}
-      />
+      />}
 
       {analyzeMut.error && <Alert variant="destructive">{formatExploreError(t, analyzeMut.error)}</Alert>}
+      {saveProject.error && <Alert variant="destructive">{formatExploreError(t, saveProject.error)}</Alert>}
 
       {/* Real-time Stage & Panel Progress Panel while running */}
       {analyzeMut.isPending && activeRun && (
@@ -502,8 +444,19 @@ export function ExploreInsightsWorkspace({
 
       {!result && !analyzeMut.isPending && <ExploreCapabilityPreview />}
 
-      {result && !analyzeMut.isPending && (
+      {result && research && !analyzeMut.isPending && (
         <>
+          {savedProjectStudy && <h2 className="text-lg font-semibold">{t('Saved analysis', '已保存的分析')}</h2>}
+          {platformStudies && (
+            <div className="flex flex-wrap gap-2" role="group" aria-label={t('Platform results', '分平台查看结果')}>
+              {platformStudies.map(({ platform, study }) => (
+                <Button key={platform} type="button" size="sm" variant={platformResult?.platform === platform ? 'default' : 'outline'}
+                  aria-pressed={platformResult?.platform === platform} disabled={!study} onClick={() => setActivePlatform(platform)}>
+                  {t(EXPLORE_PLATFORMS[platform][0], EXPLORE_PLATFORMS[platform][1])} · {study?.sourceProfile.analyzedDocuments.toLocaleString() ?? t('Unavailable', '暂不可用')}
+                </Button>
+              ))}
+            </div>
+          )}
           {/* Data Source & Impact Transparency Banner */}
           <Card className="border-border/80 bg-muted/15 py-3 shadow-xs">
             <CardContent className="space-y-2.5 px-4">
@@ -515,7 +468,7 @@ export function ExploreInsightsWorkspace({
                     {result.sourceProfile.engineLabel}
                   </Badge>
                   <Badge variant="outline" className="font-mono text-[10.5px]">
-                    {t('Analyzed', '有效去重')} {result.sourceProfile.analyzedDocuments.toLocaleString()} / {result.sourceProfile.rawDocuments.toLocaleString()}
+                    {result.sourceProfile.sampleUnit === 'article_event' ? t('News events / articles', '资讯事件 / 文章') : t('Analyzed', '有效去重')} {result.sourceProfile.analyzedDocuments.toLocaleString()} / {result.sourceProfile.rawDocuments.toLocaleString()}
                   </Badge>
                   {result.sourceProfile.timeRange.from && (
                     <span className="text-[11px] text-muted-foreground">
@@ -526,6 +479,13 @@ export function ExploreInsightsWorkspace({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {!hasOriginProject && onNavigate && research.sourceProfile.analyzedDocuments > 0 && (
+                    <Button type="button" size="xs" variant="outline" disabled={saveProject.isPending}
+                      aria-busy={saveProject.isPending} onClick={() => saveProject.mutate(research)}>
+                      <FolderPlus size={12} />
+                      <span>{saveProject.isPending ? t('Saving…', '正在保存…') : t('Save as project', '保存为项目')}</span>
+                    </Button>
+                  )}
                   {onNavigate && (
                     <Button
                       type="button"
@@ -533,8 +493,8 @@ export function ExploreInsightsWorkspace({
                       onClick={() => {
                         const sp = new URLSearchParams({
                           from: 'explore',
-                          studyId: result.studyId,
-                          topic: result.query || originProject?.name || '',
+                          studyId: research.studyId,
+                          topic: research.query || originProject?.name || '',
                         });
                         if (hasOriginProject && inheritProjectScope && initialProjectId) {
                           sp.set('projectId', initialProjectId);
@@ -557,6 +517,23 @@ export function ExploreInsightsWorkspace({
                 </div>
               </div>
 
+              {result.sourceProfile.coverage && (() => {
+                const coverage = result.sourceProfile.coverage;
+                return <p className="m-0 text-xs text-muted-foreground">
+                  {t('Read from archive', '归档读取')} {coverage.archiveRetrieved.toLocaleString()} · {t('Read from online', '站内读取')} {coverage.onlineRetrieved.toLocaleString()} · {t('Duplicate identities removed', '同一内容身份移除')} {coverage.duplicateIdentities.toLocaleString()}
+                  {coverage.countIsLowerBound && ` · ${t('Candidate count is a lower bound', '候选量为下限')}`}
+                  {coverage.archive !== 'used' && ` · ${t('Archive was not included', '本次仅使用站内资料')}`}
+                </p>;
+              })()}
+              {result.semanticContext?.relatedEvidence && (
+                <Button type="button" size="xs" variant="outline" onClick={() => {
+                  const related = result.semanticContext?.relatedEvidence;
+                  if (related) setEvidenceState({ studyId: result.studyId, evidenceId: related.id, title: t('Related research material', '关联研究资料') });
+                }}>
+                  {t('Review related material', '查看关联资料')} · {result.semanticContext.relatedEvidence.member_count}
+                </Button>
+              )}
+
               {result.sourceProfile.platformBreakdown.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <span className="text-muted-foreground">{t('Source mix:', '样本来源构成：')}</span>
@@ -570,6 +547,9 @@ export function ExploreInsightsWorkspace({
 
               {showImpactDetails && (
                 <ul className="m-0 list-disc space-y-1 border-t border-border/60 pt-2 pl-4 text-[11.5px] leading-relaxed text-muted-foreground">
+                  {result.retrieval?.archiveQuery && <li>{t('Archive query', '归档检索式')} · {result.retrieval.archiveQuery}</li>}
+                  {Boolean(result.retrieval?.onlineTerms.length) && <li>{t('Online terms', '站内检索词')} · {result.retrieval?.onlineTerms.join(' · ')}</li>}
+                  {result.retrieval?.warnings.map((warning) => <li key={warning}>{warning}</li>)}
                   {result.sourceProfile.impactNotes.map((note, idx) => (
                     <li key={idx}>{note}</li>
                   ))}

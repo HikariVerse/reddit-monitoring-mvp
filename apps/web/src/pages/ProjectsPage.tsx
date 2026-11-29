@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { ExploreAnalyzeResponse } from '../../../../packages/contracts/src/explore';
 import {
   ArrowLeft,
   Copy,
@@ -24,7 +26,8 @@ import {
   useUpdateProjectMutation,
 } from '../api/hooks';
 import { useReportsListQuery } from '../api/reports';
-import { apiClient } from '../api/client';
+import { apiClient, liveFetch } from '../api/client';
+import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';
 import { InlineMfaStepUp } from '../components/InlineMfaStepUp';
 import { IntelligenceAnalyticsView } from '../components/projects/IntelligenceAnalyticsView';
 import { ContentResearchWorkspace } from '../components/research/ContentResearchWorkspace';
@@ -527,6 +530,14 @@ export function ProjectsPage({
     [onNavigate],
   );
   const overviewQuery = useProjectOverviewQuery(selectedProject?.id, selectedProject?.revision);
+  const projectStudyQuery = useQuery({
+    queryKey: ['project-explore-study', selectedProject?.id],
+    queryFn: ({ signal }) => liveFetch<{ study: ExploreAnalyzeResponse | null }>(
+      `/explore/projects/${encodeURIComponent(selectedProject!.id)}/study`, { signal },
+    ),
+    enabled: Boolean(selectedProject && (activeView === 'overview' || activeView === 'summary')),
+    retry: false,
+  });
   void overviewQuery;
 
   const [windowEnd] = useState(() => Math.floor(Date.now() / 86_400_000) * 86_400_000 + 86_400_000);
@@ -863,6 +874,13 @@ export function ProjectsPage({
             {t('Back to All Studies', '返回全部研究')}
           </button>
         </div>
+      ) : selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.data?.study ? (
+        <ExploreInsightsWorkspace key={selectedProject.id} initialProjectId={selectedProject.id}
+          savedProjectStudy={projectStudyQuery.data.study} onNavigate={go} />
+      ) : selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.isLoading ? (
+        <p role="status">{t('Loading the saved research…', '正在读取已保存的研究…')}</p>
+      ) : selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.isError ? (
+        <p role="alert">{formatApiError(projectStudyQuery.error)}</p>
       ) : activeView === 'summary' && selectedProject ? (
         <ProjectSummaryView project={selectedProject} monitors={monitors} onNavigate={go} />
       ) : activeView === 'collect' && selectedProject ? (
@@ -945,7 +963,7 @@ export function ProjectsPage({
               <p style={{ fontSize: 12.5, color: 'var(--muted)', maxWidth: 520, margin: '0 auto 14px' }}>
                 {t(
                   'Start by generating a research report or creating a dedicated study space.',
-                  '可以直接发起研究报告（系统将自动创建研究空间），或手动新建一项专题研究。',
+                  '可以直接发起独立报告，或新建一项专题研究。',
                 )}
               </p>
               <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>

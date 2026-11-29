@@ -13,7 +13,7 @@ import {
 } from "../content/index";
 import { listMonitors } from "../intelligence/index";
 import { listProjects } from "../projects/index";
-import { parseResearchQuery, type ParsedResearchQuery } from "./query-parser";
+import { parseResearchQuery, type ParsedResearchQuery } from "../../shared/text/research-query";
 
 export interface DiscoveredBatchCandidate {
   batchId: string;

@@ -4,14 +4,12 @@ import {
   ChevronUp,
   FolderKanban,
   Globe,
-  History,
   Info,
   MessageSquare,
   Newspaper,
   Search,
   SlidersHorizontal,
   Sparkles,
-  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -28,7 +26,9 @@ import { Input } from '../ui/input';
 import { Select } from '../ui/select';
 import {
   EXPLORE_QUICK_PROMPTS,
+  EXPLORE_PLATFORMS,
   EXPLORE_SOURCE_OPTIONS,
+  type ExploreResearchPlatform,
   type ExploreSourceMeta,
   resolveSourceAvailability,
 } from './exploreSources';
@@ -43,21 +43,19 @@ function SourceOptionIcon({ kind, active }: { kind: ExploreSourceMeta['icon']; a
   return <FolderKanban size={14} className={cls} />;
 }
 
-export interface ExploreHistoryEntry {
-  id: string;
-  query: string;
-  sourceMode: ExploreSourceMode;
-  projectId?: string;
-  analyzedDocuments: number;
-  createdAt: string;
-  hasCachedResult: boolean;
-}
-
 export interface ExploreControlPanelProps {
   queryText: string;
   onQueryChange: (val: string) => void;
+  purpose: string;
+  onPurposeChange: (purpose: string) => void;
+  retrievalWidth: 'exact' | 'balanced' | 'broad';
+  onRetrievalWidthChange: (width: 'exact' | 'balanced' | 'broad') => void;
+  useModelTerms: boolean;
+  onUseModelTermsChange: (checked: boolean) => void;
   sourceMode: ExploreSourceMode;
   onSourceModeChange: (mode: ExploreSourceMode) => void;
+  platforms: readonly ExploreResearchPlatform[];
+  onTogglePlatform: (platform: ExploreResearchPlatform) => void;
   projects: readonly { id: string; name: string }[];
   projectId: string;
   onProjectIdChange: (id: string) => void;
@@ -83,17 +81,21 @@ export interface ExploreControlPanelProps {
   capabilities?: ExploreCapabilitiesResponse;
   isAnalyzing: boolean;
   onSubmit: (overrideQuery?: string) => void;
-  history: readonly ExploreHistoryEntry[];
-  activeHistoryId: string | null;
-  onSelectHistory: (entry: ExploreHistoryEntry) => void;
-  onClearHistory: () => void;
 }
 
 export function ExploreControlPanel({
   queryText,
   onQueryChange,
+  purpose,
+  onPurposeChange,
+  retrievalWidth,
+  onRetrievalWidthChange,
+  useModelTerms,
+  onUseModelTermsChange,
   sourceMode,
   onSourceModeChange,
+  platforms,
+  onTogglePlatform,
   projects,
   projectId,
   onProjectIdChange,
@@ -119,10 +121,6 @@ export function ExploreControlPanel({
   capabilities,
   isAnalyzing,
   onSubmit,
-  history,
-  activeHistoryId,
-  onSelectHistory,
-  onClearHistory,
 }: ExploreControlPanelProps) {
   const { t } = useI18n();
 
@@ -130,7 +128,7 @@ export function ExploreControlPanel({
   const currentAvail = resolveSourceAvailability(sourceMode, capabilities, projects.length, t);
   const currentSourceEmpty = Boolean(capabilities) && !currentAvail.hasData;
   const projectMissing = sourceMode === 'project_content' && !projectId;
-  const canSubmit = !isAnalyzing && !currentSourceEmpty && !projectMissing;
+  const canSubmit = !isAnalyzing && !currentSourceEmpty && !projectMissing && (sourceMode !== 'platforms' || platforms.length > 0);
 
   return (
     <>
@@ -158,6 +156,7 @@ export function ExploreControlPanel({
               <Search size={16} className="explore-search-icon" aria-hidden="true" />
               <Input
                 type="text"
+                aria-label={t('Research keywords', '研究关键词')}
                 value={queryText}
                 onChange={(e) => onQueryChange(e.target.value)}
                 placeholder={t(
@@ -196,6 +195,21 @@ export function ExploreControlPanel({
             </Button>
           </form>
 
+          {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
+            <div className="mx-4 mb-3 space-y-2 text-sm">
+              <label className="block space-y-1">
+                <span>{t('Research purpose', '研究目的')}</span>
+                <Input value={purpose} onChange={(event) => onPurposeChange(event.target.value)} maxLength={600}
+                  placeholder={t('e.g. Compare customer complaints across products', '例如：比较不同产品的消费者痛点')} />
+              </label>
+              <label className="inline-flex items-center gap-2 py-1 text-muted-foreground">
+                <input type="checkbox" checked={useModelTerms} disabled={retrievalWidth === 'exact' || isAnalyzing}
+                  onChange={(event) => onUseModelTermsChange(event.target.checked)} />
+                {t('Send keywords and purpose to the configured AI model for expansion', '将关键词和研究目的发送给已配置的 AI 模型以扩展检索词')}
+              </label>
+            </div>
+          )}
+
           {/* Quick Prompts + Full Panorama */}
           <div className="explore-prompts-row">
             <div className="explore-prompts-list">
@@ -206,10 +220,11 @@ export function ExploreControlPanel({
                   type="button"
                   variant="outline"
                   size="xs"
+                  disabled={!canSubmit}
                   className="explore-prompt-chip"
                   onClick={() => {
                     onQueryChange(term);
-                    if (!currentSourceEmpty && !projectMissing) onSubmit(term);
+                    onSubmit(term);
                   }}
                 >
                   {term}
@@ -232,53 +247,6 @@ export function ExploreControlPanel({
             </Button>
           </div>
 
-          {/* Input History Row (Quickly jump back to previous results) */}
-          {history.length > 0 && (
-            <div className="explore-history-row" aria-label={t('Input history', '输入历史')}>
-              <div className="explore-history-list">
-                <span className="explore-history-label">
-                  <History size={12} />
-                  <span>{t('History', '输入历史')}</span>
-                </span>
-                {history.map((item) => {
-                  const meta = EXPLORE_SOURCE_OPTIONS.find((s) => s.mode === item.sourceMode);
-                  const isActive = activeHistoryId === item.id;
-                  return (
-                    <Button
-                      key={item.id}
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      disabled={isAnalyzing}
-                      className={`explore-history-chip ${isActive ? 'is-active' : ''}`}
-                      onClick={() => onSelectHistory(item)}
-                      title={
-                        item.hasCachedResult
-                          ? t('Click to restore cached result instantly', '点击立即切回已缓存的分析结果')
-                          : t('Click to re-run this exploration', '点击重新运行此探索')
-                      }
-                    >
-                      <span className="truncate">{item.query || t('Panorama', '数据全景')}</span>
-                      <span className="explore-history-chip-meta">
-                        {meta ? t(meta.shortEn, meta.shortZh) : item.sourceMode} · {item.analyzedDocuments}
-                      </span>
-                    </Button>
-                  );
-                })}
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                onClick={onClearHistory}
-                className="h-6 gap-1 px-2 text-[11px] text-muted-foreground"
-              >
-                <Trash2 size={11} />
-                <span>{t('Clear', '清空')}</span>
-              </Button>
-            </div>
-          )}
-
           <div className="explore-section-divider" />
 
           {/* Data Scope Cards */}
@@ -286,14 +254,14 @@ export function ExploreControlPanel({
             <div className="explore-source-head-left">
               <span className="explore-source-head-title">{t('Select Data Scope', '选择数据范围')}</span>
               <span className="explore-source-head-hint">
-                {t('Single-select · preserves per-source methodology', '单选 · 按来源保留分析口径')}
+                {t('Each platform has its own analysis and evidence', '各平台可分别查看口径和证据')}
               </span>
             </div>
             <label
               className="explore-limit-inline"
               title={t(
-                'Max sampled documents for detailed panels (25–10,000). Archive SL02 always uses exact full-corpus counts.',
-                '单次明细分析样本上限（范围 25 ~ 10,000，超出时按日分层等比抽样；归档全库声量比 SL02 始终按全量精确计算）',
+                'Set the detail limit for each source. The results show what was read and whether it was sampled.',
+                '分别限制各来源读取的明细数量。实际读取量和抽样口径见结果。',
               )}
             >
               <span className="explore-limit-label">{t('Sample limit', '分析样本上限')}</span>
@@ -346,6 +314,19 @@ export function ExploreControlPanel({
               );
             })}
           </div>
+
+          {sourceMode === 'platforms' && (
+            <fieldset className="m-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-2 pb-2 text-sm">
+              <legend>{t('Platforms to research', '本次研究平台')}</legend>
+              {(Object.keys(EXPLORE_PLATFORMS) as ExploreResearchPlatform[]).map((platform) => (
+                <label key={platform} className="inline-flex items-center gap-2 py-2">
+                  <input type="checkbox" checked={platforms.includes(platform)} disabled={isAnalyzing}
+                    onChange={() => onTogglePlatform(platform)} />
+                  {t(EXPLORE_PLATFORMS[platform][0], EXPLORE_PLATFORMS[platform][1])}
+                </label>
+              ))}
+            </fieldset>
+          )}
 
           {/* Inline Project Sample Selector */}
           {sourceMode === 'project_content' && (
@@ -421,10 +402,20 @@ export function ExploreControlPanel({
                 <label className="explore-filter-field">
                   <span className="explore-filter-label">{t('Analysis Profile', '分析精度')}</span>
                   <Select value={profile} onChange={(e) => onProfileChange(e.target.value as ExploreProfile)}>
-                    <option value="fast">{t('Fast · Recommended', 'Fast · 快速（推荐）')}</option>
-                    <option value="balanced">{t('Balanced · Deep Linguistics', 'Balanced · 深度语言学')}</option>
+                    <option value="fast">{t('Fast', '快速')}</option>
+                    <option value="deep">{t('Deep', '深度')}</option>
                   </Select>
                 </label>
+                {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
+                  <label className="space-y-1 text-sm">
+                    <span>{t('Retrieval breadth', '召回广度')}</span>
+                    <Select value={retrievalWidth} onChange={(event) => onRetrievalWidthChange(event.target.value as typeof retrievalWidth)}>
+                      <option value="exact">{t('Exact query', '精确原词')}</option>
+                      <option value="balanced">{t('Aliases and translations', '均衡 · 别名与译名')}</option>
+                      <option value="broad">{t('Include related terms', '广泛 · 纳入关联词候选')}</option>
+                    </Select>
+                  </label>
+                )}
                 {currentMeta.supportsSubreddits && (
                   <label className="explore-filter-field explore-filter-field--span2">
                     <span className="explore-filter-label">
@@ -437,7 +428,7 @@ export function ExploreControlPanel({
                     />
                   </label>
                 )}
-                {sourceMode === 'archive' && onIncludeCommentsChange && (
+                {(sourceMode === 'archive' || sourceMode === 'reddit_pool' || (sourceMode === 'platforms' && platforms.includes('reddit'))) && onIncludeCommentsChange && (
                   <label className="explore-filter-field" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', paddingTop: 18 }}>
                     <input
                       type="checkbox"

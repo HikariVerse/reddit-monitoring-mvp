@@ -23,6 +23,10 @@
 
 报告、发现和 Explore 使用浏览器会话。报告数据章和证据由分析结果提供，LLM 使用已有范围、指标和证据 ID。保存的 Explore 研究可作为报告资料，底层仍按服务端授权访问。离线 HTML 可展示已经授权导出的快照内容。
 
+- Explore 的 `platforms` 模式按资讯、Reddit 和 X 返回各自的指标、分母和证据。Reddit 合并授权 R4 与 PG 样本，按帖或评的原始身份去重。发表窗口为左闭右开，采集观测与时间窗口分开。归档全量命中、实际读取数和有效样本分别记录。
+- 临时探索可主动保存为私有项目，也可直接生成单次报告。重复保存复用同一项目，同一幂等报告任务保留唯一成果。已保存结果继续验证所有者和来源权限。证据缓存失效时，仅在同一数据版本可重放的情况下恢复旧引用。
+- 检索默认使用授权索引和本地词表。用户选择 AI 扩词后，模型只接收关键词和研究目的，返回的候选词用于检索。语义关联资料作为独立证据，核心指标仍使用其实际参与样本。
+
 ## 指标、证据与降级
 
 Python 工作者的[指标注册表](../plugins/zst-archive/analytics_core/analysis_core/catalog.py)定义指标 ID、单位、分组和面板，方法见[商业计算](../plugins/zst-archive/analytics_core/analysis_core/commercial.py)。在线 TS 的[回退分析](../src/modules/archive-analysis/explore-fallback.ts)覆盖基础面板。场景、过滤和支持状态以实际来源与响应为准。

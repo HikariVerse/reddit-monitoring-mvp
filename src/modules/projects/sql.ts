@@ -235,7 +235,7 @@ function resolveNewProjectParams(actor: Actor, input: ProjectWrite, sources: str
 }
 
 export async function writeProject(
-  pool: Pool,
+  pool: Pool | PoolClient,
   actor: Actor,
   input: ProjectWrite & { originKind?: "manual" | "quick_research" | "tracking"; researchGoal?: string | null },
   update?: { id: string; revision: number },
@@ -245,7 +245,7 @@ export async function writeProject(
     fail(404, "Source not found");
   const filter = input.filter ?? {};
   compileContentFilter(actor, filter);
-  return transaction(pool, async (client) => {
+  const save = async (client: PoolClient) => {
     if (!(await allSourcesExist(client, sources))) fail(404, "Source not found");
     const id = update?.id ?? randomUUID();
     if (update) {
@@ -307,7 +307,8 @@ export async function writeProject(
       );
     }
     return projectSources(client, actor, id);
-  });
+  };
+  return "release" in pool ? save(pool) : transaction(pool, save);
 }
 
 export async function publishProject(

@@ -17,14 +17,17 @@ import { transaction } from "../../storage/db";
 import { loadEffectivePolicyForUser } from "../collection/index";
 import { assertProjectWritable, projectSources } from "../projects/index";
 import {
+  assertResearchAccess,
   executeExploreAnalysis,
   executeExploreEvidence,
+  loadAuthorizedStudy,
   registerExploreRoutes,
   type ExploreArchiveBridge,
   type ExploreStudyStore,
+  type ResearchAccess,
 } from "./explore-routes";
 
-export type { ExploreStudyStore };
+export type { ExploreStudyStore, ResearchAccess };
 
 export interface ArchiveFastDiscoveryRequest {
   query: string;
@@ -235,12 +238,14 @@ export interface ArchiveRuntimeFacade {
   ) => Promise<ArchiveReference>;
   runExplore: (actor: Actor, req: ExploreAnalyzeRequest) => Promise<ExploreAnalyzeResponse>;
   resolveEvidence: (actor: Actor, req: ExploreEvidenceRequest) => Promise<ExploreEvidenceResponse>;
+  loadStudy: (actor: Actor, studyId: string) => ReturnType<typeof loadAuthorizedStudy>;
+  reverifyResearchAccess: (actor: Actor, access: ResearchAccess) => Promise<void>;
 }
 
 export async function registerArchiveAnalysisModule(
   app: FastifyInstance,
   pool: Pool,
-  options?: { studyStore?: ExploreStudyStore },
+  options?: { studyStore?: ExploreStudyStore; expandResearchTerms?: ExploreArchiveBridge["expandResearchTerms"] },
 ): Promise<ArchiveRuntimeFacade> {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   const config = readConfig();
@@ -403,6 +408,8 @@ export async function registerArchiveAnalysisModule(
     token: config.token,
     timeoutMs: config.timeoutMs,
     studyStore: options?.studyStore,
+    expandResearchTerms: options?.expandResearchTerms,
+    authorizeArchiveSource: async (db, actor) => (await requireSource(db, actor)).id,
     checkArchiveStatus: async (db, actor) => {
       try {
         const source = await requireSource(db, actor);
@@ -435,6 +442,8 @@ export async function registerArchiveAnalysisModule(
     },
     ensureProjectArchiveRef,
     runExplore: (actor, req) => executeExploreAnalysis(pool, bridge, actor, req),
-    resolveEvidence: (actor, req) => executeExploreEvidence(bridge, actor, req),
+    resolveEvidence: (actor, req) => executeExploreEvidence(pool, bridge, actor, req),
+    loadStudy: (actor, studyId) => loadAuthorizedStudy(pool, bridge, actor, studyId),
+    reverifyResearchAccess: (actor, access) => assertResearchAccess(pool, bridge, actor, access),
   };
 }

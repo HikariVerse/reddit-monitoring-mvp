@@ -28,7 +28,6 @@ import {
 import {
   reportsApi,
   useCreateReportRunMutation,
-  useCreateReportScheduleMutation,
   useReportDraftsQuery,
   useReportModulesQuery,
   useUpsertReportDraftMutation,
@@ -45,7 +44,9 @@ const TEMPLATE_OPTIONS: Array<{ id: ReportTemplateType; label: string; desc: str
   { id: 'custom', label: '自定义研究报告', desc: '自由勾选并排序所有可用分析模块' },
 ];
 
-const SOURCE_MODE_OPTIONS: Array<{ id: 'stories' | 'archive' | 'pg_content' | 'project' | 'monitor' | 'explore_study'; label: string }> = [
+const SOURCE_MODE_OPTIONS: Array<{ id: 'platforms' | 'stories' | 'archive' | 'reddit_pool' | 'pg_content' | 'project' | 'monitor' | 'explore_study'; label: string }> = [
+  { id: 'platforms', label: '按平台研究（资讯、Reddit、X）' },
+  { id: 'reddit_pool', label: 'Reddit（归档与站内）' },
   { id: 'archive', label: '历史消费者与社媒讨论（Reddit 归档）' },
   { id: 'pg_content', label: '平台已收集站内讨论' },
   { id: 'stories', label: '平台行业资讯流（去重事件）' },
@@ -205,7 +206,6 @@ export function ReportWizardView({
   const projectsQuery = useProjectsQuery(true);
   const upsertDraftMut = useUpsertReportDraftMutation();
   const createRunMut = useCreateReportRunMutation();
-  const createScheduleMut = useCreateReportScheduleMutation();
 
   const modules = useMemo(() => modulesQuery.data?.modules ?? [], [modulesQuery.data?.modules]);
   const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data?.projects]);
@@ -243,7 +243,7 @@ export function ReportWizardView({
   const discoverAbortRef = useRef<AbortController | null>(null);
 
   const [primarySource, setPrimarySource] = useState<
-    'stories' | 'archive' | 'pg_content' | 'project' | 'monitor' | 'explore_study'
+    'platforms' | 'stories' | 'archive' | 'reddit_pool' | 'pg_content' | 'project' | 'monitor' | 'explore_study'
   >(
     urlStudyId
       ? 'explore_study'
@@ -456,13 +456,14 @@ export function ReportWizardView({
         language,
         detailLevel,
         mode,
+        tracking: mode === 'continuous' && confirmPaidOrTracking ? { confirmed: true, cadence: scheduleCadence } : undefined,
         projectId: projectId || null,
         reuseStudyId: urlStudyId || undefined,
         primarySource,
         englishQuery: englishQuery.trim() || undefined,
         subreddits: subs.length ? subs : undefined,
         from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
-        to: toDate ? new Date(`${toDate}T23:59:59Z`).toISOString() : null,
+        to: toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
         platforms: platform ? [platform] : undefined,
         sourceGroup: sourceGroup || undefined,
         storyView: template === 'industry' ? storyView : undefined,
@@ -488,29 +489,6 @@ export function ReportWizardView({
             }
           : {}),
       });
-
-      // If user chose continuous mode and confirmed, also create a real periodic report schedule
-      if (mode === 'continuous' && confirmPaidOrTracking) {
-        await createScheduleMut
-          .mutateAsync({
-            name: `${effectiveTitle}（定期自动）`,
-            template,
-            projectId: res.run.projectId ?? (projectId || null),
-            monitorId: urlMonitorId || null,
-            cadence: scheduleCadence,
-            windowHours: scheduleCadence === 'weekly' ? 168 : 24,
-            enabled: true,
-            config: {
-              topic: topic.trim() || effectiveTitle,
-              focus: focus.trim(),
-              primarySource,
-              sourceGroup: sourceGroup || undefined,
-              englishQuery: englishQuery.trim() || undefined,
-              sections: selectedSections,
-            },
-          })
-          .catch(() => {});
-      }
 
       onNavigate(`/reports/runs/${encodeURIComponent(res.run.id)}`);
     } catch (err) {

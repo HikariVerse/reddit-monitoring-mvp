@@ -19,6 +19,22 @@ export interface ExploreSourceMeta {
 
 export const EXPLORE_SOURCE_OPTIONS: readonly ExploreSourceMeta[] = [
   {
+    mode: 'platforms', titleEn: 'Research by platform', titleZh: '按平台研究',
+    subEn: 'Choose from news, Reddit and X', subZh: '选择资讯、Reddit 或 X',
+    shortEn: 'Platforms', shortZh: '按平台', supportsSubreddits: true, icon: 'live',
+  },
+  {
+    mode: 'reddit_pool',
+    titleEn: 'Reddit',
+    titleZh: 'Reddit 讨论',
+    subEn: 'Authorized archived and stored discussions',
+    subZh: '合并查询已授权的归档和站内记录',
+    shortEn: 'Reddit',
+    shortZh: 'Reddit',
+    supportsSubreddits: true,
+    icon: 'reddit',
+  },
+  {
     mode: 'archive',
     titleEn: 'Historical Reddit Archive',
     titleZh: '历史 Reddit 讨论',
@@ -86,6 +102,9 @@ export const EXPLORE_SOURCE_OPTIONS: readonly ExploreSourceMeta[] = [
   },
 ];
 
+export const EXPLORE_PLATFORMS = { web: ['News', '资讯信息流'], reddit: ['Reddit', 'Reddit'], x: ['X', 'X'] } as const;
+export type ExploreResearchPlatform = keyof typeof EXPLORE_PLATFORMS;
+
 export const EXPLORE_QUICK_PROMPTS = ['DuckDB', 'pricing', 'alternative', 'LocalLLaMA', 'coding agent'] as const;
 
 export function resolveSourceAvailability(
@@ -95,6 +114,9 @@ export function resolveSourceAvailability(
   t: ExploreTranslate,
 ): { label: string; hasData: boolean; disabled: boolean } {
   if (!cap) return { label: '—', hasData: false, disabled: false };
+  if (mode === 'platforms') {
+    return { label: t('Select platforms', '可多选'), hasData: cap.archiveAvailable || cap.liveContentCounts.total > 0, disabled: false };
+  }
   if (mode === 'archive') {
     return cap.archiveAvailable
       ? { label: `${cap.archiveMonths.length} ${t('months ready', '个月可用')}`, hasData: true, disabled: false }
@@ -107,6 +129,13 @@ export function resolveSourceAvailability(
   if (mode === 'info_stream') {
     const n = cap.liveContentCounts.infoStream;
     return { label: `${n.toLocaleString()} ${t('items', '条')}`, hasData: n > 0, disabled: false };
+  }
+  if (mode === 'reddit_pool') {
+    return {
+      label: cap.archiveAvailable ? t('Archive + stored', '历史和站内') : t('Stored only', '仅站内'),
+      hasData: cap.archiveAvailable || cap.liveContentCounts.reddit > 0,
+      disabled: false,
+    };
   }
   if (mode === 'reddit_api') {
     const n = cap.liveContentCounts.reddit;

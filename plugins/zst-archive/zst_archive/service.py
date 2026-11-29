@@ -480,6 +480,12 @@ class Handler(BaseHTTPRequestHandler):
                     run_id=str(data.get("runId") or "") or None,
                     accel_mode=data.get("accelMode") if isinstance(data.get("accelMode"), str) else None,
                     use_v2_sentiment=bool(data.get("useV2Sentiment", True)),
+                    online_documents=data.get("onlineDocuments") if isinstance(data.get("onlineDocuments"), list) else None,
+                    scope_namespace=str(data.get("scopeNamespace") or "")[:64],
+                    analysis_seeds=tuple(term.strip()[:120] for term in data["analysisSeeds"][:8]
+                                         if isinstance(term, str) and term.strip())
+                    if isinstance(data.get("analysisSeeds"), list) else (),
+                    research_context=data.get("researchContext") if isinstance(data.get("researchContext"), dict) else None,
                 )
             self._respond(200, result)
         except ServiceError as error:
