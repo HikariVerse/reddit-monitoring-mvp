@@ -866,6 +866,7 @@ export async function executeExploreAnalysis(
       ] : coreTerms.length ? coreTerms : undefined,
       researchContext,
       secondaryRecall: allowSecondary && !body.archiveRefId,
+      legacyLedgerDates: !currentSelection,
     }).catch((error: unknown) => {
       if (!redditPool || !(error instanceof AppError) || (error.statusCode < 500 && error.statusCode !== 409)) throw error;
       return null;

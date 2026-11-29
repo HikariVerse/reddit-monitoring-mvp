@@ -487,6 +487,7 @@ class Handler(BaseHTTPRequestHandler):
                     if isinstance(data.get("analysisSeeds"), list) else (),
                     research_context=data.get("researchContext") if isinstance(data.get("researchContext"), dict) else None,
                     secondary_recall=data.get("secondaryRecall") is True,
+                    legacy_ledger_dates=data.get("legacyLedgerDates") is True,
                 )
             self._respond(200, result)
         except ServiceError as error:

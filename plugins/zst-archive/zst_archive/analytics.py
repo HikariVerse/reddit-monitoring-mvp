@@ -454,13 +454,37 @@ def _build_archive_ledger_meta(
     from_iso: str | None,
     to_iso: str | None,
     seeds: tuple[str, ...],
+    legacy_dates: bool = False,
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """Build comparable daily archive population & exact full retrieval census for SL02."""
     from research.populations import parquet_thread_total
 
+    def utc_midnight(value):
+        if not value:
+            return None
+        boundary = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        boundary = (boundary if boundary.tzinfo else boundary.replace(tzinfo=timezone.utc)).astimezone(timezone.utc)
+        if any((boundary.hour, boundary.minute, boundary.second, boundary.microsecond)):
+            raise ValueError("partial archive day")
+        return boundary.date().isoformat()
+
     comm_key = tuple(sorted(subreddits))
-    from_day = from_iso[:10] if from_iso else None
-    to_day = to_iso[:10] if to_iso else None
+    if legacy_dates:
+        from_day = from_iso[:10] if from_iso else None
+        to_day = to_iso[:10] if to_iso else None
+    else:
+        try:
+            from_day = utc_midnight(from_iso)
+            to_day = utc_midnight(to_iso)
+        except ValueError:
+            # The ledger has whole-day counts, so it cannot certify a partial-day population.
+            return {}, {}
+
+    def within_window(day):
+        return (not from_day or day >= from_day) and (
+            not to_day or day < to_day or (legacy_dates and day == to_day)
+        )
+
 
     archive_daily: list[dict[str, Any]] = []
     coverage_days: dict[str, str] = {}
@@ -468,18 +492,13 @@ def _build_archive_ledger_meta(
     for pkg in packages:
         rows = parquet_thread_total((pkg.posts_parquet.as_posix(), version[:16]), pkg.month, comm_key)
         for month, day, count in rows:
-            if from_day and day < from_day:
-                continue
-            if to_day and day > to_day:
+            if not within_window(day):
                 continue
             archive_daily.append({"month": month, "date": day, "count": int(count)})
             coverage_days[day] = "complete"
             total_admitted += int(count)
 
-    filtered_retrieval = [
-        row for row in retrieval_by_day
-        if (not from_day or row["date"] >= from_day) and (not to_day or row["date"] <= to_day)
-    ]
+    filtered_retrieval = [row for row in retrieval_by_day if within_window(row["date"])]
     total_matched = sum(int(row["count"]) for row in filtered_retrieval)
     common_filters = {"subreddits": list(comm_key), "from": from_day, "to": to_day}
     meta = {
@@ -528,6 +547,7 @@ def analyze_archive_scope(
     analysis_seeds: tuple[str, ...] = (),
     research_context: dict | None = None,
     secondary_recall: bool = False,
+    legacy_ledger_dates: bool = False,
 ) -> dict[str, Any]:
     """Query open-corpus-v1 via DuckDB + FTS5 and run V2 analytics over matched documents."""
     t0 = time.perf_counter()
@@ -558,6 +578,7 @@ def analyze_archive_scope(
             analysis_seeds,
             research_context,
             secondary_recall,
+            legacy_ledger_dates,
         ],
         ensure_ascii=False,
     )
@@ -697,6 +718,7 @@ def analyze_archive_scope(
         archive_meta, ledger_coverage = _build_archive_ledger_meta(
             packages, retrieval_by_day, version=version, query=query, subreddits=subreddits,
             from_iso=from_iso, to_iso=to_iso, seeds=seeds,
+            legacy_dates=legacy_ledger_dates,
         )
         merged_coverage = {**ledger_coverage, **coverage_days}
     resolved_group = group_by if group_by in ("group", "source", "dataset", "kind", "language") else "group"

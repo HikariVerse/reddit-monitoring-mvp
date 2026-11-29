@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import test from "node:test";
 import Fastify from "fastify";
@@ -9,7 +10,7 @@ import { bootstrapOwner } from "../../src/modules/access/sql";
 import { registerArchiveAnalysisModule } from "../../src/modules/archive-analysis/index";
 import { workOnce } from "../../src/modules/collection/worker";
 import { commitContentBatch, prepareContentBatch } from "../../src/modules/content/index";
-import { triggerReportScheduleOnce } from "../../src/modules/reports/orchestrator";
+import { recoverInterruptedReportRuns, triggerReportScheduleOnce } from "../../src/modules/reports/orchestrator";
 import { computeNextRunAt, createPgExploreStudyStore, type ReportScheduleRow } from "../../src/modules/reports/sql";
 import { transaction } from "../../src/storage/db";
 import { testDatabase } from "../helpers/database";
@@ -383,4 +384,25 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   );
   assert.deepEqual(canceledJob, { status: "cancelled", request_count: 0 });
   assert.deepEqual(executedQueries, ["Headphones isolation", "Headphones isolation"]);
+
+  const { rows: [lateJob] } = await db.pool.query<{ id: string; finished_at: Date }>(
+    "SELECT id,finished_at FROM source_collection_job WHERE id=$1", [collectedRun.stepProgress.collectionJobId],
+  );
+  const recoveryRunId = randomUUID();
+  await db.pool.query(
+    `INSERT INTO report_run(id,owner_user_id,template,title,scope_hash,plan_json,state,step_progress_json)
+     SELECT $1::uuid, id, 'commerce', 'Recover expired collection', ($1::uuid)::text, $2::jsonb, 'collecting', $3::jsonb
+     FROM app_user WHERE email=$4`,
+    [recoveryRunId, { template: "commerce", title: "Recover expired collection", topic: study.query, skipLlm: true,
+      primarySource: "explore_study", reuseStudyId: study.studyId, collectionAction: selected },
+    { collectionJobId: lateJob.id, collectionDeadline: lateJob.finished_at.getTime() - 1 }, email],
+  );
+  const jobsBeforeRecovery = await count("source_collection_job");
+  assert.equal(await recoverInterruptedReportRuns(runDeps), 1);
+  const recovered = await awaitState(recoveryRunId, "ready");
+  assert.equal(recovered.stepProgress.collectionStatus, "timeout");
+  assert.equal(await count("source_collection_job"), jobsBeforeRecovery);
+  const recoveredReport = (await app.inject({ url: `/v1/reports/${recovered.reportId}`, headers: owner })).json().report;
+  assert.equal(recoveredReport.scopes[0].analyzedCount, study.sourceProfile.analyzedDocuments);
+  assert.ok(!recoveredReport.evidence.some((entry: { url?: string }) => entry.url?.endsWith("/555000005")));
 });

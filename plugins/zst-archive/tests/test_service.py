@@ -77,6 +77,26 @@ def test_catalog_rejects_empty_or_incomplete_package(tmp_path):
         service.execute(root, "archives", None, TOKEN, {})
 
 
+def test_archive_ledger_uses_the_same_half_open_utc_days_for_both_populations(archive, monkeypatch):
+    from zst_archive.analytics import _build_archive_ledger_meta, _ensure_core_path
+    _ensure_core_path()
+    from research import populations
+
+    _, packages = service._catalog(archive)
+    monkeypatch.setattr(populations, "parquet_thread_total", lambda *_: (
+        ("2026-10", "2026-10-03", 9), ("2026-10", "2026-10-04", 20)))
+    records = [{"date": "2026-10-03", "count": 2}, {"date": "2026-10-04", "count": 6}]
+    args = dict(version="fixture-version", query="DuckDB", subreddits=(),
+                from_iso="2026-10-03T08:00:00+08:00", to_iso="2026-10-04T08:00:00+08:00", seeds=("DuckDB",))
+    meta, coverage = _build_archive_ledger_meta(packages[-1:], records, **args)
+    assert coverage == {"2026-10-03": "complete"}
+    assert meta["populations"]["archive"]["size"] == 9
+    assert meta["populations"]["retrieval"]["size"] == 2
+    assert _build_archive_ledger_meta(packages[-1:], records, **{**args, "to_iso": "2026-10-04T12:00:00Z"}) == ({}, {})
+    old_meta, _ = _build_archive_ledger_meta(packages[-1:], records, **args, legacy_dates=True)
+    assert old_meta["populations"]["archive"]["size"] == 29
+
+
 def test_reddit_pool_merges_identity_without_summing_observations(archive):
     from zst_archive.analytics import _merge_reddit_documents, _parse_input_documents, analyze_archive_scope
 

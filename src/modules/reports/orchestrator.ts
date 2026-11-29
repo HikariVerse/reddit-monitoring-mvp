@@ -1067,11 +1067,17 @@ export async function handleReportRunAction(
   }
 
   if (action.action === "cancel") {
-    await pool.query(
-      "UPDATE report_run SET cancel_requested = TRUE, state = 'cancel_requested', stage_label = '正在取消任务', updated_at = NOW() WHERE id = $1 AND report_id IS NULL",
-      [runId],
-    );
-    scheduleRunWork(deps, runId, () => executeReportRun(deps, runId));
+    const canceled = await transaction(pool, async (client) => {
+      const { rows: [updated] } = await client.query<ReportRunRow>(
+        `UPDATE report_run SET cancel_requested = TRUE, state = 'cancel_requested', stage_label = '正在取消任务', updated_at = NOW()
+         WHERE id = $1 AND report_id IS NULL AND state NOT IN ('ready','pure_data_ready','canceled')
+         RETURNING *`, [runId],
+      );
+      const job = updated?.step_progress_json?.collectionJobId;
+      if (typeof job === "string") await cancelUnstartedResearchCollection(client, job, actor.userId);
+      return Boolean(updated);
+    });
+    if (canceled) scheduleRunWork(deps, runId, () => executeReportRun(deps, runId));
     const { rows: [updated] } = await pool.query<ReportRunRow>("SELECT * FROM report_run WHERE id = $1", [runId]);
     return formatRun(updated);
   }
