@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { BlockList, isIP } from "node:net";
 import Ajv from "ajv";
 import addFormats from "ajv-formats";
@@ -6,7 +6,7 @@ import Fastify, { type FastifyRequest } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import { registerArchiveAnalysisModule, type ArchiveRuntimeFacade } from "../../../src/modules/archive-analysis/index";
-import { createPgExploreStudyStore, expandResearchTerms, readReportLlmConfig, registerReportsModule } from "../../../src/modules/reports/index";
+import { createPgExploreStudyStore, expandResearchTerms, readReportLlmConfig, registerReportsModule, summarizeExploreEvidence } from "../../../src/modules/reports/index";
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { ContentProvider } from "../../../src/connectors/shared/content-provider.interface";
@@ -336,23 +336,49 @@ export async function buildApp(options: {
     };
   };
   const termCache = new Map<string, { expiresAt: number; result: ReturnType<typeof expandResearchTerms> }>();
-  let pendingTermCalls = 0;
+  const evidenceSummaryCache = new Map<string, { expiresAt: number; result: ReturnType<typeof summarizeExploreEvidence> }>();
+  let pendingResearchModelCalls = 0;
   const archiveRuntime = await registerArchiveAnalysisModule(app, options.pool, {
     studyStore: createPgExploreStudyStore(options.pool),
+    refreshEvidenceActor: async (request) => {
+      const { token, kind } = extractRequestToken(request, sign);
+      const actor = kind === "browser" && token ? await findActor(options.pool, token, kind, options.mfa?.required) : null;
+      if (!actor || actor.userId !== request.actor?.userId) fail(401, "Authentication required");
+      request.actor = actor;
+      const policy = resolveRoutePolicy(request.method, request.routeOptions.url ?? request.url, { declarative: request.routeOptions.config.auth });
+      await authorizeAuthenticatedRequest(request, policy, options);
+      return actor;
+    },
     expandResearchTerms: async (actor, input) => {
       const config = readReportLlmConfig(await resolveReportLlm());
       if (!config.enabled) return null;
       const key = JSON.stringify([actor.userId, config.model, config.baseUrl, input.keywords, input.purpose]);
       const cached = termCache.get(key);
       if (cached && cached.expiresAt > Date.now()) return cached.result;
-      if (pendingTermCalls >= 2) return null;
+      if (pendingResearchModelCalls >= 2) return null;
       if (termCache.size >= 100) {
         const oldest = termCache.keys().next().value;
         if (oldest) termCache.delete(oldest);
       }
-      pendingTermCalls++;
-      const result = expandResearchTerms(input, config).finally(() => { pendingTermCalls--; });
+      pendingResearchModelCalls++;
+      const result = expandResearchTerms(input, config).finally(() => { pendingResearchModelCalls--; });
       termCache.set(key, { expiresAt: Date.now() + 300_000, result });
+      return result;
+    },
+    summarizeEvidence: async (actor, input) => {
+      const config = readReportLlmConfig(await resolveReportLlm());
+      if (!config.enabled) return null;
+      const key = createHash("sha256").update(JSON.stringify([actor.userId, config.model, config.baseUrl, input])).digest("hex");
+      const cached = evidenceSummaryCache.get(key);
+      if (cached && cached.expiresAt > Date.now()) return cached.result;
+      if (pendingResearchModelCalls >= 2) return null;
+      if (evidenceSummaryCache.size >= 100) {
+        const oldest = evidenceSummaryCache.keys().next().value;
+        if (oldest) evidenceSummaryCache.delete(oldest);
+      }
+      pendingResearchModelCalls++;
+      const result = summarizeExploreEvidence(input, config).finally(() => { pendingResearchModelCalls--; });
+      evidenceSummaryCache.set(key, { expiresAt: Date.now() + 300_000, result });
       return result;
     },
   });

@@ -261,12 +261,21 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.ok(viewerEvidenceId);
   assert.equal((await app.inject({ method: "POST", url: "/v1/explore/evidence", headers: viewer,
     payload: { studyId: viewerStudy.studyId, evidenceId: viewerEvidenceId } })).statusCode, 403);
+  const summaryRequest = (studyId: string, id: string) => app.inject({
+    method: "POST", url: "/v1/explore/evidence/summary", headers: viewer,
+    payload: { studyId, evidenceId: id, language: "en" },
+  });
+  assert.equal((await summaryRequest(viewerStudy.studyId, viewerEvidenceId)).statusCode, 403);
+  assert.equal((await summaryRequest(study.studyId, viewerEvidenceId)).statusCode, 404);
   const deniedLibrary = await app.inject({ url: "/v1/reports", headers: viewer });
   assert.equal(deniedLibrary.statusCode, 200, deniedLibrary.body);
   assert.deepEqual(deniedLibrary.json().reports, []);
   await setViewerSources([firstSource]);
   assert.equal((await app.inject({ url: viewerStudyPath, headers: viewer })).statusCode, 200);
   assert.equal((await app.inject({ url: viewerReportPath, headers: viewer })).statusCode, 200);
+  const unavailableSummary = await summaryRequest(viewerStudy.studyId, viewerEvidenceId);
+  assert.equal(unavailableSummary.statusCode, 200, unavailableSummary.body);
+  assert.deepEqual(unavailableSummary.json(), { state: "unavailable", sampled: 1, points: [] });
 
   const selected = { enabled: true, confirmed: true, platform: "x", targetType: "keyword", targetValue: "Headphones isolation", limit: 10 };
   const outOfScope = await submit("Wrong platform", owner, { idempotencyKey: "v3-collection-wrong-platform",

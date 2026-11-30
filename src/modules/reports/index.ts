@@ -3,6 +3,7 @@ export { renderStandaloneReportHtml } from "./html-export";
 export {
   probeReportLlm,
   readReportLlmConfig,
+  summarizeExploreEvidence,
   validateAndGroundNarrative,
   type ReportLlmConfigSource,
   type ReportLlmCredentialOverride,

@@ -234,7 +234,49 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   if (captureWorkbench) {
     await evidence.getByText(/本平台分析样本/).waitFor();
     await evidence.getByRole("button", { name: "收藏这条证据" }).first().waitFor();
-    await page.screenshot({ path: `${workbenchEvidence}/evidence-drawer.png` });
+    await evidence.getByRole("button", { name: "生成证据归纳" }).click();
+    await evidence.getByText("当前无法生成 AI 归纳，仍可查阅下方原文。", { exact: true }).waitFor();
+    await page.screenshot({ path: `${workbenchEvidence}/evidence-summary-unavailable.png` });
+    await page.route("**/api/v1/explore/evidence/summary", (route) => route.fulfill({ json: {
+      state: "ready", sampled: 1, points: [{ kind: "view", text: "浏览器测试替身观点", sources: [1] }],
+    } }));
+    try {
+      await evidence.getByRole("button", { name: "生成证据归纳" }).click();
+      await evidence.getByRole("button", { name: "原文 1", exact: true }).click();
+      const focused = await evidence.locator("article").first().evaluate((element) => element === document.activeElement);
+      assert.equal(focused, true);
+    } finally {
+      await page.unroute("**/api/v1/explore/evidence/summary");
+    }
+    let releaseSummary = () => {};
+    const pendingSummary = new Promise<void>((resolve) => { releaseSummary = resolve; });
+    let finishSummary = () => {};
+    const finishedSummary = new Promise<void>((resolve) => { finishSummary = resolve; });
+    await page.route("**/api/v1/explore/evidence/summary", async (route) => {
+      await pendingSummary;
+      try {
+        await route.fulfill({ json: {
+          state: "ready", sampled: 1, points: [{ kind: "view", text: "已关闭侧栏的延迟结果", sources: [1] }],
+        } });
+      } finally {
+        finishSummary();
+      }
+    });
+    try {
+      const started = page.waitForRequest("**/api/v1/explore/evidence/summary");
+      await evidence.getByRole("button", { name: "生成证据归纳" }).click();
+      await started;
+      await evidence.getByRole("button", { name: "关闭", exact: true }).click();
+      await evidence.waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: "回查原文证据" }).first().click();
+      await evidence.waitFor();
+      releaseSummary();
+      await finishedSummary;
+      assert.equal(await evidence.getByText("已关闭侧栏的延迟结果", { exact: true }).count(), 0);
+    } finally {
+      releaseSummary();
+      await page.unroute("**/api/v1/explore/evidence/summary");
+    }
   }
   await evidence.getByRole("button", { name: "收藏这条证据" }).first().click();
   await evidence.getByRole("button", { name: "已收藏", exact: true }).waitFor();
@@ -316,6 +358,52 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     page.once("dialog", (dialog) => void dialog.accept());
     await deletePlan.click();
     await schedulesPanel.getByRole("button", { name: /删除周期计划/ }).nth(2).waitFor({ state: "detached" });
+  }
+
+  if (sampleJson && captureWorkbench) {
+    for (const template of ["industry", "commerce", "social", "custom"]) {
+      await page.goto(`${origin}/reports/new?template=${template}`);
+      await page.getByRole("textbox", { name: "研究关键词" }).fill("ChatGPT");
+      await page.getByRole("textbox", { name: "研究目的" }).fill("了解产品使用场景");
+      if (template !== "industry") await page.getByRole("checkbox", { name: "Reddit", exact: true }).uncheck();
+      await page.getByLabel("开始日期（UTC）").fill(firstDay);
+      await page.getByLabel("结束日期（UTC）").fill(lastDay);
+      await page.getByRole("button", { name: "自动发现可用资料" }).click();
+      await page.getByRole("button", { name: "确认资料方案" }).click();
+      const restore = page.getByRole("button", { name: "恢复推荐章节" });
+      await restore.waitFor();
+      if (template === "custom") {
+        const audience = page.getByRole("checkbox", { name: /^受众社区与互动分布/ });
+        await audience.uncheck();
+        assert.equal(await audience.isChecked(), false);
+        await restore.click();
+        assert.equal(await audience.isChecked(), true);
+        await page.getByRole("button", { name: "核心关注话题与代表观点上移", exact: true }).click();
+        const outline = await page.locator(".rw-outline-item-title").allTextContents();
+        assert.ok(outline.indexOf("核心关注话题与代表观点") < outline.indexOf("受众社区与互动分布"));
+        await page.screenshot({ path: `${workbenchEvidence}/wizard-custom-sections.png` });
+      }
+      const issued = page.waitForResponse((res) => res.url().endsWith("/v1/reports/runs") && res.request().method() === "POST");
+      await page.getByRole("button", { name: "开始研究并生成报告" }).click();
+      const response = await issued;
+      assert.equal(response.status(), 200, await response.text());
+      const requestedSections = response.request().postDataJSON().sections;
+      await page.getByRole("button", { name: "立即查看报告" }).click();
+      await page.waitForURL(/\/reports\/[0-9a-f-]+$/);
+      const id = new URL(page.url()).pathname.split("/").at(-1);
+      const detail = await page.request.get(`${origin}/api/v1/reports/${id}`);
+      assert.equal(detail.status(), 200, await detail.text());
+      const { report: generated } = await detail.json();
+      assert.equal(generated.template, template);
+      assert.equal(generated.mode, "pure_data");
+      assert.deepEqual(generated.sections.map((section: { moduleId: string }) => section.moduleId), requestedSections);
+      if (template === "custom") assert.ok(requestedSections.indexOf("topic_clusters") < requestedSections.indexOf("community_audience"));
+      await page.getByRole("heading", { name: /ChatGPT/ }).first().waitFor();
+      await page.screenshot({ path: `${workbenchEvidence}/wizard-${template}-report.png` });
+      const exported = await page.request.get(`${origin}/api/v1/reports/${id}/export`);
+      assert.equal(exported.status(), 200);
+      await writeFile(`${workbenchEvidence}/wizard-${template}-report.html`, await exported.body());
+    }
   }
 
   if (sampleJson && process.env.CAPTURE_V3_RESEARCH === "1" && !captureWorkbench) {

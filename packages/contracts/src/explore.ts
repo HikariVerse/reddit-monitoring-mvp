@@ -271,6 +271,23 @@ export const ExploreEvidenceResponse = Type.Object({
   reason: Type.Optional(Type.String()),
 });
 
+export const ExploreEvidenceSummaryRequest = Type.Object({
+  studyId: ExploreEvidenceRequest.properties.studyId,
+  evidenceId: ExploreEvidenceRequest.properties.evidenceId,
+  language: Type.Union([Type.Literal("zh"), Type.Literal("en")]),
+}, strict);
+
+export const ExploreEvidenceSummaryResponse = Type.Object({
+  state: Type.Union([Type.Literal("ready"), Type.Literal("unavailable"), Type.Literal("empty")]),
+  sampled: Type.Integer({ minimum: 0, maximum: 6 }),
+  points: Type.Array(Type.Object({
+    kind: Type.Union([Type.Literal("view"), Type.Literal("difference"), Type.Literal("workaround")]),
+    text: Type.String({ maxLength: 300 }),
+    sources: Type.Array(Type.Integer({ minimum: 1, maximum: 15 }), { minItems: 1, maxItems: 6 }),
+  }), { maxItems: 6 }),
+});
+export type ExploreEvidenceSummaryResponse = Static<typeof ExploreEvidenceSummaryResponse>;
+
 export const ExploreCapabilitiesResponse = Type.Object({
   archiveAvailable: Type.Boolean(),
   archiveState: Type.String(),

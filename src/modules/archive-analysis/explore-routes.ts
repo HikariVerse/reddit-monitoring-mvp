@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { Type } from "@sinclair/typebox";
 import type { Pool, PoolClient } from "pg";
@@ -13,6 +13,8 @@ import {
   ExploreCapabilitiesResponse,
   ExploreEvidenceRequest,
   ExploreEvidenceResponse,
+  ExploreEvidenceSummaryRequest,
+  ExploreEvidenceSummaryResponse,
   ExploreProgressParams,
   ExploreProgressResponse,
   type ExplorePanelId,
@@ -89,6 +91,10 @@ export interface ExploreArchiveBridge {
   timeoutMs: number;
   studyStore?: ExploreStudyStore;
   expandResearchTerms?: (actor: Actor, input: { keywords: string; purpose?: string }) => Promise<ResearchQueryExpansion | null>;
+  summarizeEvidence?: (actor: Actor, input: { language: "zh" | "en"; topic?: string; purpose?: string;
+    samples: Array<{ number: number; text: string }> })
+    => Promise<ExploreEvidenceSummaryResponse["points"] | null>;
+  refreshEvidenceActor?: (request: FastifyRequest) => Promise<Actor>;
   authorizeArchiveSource: (db: Pool | PoolClient, actor: Actor) => Promise<string>;
   checkArchiveStatus: (
     db: Pool | PoolClient,
@@ -1204,6 +1210,33 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     { config: read, schema: { body: ExploreEvidenceRequest, response: { 200: ExploreEvidenceResponse } } },
     async (request) => executeExploreEvidence(pool, bridge, request.actor!, request.body),
   );
+
+  api.post("/v1/explore/evidence/summary", {
+    config: { auth: { access: "viewer_write", browserOnly: true } },
+    schema: { body: ExploreEvidenceSummaryRequest, response: { 200: ExploreEvidenceSummaryResponse } },
+  }, async (request): Promise<ExploreEvidenceSummaryResponse> => {
+    const actor = request.actor!;
+    const { studyId, evidenceId, language } = request.body;
+    const evidence = await executeExploreEvidence(pool, bridge, actor, { studyId, evidenceId, limit: 15 });
+    const samples: Array<{ number: number; text: string }> = [];
+    const seen = new Set<string>();
+    for (const [index, item] of evidence.items.entries()) {
+      const text = (item.focus || item.text || item.title || "").replace(/\s+/g, " ").trim().slice(0, 450);
+      const normalized = text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+      if (normalized.length < 15 || seen.has(normalized)) continue;
+      seen.add(normalized);
+      samples.push({ number: index + 1, text });
+      if (samples.length === 6) break;
+    }
+    if (!samples.length) return { state: "empty", sampled: 0, points: [] };
+    const currentActor = await bridge.refreshEvidenceActor?.(request) ?? actor;
+    const study = await authorizeStudyEvidence(pool, bridge, studyId, currentActor);
+    const points = await bridge.summarizeEvidence?.(currentActor, {
+      language, samples, topic: study?.response.query, purpose: study?.request.purpose,
+    }).catch(() => null);
+    if (points) await authorizeStudyEvidence(pool, bridge, studyId, await bridge.refreshEvidenceActor?.(request) ?? currentActor);
+    return { state: !points ? "unavailable" : points.length ? "ready" : "empty", sampled: samples.length, points: points ?? [] };
+  });
 
   api.get(
     "/v1/explore/studies/:studyId",

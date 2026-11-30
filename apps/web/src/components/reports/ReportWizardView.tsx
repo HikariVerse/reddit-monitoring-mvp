@@ -212,6 +212,7 @@ export function ReportWizardView({
   const createRunMut = useCreateReportRunMutation();
 
   const modules = useMemo(() => modulesQuery.data?.modules ?? [], [modulesQuery.data?.modules]);
+  const moduleMap = new Map(modules.map((module) => [module.id, module]));
   const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data?.projects]);
 
   const [step, setStep] = useState<1 | 2 | 3>(urlStudyId ? 3 : 1);
@@ -297,6 +298,10 @@ export function ReportWizardView({
 
   // Step 3: Ordered sections
   const [selectedSections, setSelectedSections] = useState<string[]>([]);
+  const recommendedSections = useMemo(
+    () => modules.filter((module) => module.defaultForTemplates.includes(template)).map((module) => module.id),
+    [modules, template],
+  );
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [idempotencyKey] = useState(() => `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
@@ -305,15 +310,15 @@ export function ReportWizardView({
 
   // Hydrate default sections whenever template or modules load
   useEffect(() => {
-    if (!modules.length) return;
+    if (!recommendedSections.length) return;
     const timer = window.setTimeout(() => {
       setSelectedSections((prev) => {
         if (prev.length > 0 && urlDraftId) return prev;
-        return modules.filter((m) => m.defaultForTemplates.includes(template)).map((m) => m.id);
+        return recommendedSections;
       });
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [modules, template, urlDraftId]);
+  }, [recommendedSections, urlDraftId]);
 
   // Restore draft if draftId present
   useEffect(() => {
@@ -451,7 +456,12 @@ export function ReportWizardView({
   const toggleModule = (id: string) => {
     const mod = modules.find((m) => m.id === id);
     if (mod?.pinned) return;
-    setSelectedSections((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setSelectedSections((prev) => {
+      if (prev.includes(id)) return prev.filter((section) => section !== id);
+      const appendix = prev.indexOf('sources_appendix');
+      if (appendix < 0) return [...prev, id];
+      return [...prev.slice(0, appendix), id, ...prev.slice(appendix)];
+    });
   };
 
   const moveModule = (id: string, dir: -1 | 1) => {
@@ -459,7 +469,7 @@ export function ReportWizardView({
       const idx = prev.indexOf(id);
       if (idx < 0) return prev;
       const target = idx + dir;
-      if (target < 1 || target >= prev.length - 1) return prev;
+      if (!prev[target] || moduleMap.get(prev[target])?.pinned) return prev;
       const copy = [...prev];
       [copy[idx], copy[target]] = [copy[target], copy[idx]];
       return copy;
@@ -531,7 +541,10 @@ export function ReportWizardView({
     }
   };
 
-  const moduleMap = useMemo(() => new Map(modules.map((m) => [m.id, m])), [modules]);
+  const orderedModules = [...selectedSections.flatMap((id) => {
+    const module = moduleMap.get(id);
+    return module ? [module] : [];
+  }), ...modules.filter((module) => !selectedSections.includes(module.id))];
 
   return (
     <div className="ds-page" style={{ display: 'grid', gap: 16 }}>
@@ -1235,12 +1248,14 @@ export function ReportWizardView({
 
               {/* Module Picker (interactive for custom, inspectable/customizable for all templates) */}
               <div style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <strong style={{ fontSize: 13 }}>报告分析模块（可勾选与上下调整顺序）</strong>
                   <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>已选 {selectedSections.length} 章 · 范围与证据章固定</span>
+                  <button type="button" className="ds-btn ds-btn--quiet" disabled={!recommendedSections.length}
+                    onClick={() => setSelectedSections(recommendedSections)}>恢复推荐章节</button>
                 </div>
                 <div style={{ display: 'grid', gap: 6, maxHeight: 340, overflowY: 'auto' }}>
-                  {modules.map((mod) => {
+                  {orderedModules.map((mod) => {
                     const checked = selectedSections.includes(mod.id);
                     const idx = selectedSections.indexOf(mod.id);
                     return (
@@ -1274,10 +1289,14 @@ export function ReportWizardView({
                         </label>
                         {checked && !mod.pinned && (
                           <div style={{ display: 'flex', gap: 4 }}>
-                            <button type="button" className="ds-btn ds-btn--quiet" style={{ padding: '2px 5px' }} disabled={idx <= 1} onClick={() => moveModule(mod.id, -1)}>
+                            <button type="button" className="ds-btn ds-btn--quiet" style={{ padding: '2px 5px' }}
+                              aria-label={`${mod.title}上移`} disabled={!selectedSections[idx - 1] || moduleMap.get(selectedSections[idx - 1])?.pinned}
+                              onClick={() => moveModule(mod.id, -1)}>
                               <ArrowUp size={12} />
                             </button>
-                            <button type="button" className="ds-btn ds-btn--quiet" style={{ padding: '2px 5px' }} disabled={idx >= selectedSections.length - 2} onClick={() => moveModule(mod.id, 1)}>
+                            <button type="button" className="ds-btn ds-btn--quiet" style={{ padding: '2px 5px' }}
+                              aria-label={`${mod.title}下移`} disabled={!selectedSections[idx + 1] || moduleMap.get(selectedSections[idx + 1])?.pinned}
+                              onClick={() => moveModule(mod.id, 1)}>
                               <ArrowDown size={12} />
                             </button>
                           </div>

@@ -247,7 +247,12 @@ export interface ArchiveRuntimeFacade {
 export async function registerArchiveAnalysisModule(
   app: FastifyInstance,
   pool: Pool,
-  options?: { studyStore?: ExploreStudyStore; expandResearchTerms?: ExploreArchiveBridge["expandResearchTerms"] },
+  options?: {
+    studyStore?: ExploreStudyStore;
+    expandResearchTerms?: ExploreArchiveBridge["expandResearchTerms"];
+    summarizeEvidence?: ExploreArchiveBridge["summarizeEvidence"];
+    refreshEvidenceActor?: ExploreArchiveBridge["refreshEvidenceActor"];
+  },
 ): Promise<ArchiveRuntimeFacade> {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   const config = readConfig();
@@ -411,6 +416,8 @@ export async function registerArchiveAnalysisModule(
     timeoutMs: config.timeoutMs,
     studyStore: options?.studyStore,
     expandResearchTerms: options?.expandResearchTerms,
+    summarizeEvidence: options?.summarizeEvidence,
+    refreshEvidenceActor: options?.refreshEvidenceActor,
     authorizeArchiveSource: async (db, actor) => (await requireSource(db, actor)).id,
     checkArchiveStatus: async (db, actor) => {
       try {
