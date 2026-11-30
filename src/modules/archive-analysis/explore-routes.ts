@@ -21,7 +21,7 @@ import {
   type ExploreSourceProfile,
 } from "../../../packages/contracts/src/explore";
 import { fail, AppError } from "../../shared/errors";
-import { candidateConcepts, parseResearchQuery, type ResearchQueryExpansion } from "../../shared/text/research-query";
+import { appendArchiveAliases, candidateConcepts, parseResearchQuery, type ResearchQueryExpansion } from "../../shared/text/research-query";
 import { contentVisibility } from "../collection/index";
 import {
   type BatchMembership,
@@ -47,7 +47,7 @@ import {
 export type ExploreStoredRequest = ExploreAnalyzeRequest & {
   researchAccess?: ResearchAccess;
   modelExpansion?: ResearchQueryExpansion | null;
-  selectionVersion?: "v3.1";
+  selectionVersion?: "v3.1" | "v3.2";
 };
 
 export interface ExploreStudyStore {
@@ -649,7 +649,8 @@ export async function executeExploreAnalysis(
   const redditPool = body.sourceMode === "reddit_pool";
   const useResearchPlan = redditPool || body.sourceMode === "info_stream" || body.sourceMode === "x_api";
   const originalQuery = body.query.trim();
-  const currentSelection = !options?.replay || options.replay.request.selectionVersion === "v3.1";
+  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.2";
+  const currentSelection = Boolean(selectionVersion);
   const retrievalWidth = body.retrievalWidth ?? "balanced";
   const booleanQuery = /\b(?:AND|OR|NOT)\b|["()]/i.test(originalQuery);
   const cutoff = body.cutoff ?? new Date().toISOString();
@@ -675,15 +676,25 @@ export async function executeExploreAnalysis(
   const proposedTerms = useResearchPlan ? [...(modelExpansion?.aliases ?? []),
     ...(!currentSelection && retrievalWidth === "broad" ? modelExpansion?.related ?? [] : [])].slice(0, 4) : [];
   const translatedAliases = currentSelection && parsed?.translationSource === "fallback" && parsed.hasChinese
-    ? proposedTerms.filter((term) => /[a-z0-9]{2,}/i.test(term)).slice(0, 2) : [];
+    ? proposedTerms.filter((term) => /[a-z0-9]{2,}/i.test(term)).slice(0, selectionVersion === "v3.2" ? 4 : 2) : [];
   const indexedTerms = coreTerms.length ? coreTerms
     : originalQuery && !booleanQuery ? [originalQuery, ...translatedAliases] : [];
   const allowSecondary = currentSelection && useResearchPlan && retrievalWidth === "broad" && !booleanQuery && !!originalQuery && limit >= 50;
+  const modelRelated = modelExpansion?.related ?? [];
+  const seenCore = new Set([...indexedTerms, ...proposedTerms].map((term) => term.toLowerCase()));
+  const prioritizedRelated = [...modelRelated, ...expandedTerms].filter((term) => {
+    const key = term.toLowerCase();
+    if (seenCore.has(key)) return false;
+    seenCore.add(key);
+    return true;
+  });
   const secondaryTerms = (allowSecondary || (!currentSelection && retrievalWidth === "broad" && !booleanQuery && limit >= 50))
-    ? [...new Set([...expandedTerms, ...(modelExpansion?.related ?? [])])].slice(0, 4) : [];
+    ? (selectionVersion === "v3.2"
+      ? prioritizedRelated
+      : [...new Set([...expandedTerms, ...modelRelated])]).slice(0, 4) : [];
   const onlineTerms = coreTerms.length || proposedTerms.length
     ? [...new Set([...indexedTerms, ...(modelExpansion?.aliases ?? [])])].slice(0, 8) : [];
-  const plannedArchiveQuery = !currentSelection && redditPool && parsed && !booleanQuery && retrievalWidth !== "exact"
+  let plannedArchiveQuery = !currentSelection && redditPool && parsed && !booleanQuery && retrievalWidth !== "exact"
     ? [parsed.englishQuery, ...[...expandedTerms, ...proposedTerms].map((term) => `"${term.replace(/"/g, "")}"`)].filter(Boolean)
       .map((term) => `(${term})`).join(" OR ") || originalQuery
     : redditPool && parsed && !booleanQuery
@@ -692,6 +703,9 @@ export async function executeExploreAnalysis(
       : [parsed.englishQuery, ...proposedTerms.filter((term) => /[a-z0-9]{2,}/i.test(term)).map((term) => `"${term.replace(/"/g, "")}"`)]
         .filter(Boolean).map((term) => `(${term})`).join(" OR "))
     : originalQuery;
+  if (selectionVersion === "v3.2" && redditPool && parsed && !booleanQuery && retrievalWidth !== "exact") {
+    plannedArchiveQuery = appendArchiveAliases(parsed.englishQuery, proposedTerms);
+  }
   const canSearchArchive = !currentSelection || !originalQuery || /[a-z0-9]{2,}/i.test(plannedArchiveQuery);
   const retrieval = useResearchPlan ? {
     purpose: body.purpose?.trim(), archiveQuery: redditPool ? plannedArchiveQuery : undefined,
@@ -709,7 +723,7 @@ export async function executeExploreAnalysis(
     : undefined;
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
-    .update("v3.1").digest("hex");
+    .update(selectionVersion ?? "v3.1").digest("hex");
 
   setLocalProgress(runId, actor.userId, {
     stage: "retrieving",
@@ -730,7 +744,7 @@ export async function executeExploreAnalysis(
         sourceMode: body.sourceMode,
         scopeHash,
         dataVersion: response.dataVersion,
-        request: { ...body, cutoff: redditPool ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion: currentSelection ? "v3.1" : undefined },
+        request: { ...body, cutoff: redditPool ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion },
         response,
       });
     }
@@ -846,7 +860,7 @@ export async function executeExploreAnalysis(
       percent: 10,
     });
 
-    const workerResult = await callPythonWorker<WorkerAnalyzePayload>(bridge, "analyze/archive", {
+    const archiveRequest = {
       runId: workerRunId,
       months,
       query,
@@ -867,10 +881,19 @@ export async function executeExploreAnalysis(
       researchContext,
       secondaryRecall: allowSecondary && !body.archiveRefId,
       legacyLedgerDates: !currentSelection,
-    }).catch((error: unknown) => {
-      if (!redditPool || !(error instanceof AppError) || (error.statusCode < 500 && error.statusCode !== 409)) throw error;
-      return null;
-    });
+    };
+    let workerResult: WorkerAnalyzePayload | null = null;
+    try {
+      workerResult = await callPythonWorker<WorkerAnalyzePayload>(bridge, "analyze/archive", archiveRequest);
+    } catch (error) {
+      if (!redditPool || !(error instanceof AppError)) throw error;
+      if (selectionVersion === "v3.2" && modelExpansion && !booleanQuery && error.message === "invalid_query") {
+        poolArchiveState = "query_unsupported";
+        retrieval?.warnings.push("历史归档未接受自动扩展表达式，已保留授权的站内检索结果。");
+      } else if (error.statusCode < 500 && error.statusCode !== 409) {
+        throw error;
+      }
+    }
     if (workerResult && (!redditPool || typeof workerResult.candidateCount === "number")) {
       researchAccess.archiveSourceId = archiveStatus.sourceId;
       researchAccess.onlineDocumentIds = [...new Set((pooledPg?.docs ?? []).map((doc) => doc.document_id))];
@@ -985,7 +1008,8 @@ export async function executeExploreAnalysis(
       if (redditPool) sourceProfile.coverage = {
         cutoff, archive: poolArchiveState, archiveMatchedPosts: null, archiveRetrieved: 0,
         onlineRetrieved: pg.docs.length, duplicateIdentities: workerResult.duplicateIdentities ?? 0,
-        candidateCount: workerResult.rawDocuments, countIsLowerBound: pg.isSampled || poolArchiveState === "unavailable",
+        candidateCount: workerResult.rawDocuments, countIsLowerBound: pg.isSampled ||
+          poolArchiveState === "unavailable" || poolArchiveState === "query_unsupported",
       };
       return finalizeAndPersist({
         studyId: workerResult.studyId,

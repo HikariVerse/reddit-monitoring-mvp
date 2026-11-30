@@ -13,6 +13,7 @@ import type {
   ExploreProfile,
   ExploreScenarioId,
   ExploreSourceMode,
+  SavedResearchQuery,
 } from '../../../../../packages/contracts/src/explore';
 import { liveFetch } from '@/api/client';
 import { useProjectsQuery } from '@/api/hooks';
@@ -46,6 +47,7 @@ export function ExploreInsightsWorkspace({
   initialStudyId,
   savedProjectStudy,
   initialQuery,
+  initialSavedQuery,
   returnTo,
   onNavigate,
 }: {
@@ -54,6 +56,7 @@ export function ExploreInsightsWorkspace({
   initialStudyId?: string;
   savedProjectStudy?: ExploreAnalyzeResponse;
   initialQuery?: string;
+  initialSavedQuery?: SavedResearchQuery;
   returnTo?: string;
   onNavigate?: (path: string) => void;
 }) {
@@ -77,23 +80,29 @@ export function ExploreInsightsWorkspace({
         : 'project_content'
       : 'platforms';
 
-  const [queryText, setQueryText] = useState(initialQuery ?? savedProjectStudy?.query ?? '');
-  const [purpose, setPurpose] = useState('');
+  const [queryText, setQueryText] = useState(initialSavedQuery?.query ?? initialQuery ?? savedProjectStudy?.query ?? '');
+  const [purpose, setPurpose] = useState(initialSavedQuery?.purpose ?? '');
   const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>('balanced');
   const [useModelTerms, setUseModelTerms] = useState(false);
   const [sourceMode, setSourceMode] = useState<ExploreSourceMode | null>(
     hasOriginProject ? (initialArchiveRefId ? 'archive' : 'project_content') : null,
   );
   const [platforms, setPlatforms] = useState<ExploreResearchPlatform[]>(() =>
-    savedProjectStudy?.platformStudies?.map(({ platform }) => platform) ?? ['web', 'reddit', 'x']);
+    initialSavedQuery?.platforms ?? savedProjectStudy?.platformStudies?.map(({ platform }) => platform) ?? ['web', 'reddit', 'x']);
   const [activePlatform, setActivePlatform] = useState<ExploreResearchPlatform | null>(null);
   const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const [archiveRefId, setArchiveRefId] = useState(initialArchiveRefId ?? '');
   const [subredditsText, setSubredditsText] = useState('');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
+  const [fromDate, setFromDate] = useState(initialSavedQuery?.fromDate ?? '');
+  const [toDate, setToDate] = useState(initialSavedQuery?.toDate ?? '');
   const [groupBy, setGroupBy] = useState<ExploreGroupBy>('group');
-  const [profile, setProfile] = useState<ExploreProfile>('fast');
+  const [profile, setProfile] = useState<ExploreProfile>(initialSavedQuery?.profile ?? 'fast');
+  const saveQuery = useMutation({
+    mutationFn: (filter: SavedResearchQuery) => liveFetch('/workspace/queries', {
+      method: 'POST', body: JSON.stringify({ name: filter.query.slice(0, 100) || t('Platform research', '平台研究'), filter }),
+    }),
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['queries'] }); },
+  });
   const [includeComments, setIncludeComments] = useState(false);
   const [sampleLimitText, setSampleLimitText] = useState('2000');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -429,6 +438,17 @@ export function ExploreInsightsWorkspace({
         isAnalyzing={analyzeMut.isPending}
         onSubmit={(overrideQuery) => runExplore(overrideQuery !== undefined ? { query: overrideQuery } : undefined)}
       />}
+      {!savedProjectStudy && resolvedSourceMode === 'platforms' && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" size="sm" disabled={!platforms.length || (fromDate !== '' && toDate !== '' && fromDate > toDate) || saveQuery.isPending}
+            onClick={() => saveQuery.mutate({ kind: 'research', query: queryText.trim(), purpose: purpose.trim(),
+              platforms, fromDate, toDate, profile: profile === 'fast' ? 'fast' : 'deep' })}>
+            {t('Save research query', '保存研究查询')}
+          </Button>
+          {saveQuery.isSuccess && <span role="status" className="text-sm">{t('Research query saved', '研究查询已保存')}</span>}
+          {saveQuery.isError && <span role="alert" className="text-sm text-destructive">{formatExploreError(t, saveQuery.error)}</span>}
+        </div>
+      )}
 
       {analyzeMut.error && <Alert variant="destructive">{formatExploreError(t, analyzeMut.error)}</Alert>}
       {saveProject.error && <Alert variant="destructive">{formatExploreError(t, saveProject.error)}</Alert>}
@@ -649,9 +669,11 @@ export function ExploreInsightsWorkspace({
 
       {evidenceState && (
         <ExploreEvidenceModal
+          key={`${evidenceState.studyId}:${evidenceState.evidenceId}`}
           studyId={evidenceState.studyId}
           evidenceId={evidenceState.evidenceId}
           title={evidenceState.title}
+          sampleCount={result?.studyId === evidenceState.studyId ? result.sourceProfile.analyzedDocuments : undefined}
           onClose={() => setEvidenceState(null)}
         />
       )}

@@ -1,3 +1,5 @@
+import { tokenizeText } from "./analysis";
+
 export interface ParsedResearchQuery {
   originalTopic: string;
   coreTerms: string[];
@@ -170,6 +172,22 @@ export function sanitizeArchiveQuery(raw: string): string {
   // Strip pure CJK characters when building an R4 Latin-indexed FTS expression
   const stripped = trimmed.replace(/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]+/g, " ").replace(/\s+/g, " ").trim();
   return stripped.slice(0, 240);
+}
+
+export function appendArchiveAliases(base: string, aliases: readonly string[]): string {
+  const clauses = base ? [`(${base})`] : [];
+  const seen = new Set<string>();
+  for (const raw of aliases) {
+    const alias = sanitizeArchiveQuery(raw).replace(/"/g, "");
+    const key = alias.toLowerCase();
+    if (seen.has(key) || !tokenizeText(alias).some((token) => /[a-z_]{2,}/i.test(token))) continue;
+    const clause = `"${alias}"`;
+    if ([...clauses, clause].join(" OR ").length <= 256) {
+      seen.add(key);
+      clauses.push(clause);
+    }
+  }
+  return clauses.length > (base ? 1 : 0) ? clauses.join(" OR ") : base;
 }
 
 export function candidateConcepts(

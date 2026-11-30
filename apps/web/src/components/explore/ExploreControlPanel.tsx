@@ -24,9 +24,9 @@ import { Button } from '../ui/button';
 import { Card, CardContent } from '../ui/card';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
+import { ResearchKeywordsInput, ResearchScopeFields } from '../research/ResearchScopeFields';
 import {
   EXPLORE_QUICK_PROMPTS,
-  EXPLORE_PLATFORMS,
   EXPLORE_SOURCE_OPTIONS,
   type ExploreResearchPlatform,
   type ExploreSourceMeta,
@@ -128,7 +128,8 @@ export function ExploreControlPanel({
   const currentAvail = resolveSourceAvailability(sourceMode, capabilities, projects.length, t);
   const currentSourceEmpty = Boolean(capabilities) && !currentAvail.hasData;
   const projectMissing = sourceMode === 'project_content' && !projectId;
-  const canSubmit = !isAnalyzing && !currentSourceEmpty && !projectMissing && (sourceMode !== 'platforms' || platforms.length > 0);
+  const canSubmit = !isAnalyzing && !currentSourceEmpty && !projectMissing && (sourceMode !== 'platforms' || platforms.length > 0)
+    && (!fromDate || !toDate || fromDate <= toDate);
 
   return (
     <>
@@ -154,9 +155,8 @@ export function ExploreControlPanel({
           >
             <div className="explore-search-box">
               <Search size={16} className="explore-search-icon" aria-hidden="true" />
-              <Input
+              <ResearchKeywordsInput
                 type="text"
-                aria-label={t('Research keywords', '研究关键词')}
                 value={queryText}
                 onChange={(e) => onQueryChange(e.target.value)}
                 placeholder={t(
@@ -195,20 +195,19 @@ export function ExploreControlPanel({
             </Button>
           </form>
 
-          {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
-            <div className="mx-4 mb-3 space-y-2 text-sm">
-              <label className="block space-y-1">
-                <span>{t('Research purpose', '研究目的')}</span>
-                <Input value={purpose} onChange={(event) => onPurposeChange(event.target.value)} maxLength={600}
-                  placeholder={t('e.g. Compare customer complaints across products', '例如：比较不同产品的消费者痛点')} />
-              </label>
+          <div className="mx-4 mb-3 grid gap-2 text-sm">
+            <ResearchScopeFields purpose={purpose} onPurposeChange={onPurposeChange}
+              platforms={sourceMode === 'platforms' ? platforms : undefined} onTogglePlatform={onTogglePlatform}
+              fromDate={fromDate} onFromDateChange={onFromDateChange} toDate={toDate} onToDateChange={onToDateChange}
+              profile={profile} onProfileChange={onProfileChange} disabled={isAnalyzing} />
+            {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
               <label className="inline-flex items-center gap-2 py-1 text-muted-foreground">
                 <input type="checkbox" checked={useModelTerms} disabled={retrievalWidth === 'exact' || isAnalyzing}
                   onChange={(event) => onUseModelTermsChange(event.target.checked)} />
                 {t('Send keywords and purpose to the configured AI model for expansion', '将关键词和研究目的发送给已配置的 AI 模型以扩展检索词')}
               </label>
-            </div>
-          )}
+            )}
+          </div>
 
           {/* Quick Prompts + Full Panorama */}
           <div className="explore-prompts-row">
@@ -247,6 +246,7 @@ export function ExploreControlPanel({
             </Button>
           </div>
 
+          {showAdvanced && <>
           <div className="explore-section-divider" />
 
           {/* Data Scope Cards */}
@@ -315,18 +315,7 @@ export function ExploreControlPanel({
             })}
           </div>
 
-          {sourceMode === 'platforms' && (
-            <fieldset className="m-3 flex flex-wrap items-center gap-x-4 gap-y-2 px-2 pb-2 text-sm">
-              <legend>{t('Platforms to research', '本次研究平台')}</legend>
-              {(Object.keys(EXPLORE_PLATFORMS) as ExploreResearchPlatform[]).map((platform) => (
-                <label key={platform} className="inline-flex items-center gap-2 py-2">
-                  <input type="checkbox" checked={platforms.includes(platform)} disabled={isAnalyzing}
-                    onChange={() => onTogglePlatform(platform)} />
-                  {t(EXPLORE_PLATFORMS[platform][0], EXPLORE_PLATFORMS[platform][1])}
-                </label>
-              ))}
-            </fieldset>
-          )}
+          </>}
 
           {/* Inline Project Sample Selector */}
           {sourceMode === 'project_content' && (
@@ -383,27 +372,12 @@ export function ExploreControlPanel({
 
               <div className="explore-filter-grid">
                 <label className="explore-filter-field">
-                  <span className="explore-filter-label">{t('Start Date (UTC)', '开始日期 (UTC)')}</span>
-                  <Input type="date" value={fromDate} onChange={(e) => onFromDateChange(e.target.value)} />
-                </label>
-                <label className="explore-filter-field">
-                  <span className="explore-filter-label">{t('End Date (UTC)', '结束日期 (UTC)')}</span>
-                  <Input type="date" value={toDate} onChange={(e) => onToDateChange(e.target.value)} />
-                </label>
-                <label className="explore-filter-field">
                   <span className="explore-filter-label">{t('Group By', '分组维度')}</span>
                   <Select value={groupBy} onChange={(e) => onGroupByChange(e.target.value as ExploreGroupBy)}>
                     <option value="group">{t('Default Group', '默认分组')}</option>
                     <option value="source">{t('Platform Source', '平台来源')}</option>
                     <option value="kind">{t('Content Kind', '内容形态')}</option>
                     <option value="language">{t('Language', '语种')}</option>
-                  </Select>
-                </label>
-                <label className="explore-filter-field">
-                  <span className="explore-filter-label">{t('Analysis Profile', '分析精度')}</span>
-                  <Select value={profile} onChange={(e) => onProfileChange(e.target.value as ExploreProfile)}>
-                    <option value="fast">{t('Fast', '快速')}</option>
-                    <option value="deep">{t('Deep', '深度')}</option>
                   </Select>
                 </label>
                 {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (

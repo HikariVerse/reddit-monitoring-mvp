@@ -9,6 +9,7 @@ import {
   type ReportTemplateType,
 } from '../../api/reports';
 import { formatApiError } from '../../api/hooks';
+import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/exploreSources';
 
 const planLabels = { report: '周期报告', analysis: '定期分析', collection: '持续采集' } as const;
 type PlanKind = keyof typeof planLabels;
@@ -16,10 +17,14 @@ type PlanKind = keyof typeof planLabels;
 export function ReportSchedulesPanel({
   projectId,
   projectName,
+  projectTopic,
+  projectPlatforms,
   onNavigate,
 }: {
   projectId?: string;
   projectName?: string;
+  projectTopic?: string;
+  projectPlatforms?: readonly ExploreResearchPlatform[];
   onNavigate: (path: string) => void;
 }) {
   const schedQuery = useReportSchedulesQuery(projectId, true);
@@ -38,12 +43,16 @@ export function ReportSchedulesPanel({
   const [timezone, setTimeZone] = useState('Asia/Shanghai');
   const [topic, setTopic] = useState('');
   const [platform, setPlatform] = useState<'x' | 'reddit'>('x');
+  const [researchPlatforms, setResearchPlatforms] = useState<ExploreResearchPlatform[]>(
+    () => projectPlatforms?.length ? [...projectPlatforms] : ['web', 'reddit', 'x'],
+  );
   const [collectionLimit, setCollectionLimit] = useState(20);
   const [confirmCollection, setConfirmCollection] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const schedules = schedQuery.data?.schedules ?? [];
+  const platformScope = kind === 'analysis' || (kind === 'report' && template !== 'industry' && Boolean(projectPlatforms?.length));
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,6 +61,10 @@ export function ReportSchedulesPanel({
     try {
       if (kind === 'collection' && !confirmCollection) {
         setErr('请确认周期采集的范围及额度。');
+        return;
+      }
+      if (platformScope && !researchPlatforms.length) {
+        setErr('请至少选择一个研究平台。');
         return;
       }
       await createMut.mutateAsync({
@@ -64,9 +77,10 @@ export function ReportSchedulesPanel({
         enabled: true,
         config: {
           kind,
-          topic: topic.trim() || projectName || name.trim(),
+          topic: topic.trim() || projectTopic || projectName || name.trim(),
           windowMode,
-          primarySource: kind === 'analysis' ? 'platforms' : template === 'industry' && kind === 'report' ? 'stories' : projectId ? 'project' : 'stories',
+          primarySource: platformScope ? 'platforms' : template === 'industry' && kind === 'report' ? 'stories' : projectId ? 'project' : 'stories',
+          ...(platformScope ? { platforms: researchPlatforms } : {}),
           ...(kind === 'collection' ? {
             platforms: [platform],
             collectionAction: { enabled: true, confirmed: confirmCollection, platform, targetType: 'keyword',
@@ -122,18 +136,20 @@ export function ReportSchedulesPanel({
             </div>}
             {projectId && <div className="wb-field">
               <label htmlFor="research-schedule-topic">{kind === 'collection' ? '采集查询词' : '研究关键词'}</label>
-              <input id="research-schedule-topic" className="wb-input" required={kind !== 'report'} value={topic}
+              <input id="research-schedule-topic" className="wb-input"
+                placeholder={kind !== 'collection' ? projectTopic : undefined}
+                required={kind === 'collection' || (kind === 'analysis' && !projectTopic)} value={topic}
                 onChange={(e) => { setTopic(e.target.value); setConfirmCollection(false); }} />
             </div>}
-            <div className="wb-field">
-              <label>报告模板</label>
+            {kind === 'report' && <label className="wb-field">
+              <span>报告模板</span>
               <select className="wb-select" value={template} onChange={(e) => setTemplate(e.target.value as ReportTemplateType)}>
                 <option value="industry">行业情报简报</option>
                 <option value="social">社媒舆情洞察</option>
                 <option value="commerce">电商市场研究</option>
                 <option value="custom">自定义研究报告</option>
               </select>
-            </div>
+            </label>}
           </div>
           <div className="wb-grid-2">
             <div className="wb-field">
@@ -172,6 +188,19 @@ export function ReportSchedulesPanel({
                 onChange={(e) => { setTimeZone(e.target.value); setConfirmCollection(false); }} />
             </div>
           </div>
+          {platformScope && <fieldset className="wb-field">
+            <legend>周期研究平台</legend>
+            <div className="flex flex-wrap gap-3">
+              {(Object.keys(EXPLORE_PLATFORMS) as ExploreResearchPlatform[]).map((item) => (
+                <label key={item} className="flex items-center gap-2">
+                  <input type="checkbox" checked={researchPlatforms.includes(item)}
+                    onChange={() => setResearchPlatforms((current) => current.includes(item)
+                      ? current.filter((selected) => selected !== item) : [...current, item])} />
+                  {EXPLORE_PLATFORMS[item][1]}
+                </label>
+              ))}
+            </div>
+          </fieldset>}
           {kind === 'collection' && <div className="wb-grid-2">
             <label className="wb-field">采集平台
               <select className="wb-select" value={platform} onChange={(e) => { setPlatform(e.target.value as 'x' | 'reddit'); setConfirmCollection(false); }}>
@@ -243,6 +272,7 @@ export function ReportSchedulesPanel({
                 <button
                   type="button"
                   className="ds-btn ds-btn--quiet"
+                  aria-label={`删除周期计划 ${s.name}`}
                   disabled={deleteMut.isPending}
                   onClick={() => {
                     if (window.confirm(`确定删除周期计划“${s.name}”？`)) {

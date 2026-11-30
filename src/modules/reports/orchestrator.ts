@@ -681,14 +681,16 @@ export async function executeReportRun(
         await updateRunState(pool, runId, { stepProgress: progress });
         const exploreRes = await archiveRuntime.runExplore(refreshedActor, {
           runId: `rep_${runId.replace(/-/g, "").slice(0, 16)}`,
-          query: plan.englishQuery?.trim() ||
-              (sourceMode === "platforms" || sourceMode === "reddit_pool" ? plan.topic
-                : sourceMode === "archive"
+          query: sourceMode === "platforms" || sourceMode === "reddit_pool" ? plan.topic
+            : plan.englishQuery?.trim() ||
+              (sourceMode === "archive"
                 ? parsed.englishQuery || plan.topic
                 : parsed.pgTerms.length > 0
                   ? parsed.pgTerms.join(" OR ")
                   : plan.topic || ""),
           purpose: plan.question || plan.focus,
+          retrievalWidth: plan.retrievalWidth,
+          useModelTerms: plan.useModelTerms,
           sourceMode,
           projectId: sourceMode === "project_content" || (archiveRefId && sourceMode !== "live_content") ? (projectId ?? undefined) : undefined,
           archiveRefId: (sourceMode === "archive" || sourceMode === "reddit_pool" || sourceMode === "platforms") ? (archiveRefId ?? undefined) : undefined,

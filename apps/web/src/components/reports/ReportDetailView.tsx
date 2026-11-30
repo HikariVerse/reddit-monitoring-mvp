@@ -229,12 +229,12 @@ export function ReportDetailView({
       {regenNotice && <div className="wb-alert wb-alert--success">{regenNotice}</div>}
 
       {/* Main Layout: Sticky TOC + Editorial Research Document */}
-      <div style={{ display: 'grid', gridTemplateColumns: '232px minmax(0, 1fr)', gap: 18, alignItems: 'start' }}>
-        <aside className="ds-card" style={{ padding: 14, position: 'sticky', top: 16, minWidth: 0, maxHeight: 'calc(100vh - 90px)', overflowY: 'auto' }}>
+      <div className="rw-reader-grid">
+        <aside className="ds-card rw-reader-toc">
           <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--muted)', marginBottom: 8 }}>
             报告目录 · CONTENTS
           </div>
-          <nav style={{ display: 'grid', gap: 3 }}>
+          <nav aria-label="报告目录" style={{ display: 'grid', gap: 3 }}>
             {report.sections.map((sec, idx) => (
               <a
                 key={sec.id}
@@ -273,7 +273,7 @@ export function ReportDetailView({
           </div>
         </aside>
 
-        <article className="ds-card" style={{ padding: '28px 34px', display: 'grid', gap: 22, minWidth: 0 }}>
+        <article className="ds-card rw-reader-article">
           {/* Executive Hero Cover Band */}
           <header
             style={{

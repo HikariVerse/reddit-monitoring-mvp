@@ -495,6 +495,11 @@ export function validateScheduleConfig(config: Record<string, unknown>, projectI
   const kind = config.kind ?? "report";
   if (kind !== "report" && kind !== "analysis" && kind !== "collection") fail(422, "invalid_research_schedule_kind");
   if (kind !== "report" && !projectId) fail(422, "research_schedule_project_required");
+  const platforms = config.platforms;
+  if ((kind === "analysis" || config.primarySource === "platforms") && platforms !== undefined && (!Array.isArray(platforms) || !platforms.length ||
+      new Set(platforms).size !== platforms.length || platforms.some((platform) => !["web", "reddit", "x"].includes(platform)))) {
+    fail(422, "invalid_research_platforms");
+  }
   const action = config.collectionAction;
   if (kind === "collection") {
     if (!Value.Check(ReportRunCreateInput.properties.collectionAction, action) || !action.enabled || !action.confirmed ||

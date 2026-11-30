@@ -535,7 +535,8 @@ export function ProjectsPage({
     queryFn: ({ signal }) => liveFetch<{ study: ExploreAnalyzeResponse | null }>(
       `/explore/projects/${encodeURIComponent(selectedProject!.id)}/study`, { signal },
     ),
-    enabled: Boolean(selectedProject && (activeView === 'overview' || activeView === 'summary')),
+    enabled: Boolean(selectedProject && (activeView === 'overview' || activeView === 'summary'
+      || (activeView === 'jobs' && selectedProject.study_snapshot))),
     retry: false,
   });
   void overviewQuery;
@@ -906,7 +907,11 @@ export function ProjectsPage({
         </div>
       ) : activeView === 'jobs' && selectedProject ? (
         <div style={{ display: 'grid', gap: 16 }}>
-          <ReportSchedulesPanel projectId={selectedProject.id} projectName={selectedProject.name} onNavigate={go} />
+          <ReportSchedulesPanel key={selectedProject.id} projectId={selectedProject.id} projectName={selectedProject.name}
+            projectTopic={projectStudyQuery.data?.study?.query}
+            projectPlatforms={selectedProject.study_snapshot?.platforms
+              .flatMap(({ platform }) => platform === 'web' || platform === 'reddit' || platform === 'x' ? [platform] : [])}
+            onNavigate={go} />
           <ProjectJobsView
             key={selectedProject.id}
             actor={actor}

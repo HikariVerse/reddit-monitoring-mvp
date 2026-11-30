@@ -4,6 +4,8 @@ import type { FastifyInstance } from "fastify";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { ParamsId } from "../../../packages/contracts/src/common";
 import { ResearchFilter } from "../../../packages/contracts/src/content";
+import { SavedResearchQuery } from "../../../packages/contracts/src/explore";
+import { fail } from "../../shared/errors";
 import { compileContentFilter, type ContentVisibilityResolver } from "../content/index";
 import { listAnnotations, listSavedQueries, saveQuery, updateAnnotation } from "./sql";
 
@@ -28,7 +30,7 @@ export async function workspaceRoutes(
         body: Type.Object(
           {
             name: Type.String({ minLength: 1, maxLength: 100 }),
-            filter: ResearchFilter,
+            filter: Type.Union([ResearchFilter, SavedResearchQuery]),
           },
           { additionalProperties: false },
         ),
@@ -36,7 +38,14 @@ export async function workspaceRoutes(
     },
     async (request) => {
       const { name, filter } = request.body;
-      compileContentFilter(request.actor!, filter);
+      if ("kind" in filter && filter.kind === "research") {
+        if (filter.fromDate && filter.toDate && filter.fromDate > filter.toDate ||
+            [filter.fromDate, filter.toDate].some(date => date && (!Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date))) {
+          fail(422, "invalid_research_window");
+        }
+      } else {
+        compileContentFilter(request.actor!, filter);
+      }
       return saveQuery(pool, request.actor!, name, filter);
     },
   );

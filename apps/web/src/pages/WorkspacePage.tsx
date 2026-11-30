@@ -104,8 +104,8 @@ export function WorkspacePage({
         <div className="ws-cell">
           <span className="wc-ico"><Play size={14} /></span>
           <div>
-            <b>{queries.filter((q) => q.query.threadAware !== false).length}</b>
-            <span>{t('Thread-Aware Queries', '树感知查询数')}</span>
+            <b>{queries.filter((q) => q.query.kind === 'research').length}</b>
+            <span>{t('Platform Research Queries', '平台研究查询')}</span>
           </div>
         </div>
         <div className="ws-cell">
@@ -139,6 +139,9 @@ export function WorkspacePage({
 
               <div className="qc-chips">
                 {sq.query.query && <span className="t">q: {sq.query.query}</span>}
+                {sq.query.kind === 'research' ? (
+                  <span>{sq.query.platforms.map((platform) => platform === 'web' ? t('News', '资讯信息流') : platform === 'x' ? 'X' : 'Reddit').join(' · ')}</span>
+                ) : <>
                 {sq.query.anyTerms?.map((term) => (
                   <span key={term} className="t">OR: {term}</span>
                 ))}
@@ -147,6 +150,7 @@ export function WorkspacePage({
                 ))}
                 {sq.query.signal && <span>signal: {sq.query.signal}</span>}
                 {sq.query.platform && <span>{sq.query.platform}</span>}
+                </>}
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #f3f5ee', paddingTop: 9, fontSize: 10, color: 'var(--faint)' }}>
@@ -155,7 +159,10 @@ export function WorkspacePage({
                   <button
                     type="button"
                     style={{ border: 0, background: 'none', fontWeight: 650, color: 'var(--ink-3)', cursor: 'pointer', fontSize: 11 }}
-                    onClick={() => runQuery(sq.query as Record<string, unknown>)}
+                    onClick={() => {
+                      if (sq.query.kind === 'research') onNavigate?.(`/explore?savedQuery=${encodeURIComponent(sq.id)}`);
+                      else runQuery(sq.query as Record<string, unknown>);
+                    }}
                   >
                     {t('Run', '运行')}
                   </button>

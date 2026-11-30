@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { EChartBox, type EChartOption } from '../charts/EChartBox';
+import type { EChartOption } from '../charts/EChartBox';
+import { ResearchChartViewport } from '../charts/ResearchChartViewport';
 import type { ReportChartSpec } from '../../api/reports';
 
 const PALETTE = ['#0f766e', '#2563eb', '#d97706', '#7c3aed', '#dc2626', '#059669'];
@@ -184,16 +185,12 @@ export function ReportChartRenderer({
           </table>
         </div>
       ) : option ? (
-        <div
-          onClick={() => {
-            if (chart.evidenceIds && chart.evidenceIds.length > 0 && onSelectEvidence) {
-              onSelectEvidence(chart.evidenceIds, chart.title);
-            }
-          }}
-          style={{ cursor: chart.evidenceIds && chart.evidenceIds.length > 0 && onSelectEvidence ? 'pointer' : undefined }}
-        >
-          <EChartBox
+          <ResearchChartViewport
             option={option}
+            ariaLabel={chart.title}
+            onEvents={onSelectEvidence && chart.evidenceIds?.length ? { click: (params) => {
+              if ((params as { componentType?: string }).componentType === 'series') onSelectEvidence(chart.evidenceIds!, chart.title);
+            } } : undefined}
             height={
               chart.kind === 'horizontal_bar'
                 ? Math.max(210, Math.min(360, chart.xLabels.length * 28 + 44))
@@ -202,7 +199,6 @@ export function ReportChartRenderer({
                   : 240
             }
           />
-        </div>
       ) : (
         <div style={{ padding: '18px 0', textAlign: 'center', fontSize: 12, color: 'var(--muted)' }}>
           暂无足够的有效数据点绘制图表。

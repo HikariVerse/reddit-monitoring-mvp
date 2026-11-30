@@ -10,6 +10,7 @@ import { Alert } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Skeleton } from '../ui/skeleton';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 
 /** Slice text by Unicode code points (matches Python str indexing so Emoji offsets never drift). */
 function renderHighlightedFocus(focus: string, claim?: Record<string, unknown>) {
@@ -113,11 +114,13 @@ export function ExploreEvidenceModal({
   studyId,
   evidenceId,
   title,
+  sampleCount,
   onClose,
 }: {
   studyId: string;
   evidenceId: string;
   title: string;
+  sampleCount?: number;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -136,21 +139,15 @@ export function ExploreEvidenceModal({
   });
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t('Evidence inspection', '证据原文回查')}
-      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px]"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <aside className="flex h-full w-full max-w-2xl flex-col border-l border-border bg-background shadow-xl">
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent aria-label={t('Evidence inspection', '证据原文回查')} showCloseButton={false}
+        className="top-0 right-0 left-auto flex h-dvh w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-l bg-background p-0 shadow-xl sm:max-w-2xl">
+        <DialogTitle className="sr-only">{t('Evidence inspection', '证据原文回查')}</DialogTitle>
         <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <FileText size={15} className="text-primary" />
-              <h2 className="m-0 truncate text-sm font-semibold text-foreground">{title}</h2>
+              <h2 className="m-0 break-words text-sm font-semibold text-foreground">{title}</h2>
             </div>
             {query.data && (
               <p className="m-0 mt-0.5 text-[11px] text-muted-foreground">
@@ -160,6 +157,9 @@ export function ExploreEvidenceModal({
                 )}
               </p>
             )}
+            {sampleCount != null && <p className="m-0 text-[11px] text-muted-foreground">
+              {t('Platform analysis samples', '本平台分析样本')} {sampleCount.toLocaleString()}
+            </p>}
           </div>
           <Button type="button" variant="ghost" size="xs" onClick={onClose} aria-label={t('Close', '关闭')}>
             <X size={15} />
@@ -214,7 +214,7 @@ export function ExploreEvidenceModal({
             </Button>
           </footer>
         )}
-      </aside>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

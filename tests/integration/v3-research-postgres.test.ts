@@ -82,6 +82,23 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const initialProjects = await count("monitor_project");
   const initialJobs = await count("source_collection_job");
 
+  const queryPath = "/v1/workspace/queries";
+  const savedFilter = { kind: "research", query: "Headphones", purpose: "commute comfort",
+    platforms: ["x"], fromDate: "2026-01-01", toDate: "2026-01-31", profile: "fast" };
+  const invalidQuery = await app.inject({ method: "POST", url: queryPath, headers: owner,
+    payload: { name: "Invalid calendar", filter: { ...savedFilter, fromDate: "2026-02-30", toDate: "2026-03-02" } } });
+  assert.equal(invalidQuery.statusCode, 422, invalidQuery.body);
+  const savedQuery = await app.inject({ method: "POST", url: queryPath, headers: owner,
+    payload: { name: "Private commute research", filter: savedFilter } });
+  assert.equal(savedQuery.statusCode, 200, savedQuery.body);
+  const queryId = savedQuery.json().id;
+  assert.ok(queryId);
+  assert.deepEqual((await app.inject({ url: queryPath, headers: owner })).json().queries[0].query, savedFilter);
+  assert.deepEqual((await app.inject({ url: queryPath, headers: viewer })).json().queries, []);
+  await app.inject({ method: "DELETE", url: `${queryPath}/${queryId}`, headers: viewer });
+  assert.equal((await app.inject({ url: queryPath, headers: owner })).json().queries[0].id, queryId);
+  assert.equal(await count("monitor_project"), initialProjects);
+
   const analysis = await app.inject({ method: "POST", url: "/v1/explore/analyze", headers: owner,
     payload: { sourceMode: "x_api", query: "Headphones", from, to, cutoff: "2026-03-02T00:00:00Z", limit: 25 } });
   assert.equal(analysis.statusCode, 200, analysis.body);

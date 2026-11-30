@@ -553,11 +553,14 @@ export function ExplorePanelCard({
       }
 
       const option: EChartOption | null = topics.length > 0 ? {
-        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        grid: { left: 150, right: 24, top: 16, bottom: 24 },
-        xAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
-        yAxis: { type: 'category', inverse: true, data: topics.map((tp) => tp.name), axisLabel: { fontSize: 10.5, color: colors.muted, width: 138, overflow: 'truncate' } },
-        series: [{ name: t('Topic Docs', '主题文档数'), type: 'bar', barMaxWidth: 20, itemStyle: { color: colors.primary, borderRadius: [0, 4, 4, 0] }, data: topics.map((tp) => tp.documents) }],
+        tooltip: { trigger: 'item' },
+        color: [colors.primary, colors.teal, colors.amber, colors.coral],
+        series: [{ name: t('Topic Docs', '主题文档数'), type: 'treemap', nodeClick: false, roam: false,
+          breadcrumb: { show: false }, left: 0, right: 0, top: 8, bottom: 8,
+          label: { show: true, formatter: '{b}\n{c}', overflow: 'truncate' },
+          itemStyle: { gapWidth: 3, borderRadius: 4 },
+          data: topics.map((tp) => ({ name: tp.name, value: tp.documents, evidenceId: tp.evidence_ref?.id })),
+        }],
       } : null;
       return {
         option,
@@ -1258,9 +1261,13 @@ export function ExplorePanelCard({
   const onChartEvents = useMemo(
     () => ({
       click: (params: unknown) => {
-        const idx = typeof (params as { dataIndex?: number })?.dataIndex === 'number'
-          ? (params as { dataIndex: number }).dataIndex
-          : -1;
+        const point = params as { componentType?: string; dataIndex?: number; seriesType?: string; data?: { evidenceId?: string } };
+        if (point.componentType !== 'series') return;
+        if (point.seriesType === 'treemap') {
+          if (point.data?.evidenceId) onOpenEvidence(point.data.evidenceId, `${t(meta.titleEn, meta.titleZh)} · 证据下钻`);
+          return;
+        }
+        const idx = point.dataIndex ?? -1;
         if (idx < 0) return;
         const evId = built.rowEvidenceIds[idx];
         if (evId) {

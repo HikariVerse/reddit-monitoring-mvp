@@ -20,7 +20,8 @@ import {
   type ExportTraceMetadata,
 } from '@/lib/researchExport';
 import { useI18n } from '@/i18n/translations';
-import { EChartBox, type EChartInstance, type EChartOption } from '../charts/EChartBox';
+import { type EChartInstance, type EChartOption } from '../charts/EChartBox';
+import { ResearchChartViewport } from '../charts/ResearchChartViewport';
 import { Alert } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -352,7 +353,7 @@ export function AnalysisChartCard({
         ) : customBody ? (
           customBody
         ) : option ? (
-          <EChartBox
+          <ResearchChartViewport
             option={option}
             height={height}
             ariaLabel={title}

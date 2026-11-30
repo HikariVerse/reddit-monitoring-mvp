@@ -313,6 +313,17 @@ export const ExploreProgressResponse = Type.Object({
   elapsedMs: Type.Integer({ minimum: 0 }),
 });
 
+export const SavedResearchQuery = Type.Object({
+  kind: Type.Literal("research"),
+  query: Type.String({ maxLength: 300 }),
+  purpose: Type.String({ maxLength: 600 }),
+  platforms: Type.Array(Type.Union([Type.Literal("web"), Type.Literal("reddit"), Type.Literal("x")]), { minItems: 1, maxItems: 3, uniqueItems: true }),
+  fromDate: Type.String({ pattern: "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$" }),
+  toDate: Type.String({ pattern: "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$" }),
+  profile: Type.Union([Type.Literal("fast"), Type.Literal("deep")]),
+}, { additionalProperties: false });
+export type SavedResearchQuery = Static<typeof SavedResearchQuery>;
+
 export type ExploreSourceMode = Static<typeof ExploreSourceMode>;
 export type ExploreGroupBy = Static<typeof ExploreGroupBy>;
 export type ExploreProfile = Static<typeof ExploreProfile>;

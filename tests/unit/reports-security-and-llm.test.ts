@@ -2,11 +2,21 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { validateAndGroundNarrative, buildPureDataNarrative, expandResearchTerms, readReportLlmConfig } from "../../src/modules/reports/llm";
 import { renderStandaloneReportHtml } from "../../src/modules/reports/html-export";
-import { candidateConcepts, parseResearchQuery } from "../../src/shared/text/research-query";
+import { appendArchiveAliases, candidateConcepts, parseResearchQuery } from "../../src/shared/text/research-query";
 import { scoreBilingualSentiment } from "../../src/shared/text/sentiment";
 import type { ReportSectionData } from "../../src/modules/reports/types";
 
 describe("reports security, grounding, HTML export & query parser", () => {
+  it("keeps archive model expansions indexable, deduped and within the full query length limit", () => {
+    assert.equal(appendArchiveAliases("", ["开放式耳机", "the", "2026", "便携 Comandante C40", "comandante c40"]),
+      '"Comandante C40"');
+    const base = '"open ear headphones" OR "open-ear earbuds"';
+    const output = appendArchiveAliases(base, Array.from({ length: 4 }, (_, index) => `Grinder${index} ${"accessory ".repeat(5)}set`));
+    assert.ok(output.length <= 256);
+    assert.ok(output.startsWith(`(${base}) OR "Grinder0`));
+    assert.ok(output.endsWith('set"'));
+    assert.ok(!output.includes("Grinder3"));
+  });
   it("uses recurring anchored titles and separates stated preferences from plain similes", () => {
     assert.deepEqual(candidateConcepts([
       { title: "Fit on the AeroFit2", text: "This is a choice for open ear headphones." },

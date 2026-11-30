@@ -37,6 +37,8 @@ import {
 import { formatApiError, useProjectsQuery } from '../../api/hooks';
 import { apiClient } from '../../api/client';
 import type { ResearchPlanPreviewResponse } from '../../contracts/api';
+import { ResearchKeywordsInput, ResearchScopeFields } from '../research/ResearchScopeFields';
+import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/exploreSources';
 import { SOURCE_GROUPS } from '../../lib/sourceLabels';
 
 const TEMPLATE_OPTIONS: Array<{ id: ReportTemplateType; label: string; desc: string }> = [
@@ -224,10 +226,11 @@ export function ReportWizardView({
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Advanced & Context settings
-  const [platform, setPlatform] = useState<'' | 'reddit' | 'x' | 'bluesky' | 'web'>('');
+  const [platforms, setPlatforms] = useState<ExploreResearchPlatform[]>(initialTemplate === 'industry' ? ['web'] : ['web', 'reddit', 'x']);
   const [subredditsText, setSubredditsText] = useState('');
   const [sampleLimit, setSampleLimit] = useState(2000);
-  const [profile, setProfile] = useState<'fast' | 'balanced'>('fast');
+  const [profile, setProfile] = useState<'fast' | 'deep'>('fast');
+  const [useModelTerms, setUseModelTerms] = useState(false);
   const [includeComments, setIncludeComments] = useState(false);
   const [projectId, setProjectId] = useState(urlProjectId);
   const [sourceGroup, setSourceGroup] = useState(urlSourceGroup);
@@ -253,10 +256,10 @@ export function ReportWizardView({
         ? 'monitor'
         : urlProjectId
           ? 'project'
-          : initialTemplate === 'industry'
-            ? 'stories'
-            : 'archive',
+          : 'platforms',
   );
+  const effectiveSource = primarySource === 'platforms' && template === 'industry' && platforms.length === 1 && platforms[0] === 'web'
+    ? 'stories' : primarySource;
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
 
   // Optional Extra Collection (Step 2)
@@ -271,7 +274,7 @@ export function ReportWizardView({
 
   // Optional Periodic Report Schedule (when mode === 'continuous')
   const [scheduleCadence, setScheduleCadence] = useState<'daily' | 'weekly'>('daily');
-  const planSignature = JSON.stringify([topic, focus, template, mode, platform, fromDate, toDate, englishQuery, projectId,
+  const planSignature = JSON.stringify([topic, focus, template, mode, platforms, fromDate, toDate, englishQuery, projectId,
     extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence]);
   const confirmPaidOrTracking = confirmedPlan === planSignature;
 
@@ -326,6 +329,15 @@ export function ReportWizardView({
       if (typeof inp.topic === 'string') setTopic(inp.topic);
       if (typeof inp.focus === 'string') setFocus(inp.focus);
       if (typeof inp.englishQuery === 'string') setEnglishQuery(inp.englishQuery);
+      if (typeof inp.fromDate === 'string') setFromDate(inp.fromDate);
+      if (typeof inp.toDate === 'string') setToDate(inp.toDate);
+      const savedPlatforms = (Array.isArray(inp.platforms) ? inp.platforms : [inp.platform])
+        .filter((value): value is ExploreResearchPlatform => value === 'web' || value === 'reddit' || value === 'x');
+      if (savedPlatforms.length) setPlatforms(savedPlatforms);
+      if (inp.profile === 'fast' || inp.profile === 'deep' || inp.profile === 'balanced') setProfile(inp.profile === 'fast' ? 'fast' : 'deep');
+      if (inp.useModelTerms === true) setUseModelTerms(true);
+      const savedMode = SOURCE_MODE_OPTIONS.find(({ id }) => id === found.plan?.primarySource)?.id;
+      if (savedMode) setPrimarySource(savedMode);
       if (found.projectId) setProjectId(found.projectId);
       if (found.discovery) setDiscovery(found.discovery);
       if (found.sections?.length) setSelectedSections(found.sections);
@@ -378,7 +390,7 @@ export function ReportWizardView({
           englishQuery: (opts?.overrideEnglish ?? englishQuery).trim() || undefined,
           from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
           to: toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
-          platforms: platform ? [platform] : undefined,
+          platforms: primarySource === 'platforms' ? platforms : undefined,
           subreddits: subs.length ? subs : undefined,
           sourceGroup: sourceGroup || undefined,
           projectId: projectId || undefined,
@@ -388,13 +400,7 @@ export function ReportWizardView({
         ac.signal,
       );
       setDiscovery(res);
-      if (!opts?.overrideEnglish && res.parsedQuery.englishQuery) {
-        setEnglishQuery(res.parsedQuery.englishQuery);
-      }
-      if (!urlStudyId && !urlMonitorId) {
-        setPrimarySource(res.recommendation.primarySource);
-      }
-      setSelectedBatchIds(res.recommendation.recommendedBatchIds);
+      setSelectedBatchIds(primarySource === 'pg_content' ? res.recommendation.recommendedBatchIds : []);
       if (!collectTargetValue && (res.parsedQuery.englishQuery || topic.trim())) {
         setCollectTargetValue(res.parsedQuery.coreTerms[0] || topic.trim());
       }
@@ -409,6 +415,10 @@ export function ReportWizardView({
   };
 
   const handleGoStep2 = async () => {
+    if ((primarySource === 'platforms' && !platforms.length) || (fromDate && toDate && fromDate > toDate)) {
+      setSubmitErr('请选择至少一个平台，并核对研究日期范围。');
+      return;
+    }
     if (template !== 'industry' && !topic.trim() && !projectId && !urlStudyId) {
       setSubmitErr('请先填写研究对象或专题关键词。');
       return;
@@ -425,7 +435,7 @@ export function ReportWizardView({
         id: draftId,
         template,
         title: effectiveTitle,
-        input: { topic, focus, mode, fromDate, toDate, englishQuery, platform, subredditsText, sourceGroup, storyView, sampleLimit, profile },
+        input: { topic, focus, mode, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms },
         discovery: discovery ? (discovery as unknown as Record<string, unknown>) : null,
         plan: { primarySource, selectedBatchIds, extraCollect, collectPlatform, collectTargetValue, collectLimit },
         sections: selectedSections,
@@ -482,12 +492,12 @@ export function ReportWizardView({
         tracking: mode === 'continuous' && confirmPaidOrTracking ? { confirmed: true, cadence: scheduleCadence } : undefined,
         projectId: projectId || null,
         reuseStudyId: urlStudyId || undefined,
-        primarySource,
+        primarySource: effectiveSource,
         englishQuery: englishQuery.trim() || undefined,
         subreddits: subs.length ? subs : undefined,
         from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
         to: toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
-        platforms: platform ? [platform] : undefined,
+        platforms: primarySource === 'platforms' ? platforms : undefined,
         sourceGroup: sourceGroup || undefined,
         storyView: template === 'industry' ? storyView : undefined,
         storyDate: template === 'industry' && storyView === 'digest' && storyDate ? storyDate : null,
@@ -495,6 +505,8 @@ export function ReportWizardView({
         monitorId: urlMonitorId || null,
         sampleLimit,
         profile,
+        useModelTerms: useModelTerms && effectiveSource === 'platforms',
+        retrievalWidth: useModelTerms && effectiveSource === 'platforms' ? 'broad' : undefined,
         includeComments,
         sections: selectedSections.length ? selectedSections : undefined,
         ...(extraCollect && collectTargetValue.trim()
@@ -640,7 +652,7 @@ export function ReportWizardView({
                       onClick={() => {
                         setTemplate(opt.id);
                         setDiscovery(null);
-                        if (opt.id === 'industry') setPrimarySource('stories');
+                        if (opt.id === 'industry' && primarySource === 'platforms') setPlatforms(['web']);
                       }}
                     >
                       <div style={{ fontWeight: 700, fontSize: 13 }}>{opt.label}</div>
@@ -652,9 +664,9 @@ export function ReportWizardView({
 
               <div className="wb-grid-2">
                 <div className="wb-field">
-                  <label>{template === 'industry' ? '关注主题或领域（可选）' : '研究对象 / 品类 / 品牌 *'}</label>
-                  <input
-                    className="wb-input"
+                  <label htmlFor="report-research-keywords">{template === 'industry' ? '研究关键词（可选）' : '研究关键词'}</label>
+                  <ResearchKeywordsInput
+                    id="report-research-keywords"
                     value={topic}
                     onChange={(e) => {
                       setTopic(e.target.value);
@@ -673,6 +685,22 @@ export function ReportWizardView({
                   />
                 </div>
               </div>
+
+              <ResearchScopeFields purpose={focus} onPurposeChange={(value) => { setFocus(value); setDiscovery(null); }}
+                platforms={primarySource === 'platforms' ? platforms : undefined}
+                onTogglePlatform={(value) => {
+                  setPlatforms((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
+                  setDiscovery(null);
+                }}
+                fromDate={fromDate} onFromDateChange={(value) => { setFromDate(value); setDiscovery(null); }}
+                toDate={toDate} onToDateChange={(value) => { setToDate(value); setDiscovery(null); }}
+                profile={profile} onProfileChange={setProfile} />
+              {effectiveSource === 'platforms' && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={useModelTerms} onChange={(event) => setUseModelTerms(event.target.checked)} />
+                  使用已配置的 AI 扩展研究词
+                </label>
+              )}
 
               {template === 'industry' ? (
                 <div className="wb-grid-2">
@@ -727,30 +755,8 @@ export function ReportWizardView({
                     </div>
                   </div>
 
-                  <div className="wb-grid-2">
-                    <div className="wb-field">
-                      <label>研究起始日期（UTC，可选）</label>
-                      <input type="date" className="wb-input" value={fromDate} onChange={(e) => { setFromDate(e.target.value); setDiscovery(null); }} />
-                    </div>
-                    <div className="wb-field">
-                      <label>研究截止日期（UTC，可选）</label>
-                      <input type="date" className="wb-input" value={toDate} onChange={(e) => { setToDate(e.target.value); setDiscovery(null); }} />
-                    </div>
-                  </div>
                 </>
               )}
-
-              <div className="wb-field">
-                <label>业务研究重点（可选，将指导报告归纳方向）</label>
-                <textarea
-                  className="wb-input"
-                  rows={3}
-                  style={{ height: 'auto', padding: '8px 10px' }}
-                  value={focus}
-                  onChange={(e) => setFocus(e.target.value)}
-                  placeholder="例如：重点关注佩戴舒适度、漏音抱怨、户外跑步场景及 $100–$200 价格带竞品对比…"
-                />
-              </div>
 
               <div>
                 <button
@@ -760,19 +766,18 @@ export function ReportWizardView({
                   onClick={() => setShowAdvanced((v) => !v)}
                 >
                   {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  <span>高级研究设置（平台、社区、样本上限、关联已有项目）</span>
+                  <span>高级研究设置</span>
                 </button>
                 {showAdvanced && (
                   <div style={{ display: 'grid', gap: 10, marginTop: 10, padding: 12, background: '#f8fafc', borderRadius: 8, border: '1px solid var(--line)' }}>
                     <div className="wb-grid-2">
                       <div className="wb-field">
-                        <label>指定平台（留空自动推荐）</label>
-                        <select className="wb-select" value={platform} onChange={(e) => setPlatform(e.target.value as '' | 'reddit' | 'x' | 'bluesky' | 'web')}>
-                          <option value="">自动推荐</option>
-                          <option value="reddit">Reddit</option>
-                          <option value="x">X (Twitter)</option>
-                          <option value="bluesky">Bluesky</option>
-                          <option value="web">资讯网页</option>
+                        <label htmlFor="report-advanced-source">资料范围方式</label>
+                        <select id="report-advanced-source" className="wb-select" value={primarySource}
+                          disabled={Boolean(urlStudyId)}
+                          onChange={(event) => { setPrimarySource(event.target.value as typeof primarySource); setDiscovery(null); setSelectedBatchIds([]); }}>
+                          {SOURCE_MODE_OPTIONS.filter(({ id }) => id !== 'explore_study' || urlStudyId)
+                            .map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
                         </select>
                       </div>
                       <div className="wb-field">
@@ -793,7 +798,7 @@ export function ReportWizardView({
                       <div className="wb-field">
                         <label>关联已有研究项目（可选）</label>
                         <select className="wb-select" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                          <option value="">确认后自动创建私有项目</option>
+                          <option value="">独立报告</option>
                           {projects.map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name} ({p.is_shared ? '共享' : '私有'})
@@ -806,13 +811,6 @@ export function ReportWizardView({
                       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                         <input type="checkbox" checked={includeComments} onChange={(e) => setIncludeComments(e.target.checked)} />
                         <span>纳入可用评论文本</span>
-                      </label>
-                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <span>分析模式：</span>
-                        <select className="wb-select" style={{ height: 26, fontSize: 12 }} value={profile} onChange={(e) => setProfile(e.target.value as 'fast' | 'balanced')}>
-                          <option value="fast">快速分析</option>
-                          <option value="balanced">均衡深度分析</option>
-                        </select>
                       </label>
                     </div>
                   </div>
@@ -942,8 +940,9 @@ export function ReportWizardView({
                     </div>
                   ))}
 
-                  {/* Three Source Cards */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+                  <details className="ds-card" style={{ padding: 12 }}>
+                    <summary style={{ cursor: 'pointer', fontWeight: 600 }}>资料分布与索引明细</summary>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10, marginTop: 10 }}>
                     {/* Card 1: PG Content */}
                     <div
                       className="ds-card"
@@ -967,7 +966,7 @@ export function ReportWizardView({
                           </div>
                         ))}
                       </div>
-                      {discovery.pgChannel.matchedContentCount > 0 && (
+                      {primarySource !== 'platforms' && discovery.pgChannel.matchedContentCount > 0 && (
                         <button
                           type="button"
                           className={`ds-btn ${primarySource === 'pg_content' ? '' : 'ds-btn--ghost'}`}
@@ -1015,7 +1014,7 @@ export function ReportWizardView({
                           <div>{discovery.archiveChannel.message || '历史归档当前不可用'}</div>
                         )}
                       </div>
-                      {discovery.archiveChannel.matchedThreads > 0 && (
+                      {primarySource !== 'platforms' && discovery.archiveChannel.matchedThreads > 0 && (
                         <button
                           type="button"
                           className={`ds-btn ${primarySource === 'archive' ? '' : 'ds-btn--ghost'}`}
@@ -1046,7 +1045,7 @@ export function ReportWizardView({
                           <div style={{ marginTop: 3 }}>代表：{discovery.storiesChannel.samples[0].title.slice(0, 42)}…</div>
                         )}
                       </div>
-                      {discovery.storiesChannel.eventCount > 0 && (
+                      {primarySource !== 'platforms' && discovery.storiesChannel.eventCount > 0 && (
                         <button
                           type="button"
                           className={`ds-btn ${primarySource === 'stories' ? '' : 'ds-btn--ghost'}`}
@@ -1057,7 +1056,8 @@ export function ReportWizardView({
                         </button>
                       )}
                     </div>
-                  </div>
+                    </div>
+                  </details>
 
                   {/* Sample preview */}
                   {(discovery.archiveChannel.samples.length > 0 || discovery.pgChannel.samples.length > 0) && (
@@ -1214,12 +1214,9 @@ export function ReportWizardView({
 
               <div className="wb-grid-2">
                 <div className="wb-field">
-                  <label>主数据源</label>
-                  <select className="wb-select" value={primarySource} onChange={(e) => setPrimarySource(e.target.value as typeof primarySource)}>
-                    {SOURCE_MODE_OPTIONS.map((o) => (
-                      <option key={o.id} value={o.id}>{o.label}</option>
-                    ))}
-                  </select>
+                  <span>本次资料范围</span>
+                  <strong>{primarySource === 'platforms' ? platforms.map((item) => EXPLORE_PLATFORMS[item][1]).join('、')
+                    : SOURCE_MODE_OPTIONS.find(({ id }) => id === primarySource)?.label}</strong>
                 </div>
                 <div className="wb-field">
                   <label>报告语言与详略</label>

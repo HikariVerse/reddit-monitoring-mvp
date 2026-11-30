@@ -769,7 +769,7 @@ export interface ProviderBudget {
 export interface SavedQueryDto {
   id: string;
   name: string;
-  query: ContentFilter & { threadAware?: boolean; projectId?: string };
+  query: (ContentFilter & { threadAware?: boolean; projectId?: string }) | import('../../../../packages/contracts/src/explore.js').SavedResearchQuery;
   revision: number;
   created_at: string;
   updated_at: string;
