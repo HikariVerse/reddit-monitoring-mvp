@@ -413,6 +413,9 @@ export async function executeReportRun(
             cadence: plan.tracking!.cadence, config: {
               primarySource, topic: plan.topic, question: plan.question, focus: plan.focus, language: plan.language,
               sections: plan.sections, sourceGroup: plan.sourceGroup, englishQuery: plan.englishQuery,
+              retrievalPlan: savedStudy?.request.retrievalPlan ?? plan.retrievalPlan,
+              retrievalWidth: savedStudy?.request.retrievalWidth ?? plan.retrievalWidth,
+              useModelTerms: savedStudy?.request.useModelTerms ?? plan.useModelTerms,
               platforms: savedStudy?.request.platforms ?? plan.platforms, profile: savedStudy?.request.profile ?? plan.profile,
               subreddits: savedStudy?.request.subreddits ?? plan.subreddits, includeComments: savedStudy?.request.includeComments ?? plan.includeComments,
               sampleLimit: savedStudy?.request.limit ?? plan.sampleLimit, skipLlm: plan.skipLlm, windowMode: "period",
@@ -434,7 +437,7 @@ export async function executeReportRun(
       if (projectId && plan.primarySource === "archive" && !archiveRefId && archiveRuntime) {
         const st = await archiveRuntime.checkStatus(actor);
         if (st.available && st.version && st.months.length > 0) {
-          const parsed = parseResearchQuery({ topic: plan.topic, englishQuery: plan.englishQuery });
+          const parsed = parseResearchQuery({ topic: plan.topic, englishQuery: plan.englishQuery, retrievalPlan: plan.retrievalPlan });
           try {
             const ref = await archiveRuntime.ensureProjectArchiveRef(actor, projectId, {
               archiveId: "reddit-local-corpus",
@@ -584,6 +587,7 @@ export async function executeReportRun(
         projectId: sourceMode === "project_content" ? projectId : undefined,
         from: plan.from, to: plan.to, cutoff: runRow.created_at.toISOString(),
         platforms: plan.platforms, subreddits: plan.subreddits, profile: plan.profile,
+        retrievalPlan: plan.retrievalPlan, retrievalWidth: plan.retrievalWidth, useModelTerms: plan.useModelTerms,
         includeComments: plan.includeComments, limit: plan.sampleLimit,
       });
       if (await isRunCancelled(pool, runId)) {
@@ -630,7 +634,7 @@ export async function executeReportRun(
       let bundle: AdaptedAnalysisBundle;
       const refreshedActor = await hydrateActorByUserId(pool, runRow.owner_user_id);
       if (!refreshedActor) fail(403, "actor_revoked");
-      const parsed = parseResearchQuery({ topic: plan.topic, question: plan.question, englishQuery: plan.englishQuery });
+      const parsed = parseResearchQuery({ topic: plan.topic, question: plan.question, englishQuery: plan.englishQuery, retrievalPlan: plan.retrievalPlan });
 
       if (plan.primarySource === "stories") {
         bundle = await adaptStoriesAnalysis(pool, refreshedActor, plan);
@@ -691,6 +695,7 @@ export async function executeReportRun(
           purpose: plan.question || plan.focus,
           retrievalWidth: plan.retrievalWidth,
           useModelTerms: plan.useModelTerms,
+          retrievalPlan: plan.retrievalPlan,
           sourceMode,
           projectId: sourceMode === "project_content" || (archiveRefId && sourceMode !== "live_content") ? (projectId ?? undefined) : undefined,
           archiveRefId: (sourceMode === "archive" || sourceMode === "reddit_pool" || sourceMode === "platforms") ? (archiveRefId ?? undefined) : undefined,
@@ -1012,6 +1017,7 @@ export async function startOrReuseReportRun(
   if (input.tracking && input.mode !== "continuous") fail(400, "continuous_tracking_not_enabled");
   const scopeHash = createHash("sha256")
     .update(JSON.stringify([actor.userId, input.template, input.primarySource, input.topic, input.englishQuery ?? "", input.projectId ?? null, input.from ?? null, input.to ?? null, input.batchIds ?? [], input.archiveRefId ?? null, input.sections ?? []]))
+    .update(input.retrievalPlan ? JSON.stringify(input.retrievalPlan) : '')
     .digest("hex")
     .slice(0, 32);
 
@@ -1213,6 +1219,9 @@ export async function triggerReportScheduleOnce(
     ),
     sourceGroup: typeof cfg.sourceGroup === "string" ? cfg.sourceGroup : undefined,
     englishQuery: typeof cfg.englishQuery === "string" ? cfg.englishQuery : undefined,
+    retrievalPlan: cfg.retrievalPlan as ReportRunCreateInputType['retrievalPlan'],
+    retrievalWidth: cfg.retrievalWidth as ReportRunCreateInputType['retrievalWidth'],
+    useModelTerms: cfg.useModelTerms === true,
     from: windowStart.toISOString(),
     to: windowTo,
     sections: Array.isArray(cfg.sections) ? (cfg.sections as string[]) : undefined,

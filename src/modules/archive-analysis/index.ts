@@ -24,10 +24,11 @@ import {
   registerExploreRoutes,
   type ExploreArchiveBridge,
   type ExploreStudyStore,
+  type ExploreOnlineInput,
   type ResearchAccess,
 } from "./explore-routes";
 
-export type { ExploreStudyStore, ResearchAccess };
+export type { ExploreStudyStore, ResearchAccess, ExploreOnlineInput };
 
 export interface ArchiveFastDiscoveryRequest {
   query: string;

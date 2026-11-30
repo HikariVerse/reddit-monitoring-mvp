@@ -111,6 +111,7 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.equal(study.sourceProfile.timeRange.from, "2026-01-01");
   assert.equal(await count("monitor_project"), initialProjects);
   const studyPath = `/v1/explore/studies/${study.studyId}`;
+  assert.notEqual((await db.pool.query('SELECT expires_at::text FROM report_explore_study WHERE study_id=$1', [study.studyId])).rows[0].expires_at, 'infinity');
   assert.equal((await app.inject({ url: studyPath, headers: viewer })).statusCode, 404);
 
   const submit = (title = "V3 standalone", headers = owner, action?: object) => app.inject({ method: "POST", url: "/v1/reports/runs", headers,
@@ -133,6 +134,8 @@ test("V3 study is temporary until saved and a reused result produces one immutab
     assert.fail(`Did not reach ${expected}`);
   }
   const finished = await awaitState(runId, "ready");
+  assert.equal((await db.pool.query('SELECT expires_at::text FROM report_explore_study WHERE study_id=$1', [study.studyId])).rows[0].expires_at, 'infinity',
+    'an independent report retains its exact research snapshot without creating a project');
   assert.equal(finished.projectId, null);
   const reportPath = `/v1/reports/${finished.reportId}`;
   const detail = await app.inject({ url: reportPath, headers: owner });
@@ -373,6 +376,24 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const exactChinese = await archiveRuntime.runExplore(researchActor, { query: "长途会议耳机", sourceMode: "x_api", from, to, limit: 25, retrievalWidth: "exact", useModelTerms: true });
   assert.equal(exactChinese.sourceProfile.analyzedDocuments, 0);
   assert.equal(expansionCalls, callsBeforeExact);
+  const reviewedPlan = { aliases: ['Headphones'], related: [], exclusions: [] };
+  const reviewed = await archiveRuntime.runExplore(researchActor, { query: '长途会议耳机', sourceMode: 'x_api', from, to, limit: 25,
+    useModelTerms: true, retrievalPlan: reviewedPlan });
+  assert.ok(reviewed.sourceProfile.analyzedDocuments > 0);
+  const reviewedDiscovery = await discoverResearchResources(db.pool, researchActor, { topic: '长途会议耳机', platforms: ['x'], from, to,
+    useModelTerms: true, retrievalPlan: reviewedPlan }, archiveRuntime);
+  assert.equal(reviewedDiscovery.pgChannel.matchedContentCount, reviewed.sourceProfile.rawDocuments);
+  const excludedPlan = { ...reviewedPlan, exclusions: ['Headphones'] };
+  const excluded = await archiveRuntime.runExplore(researchActor, { query: '长途会议耳机', sourceMode: 'x_api', from, to, limit: 25,
+    useModelTerms: true, retrievalPlan: excludedPlan });
+  const excludedDiscovery = await discoverResearchResources(db.pool, researchActor, { topic: '长途会议耳机', platforms: ['x'], from, to,
+    useModelTerms: true, retrievalPlan: excludedPlan }, archiveRuntime);
+  assert.equal(excluded.sourceProfile.analyzedDocuments, 0);
+  assert.equal(excludedDiscovery.pgChannel.matchedContentCount, 0, 'edited plans must isolate the discovery cache');
+  const removedAlias = await archiveRuntime.runExplore(researchActor, { query: '长途会议耳机', sourceMode: 'x_api', from, to, limit: 25,
+    useModelTerms: true, retrievalPlan: { ...reviewedPlan, aliases: [] } });
+  assert.equal(removedAlias.sourceProfile.analyzedDocuments, 0);
+  assert.equal(expansionCalls, callsBeforeExact, 'reviewed plans must not request or reintroduce deleted model proposals');
   const runDeps = { pool: db.pool, archiveRuntime };
   const [period, samePeriod] = await Promise.all([triggerReportScheduleOnce(runDeps, scheduled), triggerReportScheduleOnce(runDeps, scheduled)]);
   assert.equal(period.runId, samePeriod.runId);
@@ -502,7 +523,7 @@ test("V3 study is temporary until saved and a reused result produces one immutab
     const body = request.body as { messages: Array<{ content: string }> };
     const packet = body.messages[1].content;
     const reviewing = body.messages[0].content.includes('strict research claim reviewer');
-    requestedSections.push(reviewing ? 'review' : packet.startsWith('{') ? JSON.parse(packet).section.sectionId : 'synthesis');
+    requestedSections.push(reviewing ? 'review' : packet.startsWith('{') ? JSON.parse(packet).section?.sectionId ?? 'synthesis' : 'synthesis');
     if (fault === 'cancel') await db.pool.query('UPDATE report_run SET cancel_requested=true WHERE id=$1', [writingRunId]);
     if (fault === 'revoke') await db.pool.query("UPDATE app_user SET status='disabled' WHERE id=$1", [userId]);
     return { id: 'local-lifecycle-fixture', choices: [{ message: { content: reviewing ? JSON.stringify({ summarySupported: true, supportedFindings: [] }) : fault === 'none'
@@ -550,4 +571,33 @@ test("V3 study is temporary until saved and a reused result produces one immutab
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
   }
+
+  const { rows: [versionedContent] } = await db.pool.query<{ id: string; platform_id: string }>(
+    `SELECT c.id,cs.platform_id FROM content c CROSS JOIN collection_source cs
+     WHERE c.external_id='555000001' AND cs.id=$1`, [firstSource]);
+  const versionCount = async () => Number((await db.pool.query(
+    'SELECT count(*)::int AS n FROM report_explore_input_document WHERE content_id=$1', [versionedContent.id])).rows[0].n);
+  assert.equal(await versionCount(), 1, 'unchanged source input is shared across study namespaces and purposes');
+  const updateAt = new Date().toISOString();
+  const changed = batchItem(firstSource, { platform: 'x', kind: 'post', externalId: '555000001', title: 'Headphones for meetings',
+    text: 'Headphones UPDATED SOURCE VERSION after the saved research.', url: 'https://x.com/i/status/555000001',
+    publishedAt: from, fetchedAt: updateAt,
+    platformDetails: { platform: 'x', conversationId: '555000001', isReply: false, isRepost: false, isQuote: false, sensitive: false } });
+  changed.observation = { ...changed.observation, provider: 'twitterapis', sourceObservedAt: null, fetchedAt: updateAt,
+    metrics: { 'x.likes': 11, 'x.replies': 2 } };
+  await transaction(db.pool, (client) => commitContentBatch(client, { id: firstSource, platformId: versionedContent.platform_id,
+    platform: 'x', provider: 'twitterapis', contentKinds: ['post'] }, prepareContentBatch([changed]), updateAt));
+  for (let i = 0; i < 18; i++) {
+    const current = await app.inject({ method: 'POST', url: '/v1/explore/analyze', headers: owner,
+      payload: { sourceMode: 'x_api', query: 'Headphones', purpose: `Frozen version eviction ${i}`, from, to, limit: 25 } });
+    assert.equal(current.statusCode, 200, current.body);
+  }
+  assert.equal(await versionCount(), 2, 'a changed source input adds one version, never one full copy per study');
+  const frozenEvidence = await readEvidence();
+  assert.equal(frozenEvidence.statusCode, 200, frozenEvidence.body);
+  assert.deepEqual(frozenEvidence.json(), originalEvidence.json(), 'replay must restore the original text, fields, ordering and membership');
+  assert.equal((await app.inject({ url: reportPath, headers: owner })).body, detail.body);
+  await setViewerSources([]);
+  assert.equal((await app.inject({ method: 'POST', url: '/v1/explore/evidence', headers: viewer,
+    payload: { studyId: viewerStudy.studyId, evidenceId: viewerEvidenceId } })).statusCode, 403, 'frozen input must not bypass current grants');
 });

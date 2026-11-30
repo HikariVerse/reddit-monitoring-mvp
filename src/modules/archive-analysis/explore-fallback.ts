@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { canonical } from '../../shared/canonical';
 import type {
   ExploreEvidenceItem,
   ExploreEvidenceResponse,
@@ -65,8 +66,8 @@ interface CachedStudyEntry {
 
 const studyCache = new Map<string, CachedStudyEntry>();
 
-function stableHash(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 24);
+function stableHash(value: unknown, stableObjects = false): string {
+  return createHash("sha256").update(stableObjects ? canonical(value) : JSON.stringify(value)).digest("hex").slice(0, 24);
 }
 
 function utcDayFromEpoch(sec: number | null): string | null {
@@ -188,10 +189,10 @@ export function resolveBuiltinEvidence(
 
 export function runBuiltinExploreAnalysis(
   rawDocs: readonly CanonicalExploreDoc[],
-  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[]; qualifyOpinion?: boolean },
+  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[]; qualifyOpinion?: boolean; stableInputHash?: boolean },
 ) {
   const studyId = stableHash([SCHEMA_VERSION, opts.ownerUserId ?? "anon", opts.dataVersion, opts.groupBy, opts.query,
-    rawDocs.map((doc) => [doc.document_id, doc.observed_at, doc.text, doc.engagement_channels])]);
+    rawDocs.map((doc) => [doc.document_id, doc.observed_at, doc.text, doc.engagement_channels])], opts.stableInputHash);
   const evidences = new Map<string, CachedEvidenceBucket>();
 
   const registerEvidence = (indices: number[], predicate: Record<string, unknown>) => {

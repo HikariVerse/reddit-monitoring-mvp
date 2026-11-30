@@ -13,7 +13,7 @@ import {
 } from "../content/index";
 import { listMonitors } from "../intelligence/index";
 import { listProjects } from "../projects/index";
-import { appendArchiveAliases, parseResearchQuery, type ParsedResearchQuery } from "../../shared/text/research-query";
+import { appendArchiveAliases, parseResearchQuery, validateArchiveExclusions, type ParsedResearchQuery } from "../../shared/text/research-query";
 
 export interface DiscoveredBatchCandidate {
   batchId: string;
@@ -150,6 +150,7 @@ function buildPgDiscoveryFilter(req: ResourceDiscoverRequestType, parsed: Parsed
   if (req.subreddits?.length) filter.communities = req.subreddits;
   if (req.languages?.length) filter.languages = req.languages;
   if (req.sourceGroup) filter.sourceGroup = req.sourceGroup;
+  if (req.retrievalPlan?.exclusions.length) filter.exclusions = req.retrievalPlan.exclusions;
   const terms = discoveryTerms(parsed);
   if (terms.length === 1) {
     filter.query = terms[0];
@@ -630,7 +631,8 @@ async function discoverStoriesChannel(
             })
           : allItems;
 
-    const effective = filtered;
+    const exclusions = req.retrievalPlan?.exclusions.map((term) => term.toLowerCase()) ?? [];
+    const effective = filtered.filter((item) => !exclusions.some((term) => `${item.representative.title} ${item.excerpt ?? ''}`.toLowerCase().includes(term)));
     const sources = new Set<string>();
     const channelCounts = new Map<string, number>();
     for (const s of effective) {
@@ -702,6 +704,7 @@ function buildDiscoveryCacheKey(actor: Actor, req: ResourceDiscoverRequestType):
     req.includeSamples !== false,
     req.useModelTerms ?? false,
     req.retrievalWidth ?? "balanced",
+    req.retrievalPlan ?? null,
   ]);
 }
 
@@ -712,6 +715,7 @@ export async function discoverResearchResources(
   archiveRuntime?: ArchiveRuntimeFacade,
 ): Promise<ResourceDiscoveryResponse> {
   const t0 = Date.now();
+  if (!req.platforms || req.platforms.includes('reddit')) validateArchiveExclusions(req.retrievalPlan);
   const cacheKey = buildDiscoveryCacheKey(actor, req);
   const now = Date.now();
   const windowEnd = req.to ? Date.parse(req.to) : now;
@@ -733,12 +737,13 @@ export async function discoverResearchResources(
     question: req.question,
     aliases: req.aliases,
     englishQuery: req.englishQuery,
+    retrievalPlan: req.retrievalPlan,
   });
-  if (req.retrievalWidth === "exact") {
+  if (req.retrievalWidth === "exact" && !req.retrievalPlan) {
     parsed.aliases = [];
     parsed.coreTerms = req.topic.trim() ? [req.topic.trim()] : [];
     parsed.englishQuery = parsed.englishExactQuery || parsed.englishQuery;
-  } else if (req.useModelTerms && req.topic.trim() && !/\b(?:AND|OR|NOT)\b|["()]/i.test(req.topic)) {
+  } else if (!req.retrievalPlan && req.useModelTerms && req.topic.trim() && !/\b(?:AND|OR|NOT)\b|["()]/i.test(req.topic)) {
     const expansion = await archiveRuntime?.expandTerms(actor, { keywords: req.topic, purpose: req.question }).catch(() => null);
     if (expansion) {
       parsed.aliases = [...new Set([...parsed.aliases, ...expansion.aliases])].slice(0, 8);

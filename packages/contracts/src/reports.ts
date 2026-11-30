@@ -1,5 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Id, Platform } from "./common";
+import { ResearchRetrievalPlan } from './retrieval';
 
 const strict = { additionalProperties: false };
 
@@ -89,6 +90,7 @@ export const ResourceDiscoverRequest = Type.Object(
   {
     topic: Type.String({ maxLength: 300 }),
     useModelTerms: Type.Optional(Type.Boolean()),
+    retrievalPlan: Type.Optional(ResearchRetrievalPlan),
     retrievalWidth: Type.Optional(Type.Union([Type.Literal("exact"), Type.Literal("balanced"), Type.Literal("broad")])),
     question: Type.Optional(Type.String({ maxLength: 600 })),
     template: Type.Optional(ReportTemplate),
@@ -130,6 +132,7 @@ export const ReportRunCreateInput = Type.Object(
     template: ReportTemplate,
     title: Type.String({ minLength: 1, maxLength: 200 }),
     topic: Type.String({ maxLength: 300 }),
+    retrievalPlan: Type.Optional(ResearchRetrievalPlan),
     question: Type.Optional(Type.String({ maxLength: 600 })),
     focus: Type.Optional(Type.String({ maxLength: 600 })),
     language: Type.Optional(Type.Union([Type.Literal("zh"), Type.Literal("en")])),

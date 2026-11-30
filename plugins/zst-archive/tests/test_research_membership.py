@@ -121,3 +121,10 @@ def test_zero_anchor_related_recall_requires_explicit_support_and_never_promotes
     assert supported["roles"]["related"]["member_count"] == 4
     assert supported["roles"]["core"]["member_count"] == 0
     assert study.core == ()
+
+
+def test_reviewed_retrieval_does_not_restore_removed_related_proposals():
+    from zst_archive.analytics import _archive_related_terms
+    posts = [{"title": "Coffee grinder Comandante C40", "body": "Coffee grinders fit the espresso workflow."}] * 6
+    assert _archive_related_terms(posts, {"anchors": ["coffee grinder"], "candidateTerms": [], "reviewedPlan": True}) == []
+    assert _archive_related_terms(posts, {"anchors": ["coffee grinder"], "candidateTerms": ["espresso", "espresso"], "reviewedPlan": True}) == ["espresso"]

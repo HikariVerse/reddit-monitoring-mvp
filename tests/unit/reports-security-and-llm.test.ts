@@ -85,7 +85,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
       const payload = JSON.parse(String(init?.body));
       if (calls === 2) {
         const review = JSON.parse(payload.messages[1].content);
-        assert.deepEqual(review.samples, samples);
+        assert.deepEqual(review.samples, [samples[1]], 'review receives every cited source without unrelated excerpts');
         assert.equal(review.points.length, 1);
         return new Response(JSON.stringify({ choices: [{ message: { content: '{"supported":[0]}' } }] }));
       }

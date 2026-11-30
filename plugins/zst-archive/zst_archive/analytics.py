@@ -314,7 +314,9 @@ def _archive_related_terms(posts, request):
     from research import lexicon
 
     anchors = [str(term).lower() for term in request.get("anchors", [])[:8] if term]
-    given = [str(term).strip().lower() for term in request.get("candidateTerms", [])[:4]]
+    given = [str(term).strip().lower() for term in request.get("candidateTerms", [])[:8 if request.get("reviewedPlan") else 4]]
+    if request.get("reviewedPlan"):
+        return list(dict.fromkeys(term for term in given if term))[:8]
     docs = []
     for post in posts[:100]:
         text = f"{post.get('title') or ''}\n{post.get('body') or ''}"[:840]
@@ -668,8 +670,16 @@ def analyze_archive_scope(
     if secondary_budget:
         terms = _archive_related_terms(selection.posts, research_context)
         if terms:
+            secondary_query = " OR ".join(f'"{term.replace(chr(34), "")}"' for term in terms)
+            exclusions = [re.sub(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef\"]+", " ", str(term)).strip()
+                          for term in research_context.get("exclusions", [])]
+            exclusions = [term for term in exclusions if term]
+            if exclusions:
+                secondary_query = f"({secondary_query}) AND NOT (" + " OR ".join(f'"{term}"' for term in exclusions) + ")"
+            if len(secondary_query) > 256:
+                raise ValueError("Reviewed related query exceeds 256 characters")
             secondary = select_archive_for_analysis(packages, replace(spec,
-                query=" OR ".join(f'"{term}"' for term in terms), limit=secondary_budget), config=duckdb_config)
+                query=secondary_query, limit=secondary_budget), config=duckdb_config)
             first_keys = {(row["month"], row["doc_id"]) for row in selection.posts}
             added = [row for row in secondary.posts if (row["month"], row["doc_id"]) not in first_keys]
             added_keys = {(row["month"], row["doc_id"]) for row in added}

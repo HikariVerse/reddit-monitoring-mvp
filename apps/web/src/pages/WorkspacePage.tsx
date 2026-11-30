@@ -21,11 +21,13 @@ export function WorkspacePage({
   onNavigate?: (path: string) => void;
 }) {
   const { t } = useI18n();
+  const [querySearch, setQuerySearch] = useState('');
   const queriesQuery = useSavedQueriesQuery(true);
   const annotationsQuery = useAnnotationsListQuery(true);
   const deleteQueryMut = useDeleteSavedQueryMutation();
 
   const queries = queriesQuery.data?.queries || [];
+  const matchingQueries = queries.filter((sq) => `${sq.name} ${sq.query.query ?? ''} ${sq.query.kind === 'research' ? sq.query.purpose : ''}`.toLowerCase().includes(querySearch.toLowerCase()));
   const annotations = annotationsQuery.data?.annotations || [];
 
   const sp = new URLSearchParams(initialQueryString);
@@ -130,9 +132,15 @@ export function WorkspacePage({
         </div>
       </div>
 
+      {tab === 'queries' && <label className="mb-3 flex flex-wrap items-center gap-2 text-xs">{t('Search saved queries', '搜索保存的查询')}
+        <input className="ds-input" value={querySearch} onChange={(event) => setQuerySearch(event.target.value)} />
+      </label>}
       {tab === 'assets' ? <ResearchAssetList onNavigate={onNavigate} /> : tab === 'queries' ? (
         <div className="query-grid">
-          {queries.map((sq) => (
+          {!queriesQuery.isPending && !matchingQueries.length && <p className="text-sm text-muted-foreground">{querySearch
+            ? t('No saved queries match this search.', '没有符合搜索条件的查询。')
+            : t('Save a research query from Explore to find it here.', '在探索中保存研究查询后，可在这里重新打开。')}</p>}
+          {matchingQueries.map((sq) => (
             <div key={sq.id} className="query-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                 <h4 style={{ fontSize: 13, fontWeight: 620, margin: 0 }}>{sq.name}</h4>
@@ -142,7 +150,10 @@ export function WorkspacePage({
               <div className="qc-chips">
                 {sq.query.query && <span className="t">q: {sq.query.query}</span>}
                 {sq.query.kind === 'research' ? (
-                  <span>{sq.query.platforms.map((platform) => platform === 'web' ? t('News', '资讯信息流') : platform === 'x' ? 'X' : 'Reddit').join(' · ')}</span>
+                  <><span>{sq.query.platforms.map((platform) => platform === 'web' ? t('News', '资讯信息流') : platform === 'x' ? 'X' : 'Reddit').join(' · ')}</span>
+                    <span>{sq.query.timeWindow?.mode === 'relative'
+                      ? t(`Recent ${sq.query.timeWindow.days} days at execution (UTC)`, `执行时最近 ${sq.query.timeWindow.days} 天（UTC）`)
+                      : `${sq.query.fromDate || '…'} – ${sq.query.toDate || '…'} UTC`}</span></>
                 ) : <>
                 {sq.query.anyTerms?.map((term) => (
                   <span key={term} className="t">OR: {term}</span>

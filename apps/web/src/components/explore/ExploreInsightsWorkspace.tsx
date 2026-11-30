@@ -14,7 +14,11 @@ import type {
   ExploreSourceMode,
   SavedResearchQuery,
 } from '../../../../../packages/contracts/src/explore';
+import { resolveSavedResearchWindow } from '../../../../../packages/contracts/src/explore';
 import { liveFetch } from '@/api/client';
+import { reportsApi, type ResourceDiscoveryResponse } from '@/api/reports';
+import type { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
+import { ResearchTermEditor } from '../research/ResearchTermEditor';
 import { useProjectsQuery } from '@/api/hooks';
 import { useI18n } from '@/i18n/translations';
 import { AdaptiveLayerLayout } from '../research/AdaptivePanelLayout';
@@ -71,6 +75,9 @@ export function ExploreInsightsWorkspace({
   onNavigate?: (path: string) => void;
 }) {
   const initialRequest = suppliedRequest ?? initialSavedQuery?.request;
+  const savedWindow = initialSavedQuery ? resolveSavedResearchWindow(initialSavedQuery) : undefined;
+  const [queryWindowMode, setQueryWindowMode] = useState<'fixed' | 'relative'>(initialSavedQuery?.timeWindow?.mode ?? 'fixed');
+  const [queryRelativeDays, setQueryRelativeDays] = useState(initialSavedQuery?.timeWindow?.mode === 'relative' ? initialSavedQuery.timeWindow.days : 30);
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const projectsQuery = useProjectsQuery(true);
@@ -96,6 +103,18 @@ export function ExploreInsightsWorkspace({
   const [purpose, setPurpose] = useState(initialSavedQuery?.purpose ?? initialRequest?.purpose ?? '');
   const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>(initialRequest?.retrievalWidth ?? 'balanced');
   const [useModelTerms, setUseModelTerms] = useState(initialRequest?.useModelTerms ?? true);
+  const [retrievalPlan, setRetrievalPlan] = useState<ResearchRetrievalPlan | undefined>(initialRequest?.retrievalPlan);
+  const [preview, setPreview] = useState<{ signature: string; value: ResourceDiscoveryResponse }>();
+  const previewMutation = useMutation({
+    mutationFn: async () => {
+      const request = buildResearchRequest();
+      const value = await reportsApi.discoverResources({ topic: request.query, question: request.purpose,
+        retrievalPlan: request.retrievalPlan, retrievalWidth: request.retrievalWidth, useModelTerms: request.useModelTerms,
+        platforms: request.platforms, from: request.from, to: request.to, subreddits: request.subreddits, includeSamples: true });
+      return { signature: JSON.stringify(request), value };
+    },
+    onSuccess: setPreview,
+  });
   const [sourceMode, setSourceMode] = useState<ExploreSourceMode | null>(
     initialRequest?.sourceMode ?? (hasOriginProject ? (initialArchiveRefId ? 'archive' : 'project_content') : null),
   );
@@ -105,8 +124,8 @@ export function ExploreInsightsWorkspace({
   const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const [archiveRefId, setArchiveRefId] = useState(initialArchiveRefId ?? '');
   const [subredditsText, setSubredditsText] = useState(initialRequest?.subreddits?.join(', ') ?? '');
-  const [fromDate, setFromDate] = useState(initialSavedQuery?.fromDate ?? initialRequest?.from?.slice(0, 10) ?? '');
-  const [toDate, setToDate] = useState(initialSavedQuery?.toDate ?? (initialRequest?.to ? new Date(Date.parse(initialRequest.to) - 86_400_000).toISOString().slice(0, 10) : ''));
+  const [fromDate, setFromDate] = useState(savedWindow?.fromDate ?? initialRequest?.from?.slice(0, 10) ?? '');
+  const [toDate, setToDate] = useState(savedWindow?.toDate ?? (initialRequest?.to ? new Date(Date.parse(initialRequest.to) - 86_400_000).toISOString().slice(0, 10) : ''));
   const [groupBy, setGroupBy] = useState<ExploreGroupBy>(initialRequest?.groupBy ?? 'group');
   const [profile, setProfile] = useState<ExploreProfile>(initialSavedQuery?.profile ?? initialRequest?.profile ?? 'fast');
   const saveQuery = useMutation({
@@ -229,6 +248,7 @@ export function ExploreInsightsWorkspace({
       purpose: purpose.trim() || undefined,
       retrievalWidth,
       useModelTerms: useModelTerms && retrievalWidth !== 'exact',
+      retrievalPlan,
       sourceMode: nextMode,
       platforms: nextMode === 'platforms' ? platforms : undefined,
       projectId:
@@ -458,11 +478,42 @@ export function ExploreInsightsWorkspace({
         isAnalyzing={analyzeMut.isPending}
         onSubmit={(overrideQuery) => runExplore(overrideQuery !== undefined ? { query: overrideQuery } : undefined)}
       />}
+      {(!savedProjectStudy || editResearch) && resolvedSourceMode === 'platforms' && <>
+        <ResearchTermEditor plan={retrievalPlan} disabled={analyzeMut.isPending || previewMutation.isPending}
+          proposed={preview?.signature === JSON.stringify(buildResearchRequest()) ? { aliases: preview.value.parsedQuery.aliases,
+            related: preview.value.parsedQuery.expandedTerms, archiveQuery: preview.value.parsedQuery.englishExactQuery ?? undefined } : undefined}
+          onApply={(plan) => { setRetrievalPlan(plan); setPreview(undefined); }} />
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <Button type="button" size="sm" variant="outline" disabled={!queryText.trim() || !platforms.length || previewMutation.isPending || analyzeMut.isPending}
+            onClick={() => previewMutation.mutate()}>{previewMutation.isPending ? t('Matching material…', '正在匹配资料…') : t('Preview available material', '预检可用资料')}</Button>
+          {retrievalPlan && <span className="text-xs text-muted-foreground">{t('Using your edited search plan', '本次使用已编辑的检索方案')}</span>}
+        </div>
+        {previewMutation.error && <Alert variant="destructive">{formatExploreError(t, previewMutation.error)}</Alert>}
+        {preview?.signature === JSON.stringify(buildResearchRequest()) && <div className="grid gap-2 rounded-lg border border-border p-3 text-sm" role="status">
+          <div>{t('Online material', '站内资料')}：{preview.value.pgChannel.matchedContentCount} · {preview.value.pgChannel.status}</div>
+          <div>{t('Archived threads', '归档帖子')}：{preview.value.archiveChannel.matchedThreads} · {preview.value.archiveChannel.status}</div>
+          <p className="text-xs text-muted-foreground">{preview.value.recommendation.rationale}</p>
+          {preview.value.parsedQuery.ambiguityWarnings.map((warning) => <p key={warning} className="text-xs">{warning}</p>)}
+          {preview.value.pgChannel.samples.slice(0, 3).map((sample) => <p key={sample.id} className="line-clamp-2 text-xs">{sample.platform} · {sample.title || sample.excerpt}</p>)}
+        </div>}
+      </>}
       {!savedProjectStudy && resolvedSourceMode === 'platforms' && (
         <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex items-center gap-2 text-xs">{t('When rerunning this query', '查询重跑时间')}
+            <select className="ds-input" value={queryWindowMode} onChange={(event) => setQueryWindowMode(event.target.value === 'relative' ? 'relative' : 'fixed')}>
+              <option value="fixed">{t('Keep these dates', '固定当前日期')}</option>
+              <option value="relative">{t('Recent days at run time', '执行时的最近天数')}</option>
+            </select>
+          </label>
+          {queryWindowMode === 'relative' && <label className="inline-flex items-center gap-2 text-xs">
+            <input className="ds-input w-20" type="number" min={1} max={3650} value={queryRelativeDays} aria-label={t('Relative window days', '相对窗口天数')}
+              onChange={(event) => setQueryRelativeDays(Math.max(1, Math.min(3650, Math.trunc(Number(event.target.value) || 1))))} />
+            {t('days, including the UTC day of execution', '天，包含执行当天的 UTC 日期')}
+          </label>}
           <Button variant="outline" size="sm" disabled={!platforms.length || (fromDate !== '' && toDate !== '' && fromDate > toDate) || saveQuery.isPending}
             onClick={() => saveQuery.mutate({ kind: 'research', query: queryText.trim(), purpose: purpose.trim(),
-              platforms, fromDate, toDate, profile: profile === 'fast' ? 'fast' : 'deep', request: buildResearchRequest() })}>
+              platforms, fromDate, toDate, profile: profile === 'fast' ? 'fast' : 'deep', request: buildResearchRequest(),
+              timeWindow: queryWindowMode === 'relative' ? { mode: 'relative', days: queryRelativeDays } : { mode: 'fixed' } })}>
             {t('Save research query', '保存研究查询')}
           </Button>
           {saveQuery.isSuccess && <span role="status" className="text-sm">{t('Research query saved', '研究查询已保存')}</span>}

@@ -38,6 +38,9 @@ import { formatApiError, useProjectsQuery } from '../../api/hooks';
 import { apiClient } from '../../api/client';
 import type { ResearchPlanPreviewResponse } from '../../contracts/api';
 import { ResearchKeywordsInput, ResearchScopeFields } from '../research/ResearchScopeFields';
+import { ResearchTermEditor } from '../research/ResearchTermEditor';
+import { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
+import { Value } from '@sinclair/typebox/value';
 import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/exploreSources';
 import { SOURCE_GROUPS } from '../../lib/sourceLabels';
 
@@ -233,6 +236,7 @@ export function ReportWizardView({
   const [profile, setProfile] = useState<'fast' | 'deep'>('fast');
   const [useModelTerms, setUseModelTerms] = useState(true);
   const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>('balanced');
+  const [retrievalPlan, setRetrievalPlan] = useState<ResearchRetrievalPlan>();
   const [includeComments, setIncludeComments] = useState(false);
   const [projectId, setProjectId] = useState(urlProjectId);
   const [sourceGroup, setSourceGroup] = useState(urlSourceGroup);
@@ -277,7 +281,7 @@ export function ReportWizardView({
   // Optional Periodic Report Schedule (when mode === 'continuous')
   const [scheduleCadence, setScheduleCadence] = useState<'daily' | 'weekly'>('daily');
   const planSignature = JSON.stringify([topic, focus, template, mode, platforms, fromDate, toDate, englishQuery, projectId,
-    extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence, useModelTerms, retrievalWidth]);
+    extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence, useModelTerms, retrievalWidth, retrievalPlan]);
   const confirmPaidOrTracking = confirmedPlan === planSignature;
 
   const previewCollection = async () => {
@@ -342,6 +346,7 @@ export function ReportWizardView({
       if (savedPlatforms.length) setPlatforms(savedPlatforms);
       if (inp.profile === 'fast' || inp.profile === 'deep' || inp.profile === 'balanced') setProfile(inp.profile === 'fast' ? 'fast' : 'deep');
       if (typeof inp.useModelTerms === 'boolean') setUseModelTerms(inp.useModelTerms);
+      if (Value.Check(ResearchRetrievalPlan, inp.retrievalPlan)) setRetrievalPlan(inp.retrievalPlan);
       if (inp.retrievalWidth === 'exact' || inp.retrievalWidth === 'balanced' || inp.retrievalWidth === 'broad') setRetrievalWidth(inp.retrievalWidth);
       const savedMode = SOURCE_MODE_OPTIONS.find(({ id }) => id === found.plan?.primarySource)?.id;
       if (savedMode) setPrimarySource(savedMode);
@@ -393,6 +398,7 @@ export function ReportWizardView({
           topic: topic.trim(),
           useModelTerms,
           retrievalWidth,
+          retrievalPlan,
           question: focus.trim() || undefined,
           template,
           mode,
@@ -444,7 +450,7 @@ export function ReportWizardView({
         id: draftId,
         template,
         title: effectiveTitle,
-        input: { topic, focus, mode, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth },
+        input: { topic, focus, mode, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan },
         discovery: discovery ? (discovery as unknown as Record<string, unknown>) : null,
         plan: { primarySource, selectedBatchIds, extraCollect, collectPlatform, collectTargetValue, collectLimit },
         sections: selectedSections,
@@ -507,6 +513,7 @@ export function ReportWizardView({
         projectId: projectId || null,
         reuseStudyId: urlStudyId || undefined,
         primarySource: effectiveSource,
+        retrievalPlan,
         englishQuery: englishQuery.trim() || undefined,
         subreddits: subs.length ? subs : undefined,
         from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
@@ -867,7 +874,11 @@ export function ReportWizardView({
               </div>
 
               {/* Editable English query for archive/cross-lingual discovery */}
-              {template !== 'industry' && (
+              {!urlStudyId && <ResearchTermEditor plan={retrievalPlan} disabled={discovering}
+                proposed={{ aliases: discovery?.parsedQuery.aliases ?? [], related: discovery?.parsedQuery.expandedTerms ?? [],
+                  archiveQuery: englishQuery || discovery?.parsedQuery.englishExactQuery || undefined }}
+                onApply={(plan) => { setRetrievalPlan(plan); setDiscovery(null); setSelectedBatchIds([]); }} />}
+              {template !== 'industry' && !retrievalPlan && (
                 <div style={{ padding: 12, background: '#f8fafc', borderRadius: 8, border: '1px solid var(--line)', display: 'grid', gap: 8 }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                     <div className="wb-field" style={{ flex: 1, minWidth: 220, margin: 0 }}>

@@ -1,4 +1,6 @@
 import { tokenizeText } from "./analysis";
+import type { ResearchRetrievalPlan } from '../../../packages/contracts/src/retrieval';
+import { fail } from '../errors';
 
 export interface ParsedResearchQuery {
   originalTopic: string;
@@ -190,6 +192,18 @@ export function appendArchiveAliases(base: string, aliases: readonly string[]): 
   return clauses.length > (base ? 1 : 0) ? clauses.join(" OR ") : base;
 }
 
+export function excludeArchiveTerms(base: string, terms: readonly string[]): string {
+  if (!base) return base;
+  const excluded = terms.map((term) => sanitizeArchiveQuery(term).replace(/"/g, '').trim()).filter(Boolean);
+  const expression = excluded.length ? `(${base}) AND NOT (${excluded.map((term) => `"${term}"`).join(' OR ')})` : base;
+  if (expression.length > 256) fail(422, 'research_archive_query_too_long');
+  return expression;
+}
+
+export function validateArchiveExclusions(plan: ResearchRetrievalPlan | undefined) {
+  if (plan?.exclusions.some((term) => sanitizeArchiveQuery(term).trim() !== term.trim())) fail(422, 'research_archive_exclusions_need_indexed_language');
+}
+
 export function candidateConcepts(
   docs: ReadonlyArray<{ title: string; text: string }>, anchors: string[],
 ): string[] {
@@ -213,6 +227,7 @@ export function parseResearchQuery(input: {
   question?: string;
   aliases?: string[];
   englishQuery?: string;
+  retrievalPlan?: ResearchRetrievalPlan;
 }): ParsedResearchQuery {
   const originalTopic = (input.topic || input.question || "").trim();
   const combined = `${originalTopic} ${input.question ?? ""}`.trim();
@@ -263,15 +278,24 @@ export function parseResearchQuery(input: {
     }
   }
 
-  const coreTerms = [
+  let coreTerms = [
     ...new Set([
       ...(cleanedSubject ? [cleanedSubject] : []),
       ...(matchedEntry ? matchedEntry.aliases.slice(0, 2) : []),
     ]),
   ].filter((t) => t.length >= 2);
 
-  const aliases = [...new Set([...userAliases, ...(matchedEntry?.aliases ?? [])])];
-  const expandedTerms = [...new Set(matchedEntry?.expanded ?? [])];
+  const normalize = (terms: string[]) => [...new Map(terms.map((term) => [term.trim().toLowerCase(), term.trim()])).values()].filter(Boolean);
+  const aliases = input.retrievalPlan ? normalize(input.retrievalPlan.aliases) : [...new Set([...userAliases, ...(matchedEntry?.aliases ?? [])])];
+  const expandedTerms = input.retrievalPlan ? normalize(input.retrievalPlan.related) : [...new Set(matchedEntry?.expanded ?? [])];
+  if (input.retrievalPlan) {
+    coreTerms = cleanedSubject ? [cleanedSubject] : [];
+    const base = input.retrievalPlan.archiveQuery?.trim() ?? englishExactQuery ?? sanitizeArchiveQuery(cleanedSubject);
+    const clauses = [base ? `(${base})` : '', ...aliases.map((term) => sanitizeArchiveQuery(term).replace(/"/g, '').trim()).filter(Boolean).map((term) => `"${term}"`)].filter(Boolean);
+    englishQuery = excludeArchiveTerms(clauses.join(' OR '), input.retrievalPlan.exclusions);
+    excludeArchiveTerms(expandedTerms.map((term) => `"${sanitizeArchiveQuery(term).replace(/"/g, '')}"`).join(' OR '), input.retrievalPlan.exclusions);
+    translationSource = 'user_override';
+  }
   const pgTerms = [
     ...new Set([
       ...coreTerms,

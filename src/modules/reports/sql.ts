@@ -15,6 +15,7 @@ import type {
 import type { Static } from "@sinclair/typebox";
 import { AppError, fail } from "../../shared/errors";
 import { transaction } from "../../storage/db";
+import { loadStudyInput, saveStudyInput } from './study-inputs';
 import { loadAuthorizedBatches } from "../collection/index";
 import { projectSources, writeProject } from "../projects/index";
 import type { ArchiveRuntimeFacade, ExploreStudyStore, ResearchAccess } from "../archive-analysis/index";
@@ -118,19 +119,25 @@ export interface ReportScheduleRow {
 
 // ---------------- Explore Study Store (persisted in report_explore_study) ----------------
 
+async function retainStudyTrees(db: Pool | PoolClient, ownerUserId: string, studyIds: string[]) {
+  if (!studyIds.length) return;
+  await db.query(`UPDATE report_explore_study SET expires_at='infinity'
+    WHERE owner_user_id=$1 AND (study_id=ANY($2::text[]) OR study_id IN (
+      SELECT item->'study'->>'studyId' FROM report_explore_study parent,
+        jsonb_array_elements(COALESCE(parent.response_json->'platformStudies','[]'::jsonb)) item
+      WHERE parent.study_id=ANY($2::text[]) AND parent.owner_user_id=$1
+    ))`, [ownerUserId, studyIds]);
+}
+
 export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
   return {
     async retainStudy(actor, studyId) {
-      await pool.query(`UPDATE report_explore_study SET expires_at='infinity'
-        WHERE owner_user_id=$1 AND (study_id=$2 OR study_id IN (
-          SELECT item->'study'->>'studyId' FROM report_explore_study parent,
-            jsonb_array_elements(COALESCE(parent.response_json->'platformStudies','[]'::jsonb)) item
-          WHERE parent.study_id=$2 AND parent.owner_user_id=$1
-        ))`, [actor.userId, studyId]);
+      await retainStudyTrees(pool, actor.userId, [studyId]);
     },
     async saveStudy(entry) {
-      const { rows: [stored] } = await pool.query<{ response_json: ExploreAnalyzeResponse }>(
-        `INSERT INTO report_explore_study (
+      return transaction(pool, async (client) => {
+        const { rows: [stored] } = await client.query<{ response_json: ExploreAnalyzeResponse }>(
+          `INSERT INTO report_explore_study (
            study_id, owner_user_id, project_id, archive_ref_id, source_mode,
            scope_hash, data_version, request_json, response_json, expires_at
          ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9::jsonb, NOW() + INTERVAL '7 days')
@@ -138,21 +145,24 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
            expires_at = GREATEST(report_explore_study.expires_at, EXCLUDED.expires_at)
          WHERE report_explore_study.owner_user_id = EXCLUDED.owner_user_id
          RETURNING response_json`,
-        [
-          entry.studyId,
-          entry.ownerUserId,
-          entry.projectId ?? null,
-          entry.archiveRefId ?? null,
-          entry.sourceMode,
-          entry.scopeHash,
-          entry.dataVersion,
-          JSON.stringify(entry.request),
-          JSON.stringify(entry.response),
-        ],
-      );
-      if (!stored) fail(409, "study_identity_conflict");
-      return stored.response_json;
+          [
+            entry.studyId,
+            entry.ownerUserId,
+            entry.projectId ?? null,
+            entry.archiveRefId ?? null,
+            entry.sourceMode,
+            entry.scopeHash,
+            entry.dataVersion,
+            JSON.stringify(entry.request),
+            JSON.stringify(entry.response),
+          ],
+        );
+        if (!stored) fail(409, "study_identity_conflict");
+        if (entry.onlineInput) await saveStudyInput(client, entry.studyId, entry.onlineInput);
+        return stored.response_json;
+      });
     },
+    loadInputForOwner: (studyId, ownerUserId) => loadStudyInput(pool, studyId, ownerUserId),
     async loadStudyForOwner(studyId, ownerUserId) {
       const { rows } = await pool.query<{
         study_id: string;
@@ -500,6 +510,9 @@ export function validateScheduleConfig(config: Record<string, unknown>, projectI
   kind: "report" | "analysis" | "collection";
   collectionAction?: ReportRunCreateInputType["collectionAction"];
 } {
+  for (const key of ['retrievalPlan', 'retrievalWidth', 'useModelTerms'] as const) {
+    if (config[key] !== undefined && !Value.Check(ReportRunCreateInput.properties[key], config[key])) fail(422, 'invalid_schedule_retrieval_plan');
+  }
   const kind = config.kind ?? "report";
   if (kind !== "report" && kind !== "analysis" && kind !== "collection") fail(422, "invalid_research_schedule_kind");
   if (kind !== "report" && !projectId) fail(422, "research_schedule_project_required");
@@ -706,7 +719,11 @@ export async function insertReportDocumentAtomic(
       JSON.stringify(input.provenance),
     ],
   );
-  if (rows[0]) return rows[0];
+  if (rows[0]) {
+    await retainStudyTrees(client, input.ownerUserId, [...new Set(input.scopes.flatMap((scope) =>
+      [scope.studyId, scope.rootStudyId].filter((id): id is string => Boolean(id))))]);
+    return rows[0];
+  }
   const existing = await client.query<ReportDocumentRow>("SELECT * FROM report_document WHERE run_id = $1", [input.runId]);
   if (!existing.rows[0]) fail(409, "report_document_conflict");
   return existing.rows[0];

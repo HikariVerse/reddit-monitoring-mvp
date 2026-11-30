@@ -1,5 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Id, Platform } from "./common";
+import { ResearchRetrievalPlan } from './retrieval';
 
 const strict = { additionalProperties: false };
 
@@ -78,6 +79,7 @@ export const ExploreAnalyzeRequest = Type.Object(
     purpose: Type.Optional(Type.String({ maxLength: 600 })),
     retrievalWidth: Type.Optional(Type.Union([Type.Literal("exact"), Type.Literal("balanced"), Type.Literal("broad")])),
     useModelTerms: Type.Optional(Type.Boolean()),
+    retrievalPlan: Type.Optional(ResearchRetrievalPlan),
     sourceMode: ExploreSourceMode,
     projectId: Type.Optional(Id),
     archiveRefId: Type.Optional(Id),
@@ -369,8 +371,19 @@ export const SavedResearchQuery = Type.Object({
   toDate: Type.String({ pattern: "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$" }),
   profile: Type.Union([Type.Literal("fast"), Type.Literal("deep")]),
   request: Type.Optional(Type.Omit(ExploreAnalyzeRequest, ['runId', 'cutoff'])),
+  timeWindow: Type.Optional(Type.Union([
+    Type.Object({ mode: Type.Literal('fixed') }, strict),
+    Type.Object({ mode: Type.Literal('relative'), days: Type.Integer({ minimum: 1, maximum: 3650 }) }, strict),
+  ])),
 }, { additionalProperties: false });
 export type SavedResearchQuery = Static<typeof SavedResearchQuery>;
+
+export function resolveSavedResearchWindow(query: SavedResearchQuery, now = new Date()) {
+  if (query.timeWindow?.mode !== 'relative') return { fromDate: query.fromDate, toDate: query.toDate };
+  const toDate = now.toISOString().slice(0, 10);
+  const fromDate = new Date(Date.parse(`${toDate}T00:00:00Z`) - (query.timeWindow.days - 1) * 86_400_000).toISOString().slice(0, 10);
+  return { fromDate, toDate };
+}
 
 export type ExploreSourceMode = Static<typeof ExploreSourceMode>;
 export type ExploreGroupBy = Static<typeof ExploreGroupBy>;

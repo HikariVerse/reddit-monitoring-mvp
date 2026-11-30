@@ -7,6 +7,7 @@ import { contentVisibility } from "../collection/index";
 import { computeStoryInsights, readStoryWindow } from "../content/index";
 import { getMonitorOverview, listMonitorPosts, listResearchTasks, runL2ResearchComparison } from "../intelligence/index";
 import { runL1ResearchOverview } from "../projects/index";
+import { parseResearchQuery } from '../../shared/text/research-query';
 import type {
   ModuleAvailabilityState,
   ReportEvidenceItem,
@@ -82,7 +83,7 @@ export async function adaptStoriesAnalysis(
 
   const list = view === "latest" ? win.latest : win.hottest;
   const topicFilter = (req.topic || "").trim().toLowerCase();
-  const topicWords = topicFilter
+  const topicWords = req.retrievalPlan ? [...parseResearchQuery({ topic: req.topic, retrievalPlan: req.retrievalPlan }).coreTerms, ...req.retrievalPlan.aliases].map((term) => term.toLowerCase()) : topicFilter
     .replace(/(行业情报|简报|日报|周报|行业|资讯|动态|报告|本期|本周|今日|昨日|全站|速览)/g, " ")
     .replace(/\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b/g, " ")
     .split(/[\s,，/：:·]+/)
@@ -94,7 +95,8 @@ export async function adaptStoriesAnalysis(
           return topicWords.some((w) => hay.includes(w));
         })
       : list;
-  const effectiveStories = matchedList;
+  const exclusions = req.retrievalPlan?.exclusions.map((term) => term.toLowerCase()) ?? [];
+  const effectiveStories = matchedList.filter((story) => !exclusions.some((term) => `${story.representative.title} ${story.excerpt ?? ''}`.toLowerCase().includes(term)));
   const matchedIds = new Set(effectiveStories.map((story) => story.storyKey));
   const matchedWindow = { ...win, latest: win.latest.filter((story) => matchedIds.has(story.storyKey)),
     hottest: win.hottest.filter((story) => matchedIds.has(story.storyKey)) };
