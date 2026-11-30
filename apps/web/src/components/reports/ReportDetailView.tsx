@@ -143,7 +143,7 @@ export function ReportDetailView({
 
   const provenance = report.provenance as {
     model?: string | null;
-    usage?: { totalTokens?: number; callCount?: number; requestIds?: string[] };
+    usage?: { totalTokens?: number; callCount?: number; requestIds?: string[]; hasUnknownUsage?: boolean };
   };
   const coverage = summarizeReportScopes(report.scopes);
   const requestedWindow = report.scopes.find((scope) => scope.requestedWindow)?.requestedWindow;
@@ -612,7 +612,7 @@ export function ReportDetailView({
               <div>报告编号：{report.id} · 模式：{report.mode} · 模型：{provenance.model ?? '纯数据统计'}</div>
               {provenance.usage && (
                 <div>
-                  模型调用：{provenance.usage.callCount ?? 0} 次 · 总 Token：{Number(provenance.usage.totalTokens ?? 0).toLocaleString()}
+                  模型调用：{provenance.usage.callCount ?? 0} 次 · {provenance.usage.hasUnknownUsage ? '已知 Token（另有未回报用量）' : '总 Token'}：{Number(provenance.usage.totalTokens ?? 0).toLocaleString()}
                 </div>
               )}
               {report.scopes.map((sc) => (

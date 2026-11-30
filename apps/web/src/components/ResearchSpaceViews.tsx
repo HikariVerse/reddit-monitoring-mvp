@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { liveFetch } from '../api/client';
+import type { ExploreCapabilitiesResponse } from '../../../../packages/contracts/src/explore';
 import {
   Activity,
   ArrowRight,
@@ -102,7 +105,6 @@ export function ProjectContextHeader({
   const tabs: Array<{ key: ProjectTabKey; label: string; path: string; badge?: number }> = [
     { key: 'summary', label: t('Overview', '概览'), path: `/projects?view=summary&projectId=${pid}` },
     { key: 'batches', label: t('Materials', '研究资料'), path: `/projects?view=batches&projectId=${pid}`, badge: batchCount || undefined },
-    { key: 'overview', label: t('Analysis & Explore', '分析与探索'), path: `/projects?view=overview&projectId=${pid}` },
     { key: 'jobs', label: t('Collection & Monitor', '采集与监测'), path: `/projects?view=jobs&projectId=${pid}` },
     { key: 'reports', label: t('Reports', '研究报告'), path: `/projects?view=reports&projectId=${pid}`, badge: reportCount || undefined },
   ];
@@ -674,6 +676,7 @@ export function ProjectAnalysisHubHeader({
 
 export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();
+  const pools = useQuery({ queryKey: ['explore-capabilities'], queryFn: ({ signal }) => liveFetch<ExploreCapabilitiesResponse>('/explore/capabilities', { signal }), retry: false });
   const [topic, setTopic] = useState('');
   const [poolFilter, setPoolFilter] = useState('');
   const discoverMut = useDiscoverReportResourcesMutation();
@@ -688,6 +691,27 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      <section className="space-y-3" aria-label={t('Authorized research pools', '已授权的研究资料池')}>
+        <h2 className="m-0 text-base font-semibold">{t('Available research material', '当前可用研究资料')}</h2>
+        <p className="m-0 text-xs text-muted-foreground">{t('Counts reflect your current permission. Archive and online records may overlap; they are deduplicated when researching.', '仅统计当前账号有权使用的资料。历史与在线资料可能重叠，开展研究时按同一内容身份去重。')}</p>
+        {pools.isPending && <p role="status">{t('Reading available material…', '正在读取资料范围…')}</p>}
+        {pools.isError && <p role="alert">{t('Unable to read material availability. Retry later.', '暂时无法读取资料范围，请稍后刷新。')}</p>}
+        <div className="grid gap-3 md:grid-cols-3">
+          {(['web', 'reddit', 'x'] as const).map((platform) => {
+            const coverage = pools.data?.poolCoverage?.find((pool) => pool.platform === platform);
+            const label = platform === 'web' ? t('News', '资讯信息流') : platform === 'reddit' ? 'Reddit' : 'X';
+            return <article key={platform} className="space-y-2 rounded-lg border border-border bg-card p-4 text-xs">
+              <h3 className="m-0 text-sm font-semibold">{label}</h3>
+              <p className="m-0">{t('Stored online', '站内已收录')} · {pools.isSuccess ? (coverage?.onlineDocuments ?? 0).toLocaleString() : '—'}</p>
+              <p className="m-0 text-muted-foreground">{coverage?.earliest && coverage.latest ? `${coverage.earliest.slice(0, 10)} – ${coverage.latest.slice(0, 10)} UTC` : t('Publication range not available', '暂无可确认的发表时间范围')}</p>
+              {platform === 'reddit' && <p className="m-0 text-muted-foreground">{pools.data?.archiveAvailable
+                ? t(`Historical archive: ${pools.data.archiveMonths.join(', ')}`, `历史资料月份：${pools.data.archiveMonths.join('、')}`)
+                : t('Historical material is unavailable or not authorized.', '历史资料暂不可用或尚未授权。')}</p>}
+              <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(`/explore?platform=${platform}`)}>{t('Research this platform', '研究此平台')} <ArrowRight size={12} /></button>
+            </article>;
+          })}
+        </div>
+      </section>
       <div className="ds-card">
         <div className="ds-card-hd">
           <div className="ds-card-title">{t('Discover Available Materials', '可用资料总览与发现')}</div>

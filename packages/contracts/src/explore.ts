@@ -218,6 +218,9 @@ export const ExploreStudyResult = Type.Object({
     unscoredCandidates: Type.Integer({ minimum: 0 }),
     relatedCandidates: Type.Optional(Type.Integer({ minimum: 0 })),
     relatedEvidence: Type.Optional(Type.Object({ id: Type.String(), member_count: Type.Integer({ minimum: 0 }) })),
+    roles: Type.Optional(Type.Record(Type.String(), Type.Object({ id: Type.String(), member_count: Type.Integer({ minimum: 0 }) }))),
+    opportunityDocuments: Type.Optional(Type.Integer({ minimum: 0 })),
+    opportunityMetrics: Type.Optional(Type.Array(ExploreMetricResult)),
   })),
 });
 
@@ -234,6 +237,7 @@ export const ExploreEvidenceRequest = Type.Object(
   {
     studyId: Type.String({ minLength: 1, maxLength: 128 }),
     evidenceId: Type.String({ minLength: 1, maxLength: 128 }),
+    intersectEvidenceIds: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 128 }), { maxItems: 8, uniqueItems: true })),
     offset: Type.Optional(Type.Integer({ minimum: 0, maximum: 50000 })),
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
   },
@@ -269,29 +273,55 @@ export const ExploreEvidenceResponse = Type.Object({
   predicate: Type.Record(Type.String(), Type.Unknown()),
   items: Type.Array(ExploreEvidenceItem),
   reason: Type.Optional(Type.String()),
+  selection: Type.Optional(Type.String()),
+  positions: Type.Optional(Type.Array(Type.Integer({ minimum: 0 }))),
 });
 
 export const ExploreEvidenceSummaryRequest = Type.Object({
   studyId: ExploreEvidenceRequest.properties.studyId,
   evidenceId: ExploreEvidenceRequest.properties.evidenceId,
+  intersectEvidenceIds: ExploreEvidenceRequest.properties.intersectEvidenceIds,
   language: Type.Union([Type.Literal("zh"), Type.Literal("en")]),
 }, strict);
 
 export const ExploreEvidenceSummaryResponse = Type.Object({
   state: Type.Union([Type.Literal("ready"), Type.Literal("unavailable"), Type.Literal("empty")]),
-  sampled: Type.Integer({ minimum: 0, maximum: 6 }),
+  sampled: Type.Integer({ minimum: 0, maximum: 24 }),
+  total: Type.Optional(Type.Integer({ minimum: 0 })),
+  selection: Type.Optional(Type.String()),
+  sources: Type.Optional(Type.Array(Type.Object({ number: Type.Integer({ minimum: 1 }), item: ExploreEvidenceItem }), { maxItems: 24 })),
   points: Type.Array(Type.Object({
     kind: Type.Union([Type.Literal("view"), Type.Literal("difference"), Type.Literal("workaround")]),
     text: Type.String({ maxLength: 300 }),
-    sources: Type.Array(Type.Integer({ minimum: 1, maximum: 15 }), { minItems: 1, maxItems: 6 }),
+    sources: Type.Array(Type.Integer({ minimum: 1, maximum: 50000 }), { minItems: 1, maxItems: 6 }),
   }), { maxItems: 6 }),
 });
 export type ExploreEvidenceSummaryResponse = Static<typeof ExploreEvidenceSummaryResponse>;
+
+export const ExploreResearchSummaryRequest = Type.Object({
+  studyId: ExploreEvidenceRequest.properties.studyId,
+  panelIds: Type.Optional(Type.Array(ExplorePanelId, { minItems: 1, maxItems: 14, uniqueItems: true })),
+  language: Type.Union([Type.Literal("zh"), Type.Literal("en")]),
+}, strict);
+
+export interface ExploreSummaryContext {
+  studyId: string;
+  dataVersion: string;
+  platform: string;
+  from: string | null;
+  to: string | null;
+  selected?: Record<string, unknown>;
+  metrics: Array<{ id: string; title: string; state: string; method: string; unit: string; sample: number; data: unknown }>;
+}
 
 export const ExploreCapabilitiesResponse = Type.Object({
   archiveAvailable: Type.Boolean(),
   archiveState: Type.String(),
   archiveMonths: Type.Array(Type.String()),
+  poolCoverage: Type.Optional(Type.Array(Type.Object({
+    platform: Type.String(), onlineDocuments: Type.Integer({ minimum: 0 }),
+    earliest: Type.Union([Type.String(), Type.Null()]), latest: Type.Union([Type.String(), Type.Null()]),
+  }))),
   pythonWorkerReady: Type.Boolean(),
   potionModelReady: Type.Boolean(),
   balancedReady: Type.Optional(Type.Boolean()),
@@ -338,6 +368,7 @@ export const SavedResearchQuery = Type.Object({
   fromDate: Type.String({ pattern: "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$" }),
   toDate: Type.String({ pattern: "^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?$" }),
   profile: Type.Union([Type.Literal("fast"), Type.Literal("deep")]),
+  request: Type.Optional(Type.Omit(ExploreAnalyzeRequest, ['runId', 'cutoff'])),
 }, { additionalProperties: false });
 export type SavedResearchQuery = Static<typeof SavedResearchQuery>;
 

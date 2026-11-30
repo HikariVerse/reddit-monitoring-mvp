@@ -338,17 +338,18 @@ export async function buildApp(options: {
   const termCache = new Map<string, { expiresAt: number; result: ReturnType<typeof expandResearchTerms> }>();
   const evidenceSummaryCache = new Map<string, { expiresAt: number; result: ReturnType<typeof summarizeExploreEvidence> }>();
   let pendingResearchModelCalls = 0;
+  const refreshResearchActor = async (request: import('fastify').FastifyRequest) => {
+    const { token, kind } = extractRequestToken(request, sign);
+    const actor = kind === "browser" && token ? await findActor(options.pool, token, kind, options.mfa?.required) : null;
+    if (!actor || actor.userId !== request.actor?.userId) fail(401, "Authentication required");
+    request.actor = actor;
+    const policy = resolveRoutePolicy(request.method, request.routeOptions.url ?? request.url, { declarative: request.routeOptions.config.auth });
+    await authorizeAuthenticatedRequest(request, policy, options);
+    return actor;
+  };
   const archiveRuntime = await registerArchiveAnalysisModule(app, options.pool, {
     studyStore: createPgExploreStudyStore(options.pool),
-    refreshEvidenceActor: async (request) => {
-      const { token, kind } = extractRequestToken(request, sign);
-      const actor = kind === "browser" && token ? await findActor(options.pool, token, kind, options.mfa?.required) : null;
-      if (!actor || actor.userId !== request.actor?.userId) fail(401, "Authentication required");
-      request.actor = actor;
-      const policy = resolveRoutePolicy(request.method, request.routeOptions.url ?? request.url, { declarative: request.routeOptions.config.auth });
-      await authorizeAuthenticatedRequest(request, policy, options);
-      return actor;
-    },
+    refreshEvidenceActor: refreshResearchActor,
     expandResearchTerms: async (actor, input) => {
       const config = readReportLlmConfig(await resolveReportLlm());
       if (!config.enabled) return null;
@@ -365,10 +366,11 @@ export async function buildApp(options: {
       termCache.set(key, { expiresAt: Date.now() + 300_000, result });
       return result;
     },
-    summarizeEvidence: async (actor, input) => {
+    summarizeEvidence: async (actor, input, beforeRequest) => {
       const config = readReportLlmConfig(await resolveReportLlm());
+      config.beforeRequest = beforeRequest;
       if (!config.enabled) return null;
-      const key = createHash("sha256").update(JSON.stringify([actor.userId, config.model, config.baseUrl, input])).digest("hex");
+      const key = createHash("sha256").update(JSON.stringify(["evidence-summary-v3", actor.userId, config.model, config.baseUrl, config.apiKey, input])).digest("hex");
       const cached = evidenceSummaryCache.get(key);
       if (cached && cached.expiresAt > Date.now()) return cached.result;
       if (pendingResearchModelCalls >= 2) return null;
@@ -377,14 +379,17 @@ export async function buildApp(options: {
         if (oldest) evidenceSummaryCache.delete(oldest);
       }
       pendingResearchModelCalls++;
-      const result = summarizeExploreEvidence(input, config).finally(() => { pendingResearchModelCalls--; });
+      const result = summarizeExploreEvidence(input, config).then((points) => {
+        if (points === null) evidenceSummaryCache.delete(key);
+        return points;
+      }).finally(() => { pendingResearchModelCalls--; });
       evidenceSummaryCache.set(key, { expiresAt: Date.now() + 300_000, result });
       return result;
     },
   });
   options.onArchiveRuntime?.(archiveRuntime);
   await registerProjectsModule(app, options.pool, providers, archiveRuntime.projectStudySummaries);
-  await registerWorkspaceModule(app, options.pool, contentVisibility);
+  await registerWorkspaceModule(app, options.pool, contentVisibility, archiveRuntime, refreshResearchActor);
   await registerFeedModule(app, options.pool, contentVisibility);
   await registerIntelligenceModule(app, options.pool, providers, assertProjectWritable);
   await registerReportsModule(app, { pool: options.pool, archiveRuntime, providers, resolveReportLlm });

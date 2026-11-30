@@ -213,7 +213,8 @@ export function ReportRunProgressView({
             <div style={{ fontSize: 15, fontWeight: 700 }}>
               {typeof usage.totalTokens === 'number' && usage.totalTokens > 0
                 ? `${Number(usage.totalTokens).toLocaleString()} tokens`
-                : '尚无消耗'}
+                : usage.hasUnknownUsage ? '用量待确认' : '尚无消耗'}
+              {Boolean(usage.hasUnknownUsage) && typeof usage.totalTokens === 'number' && usage.totalTokens > 0 && '（另有未回报用量）'}
             </div>
           </div>
         </div>

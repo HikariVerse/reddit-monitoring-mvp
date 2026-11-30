@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ExternalLink, FileText, Star, X } from 'lucide-react';
-import type { ExploreEvidenceItem, ExploreEvidenceResponse, ExploreEvidenceSummaryResponse } from '../../../../../packages/contracts/src/explore';
+import { ExternalLink, FileText, X } from 'lucide-react';
+import type { ExploreEvidenceItem, ExploreEvidenceResponse, ExploreEvidenceSummaryResponse, ExplorePanelResult } from '../../../../../packages/contracts/src/explore';
 import { liveFetch } from '@/api/client';
-import { useSaveAnnotationMutation } from '@/api/hooks';
+import { ResearchAssetButton } from './ResearchAssetButton';
 import { useI18n } from '@/i18n/translations';
 import { safeHttpUrl } from '@/lib/sourceLabels';
 import { Alert } from '../ui/alert';
@@ -36,12 +36,10 @@ function renderHighlightedFocus(focus: string, claim?: Record<string, unknown>) 
   );
 }
 
-function EvidenceCard({ item, id }: { item: ExploreEvidenceItem; id: string }) {
+function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId }: {
+  item: ExploreEvidenceItem; id: string; studyId: string; evidenceId: string; intersections: string[]; projectId?: string;
+}) {
   const { t } = useI18n();
-  const favorite = useSaveAnnotationMutation();
-  const onlineId = item.source_type !== 'reddit_archive'
-    ? [item.source_document_id, item.document_id].find((id) => id && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))
-    : undefined;
   const safeUrl = safeHttpUrl(item.url);
   const displayFocus = item.focus || item.text || '';
   const channelEntries = Object.entries(item.engagement_channels ?? {});
@@ -51,7 +49,7 @@ function EvidenceCard({ item, id }: { item: ExploreEvidenceItem; id: string }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="outline" className="font-mono text-[10px]">
-            {item.source_type}
+            {item.source_type === 'reddit_archive' ? t('Reddit archive', 'Reddit 历史资料') : item.source_type === 'web' ? t('News', '资讯') : item.source_type}
           </Badge>
           {item.group && (
             <Badge variant="secondary" className="text-[10px]">
@@ -85,13 +83,7 @@ function EvidenceCard({ item, id }: { item: ExploreEvidenceItem; id: string }) {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {onlineId && (
-            <Button type="button" variant="ghost" size="xs" disabled={favorite.isPending || favorite.isSuccess}
-              onClick={() => favorite.mutate({ contentId: onlineId })}>
-              <Star size={12} />
-              {favorite.isSuccess ? t('Saved to favorites', '已收藏') : t('Favorite this evidence', '收藏这条证据')}
-            </Button>
-          )}
+          <ResearchAssetButton input={{ kind: 'evidence', studyId, evidenceId, intersectEvidenceIds: intersections, documentId: item.document_id, projectId }} />
           {safeUrl && (
             <a
               href={safeUrl}
@@ -105,7 +97,6 @@ function EvidenceCard({ item, id }: { item: ExploreEvidenceItem; id: string }) {
           )}
         </div>
       </div>
-      {favorite.error && <p role="alert" className="m-0 text-destructive">{t('Unable to save this evidence.', '当前无法收藏这条证据。')}</p>}
     </article>
   );
 }
@@ -115,36 +106,64 @@ export function ExploreEvidenceModal({
   evidenceId,
   title,
   sampleCount,
+  panels,
+  initialIntersections,
+  initialOffset,
+  projectId,
   onClose,
 }: {
   studyId: string;
   evidenceId: string;
   title: string;
   sampleCount?: number;
+  panels?: ExplorePanelResult[];
+  initialIntersections?: string[];
+  initialOffset?: number;
+  projectId?: string;
   onClose: () => void;
 }) {
   const { t, lang } = useI18n();
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState(initialOffset ?? 0);
+  const [intersections, setIntersections] = useState<string[]>(initialIntersections ?? []);
+  const [chosen, setChosen] = useState('');
+  const [previewSource, setPreviewSource] = useState<number | null>(null);
+  const filters = useMemo(() => {
+    const found = new Map<string, { id: string; label: string; count: number }>();
+    function visit(value: unknown, title: string) {
+      if (!value || typeof value !== 'object') return;
+      const obj = value as Record<string, unknown>;
+      const label = [obj.brand, obj.attribute, obj.scenario, obj.stage, obj.period, obj.label, obj.name].filter((v) => typeof v === 'string').join(' · ') || title;
+      if (typeof obj.id === 'string' && typeof obj.member_count === 'number' && obj.member_count > 0) {
+        const predicate = obj.predicate as Record<string, unknown> | undefined;
+        const census = predicate?.kind === 'matched_threads' || predicate?.kind === 'admitted_threads';
+        if (obj.id !== evidenceId && !census) found.set(obj.id, { id: obj.id, label, count: obj.member_count });
+      } else for (const child of Object.values(obj)) visit(child, label);
+    }
+    panels?.forEach((panel) => panel.metrics.forEach((metric) => visit(metric.data, metric.title)));
+    return [...found.values()];
+  }, [evidenceId, panels]);
   const itemPrefix = useId();
   const evidenceJump = useRef<number | null>(null);
   const limit = 15;
 
   const query = useQuery({
-    queryKey: ['explore-evidence', studyId, evidenceId, offset],
+    queryKey: ['explore-evidence', studyId, evidenceId, intersections, offset],
     queryFn: ({ signal }) =>
       liveFetch<ExploreEvidenceResponse>('/explore/evidence', {
         method: 'POST',
-        body: JSON.stringify({ studyId, evidenceId, offset, limit }),
+        body: JSON.stringify({ studyId, evidenceId, intersectEvidenceIds: intersections, offset, limit }),
         signal,
       }),
     retry: false,
   });
-  const summary = useMutation({
-    mutationFn: () => liveFetch<ExploreEvidenceSummaryResponse>('/explore/evidence/summary', {
+  const summaryScope = JSON.stringify([studyId, evidenceId, intersections, lang]);
+  const summaryRequest = useMutation({
+    mutationFn: async () => ({ scope: summaryScope, response: await liveFetch<ExploreEvidenceSummaryResponse>('/explore/evidence/summary', {
       method: 'POST',
-      body: JSON.stringify({ studyId, evidenceId, language: lang }),
-    }),
+      body: JSON.stringify({ studyId, evidenceId, intersectEvidenceIds: intersections, language: lang }),
+    }) }),
   });
+  const summary = { ...summaryRequest, data: summaryRequest.data?.scope === summaryScope ? summaryRequest.data.response : undefined };
   const focusEvidence = (number: number) => document.getElementById(`${itemPrefix}-${number}`)?.focus();
   useEffect(() => {
     if (offset === 0 && !query.isFetching && evidenceJump.current !== null) {
@@ -167,8 +186,8 @@ export function ExploreEvidenceModal({
             {query.data && (
               <p className="m-0 mt-0.5 text-[11px] text-muted-foreground">
                 {t(
-                  `Showing ${offset + 1}–${offset + query.data.items.length} of ${query.data.total} matched evidence records`,
-                  `当前显示第 ${offset + 1}–${offset + query.data.items.length} 条，共 ${query.data.total} 条精确命中证据`,
+                  `Showing ${query.data.items.length ? offset + 1 : 0}–${offset + query.data.items.length} of ${query.data.total} matched evidence records`,
+                  `当前显示第 ${query.data.items.length ? offset + 1 : 0}–${offset + query.data.items.length} 条，共 ${query.data.total} 条精确命中证据`,
                 )}
               </p>
             )}
@@ -182,6 +201,28 @@ export function ExploreEvidenceModal({
         </header>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
+          <section className="space-y-2 text-xs" aria-label={t('Drilldown path', '下钻路径')}>
+            <div className="flex flex-wrap items-center gap-1">
+              <Button size="xs" variant="ghost" onClick={() => { setIntersections([]); setOffset(0); summary.reset(); setPreviewSource(null); }}>{t('Original selection', '原始选择')}</Button>
+              {intersections.map((id, index) => <Button key={id} size="xs" variant="outline" onClick={() => {
+                setIntersections((previous) => previous.slice(0, index + 1)); setOffset(0); summary.reset(); setPreviewSource(null);
+              }}>{filters.find((filter) => filter.id === id)?.label ?? t(`Filter ${index + 1}`, `筛选 ${index + 1}`)}</Button>)}
+            </div>
+            {Boolean(filters.length) && intersections.length < 8 && <div className="flex flex-wrap items-center gap-2">
+              <select className="ds-input min-w-0 max-w-full" aria-label={t('Refine within this snapshot', '在本次快照内继续细分')} value={chosen} onChange={(event) => setChosen(event.target.value)}>
+                <option value="">{t('Choose brand, attribute, scenario or time…', '选择品牌、属性、场景或时间…')}</option>
+                {filters.filter((filter) => !intersections.includes(filter.id)).map((filter) => <option key={filter.id} value={filter.id}>{filter.label} ({filter.count})</option>)}
+              </select>
+              <Button size="xs" variant="outline" disabled={!chosen} onClick={() => {
+                setIntersections((previous) => [...previous, chosen]); setChosen(''); setOffset(0); summary.reset(); setPreviewSource(null);
+              }}>{t('Add filter', '追加筛选')}</Button>
+              {Boolean(intersections.length) && <Button size="xs" variant="ghost" onClick={() => {
+                setIntersections((previous) => previous.slice(0, -1)); setOffset(0); summary.reset(); setPreviewSource(null);
+              }}>{t('Back one step', '返回上一级')}</Button>}
+            </div>}
+            <p className="m-0 text-muted-foreground">{t('Filters intersect exact metric memberships in this snapshot. The original denominator stays unchanged.', '筛选取当前快照内指标成员的交集；原研究分母不变。')}</p>
+            <ResearchAssetButton key={intersections.join(':')} input={{ kind: 'finding', studyId, evidenceId, intersectEvidenceIds: intersections, projectId }} />
+          </section>
           {Boolean(query.data?.total) && (
             <section className="space-y-2 rounded-lg border border-border bg-card p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -209,10 +250,9 @@ export function ExploreEvidenceModal({
                         <div className="mt-1 flex flex-wrap gap-1">
                           {point.sources.map((number) => <Button type="button" key={number} variant="ghost" size="xs"
                             onClick={() => {
-                              if (offset === 0) focusEvidence(number);
+                              if (offset === 0 && number <= limit) focusEvidence(number);
                               else {
-                                evidenceJump.current = number;
-                                setOffset(0);
+                                setPreviewSource(number);
                               }
                             }}>{t(`Source ${number}`, `原文 ${number}`)}</Button>)}
                         </div>
@@ -222,6 +262,10 @@ export function ExploreEvidenceModal({
                 </>
               )}
             </section>
+          )}
+          {previewSource !== null && summary.data?.sources?.find(({ number }) => number === previewSource) && (
+            <EvidenceCard item={summary.data.sources.find(({ number }) => number === previewSource)!.item}
+              id={`${itemPrefix}-source-preview`} studyId={studyId} evidenceId={evidenceId} intersections={intersections} projectId={projectId} />
           )}
           {query.isPending && (
             <div className="space-y-3">
@@ -241,7 +285,8 @@ export function ExploreEvidenceModal({
             </p>
           )}
           {query.data?.items.map((item, index) => (
-            <EvidenceCard key={`${item.document_id}:${item.source_id}`} item={item} id={`${itemPrefix}-${offset + index + 1}`} />
+            <EvidenceCard key={`${item.document_id}:${item.source_id}`} item={item} id={`${itemPrefix}-${offset + index + 1}`}
+              studyId={studyId} evidenceId={evidenceId} intersections={intersections} projectId={projectId} />
           ))}
         </div>
 

@@ -123,7 +123,11 @@ def topic(study, mid, ids, filters):
                 cells.append({"date": day, "topic_id": _topic_key(study, label),
                               "documents": len(selected) if coverage != "missing" or selected else None,
                               "collection": coverage, "evidence_ref": _topic_evidence(study, selected, label, day=day)})
-        return "exploratory", "", {"cells": cells, "days": len(days), "topics": topics_summary, "timezone": "UTC"}
+        by_day = groups_for(study.rows, dated, "day")
+        totals = [{"date": day, "documents": len(by_day.get(day, ())) if coverage != "missing" or by_day.get(day) else None,
+                   "evidence_ref": study.evidence(by_day.get(day, ()), day=day, role="assigned_topics_day")}
+                  for day, _, coverage in days]
+        return "exploratory", "", {"cells": cells, "day_totals": totals, "days": len(days), "topics": topics_summary, "timezone": "UTC"}
     grouped = defaultdict(list)
     for i in dated:
         stamp = datetime.fromtimestamp(study.rows[i]["created_utc"], timezone.utc)
@@ -131,7 +135,13 @@ def topic(study, mid, ids, filters):
     cells = [{"weekday": day, "hour": hour, "topic_id": _topic_key(study, label), "documents": len(items),
               "evidence_ref": _topic_evidence(study, items, label, weekday=day, hour=hour)}
              for (label, day, hour), items in sorted(grouped.items())]
-    return "exploratory", "", {"cells": cells, "timezone": "UTC", "documents_without_assigned_time": len(ids) - len(dated),
+    aggregate = defaultdict(list)
+    for (_, day, hour), members in grouped.items():
+        aggregate[day, hour].extend(members)
+    totals = [{"weekday": day, "hour": hour, "documents": len(members),
+               "evidence_ref": study.evidence(members, weekday=day, hour=hour, role="assigned_topics_hour")}
+              for (day, hour), members in sorted(aggregate.items())]
+    return "exploratory", "", {"cells": cells, "hour_totals": totals, "timezone": "UTC", "documents_without_assigned_time": len(ids) - len(dated),
                                "absent_cell": "no observed assigned documents"}
 
 

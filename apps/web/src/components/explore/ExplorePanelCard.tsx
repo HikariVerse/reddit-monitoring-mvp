@@ -110,6 +110,7 @@ export function ExplorePanelCard({
   headerExtras,
   onOpenEvidence,
   onRefineQuery,
+  topic,
 }: {
   panel: ExplorePanelResult;
   query: string;
@@ -117,6 +118,7 @@ export function ExplorePanelCard({
   headerExtras?: React.ReactNode;
   onOpenEvidence: (evidenceId: string, title: string) => void;
   onRefineQuery?: (term: string) => void;
+  topic?: string;
 }) {
   const { t } = useI18n();
   const rawColors = useChartColors();
@@ -141,8 +143,9 @@ export function ExplorePanelCard({
   const [p06Tab, setP06Tab] = useState<'weekhour' | 'calendar'>('weekhour');
   const [p11Tab, setP11Tab] = useState<'pain' | 'need'>('pain');
   const [p12Tab, setP12Tab] = useState<'stages' | 'prices'>('stages');
+  const [priceCohortIndex, setPriceCohortIndex] = useState(0);
   const [p13Tab, setP13Tab] = useState<'sov' | 'compare' | 'cooccur'>('sov');
-  const [p14Tab, setP14Tab] = useState<'matrix' | 'attr' | 'scenario' | 'workaround'>('matrix');
+  const [p14Tab, setP14Tab] = useState<'matrix' | 'attr' | 'scenario' | 'workaround'>(topic === 'needs' || topic === 'related' ? 'scenario' : topic === 'opportunities' ? 'attr' : 'matrix');
 
   const glossaryNotes = useMemo(
     () => meta.fieldGlossary.map((g) => `${g.field}：${g.meaning}`),
@@ -156,6 +159,7 @@ export function ExplorePanelCard({
     summary: string;
     primaryEvidenceId?: string;
     rowEvidenceIds: Array<string | undefined>;
+    chartEvidenceIds?: Array<string | undefined>;
     clickableTerms?: string[];
   } => {
     const pid = panel.panel_id;
@@ -177,11 +181,11 @@ export function ExplorePanelCard({
           series: [{
             name: t('Per Million Archive Threads', '每百万归档线程命中数'),
             type: 'line',
-            smooth: 0.25,
+            smooth: false,
             areaStyle: { opacity: 0.14 },
             itemStyle: { color: colors.teal },
             lineStyle: { width: 2, color: colors.teal },
-            data: days.map((d) => (typeof d.relative_attention === 'number' ? Math.round(d.relative_attention * 1e6 * 10) / 10 : 0)),
+            data: days.map((d) => (typeof d.relative_attention === 'number' ? Math.round(d.relative_attention * 1e6 * 10) / 10 : null)),
           }],
         } : null;
         const num = asNum(sl02?.data?.numerator);
@@ -220,11 +224,11 @@ export function ExplorePanelCard({
         series: [{
           name: t('Documents', '去重文档数'),
           type: 'line',
-          smooth: 0.25,
+          smooth: false,
           areaStyle: { opacity: 0.14 },
           itemStyle: { color: colors.primary },
           lineStyle: { width: 2, color: colors.primary },
-          data: seriesRows.map((r) => r.documents ?? 0),
+          data: seriesRows.map((r) => r.documents ?? null),
         }],
       } : null;
 
@@ -589,24 +593,23 @@ export function ExplorePanelCard({
       const sr25 = findMetric(panel, 'SR25');
 
       if (p06Tab === 'calendar') {
-        const cells = asList<{ date: string; topic_id: string; documents: number | null; evidence_ref?: { id?: string } }>(sr24?.data?.cells);
-        const byDate = new Map<string, number>();
-        for (const c of cells) {
-          if (typeof c.documents === 'number') {
-            byDate.set(c.date, (byDate.get(c.date) ?? 0) + c.documents);
-          }
+        const legacyDays = new Map<string, number | null>();
+        if (!Array.isArray(sr24?.data?.day_totals)) for (const cell of asList<{ date: string; documents: number | null }>(sr24?.data?.cells)) {
+          legacyDays.set(cell.date, typeof cell.documents === 'number' ? (legacyDays.get(cell.date) ?? 0) + cell.documents : legacyDays.get(cell.date) ?? null);
         }
-        const dates = [...byDate.entries()].sort(([a], [b]) => a.localeCompare(b));
+        const dates = Array.isArray(sr24?.data?.day_totals)
+          ? asList<{ date: string; documents: number | null; evidence_ref?: { id?: string } }>(sr24.data.day_totals)
+          : [...legacyDays].sort(([a], [b]) => a.localeCompare(b)).map(([date, documents]) => ({ date, documents, evidence_ref: undefined }));
         const option: EChartOption | null = dates.length > 0 ? {
           tooltip: { trigger: 'axis' },
           grid: { left: 48, right: 20, top: 20, bottom: 28 },
-          xAxis: { type: 'category', data: dates.map(([d]) => d), axisLabel: { fontSize: 10, color: colors.muted } },
+          xAxis: { type: 'category', data: dates.map((d) => d.date), axisLabel: { fontSize: 10, color: colors.muted } },
           yAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
           series: [{
             name: t('Assigned Topic Docs', '归属主题文档数'),
             type: 'bar',
             itemStyle: { color: colors.primary, borderRadius: [3, 3, 0, 0] },
-            data: dates.map(([, n]) => n),
+            data: dates.map((d) => ({ value: d.documents, evidenceId: d.evidence_ref?.id })),
           }],
         } : null;
         return {
@@ -615,25 +618,24 @@ export function ExplorePanelCard({
             { key: 'date', label: t('Date (UTC)', '日期 (UTC)') },
             { key: 'documents', label: t('Assigned Topic Docs', '主题归属文档数') },
           ],
-          rows: dates.map(([date, documents]) => ({ date, documents })),
+          rows: dates.map(({ date, documents }) => ({ date, documents })),
           summary: dates.length > 0
             ? `已按 UTC 日历聚合 ${dates.length} 天的语义主题活跃度分布（SR24）。`
             : sr24?.reason || '暂无主题日历数据。',
-          rowEvidenceIds: [],
+          rowEvidenceIds: dates.map((d) => d.evidence_ref?.id),
         };
       }
 
-      const cells = asList<{ weekday: number; hour: number; documents: number; evidence_ref?: { id?: string } }>(sr25?.data?.cells);
-      const agg = new Map<string, number>();
-      for (const c of cells) {
-        const k = `${c.weekday}:${c.hour}`;
-        agg.set(k, (agg.get(k) ?? 0) + asNum(c.documents));
+      const legacyHours = new Map<string, { weekday: number; hour: number; documents: number }>();
+      if (!Array.isArray(sr25?.data?.hour_totals)) for (const cell of asList<{ weekday: number; hour: number; documents: number }>(sr25?.data?.cells)) {
+        const key = `${cell.weekday}:${cell.hour}`;
+        legacyHours.set(key, { ...cell, documents: (legacyHours.get(key)?.documents ?? 0) + cell.documents });
       }
-      const heatData = [...agg.entries()].map(([k, v]) => {
-        const [d, h] = k.split(':').map(Number);
-        return [h, d, v];
-      });
-      const maxVal = heatData.reduce((m, item) => Math.max(m, item[2]), 1);
+      const cells = Array.isArray(sr25?.data?.hour_totals)
+        ? asList<{ weekday: number; hour: number; documents: number; evidence_ref?: { id?: string } }>(sr25.data.hour_totals)
+        : [...legacyHours.values()].map((cell) => ({ ...cell, evidence_ref: undefined }));
+      const heatData = cells.map((cell) => ({ value: [cell.hour, cell.weekday, cell.documents], evidenceId: cell.evidence_ref?.id }));
+      const maxVal = cells.reduce((max, cell) => Math.max(max, cell.documents), 1);
       const option: EChartOption | null = heatData.length > 0 ? {
         tooltip: { position: 'top' },
         grid: { left: 48, right: 20, top: 16, bottom: 32 },
@@ -649,15 +651,15 @@ export function ExplorePanelCard({
           { key: 'hour', label: t('Hour (UTC)', '小时 (UTC)') },
           { key: 'documents', label: t('Documents', '主题文档数') },
         ],
-        rows: heatData.slice(0, 30).map(([h, d, v]) => ({ weekday: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][d] ?? d, hour: `${h}:00`, documents: v })),
+        rows: cells.map((cell) => ({ weekday: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][cell.weekday], hour: `${cell.hour}:00`, documents: cell.documents })),
         summary: heatData.length > 0 ? `已按 UTC 星期×小时绘制主题发帖节律热力图，峰值时段达 ${maxVal} 条讨论。` : sr25?.reason || '暂无主题时空分布数据。',
-        rowEvidenceIds: [],
+        rowEvidenceIds: cells.map((cell) => cell.evidence_ref?.id),
       };
     }
 
     if (pid === 'P07') {
       const sl04 = findMetric(panel, 'SL04');
-      const days = asList<{ date: string; documents: number | null; baseline: number | null; z: number | null; is_anomaly?: boolean }>(sl04?.data?.days);
+      const days = asList<{ date: string; documents: number | null; baseline: number | null; z: number | null; is_anomaly?: boolean; evidence_ref?: { id?: string }; history_evidence?: { id?: string } }>(sl04?.data?.days);
       const anomalies = asList<{ date: string; documents: number; z: number; evidence_ref?: { id?: string } }>(sl04?.data?.anomalies);
       const option: EChartOption | null = days.length > 0 ? {
         tooltip: { trigger: 'axis' },
@@ -666,8 +668,8 @@ export function ExplorePanelCard({
         xAxis: { type: 'category', data: days.map((d) => d.date), axisLabel: { fontSize: 10, color: colors.muted } },
         yAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
         series: [
-          { name: t('Observed', '实际声量'), type: 'line', smooth: 0.2, itemStyle: { color: colors.primary }, data: days.map((d) => d.documents ?? 0) },
-          { name: t('Baseline', '历史基线'), type: 'line', lineStyle: { type: 'dashed', color: colors.muted }, itemStyle: { color: colors.muted }, data: days.map((d) => d.baseline !== null ? Math.round(d.baseline * 10) / 10 : null) },
+          { name: t('Observed', '实际声量'), type: 'line', smooth: false, itemStyle: { color: colors.primary }, data: days.map((d) => ({ value: d.documents ?? null, evidenceId: d.evidence_ref?.id })) },
+          { name: t('Baseline', '历史基线'), type: 'line', lineStyle: { type: 'dashed', color: colors.muted }, itemStyle: { color: colors.muted }, data: days.map((d) => ({ value: d.baseline !== null ? Math.round(d.baseline * 10) / 10 : null, evidenceId: d.history_evidence?.id })) },
         ],
       } : null;
       return {
@@ -680,7 +682,7 @@ export function ExplorePanelCard({
         ],
         rows: (anomalies.length > 0 ? anomalies : days.slice(-14)).map((r) => ({
           date: r.date,
-          documents: r.documents ?? 0,
+          documents: r.documents ?? '—',
           baseline: 'baseline' in r && typeof r.baseline === 'number' ? r.baseline.toFixed(1) : '—',
           z: typeof r.z === 'number' ? r.z.toFixed(2) : '—',
         })),
@@ -688,7 +690,8 @@ export function ExplorePanelCard({
           ? `检测到 ${anomalies.length} 个显著声量异常日，最高异常日 ${anomalies[0].date}（${anomalies[0].documents} 条，Z=${asNum(anomalies[0].z).toFixed(1)}）。`
           : `已对 ${days.length} 个活跃日期计算滚动基线，当前未出现超过阈值的异常突增。`,
         primaryEvidenceId: anomalies[0]?.evidence_ref?.id,
-        rowEvidenceIds: anomalies.map((a) => a.evidence_ref?.id),
+        rowEvidenceIds: (anomalies.length ? anomalies : days.slice(-14)).map((a) => a.evidence_ref?.id),
+        chartEvidenceIds: days.map((a) => a.evidence_ref?.id),
       };
     }
 
@@ -856,15 +859,21 @@ export function ExplorePanelCard({
       const mi24 = findMetric(panel, 'MI24');
       const mi28 = findMetric(panel, 'MI28');
       if (p12Tab === 'prices') {
-        const cohorts = asList<{ cohort?: string; currency?: string; period?: string; mentions?: number; min?: number; median?: number; max?: number; evidence_ref?: { id?: string } }>(
+        const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; kind?: string; amount_role?: string;
+          mentions?: number; observations?: number; min?: number; median?: number; max?: number; evidence_ref?: { id?: string };
+          buckets?: Array<{ lower: number; upper: number; inclusive_upper: boolean; mentions: number; evidence_ref?: { id?: string } }> }>(
           mi24?.data?.cohorts,
         );
-        const option: EChartOption | null = cohorts.length > 0 ? {
+        const selected = cohorts[Math.min(priceCohortIndex, cohorts.length - 1)];
+        const buckets = selected?.buckets ?? [];
+        const cohortLabel = (cohort: typeof selected) => cohort.cohort || [cohort.currency, cohort.period, cohort.target, cohort.kind, cohort.amount_role].filter(Boolean).join(' / ');
+        const option: EChartOption | null = buckets.length > 0 ? {
           tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-          grid: { left: 100, right: 24, top: 16, bottom: 24 },
-          xAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
-          yAxis: { type: 'category', inverse: true, data: cohorts.map((c) => c.cohort || `${c.currency}/${c.period}`), axisLabel: { fontSize: 10.5, color: colors.muted } },
-          series: [{ name: t('Median Amount', '中位金额'), type: 'bar', barMaxWidth: 20, itemStyle: { color: colors.amber, borderRadius: [0, 4, 4, 0] }, data: cohorts.map((c) => asNum(c.median)) }],
+          grid: { left: 48, right: 24, top: 36, bottom: 56 },
+          xAxis: { type: 'category', name: selected.currency, data: buckets.map((bucket) => `[${bucket.lower.toFixed(2)}, ${bucket.upper.toFixed(2)}${bucket.inclusive_upper ? ']' : ')'}`), axisLabel: { fontSize: 10, rotate: buckets.length > 5 ? 20 : 0 } },
+          yAxis: { type: 'value', name: t('Amount mentions', '金额提及次数'), minInterval: 1, splitLine: { lineStyle: { color: colors.grid } } },
+          series: [{ name: cohortLabel(selected), type: 'bar', barMaxWidth: 36, itemStyle: { color: colors.amber },
+            label: { show: true, position: 'top' }, data: buckets.map((bucket) => ({ value: bucket.mentions, evidenceId: bucket.evidence_ref?.id })) }],
         } : null;
         return {
           option,
@@ -876,8 +885,8 @@ export function ExplorePanelCard({
             { key: 'max', label: t('Max', '最高') },
           ],
           rows: cohorts.map((c) => ({
-            cohort: c.cohort || `${c.currency}/${c.period}`,
-            mentions: c.mentions ?? 0,
+            cohort: cohortLabel(c),
+            mentions: c.observations ?? c.mentions ?? 0,
             min: c.min ?? '—',
             median: c.median ?? '—',
             max: c.max ?? '—',
@@ -885,7 +894,7 @@ export function ExplorePanelCard({
           summary: cohorts.length > 0
             ? `共提取 ${cohorts.length} 组独立币种/周期价格区间（严格分币种统计，不跨币种混算）。价格关注文档共 ${asNum(pr24?.data?.documents)} 条（占比 ${pctStr(pr24?.data?.rate)}）。`
             : `价格关注讨论 ${asNum(pr24?.data?.documents)} 条，但未提取出带明确币种的金额数值。`,
-          primaryEvidenceId: cohorts[0]?.evidence_ref?.id ?? extractEvidenceId(pr24?.data),
+          primaryEvidenceId: selected?.evidence_ref?.id ?? extractEvidenceId(pr24?.data),
           rowEvidenceIds: cohorts.map((c) => c.evidence_ref?.id),
         };
       }
@@ -950,8 +959,17 @@ export function ExplorePanelCard({
 
       if (p13Tab === 'cooccur') {
         const edges = asList<{ brand_a: string; brand_b: string; co_documents: number; lift: number; npmi: number; evidence_ref?: { id?: string } }>(mi13?.data?.edges);
+        const nodes = [...new Set(edges.flatMap((edge) => [edge.brand_a, edge.brand_b]))];
         return {
-          option: null,
+          option: edges.length ? {
+            tooltip: { trigger: 'item' },
+            series: [{ type: 'graph', layout: 'circular', roam: true,
+              data: nodes.map((name) => ({ id: name, name, symbolSize: 30, itemStyle: { color: colors.teal } })),
+              links: edges.map((edge) => ({ source: edge.brand_a, target: edge.brand_b, value: edge.co_documents,
+                evidenceId: edge.evidence_ref?.id, lineStyle: { width: Math.min(8, 1 + Math.sqrt(edge.co_documents)), color: colors.primary } })),
+              label: { show: true, color: colors.muted }, edgeLabel: { show: true, formatter: '{c}' }, emphasis: { focus: 'adjacency' },
+            }],
+          } : null,
           columns: [
             { key: 'pair', label: t('Co-occurring Pair', '共提品牌对') },
             { key: 'co_documents', label: t('Co-docs', '共提篇数') },
@@ -1018,11 +1036,16 @@ export function ExplorePanelCard({
         }>(pr07?.data?.attributes).slice(0, 12);
         const rated = attrs.filter((a) => typeof a.negative_rate === 'number');
         const option: EChartOption | null = rated.length > 0 ? {
-          tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-          grid: { left: 112, right: 28, top: 16, bottom: 24 },
-          xAxis: { type: 'value', max: 100, axisLabel: { formatter: '{value}%' }, splitLine: { lineStyle: { color: colors.grid } } },
-          yAxis: { type: 'category', inverse: true, data: rated.map((a) => a.attribute), axisLabel: { fontSize: 11, color: colors.muted } },
-          series: [{ name: t('Negative Rate %', '属性负面率 (%)'), type: 'bar', barMaxWidth: 18, itemStyle: { color: colors.coral, borderRadius: [0, 4, 4, 0] }, data: rated.map((a) => Number(((a.negative_rate ?? 0) * 100).toFixed(1))) }],
+          tooltip: { trigger: 'item' },
+          grid: { left: 64, right: 36, top: 36, bottom: 48 },
+          xAxis: { type: 'value', name: t('Mentioned documents', '属性提及文档'), nameLocation: 'middle', nameGap: 30, splitLine: { lineStyle: { color: colors.grid } } },
+          yAxis: { type: 'value', name: t('Negative among explicit opinions', '明确正负评价中的负面率'), min: 0, max: 100, axisLabel: { formatter: '{value}%' }, splitLine: { lineStyle: { color: colors.grid } } },
+          series: [{ name: t('Opportunities to validate', '待验证机会'), type: 'scatter',
+            label: { show: true, position: 'top', formatter: '{b}', fontSize: 10, color: colors.muted },
+            data: rated.map((a) => ({ name: a.attribute, value: [a.documents, Number(((a.negative_rate ?? 0) * 100).toFixed(1)), a.opinion_denominator],
+              evidenceId: a.evidence_ref?.id, symbolSize: Math.min(48, 10 + Math.sqrt(a.opinion_denominator) * 3),
+              itemStyle: { color: a.low_support ? colors.muted : colors.coral, opacity: a.low_support ? 0.4 : 0.8 } })),
+          }],
         } : null;
         return {
           option,
@@ -1031,18 +1054,21 @@ export function ExplorePanelCard({
             { key: 'documents', label: t('Mentions', '提及篇数') },
             { key: 'posNeg', label: t('Pos / Neg', '正 / 负') },
             { key: 'negRate', label: t('Neg Rate', '负面率') },
+            { key: 'denominator', label: t('Explicit opinion N', '明确正负评价分母') },
           ],
           rows: attrs.map((a) => ({
             attribute: `${a.attribute}${a.low_support ? ' (低样本)' : ''}`,
             documents: a.documents,
             posNeg: `${a.positive} / ${a.negative}`,
             negRate: typeof a.negative_rate === 'number' ? pctStr(a.negative_rate) : '无明确极性',
+            denominator: a.opinion_denominator,
           })),
           summary: rated.length > 0
-            ? `属性负面率排行（PR07）：「${rated[0].attribute}」负面率 ${pctStr(rated[0].negative_rate)}（分母 ${rated[0].opinion_denominator} 篇明确正负评价）。`
+            ? `横轴为属性提及文档数，纵轴为明确正负评价中的负面率，气泡大小为该属性明确正负评价数；低支持量以淡色标记。这些是待验证机会，不能据此推断市场规模。`
             : pr07?.reason || '暂无足够属性级正负评价。',
           primaryEvidenceId: rated[0]?.evidence_ref?.id ?? attrs[0]?.evidence_ref?.id,
-          rowEvidenceIds: (rated.length ? rated : attrs).map((a) => a.evidence_ref?.id),
+          rowEvidenceIds: attrs.map((a) => a.evidence_ref?.id),
+          chartEvidenceIds: rated.map((a) => a.evidence_ref?.id),
         };
       }
 
@@ -1085,7 +1111,7 @@ export function ExplorePanelCard({
 
       if (p14Tab === 'workaround') {
         const cats = asList<{ category: string; documents: number; resolved_count: number; evidence_ref?: { id?: string } }>(od16?.data?.categories);
-        const cases = asList<{ category: string; excerpt: string; resolution_status: string }>(od16?.data?.cases).slice(0, 8);
+        const cases = asList<{ category: string; excerpt: string; resolution_status: string; evidence_ref?: { id?: string } }>(od16?.data?.cases);
         return {
           option: null,
           columns: [
@@ -1102,7 +1128,7 @@ export function ExplorePanelCard({
             ? `共提取 ${asNum(od16?.data?.documents)} 篇用户变通/自制/第三方替代方案（OD16，占样本 ${pctStr(od16?.data?.rate)}），可用于定位产品原生能力缺口。`
             : od16?.reason || '当前样本未检测到显著用户变通方案。',
           primaryEvidenceId: cats[0]?.evidence_ref?.id ?? extractEvidenceId(od16?.data),
-          rowEvidenceIds: cats.map((c) => c.evidence_ref?.id),
+          rowEvidenceIds: cases.map((c) => c.evidence_ref?.id),
         };
       }
 
@@ -1121,7 +1147,7 @@ export function ExplorePanelCard({
         evidence_ref?: { id?: string };
       }>(mi19?.data?.cells);
       const ratedCells = cells.filter((c) => typeof c.net_sentiment === 'number');
-      const hmData = ratedCells.map((c) => [attrs.indexOf(c.attribute), brands.indexOf(c.brand), c.net_sentiment ?? 0]);
+      const hmData = ratedCells.map((c) => ({ value: [attrs.indexOf(c.attribute), brands.indexOf(c.brand), c.net_sentiment], evidenceId: c.evidence_ref?.id }));
       const option: EChartOption | null = brands.length > 0 && attrs.length > 0 && hmData.length > 0 ? {
         tooltip: { position: 'top' },
         grid: { left: 108, right: 20, top: 14, bottom: 52 },
@@ -1147,7 +1173,7 @@ export function ExplorePanelCard({
           { key: 'posNeg', label: t('Pos / Neg', '正 / 负') },
           { key: 'nsi', label: t('Net Sentiment', '净情感 [-1,+1]') },
         ],
-        rows: cells.slice(0, 15).map((c) => ({
+        rows: cells.map((c) => ({
           brand: c.brand,
           attribute: `${c.attribute}${c.low_support ? ' (低样本)' : ''}`,
           posNeg: `${c.positive} / ${c.negative}`,
@@ -1157,7 +1183,8 @@ export function ExplorePanelCard({
           ? `品牌×属性情感矩阵（MI19，分句目标归属）共覆盖 ${brands.length} 个品牌 × ${attrs.length} 项属性（${cells.length} 个有效单元格），颜色由红（-1）至青（+1）表示净情感指数。`
           : mi19?.reason || '当前样本的品牌×属性共现评价不足。',
         primaryEvidenceId: ratedCells[0]?.evidence_ref?.id ?? cells[0]?.evidence_ref?.id,
-        rowEvidenceIds: ratedCells.map((c) => c.evidence_ref?.id),
+        rowEvidenceIds: cells.map((c) => c.evidence_ref?.id),
+        chartEvidenceIds: ratedCells.map((c) => c.evidence_ref?.id),
       };
     }
 
@@ -1168,7 +1195,7 @@ export function ExplorePanelCard({
       summary: '暂无可用面板数据。',
       rowEvidenceIds: [],
     };
-  }, [panel, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, p13Tab, p14Tab, colors, sourceProfile, t]);
+  }, [panel, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, colors, sourceProfile, t]);
 
   const block = useMemo(
     () => buildAdapterBlock(panel, sourceProfile, built.summary, glossaryNotes),
@@ -1229,11 +1256,17 @@ export function ExplorePanelCard({
       );
     }
     if (panel.panel_id === 'P12') {
+      const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; kind?: string; amount_role?: string }>(findMetric(panel, 'MI24')?.data?.cohorts);
       return (
+        <div className="flex flex-wrap items-center gap-2">
         <ToggleGroup value={[p12Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'stages' || next === 'prices') setP12Tab(next); }}>
           <ToggleGroupItem value="stages">{t('Purchase Stages', '购买决策阶段')}</ToggleGroupItem>
           <ToggleGroupItem value="prices">{t('Price Cohorts', '分币种价格带')}</ToggleGroupItem>
         </ToggleGroup>
+        {p12Tab === 'prices' && cohorts.length > 0 && <select aria-label={t('Independent price cohort', '独立价格分组')} className="ds-input max-w-full text-xs" value={Math.min(priceCohortIndex, cohorts.length - 1)} onChange={(event) => setPriceCohortIndex(Number(event.target.value))}>
+          {cohorts.map((cohort, index) => <option key={index} value={index}>{cohort.cohort || [cohort.currency, cohort.period, cohort.target, cohort.kind, cohort.amount_role].filter(Boolean).join(' / ')}</option>)}
+        </select>}
+        </div>
       );
     }
     if (panel.panel_id === 'P13') {
@@ -1248,28 +1281,30 @@ export function ExplorePanelCard({
     if (panel.panel_id === 'P14') {
       return (
         <ToggleGroup value={[p14Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'matrix' || next === 'attr' || next === 'scenario' || next === 'workaround') setP14Tab(next); }}>
-          <ToggleGroupItem value="matrix">{t('Brand × Attr', '品牌×属性热力')}</ToggleGroupItem>
-          <ToggleGroupItem value="attr">{t('Attr Neg Rate', '属性负面率')}</ToggleGroupItem>
-          <ToggleGroupItem value="scenario">{t('Scenarios', '使用场景需求')}</ToggleGroupItem>
-          <ToggleGroupItem value="workaround">{t('Workarounds', '用户变通方案')}</ToggleGroupItem>
+          {topic !== 'related' && topic !== 'needs' && topic !== 'opportunities' && <ToggleGroupItem value="matrix">{t('Brand × Attr', '品牌×属性热力')}</ToggleGroupItem>}
+          {topic !== 'related' && topic !== 'needs' && <ToggleGroupItem value="attr">{t('Opportunities to validate', '属性机会矩阵')}</ToggleGroupItem>}
+          {topic !== 'brands' && topic !== 'opportunities' && <ToggleGroupItem value="scenario">{t('Scenarios', '使用场景需求')}</ToggleGroupItem>}
+          {topic !== 'needs' && topic !== 'brands' && <ToggleGroupItem value="workaround">{t('Workarounds', '用户变通方案')}</ToggleGroupItem>}
         </ToggleGroup>
       );
     }
     return null;
-  }, [panel, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, p13Tab, p14Tab, t]);
+  }, [panel, topic, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, t]);
 
   const onChartEvents = useMemo(
     () => ({
       click: (params: unknown) => {
         const point = params as { componentType?: string; dataIndex?: number; seriesType?: string; data?: { evidenceId?: string } };
         if (point.componentType !== 'series') return;
-        if (point.seriesType === 'treemap') {
-          if (point.data?.evidenceId) onOpenEvidence(point.data.evidenceId, `${t(meta.titleEn, meta.titleZh)} · 证据下钻`);
+        if (point.data && Object.hasOwn(point.data, 'evidenceId')) {
+          if (point.data.evidenceId) onOpenEvidence(point.data.evidenceId, `${t(meta.titleEn, meta.titleZh)} · 证据下钻`);
           return;
         }
+        if (point.seriesType === 'graph') return;
+        if (point.seriesType === 'treemap') return;
         const idx = point.dataIndex ?? -1;
         if (idx < 0) return;
-        const evId = built.rowEvidenceIds[idx];
+        const evId = (built.chartEvidenceIds ?? built.rowEvidenceIds)[idx];
         if (evId) {
           onOpenEvidence(evId, `${t(meta.titleEn, meta.titleZh)} · 证据下钻`);
           return;
@@ -1280,7 +1315,7 @@ export function ExplorePanelCard({
         }
       },
     }),
-    [built.rowEvidenceIds, built.clickableTerms, meta.titleEn, meta.titleZh, onOpenEvidence, onRefineQuery, t],
+    [built.rowEvidenceIds, built.chartEvidenceIds, built.clickableTerms, meta.titleEn, meta.titleZh, onOpenEvidence, onRefineQuery, t],
   );
 
   const metricStateBadges = (
@@ -1296,8 +1331,8 @@ export function ExplorePanelCard({
 
   return (
     <AnalysisChartCard
-      title={t(meta.titleEn, meta.titleZh)}
-      subtitle={t(meta.subtitleEn, meta.subtitleZh)}
+      title={topic === 'related' ? panel.panel_id === 'P10' ? t('Related active needs', '关联资料中的主动需求') : t('Related scenarios & workarounds', '关联场景与变通方案') : t(meta.titleEn, meta.titleZh)}
+      subtitle={topic === 'related' ? t('Separate related sample; opportunities to validate.', '关联样本独立计算，作为待验证机会线索。') : t(meta.subtitleEn, meta.subtitleZh)}
       block={block}
       projectName={`Explore · ${sourceProfile.sourceLabel}`}
       keywordLabels={query ? [query] : [t('All', '全量')]}
@@ -1305,6 +1340,8 @@ export function ExplorePanelCard({
       height={265}
       columns={built.columns}
       rows={built.rows}
+      rowEvidenceIds={built.rowEvidenceIds}
+      onRowEvidence={(id, row) => onOpenEvidence(id, `${t(meta.titleEn, meta.titleZh)} · ${Object.values(row).slice(0, 2).join(' · ')}`)}
       controls={controls}
       headerExtras={metricStateBadges}
       tableOnly={!built.option}

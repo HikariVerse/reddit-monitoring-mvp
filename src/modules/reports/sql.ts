@@ -120,6 +120,14 @@ export interface ReportScheduleRow {
 
 export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
   return {
+    async retainStudy(actor, studyId) {
+      await pool.query(`UPDATE report_explore_study SET expires_at='infinity'
+        WHERE owner_user_id=$1 AND (study_id=$2 OR study_id IN (
+          SELECT item->'study'->>'studyId' FROM report_explore_study parent,
+            jsonb_array_elements(COALESCE(parent.response_json->'platformStudies','[]'::jsonb)) item
+          WHERE parent.study_id=$2 AND parent.owner_user_id=$1
+        ))`, [actor.userId, studyId]);
+    },
     async saveStudy(entry) {
       const { rows: [stored] } = await pool.query<{ response_json: ExploreAnalyzeResponse }>(
         `INSERT INTO report_explore_study (

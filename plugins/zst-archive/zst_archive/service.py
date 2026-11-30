@@ -452,7 +452,11 @@ class Handler(BaseHTTPRequestHandler):
                 evidence_id = str(data.get("evidenceId") or "")
                 offset = int(data.get("offset") or 0)
                 limit = int(data.get("limit") or 20)
-                result = resolve_study_evidence(study_id, evidence_id, offset=offset, limit=limit)
+                intersections = data.get("intersectEvidenceIds", [])
+                if not isinstance(intersections, list) or len(intersections) > 8 or any(not isinstance(ref, str) for ref in intersections):
+                    raise ValueError("Invalid evidence intersections")
+                result = resolve_study_evidence(study_id, evidence_id, offset=offset, limit=limit,
+                                                intersect_evidence_ids=intersections, representative_limit=int(data.get("representativeLimit") or 0))
                 self._respond(200, result)
                 return
             # analyze/archive

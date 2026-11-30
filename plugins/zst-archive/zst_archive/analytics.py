@@ -302,6 +302,13 @@ def _study_time_range(study):
     return {"from": days[0] if days else None, "to": days[-1] if days else None, "activeDays": len(days)}
 
 
+def _study_source_counts(study):
+    from collections import Counter
+    counts = Counter(study.rows[index]["source_type"] for index in study.core)
+    return [{"platform": platform, "documents": count, "sharePct": round(count * 100 / len(study.core), 1)}
+            for platform, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+
+
 def _archive_related_terms(posts, request):
     from research.entities import discover_domain_terms
     from research import lexicon
@@ -321,6 +328,31 @@ def _archive_related_terms(posts, request):
                               if lexicon.is_valid_phrase(term) and re.fullmatch(r"[a-z0-9][a-z0-9 -]{1,59}", term)))[:4]
 
 
+def _opportunity_context(study, indices, request):
+    """Use the same scenario/workaround operators over a separate related population."""
+    from dataclasses import replace
+    from analysis_core import Study
+
+    from collections import Counter
+    from research import knowledge, relevance
+    terms = [str(term) for term in [*request.get("anchors", []), *request.get("candidateTerms", [])] if term]
+    heads = Counter(words[-1] for term in request.get("anchors", []) if (words := knowledge.words(str(term))))
+    terms += [word for word, count in heads.items() if count >= 2 and len(word) >= 4 and word not in knowledge.GENERIC]
+    focus = relevance.classify_texts([study.rows[i]["norm"] for i in indices], terms)
+    focused = dict(zip(indices, focus, strict=True))
+    rows = [dict(row, focus=focused[i]["focus"], focus_coordinates=focused[i]["focus_coordinates"])
+            if i in focused else row for i, row in enumerate(study.rows)]
+    context = Study(rows, indices, config=replace(study.config, use_v2_sentiment=False),
+                    data_version=study.data_version, study_id=study.id, dedupe={}, encoder=study.encoder,
+                    evidence_parent=study, population_role="related_opportunity_sample")
+    context._vector_cache = study._vector_cache
+    metrics = [context.run(mid) for mid in ("PR02", "PR03", "OD03", "OD04", "PR13", "OD16")]
+    study._artifacts["related_opportunity_view"] = context
+    for metric in metrics:
+        metric["data"]["population_role"] = "related_opportunity_sample"
+    return metrics
+
+
 def _research_context(study, request):
     if not isinstance(request, dict) or not request.get("query"):
         return None
@@ -329,9 +361,16 @@ def _research_context(study, request):
                   and len(row["norm"]) >= study.config.min_chars and not row["admission"].startswith("excluded:")]
     result = {"state": "lexical_only", "scoredCandidates": 0, "backgroundCandidates": 0,
               "unscoredCandidates": len(candidates)}
+    roles = bool(request.get("rolesVersion"))
+    if roles:
+        rejected = [i for i, row in enumerate(study.rows) if i not in core and
+                    (row["focus"] or row["admission"].startswith("excluded:"))]
+        result["roles"] = {"core": study.evidence(core, population_role="core"),
+                           "rejected": study.evidence(rejected, population_role="rejected_or_duplicate"),
+                           "unknown": study.evidence(candidates, population_role="unknown")}
     if not study.encoder or not candidates:
         return result
-    if len(core) < 3:
+    if len(core) < 3 and not roles:
         result["state"] = "insufficient_anchors"
         return result
     import numpy as np
@@ -367,15 +406,24 @@ def _research_context(study, request):
                                *[study.rows[i]["norm"][:840] for i in sample]], 256)
         units = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-8)
         core_units = units[2:len(anchors) + 2]
-        centroid = core_units.mean(axis=0)
-        centroid /= max(1e-8, np.linalg.norm(centroid))
-        anchor_sim = core_units @ units[0]
         candidate_units = units[len(anchors) + 2:]
         topical = candidate_units @ units[0]
-        similarity = candidate_units @ centroid
         intent = candidate_units @ units[1]
-        topical_floor = max(.20, float(np.quantile(anchor_sim, .25)) - .14)
-        neighborhood_floor = max(.30, float(np.quantile(core_units @ centroid, .25)) - .22)
+        if len(anchors) >= 3:
+            centroid = core_units.mean(axis=0)
+            centroid /= max(1e-8, np.linalg.norm(centroid))
+            anchor_sim = core_units @ units[0]
+            similarity = candidate_units @ centroid
+            topical_floor = max(.20, float(np.quantile(anchor_sim, .25)) - .14)
+            neighborhood_floor = max(.30, float(np.quantile(core_units @ centroid, .25)) - .22)
+        else:
+            # With no reliable corpus anchors require both explicit supporting text
+            # and a conservative query/purpose match. Never promote to core.
+            if supporting_match is None:
+                result["state"] = "insufficient_anchors"
+                return result
+            similarity = intent
+            topical_floor, neighborhood_floor = .45, .30
         related = sorted(((float(.50 * t + .40 * s + .10 * q), index)
                           for index, t, s, q in zip(sample, topical, similarity, intent, strict=True)
                           if t >= topical_floor and s >= neighborhood_floor
@@ -388,6 +436,15 @@ def _research_context(study, request):
         if shown:
             result["relatedEvidence"] = study.evidence(shown, role="related_embedding_candidate",
                                                         method="query_and_anchor_neighborhood_with_text_support_v3")
+        if roles:
+            related_ids = {index for _, index in related}
+            result["roles"].update(
+                related=study.evidence(sorted(related_ids), population_role="related"),
+                background=study.evidence([i for i in sample if i not in related_ids], population_role="background"),
+                unknown=study.evidence(candidates[len(sample):], population_role="unknown"))
+            if shown:
+                result["opportunityMetrics"] = _opportunity_context(study, shown, request)
+                result["opportunityDocuments"] = len(shown)
     except (ValueError, RuntimeError, OSError, MemoryError):
         pass  # Related evidence is optional; preserve measured results if semantic ranking fails.
     return result
@@ -437,6 +494,7 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "analyzedDocuments": len(study.core),
         "rawDocuments": len(docs),
         "timeRange": _study_time_range(study),
+        "platformBreakdown": _study_source_counts(study),
         **({"duplicateIdentities": candidate_count - len(docs)} if reddit_pool else {}),
         "elapsedMs": round((time.perf_counter() - t0) * 1000),
         "panels": panels,
@@ -765,6 +823,7 @@ def analyze_archive_scope(
         "matchedComments": len(selection.comments),
         "isTruncated": is_sampled,
         "timeRange": _study_time_range(study),
+        "platformBreakdown": _study_source_counts(study),
         "elapsedMs": round((time.perf_counter() - t0) * 1000),
         "panels": panels,
         "semanticContext": semantic_context,
@@ -783,10 +842,12 @@ def analyze_archive_scope(
     return payload
 
 
-def resolve_study_evidence(study_id: str, evidence_id: str, *, offset: int = 0, limit: int = 20) -> dict[str, Any]:
+def resolve_study_evidence(study_id: str, evidence_id: str, *, offset: int = 0, limit: int = 20,
+                           intersect_evidence_ids=(), representative_limit=0) -> dict[str, Any]:
     study = _load_cached_study(study_id)
     if study is None:
         raise KeyError("study_not_found")
     capped_limit = max(1, min(int(limit), 100))
     safe_offset = max(0, int(offset))
-    return study.resolve_evidence(evidence_id, offset=safe_offset, limit=capped_limit)
+    return study.resolve_evidence(evidence_id, offset=safe_offset, limit=capped_limit,
+                                  intersect_evidence_ids=intersect_evidence_ids, representative_limit=representative_limit)

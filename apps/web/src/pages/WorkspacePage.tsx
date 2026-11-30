@@ -7,6 +7,7 @@ import {
   useSavedQueriesQuery,
 } from '../api/hooks';
 import { useI18n } from '../i18n/translations';
+import { ResearchAssetList } from '../components/research/ResearchAssetList';
 
 export function WorkspacePage({
   initialQueryString = '',
@@ -28,10 +29,10 @@ export function WorkspacePage({
   const annotations = annotationsQuery.data?.annotations || [];
 
   const sp = new URLSearchParams(initialQueryString);
-  const urlTab = sp.get('tab') === 'annotations' ? 'annotations' : 'queries';
-  const [tabOverride, setTabOverride] = useState<{ key: string; val: 'queries' | 'annotations' } | null>(null);
+  const urlTab = sp.get('tab') === 'assets' ? 'assets' : sp.get('tab') === 'annotations' ? 'annotations' : 'queries';
+  const [tabOverride, setTabOverride] = useState<{ key: string; val: 'queries' | 'annotations' | 'assets' } | null>(null);
   const tab = tabOverride?.key === urlTab ? tabOverride.val : urlTab;
-  const setTab = (val: 'queries' | 'annotations') => setTabOverride({ key: urlTab, val });
+  const setTab = (val: 'queries' | 'annotations' | 'assets') => setTabOverride({ key: urlTab, val });
 
   const runQuery = (qObj: Record<string, unknown>) => {
     const out = new URLSearchParams();
@@ -67,8 +68,8 @@ export function WorkspacePage({
           </div>
           <p className="page-desc">
             {t(
-              'Your saved queries and optimistic-lock annotations. Full read & write access applies to owner, admin, and viewer roles.',
-              '仅限当前浏览器会话隔离读写你保存的查询与研究批注（含 viewer 角色在内，工作区模块完整可读写）。',
+              'Keep queries, findings and source evidence here, and reopen their original research snapshots.',
+              '保存查询、研究发现和原文证据，随时重新执行查询或回到当时的研究快照。',
             )}
           </p>
         </div>
@@ -119,6 +120,7 @@ export function WorkspacePage({
 
       <div style={{ borderBottom: '1px solid var(--line)', marginBottom: 16 }}>
         <div className="tabs">
+          <button type="button" aria-selected={tab === 'assets'} onClick={() => setTab('assets')}>{t('Findings & Evidence', '研究发现与原文')}</button>
           <button type="button" aria-selected={tab === 'queries'} onClick={() => setTab('queries')}>
             {t('Saved Queries', '保存的查询')} <span className="tag" style={{ height: 17, fontSize: 9, marginLeft: 4 }}>{queries.length}</span>
           </button>
@@ -128,7 +130,7 @@ export function WorkspacePage({
         </div>
       </div>
 
-      {tab === 'queries' ? (
+      {tab === 'assets' ? <ResearchAssetList onNavigate={onNavigate} /> : tab === 'queries' ? (
         <div className="query-grid">
           {queries.map((sq) => (
             <div key={sq.id} className="query-card">

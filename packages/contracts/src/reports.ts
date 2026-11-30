@@ -88,6 +88,8 @@ export const ReportScheduleCadence = Type.Union([
 export const ResourceDiscoverRequest = Type.Object(
   {
     topic: Type.String({ maxLength: 300 }),
+    useModelTerms: Type.Optional(Type.Boolean()),
+    retrievalWidth: Type.Optional(Type.Union([Type.Literal("exact"), Type.Literal("balanced"), Type.Literal("broad")])),
     question: Type.Optional(Type.String({ maxLength: 600 })),
     template: Type.Optional(ReportTemplate),
     mode: Type.Optional(ResearchMode),

@@ -231,7 +231,8 @@ export function ReportWizardView({
   const [subredditsText, setSubredditsText] = useState('');
   const [sampleLimit, setSampleLimit] = useState(2000);
   const [profile, setProfile] = useState<'fast' | 'deep'>('fast');
-  const [useModelTerms, setUseModelTerms] = useState(false);
+  const [useModelTerms, setUseModelTerms] = useState(true);
+  const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>('balanced');
   const [includeComments, setIncludeComments] = useState(false);
   const [projectId, setProjectId] = useState(urlProjectId);
   const [sourceGroup, setSourceGroup] = useState(urlSourceGroup);
@@ -276,7 +277,7 @@ export function ReportWizardView({
   // Optional Periodic Report Schedule (when mode === 'continuous')
   const [scheduleCadence, setScheduleCadence] = useState<'daily' | 'weekly'>('daily');
   const planSignature = JSON.stringify([topic, focus, template, mode, platforms, fromDate, toDate, englishQuery, projectId,
-    extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence]);
+    extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence, useModelTerms, retrievalWidth]);
   const confirmPaidOrTracking = confirmedPlan === planSignature;
 
   const previewCollection = async () => {
@@ -340,7 +341,8 @@ export function ReportWizardView({
         .filter((value): value is ExploreResearchPlatform => value === 'web' || value === 'reddit' || value === 'x');
       if (savedPlatforms.length) setPlatforms(savedPlatforms);
       if (inp.profile === 'fast' || inp.profile === 'deep' || inp.profile === 'balanced') setProfile(inp.profile === 'fast' ? 'fast' : 'deep');
-      if (inp.useModelTerms === true) setUseModelTerms(true);
+      if (typeof inp.useModelTerms === 'boolean') setUseModelTerms(inp.useModelTerms);
+      if (inp.retrievalWidth === 'exact' || inp.retrievalWidth === 'balanced' || inp.retrievalWidth === 'broad') setRetrievalWidth(inp.retrievalWidth);
       const savedMode = SOURCE_MODE_OPTIONS.find(({ id }) => id === found.plan?.primarySource)?.id;
       if (savedMode) setPrimarySource(savedMode);
       if (found.projectId) setProjectId(found.projectId);
@@ -389,6 +391,8 @@ export function ReportWizardView({
       const res = await reportsApi.discoverResources(
         {
           topic: topic.trim(),
+          useModelTerms,
+          retrievalWidth,
           question: focus.trim() || undefined,
           template,
           mode,
@@ -440,7 +444,7 @@ export function ReportWizardView({
         id: draftId,
         template,
         title: effectiveTitle,
-        input: { topic, focus, mode, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms },
+        input: { topic, focus, mode, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth },
         discovery: discovery ? (discovery as unknown as Record<string, unknown>) : null,
         plan: { primarySource, selectedBatchIds, extraCollect, collectPlatform, collectTargetValue, collectLimit },
         sections: selectedSections,
@@ -515,8 +519,8 @@ export function ReportWizardView({
         monitorId: urlMonitorId || null,
         sampleLimit,
         profile,
-        useModelTerms: useModelTerms && effectiveSource === 'platforms',
-        retrievalWidth: useModelTerms && effectiveSource === 'platforms' ? 'broad' : undefined,
+        useModelTerms: useModelTerms && retrievalWidth !== 'exact' && effectiveSource === 'platforms',
+        retrievalWidth: effectiveSource === 'platforms' ? retrievalWidth : undefined,
         includeComments,
         sections: selectedSections.length ? selectedSections : undefined,
         ...(extraCollect && collectTargetValue.trim()
@@ -709,10 +713,17 @@ export function ReportWizardView({
                 toDate={toDate} onToDateChange={(value) => { setToDate(value); setDiscovery(null); }}
                 profile={profile} onProfileChange={setProfile} />
               {effectiveSource === 'platforms' && (
-                <label className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" checked={useModelTerms} onChange={(event) => setUseModelTerms(event.target.checked)} />
-                  使用已配置的 AI 扩展研究词
-                </label>
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <label className="flex items-center gap-2">召回广度
+                    <select className="wb-select" value={retrievalWidth} onChange={(event) => { setRetrievalWidth(event.target.value as typeof retrievalWidth); setDiscovery(null); }}>
+                      <option value="exact">精确</option><option value="balanced">均衡</option><option value="broad">广泛</option>
+                    </select>
+                  </label>
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={useModelTerms} disabled={retrievalWidth === 'exact'} onChange={(event) => { setUseModelTerms(event.target.checked); setDiscovery(null); }} />
+                    使用已配置的 AI 扩展研究词
+                  </label>
+                </div>
               )}
 
               {template === 'industry' ? (

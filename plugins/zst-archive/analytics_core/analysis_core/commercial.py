@@ -882,6 +882,7 @@ def commercial(study, mid, ids, filters):
                 "has_problem_cue": w["has_problem_cue"],
                 "has_outcome_cue": w["has_outcome_cue"],
                 "resolution_status": w["resolution_status"],
+                "evidence_ref": study.evidence([w["doc_idx"]], role="workaround_case", workaround_category=w["category"]),
             })
 
         cat_rows = []

@@ -223,6 +223,7 @@ async function callArchiveDiscover(
 }
 
 export interface ArchiveRuntimeFacade {
+  expandTerms: NonNullable<ExploreArchiveBridge["expandResearchTerms"]>;
   checkStatus: (actor: Actor) => Promise<{
     available: boolean;
     state: string;
@@ -242,6 +243,7 @@ export interface ArchiveRuntimeFacade {
   reverifyResearchAccess: (actor: Actor, access: ResearchAccess) => Promise<void>;
   projectStudySummaries: (actor: Actor, projectIds: string[]) => Promise<Map<string, import("../../../packages/contracts/src/projects").ProjectStudySummary>>;
   saveStudyToProject: (actor: Actor, studyId: string, projectId: string) => Promise<void>;
+  retainStudy: (actor: Actor, studyId: string) => Promise<void>;
 }
 
 export async function registerArchiveAnalysisModule(
@@ -444,6 +446,7 @@ export async function registerArchiveAnalysisModule(
   registerExploreRoutes(app, pool, bridge);
 
   return {
+    expandTerms: (actor, input) => options?.expandResearchTerms?.(actor, input) ?? Promise.resolve(null),
     checkStatus: (actor) => bridge.checkArchiveStatus(pool, actor),
     discover: async (actor, req, verifyExact = false) => {
       await requireSource(pool, actor);
@@ -453,6 +456,11 @@ export async function registerArchiveAnalysisModule(
     runExplore: (actor, req) => executeExploreAnalysis(pool, bridge, actor, req),
     resolveEvidence: (actor, req) => executeExploreEvidence(pool, bridge, actor, req),
     loadStudy: (actor, studyId) => loadAuthorizedStudy(pool, bridge, actor, studyId),
+    async retainStudy(actor, studyId) {
+      await loadAuthorizedStudy(pool, bridge, actor, studyId);
+      if (!bridge.studyStore) fail(503, "study_store_unavailable");
+      await bridge.studyStore.retainStudy(actor, studyId);
+    },
     async projectStudySummaries(actor, projectIds) {
       const summaries = new Map<string, import("../../../packages/contracts/src/projects").ProjectStudySummary>();
       if (!projectIds.length || !bridge.studyStore) return summaries;

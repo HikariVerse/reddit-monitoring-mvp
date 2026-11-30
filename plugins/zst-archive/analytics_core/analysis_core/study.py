@@ -113,7 +113,8 @@ class Study:
     """An immutable input population and lazily calculated, reusable artifacts."""
 
     def __init__(self, rows, core, *, config, data_version, study_id, dedupe, coverage_days=None,
-                 archive_meta=None, archive_resolver=None, encoder=None, vectors=None, features_by_index=None):
+                 archive_meta=None, archive_resolver=None, encoder=None, vectors=None, features_by_index=None,
+                 evidence_parent=None, population_role=None):
         self.rows = rows
         self.core = tuple(core)
         self.config = config
@@ -136,6 +137,8 @@ class Study:
         self._results = {}
         self._evidence = {}
         self._vector_cache = {}
+        self.evidence_parent = evidence_parent
+        self.population_role = population_role
         self._counts = Counter()
         self._timings = defaultdict(float)
 
@@ -258,6 +261,8 @@ class Study:
                 and (not filters.kinds or row["kind"] in filters.kinds))
 
     def evidence(self, ids, **predicate):
+        if self.evidence_parent is not None:
+            return self.evidence_parent.evidence(ids, **{**predicate, "population_role": self.population_role})
         indices = tuple(sorted(set(map(int, ids))))
         key = (indices, stable_id(predicate))
         return self._put_evidence(key, indices, predicate, len(indices))
@@ -271,13 +276,25 @@ class Study:
         return self._put_evidence(("query", query), None, query, count)
 
     @managed_job("first_batch_evidence")
-    def resolve_evidence(self, evidence_ref, *, offset=0, limit=30):
+    def resolve_evidence(self, evidence_ref, *, offset=0, limit=30, intersect_evidence_ids=(), representative_limit=0):
         key = evidence_ref if isinstance(evidence_ref, str) else evidence_ref["id"]
         if key not in self._evidence:
             raise KeyError(key)
         if not isinstance(offset, int) or not isinstance(limit, int) or offset < 0 or not 1 <= limit <= 100:
             raise ValueError("Evidence pages require offset >= 0 and 1 <= limit <= 100")
         indices, predicate, count = self._evidence[key]
+        if intersect_evidence_ids:
+            if len(intersect_evidence_ids) > 8:
+                raise ValueError("Too many evidence intersections")
+            entries = [self._evidence[ref] for ref in intersect_evidence_ids]
+            # Census queries may be much larger than the selected research corpus.
+            # Do not silently replace their membership with a limited sample.
+            if indices is None or any(entry[0] is None for entry in entries):
+                raise ValueError("Census evidence cannot be intersected with sample evidence")
+            sets = [set(entry[0]) for entry in entries]
+            indices = tuple(i for i in indices if all(i in members for members in sets))
+            predicate = {**predicate, "intersections": list(intersect_evidence_ids)}
+            count = len(indices)
         if indices is None:
             if self.archive_resolver is None:
                 return {"id": key, "state": "unavailable_dependency", "total": count, "offset": offset,
@@ -285,14 +302,63 @@ class Study:
             items = self.archive_resolver(predicate, offset, limit)
         else:
             page = indices[offset:offset+limit]
+            positions = None
+            selection = None
+            if representative_limit:
+                if not 1 <= representative_limit <= 24:
+                    raise ValueError("Representative limit must be between 1 and 24")
+                positions, selection = self.representative_positions(indices, representative_limit)
+                page = tuple(indices[position] for position in positions)
             items = [deepcopy(self.rows[i]) for i in page]
+            claim_study = self._artifacts.get("related_opportunity_view", self) if predicate.get("population_role") == "related_opportunity_sample" else self
+            if claim_study is not self:
+                for i, item in zip(page, items, strict=True):
+                    item["focus"] = claim_study.rows[i]["focus"]
+                    item["focus_coordinates"] = claim_study.rows[i].get("focus_coordinates", ())
             needs_features = any(name in predicate for name in ("amount_role", "stage", "sentiment", "state"))
             if items and (needs_features or "span" in predicate):
                 from .semantic import replay_claim
                 for i, item in zip(page, items, strict=True):
-                    item["claim"] = replay_claim(self, i, predicate)
-        return {"id": key, "state": "ready", "total": count, "offset": offset, "predicate": deepcopy(predicate), "items": items,
-                "has_more": offset + len(items) < count}
+                    item["claim"] = replay_claim(claim_study, i, predicate)
+        result = {"id": key, "state": "ready", "total": count, "offset": offset, "predicate": deepcopy(predicate), "items": items,
+                  "has_more": offset + len(items) < count}
+        if indices is not None and representative_limit:
+            result.update(positions=positions, selection=selection, has_more=False)
+        return result
+
+    def representative_positions(self, indices, limit):
+        """Bounded semantic diversity; reuse topic vectors or the study's feature cache."""
+        positions = np.linspace(0, len(indices) - 1, min(240, len(indices)), dtype=int).tolist() if indices else []
+        if len(positions) <= limit:
+            return positions, "all_available_members"
+        members = [indices[position] for position in positions]
+        try:
+            known = {index: position for position, index in enumerate(self.core)}
+            cached = self.initial_vectors if self.initial_vectors is not None else self._artifacts.get("document_vectors")
+            vectors = (np.asarray(cached)[[known[index] for index in members]]
+                       if cached is not None and all(index in known for index in members)
+                       else self.embed([self.rows[index].get("focus") or self.rows[index].get("norm") or self.rows[index]["text"] for index in members], 256))
+            units = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-9)
+            centroid = units.mean(axis=0)
+            centroid /= max(float(np.linalg.norm(centroid)), 1e-9)
+            relevance = units @ centroid
+            similarity = units @ units.T
+            selected = []
+            remaining = list(range(len(members)))
+            groups = Counter()
+            while remaining and len(selected) < limit:
+                def score(candidate):
+                    novelty = 1 - max((float(similarity[candidate, prior]) for prior in selected), default=0)
+                    group = self.rows[members[candidate]].get("group", "")
+                    return .45 * float(relevance[candidate]) + .55 * novelty - .04 * groups[group]
+                best = max(remaining, key=score)
+                selected.append(best)
+                groups[self.rows[members[best]].get("group", "")] += 1
+                remaining.remove(best)
+            return [positions[index] for index in selected], "bounded_embedding_mmr_and_source_balance_v1"
+        except (UnavailableDependency, ImportError, ValueError, RuntimeError, OSError, MemoryError):
+            # Still a deterministic spread of the exact member set, with its actual method recorded.
+            return [positions[index] for index in np.linspace(0, len(positions) - 1, min(limit, len(positions)), dtype=int)], "bounded_member_spread_model_unavailable"
 
     @staticmethod
     def _encoder_identity(encoder):

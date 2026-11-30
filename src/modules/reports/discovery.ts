@@ -13,7 +13,7 @@ import {
 } from "../content/index";
 import { listMonitors } from "../intelligence/index";
 import { listProjects } from "../projects/index";
-import { parseResearchQuery, type ParsedResearchQuery } from "../../shared/text/research-query";
+import { appendArchiveAliases, parseResearchQuery, type ParsedResearchQuery } from "../../shared/text/research-query";
 
 export interface DiscoveredBatchCandidate {
   batchId: string;
@@ -700,6 +700,8 @@ function buildDiscoveryCacheKey(actor: Actor, req: ResourceDiscoverRequestType):
     req.projectId ?? null,
     Boolean(req.verifyArchivePhrase),
     req.includeSamples !== false,
+    req.useModelTerms ?? false,
+    req.retrievalWidth ?? "balanced",
   ]);
 }
 
@@ -732,6 +734,18 @@ export async function discoverResearchResources(
     aliases: req.aliases,
     englishQuery: req.englishQuery,
   });
+  if (req.retrievalWidth === "exact") {
+    parsed.aliases = [];
+    parsed.coreTerms = req.topic.trim() ? [req.topic.trim()] : [];
+    parsed.englishQuery = parsed.englishExactQuery || parsed.englishQuery;
+  } else if (req.useModelTerms && req.topic.trim() && !/\b(?:AND|OR|NOT)\b|["()]/i.test(req.topic)) {
+    const expansion = await archiveRuntime?.expandTerms(actor, { keywords: req.topic, purpose: req.question }).catch(() => null);
+    if (expansion) {
+      parsed.aliases = [...new Set([...parsed.aliases, ...expansion.aliases])].slice(0, 8);
+      parsed.expandedTerms = [...new Set([...parsed.expandedTerms, ...expansion.related])].slice(0, 8);
+      parsed.englishQuery = appendArchiveAliases(parsed.englishQuery, expansion.aliases);
+    } else parsed.ambiguityWarnings.push("AI 扩词暂不可用，已使用本地检索条件。");
+  }
 
   const layouts = req.platforms?.length ? req.platforms : req.template === "industry" ? ["web"] : ["web", "reddit", "x"];
   const skipArchive = !layouts.includes("reddit");

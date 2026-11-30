@@ -1,22 +1,67 @@
 import { Type } from "@sinclair/typebox";
 import type { Pool } from "pg";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { Actor } from "../../../packages/contracts/src/access";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { ParamsId } from "../../../packages/contracts/src/common";
 import { ResearchFilter } from "../../../packages/contracts/src/content";
 import { SavedResearchQuery } from "../../../packages/contracts/src/explore";
-import { fail } from "../../shared/errors";
+import { ResearchAssetInput } from "../../../packages/contracts/src/workspace";
+import { AppError, fail } from "../../shared/errors";
 import { compileContentFilter, type ContentVisibilityResolver } from "../content/index";
 import { listAnnotations, listSavedQueries, saveQuery, updateAnnotation } from "./sql";
+import { listResearchAssets, saveResearchAsset, type AssetResearchRuntime } from "./research-assets";
+import { assertProjectWritable } from "../projects/index";
 
 export async function workspaceRoutes(
   app: FastifyInstance,
   pool: Pool,
   resolveContentVisibility?: ContentVisibilityResolver,
+  research?: AssetResearchRuntime,
+  refreshActor?: (request: FastifyRequest) => Promise<Actor>,
 ) {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   const readAuth = { auth: { access: "authenticated" as const } };
   const writeAuth = { auth: { access: "viewer_write" as const } };
+
+  api.get("/v1/workspace/assets", { config: { auth: { access: "authenticated", browserOnly: true } }, schema: { querystring: Type.Object({
+    q: Type.Optional(Type.String({ maxLength: 256 })), kind: Type.Optional(Type.Union([Type.Literal('evidence'), Type.Literal('finding')])),
+    offset: Type.Optional(Type.Integer({ minimum: 0, maximum: 100000 })), limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
+  }, { additionalProperties: false }) } }, async (request) => {
+    if (!research) return { assets: [], unavailable: 0 };
+    const result = await listResearchAssets(pool, research, request.actor!, request.query);
+    const current = await refreshActor?.(request) ?? request.actor!;
+    // Recheck source access after potentially replaying expired archive evidence.
+    const authorized = [];
+    for (const asset of result.assets) {
+      try { await research.loadStudy(current, asset.studyId); authorized.push(asset); }
+      catch (error) { if (!(error instanceof AppError) || ![403, 404, 409, 503].includes(error.statusCode)) throw error; }
+    }
+    if (authorized.length !== result.assets.length) return listResearchAssets(pool, research, current, request.query);
+    return { ...result, assets: authorized };
+  });
+  api.post("/v1/workspace/assets", {
+    config: { auth: { access: "viewer_write", browserOnly: true } }, schema: { body: ResearchAssetInput },
+  }, async (request) => {
+    if (!research) fail(503, "study_store_unavailable");
+    return saveResearchAsset(pool, research, request.actor!, request.body);
+  });
+  api.patch("/v1/workspace/assets/:id", {
+    config: { auth: { access: "viewer_write", browserOnly: true } },
+    schema: { params: ParamsId, body: Type.Object({ projectId: Type.Union([ParamsId.properties.id, Type.Null()]) }, { additionalProperties: false }) },
+  }, async (request) => {
+    if (request.body.projectId) await assertProjectWritable(pool, request.actor!, request.body.projectId);
+    const result = await pool.query("UPDATE workspace_research_asset SET project_id=$3 WHERE id=$1 AND user_id=$2 RETURNING id",
+      [request.params.id, request.actor!.userId, request.body.projectId]);
+    if (!result.rowCount) fail(404, "asset_not_found");
+    return { updated: true };
+  });
+  api.delete("/v1/workspace/assets/:id", {
+    config: { auth: { access: "viewer_write", browserOnly: true } }, schema: { params: ParamsId },
+  }, async (request) => {
+    await pool.query("DELETE FROM workspace_research_asset WHERE id=$1 AND user_id=$2", [request.params.id, request.actor!.userId]);
+    return { deleted: true };
+  });
 
   api.get("/v1/workspace/queries", { config: readAuth }, async (request) => ({
     queries: await listSavedQueries(pool, request.actor!),

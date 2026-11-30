@@ -29,7 +29,7 @@ const EXPLICIT_OWNERS: Array<{ match: RegExp; owner: string }> = [
   { match: /^(?:content|content_discovery|content_observation|content_author_profile|public_content_search_document)$/, owner: "content" },
   { match: /^(?:source|collection_source|collection_batch(?:_item)?|source_.+|plan_collection_policy|user_provider_usage)$/, owner: "collection" },
   { match: /^monitor_project(?:_source|_batch)?$/, owner: "projects" },
-  { match: /^(?:content_saved_query|content_annotation)$/, owner: "workspace" },
+  { match: /^(?:content_saved_query|content_annotation|workspace_research_asset)$/, owner: "workspace" },
   { match: /^feed_user_.+$/, owner: "feed" },
   { match: /^monitor_project_archive$/, owner: "archive-analysis" },
   { match: /^intel_.+$/, owner: "intelligence" },

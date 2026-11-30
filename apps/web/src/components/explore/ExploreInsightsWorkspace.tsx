@@ -11,7 +11,6 @@ import type {
   ExplorePanelId,
   ExplorePanelResult,
   ExploreProfile,
-  ExploreScenarioId,
   ExploreSourceMode,
   SavedResearchQuery,
 } from '../../../../../packages/contracts/src/explore';
@@ -31,7 +30,8 @@ import { ExploreControlPanel } from './ExploreControlPanel';
 import { ExploreEvidenceModal } from './ExploreEvidenceModal';
 import { ExplorePanelCard } from './ExplorePanelCard';
 import { ExploreProgressPanel } from './ExploreProgressPanel';
-import { buildExplorePanelRules, EXPLORE_SCENARIO_LIST } from './explorePanelMeta';
+import { ExploreResearchSummary } from './ExploreResearchSummary';
+import { buildExplorePanelRules, EXPLORE_SCENARIO_LIST, GUIDED_TOPIC, type ExploreTopicId } from './explorePanelMeta';
 import { EXPLORE_PLATFORMS, EXPLORE_SOURCE_OPTIONS, formatExploreError, type ExploreResearchPlatform } from './exploreSources';
 
 function createRunId(): string {
@@ -45,21 +45,32 @@ export function ExploreInsightsWorkspace({
   initialProjectId,
   initialArchiveRefId,
   initialStudyId,
+  initialEvidenceId,
+  initialEvidenceOffset,
+  initialIntersections,
   savedProjectStudy,
+  initialRequest: suppliedRequest,
   initialQuery,
   initialSavedQuery,
+  initialPlatforms,
   returnTo,
   onNavigate,
 }: {
   initialProjectId?: string;
   initialArchiveRefId?: string;
   initialStudyId?: string;
+  initialEvidenceId?: string;
+  initialEvidenceOffset?: number;
+  initialIntersections?: string[];
   savedProjectStudy?: ExploreAnalyzeResponse;
+  initialRequest?: ExploreAnalyzeRequest;
   initialQuery?: string;
   initialSavedQuery?: SavedResearchQuery;
+  initialPlatforms?: ExploreResearchPlatform[];
   returnTo?: string;
   onNavigate?: (path: string) => void;
 }) {
+  const initialRequest = suppliedRequest ?? initialSavedQuery?.request;
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const projectsQuery = useProjectsQuery(true);
@@ -72,7 +83,8 @@ export function ExploreInsightsWorkspace({
   const cap = capabilitiesQuery.data;
   const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data?.projects]);
   const hasOriginProject = Boolean(initialProjectId);
-  const [inheritProjectScope, setInheritProjectScope] = useState(hasOriginProject);
+  const [inheritProjectScope, setInheritProjectScope] = useState(hasOriginProject && (!initialRequest || initialRequest.sourceMode === 'project_content' || Boolean(initialRequest.archiveRefId)));
+  const [editResearch, setEditResearch] = useState(false);
   const defaultSourceMode: ExploreSourceMode =
     hasOriginProject && inheritProjectScope
       ? initialArchiveRefId
@@ -81,35 +93,36 @@ export function ExploreInsightsWorkspace({
       : 'platforms';
 
   const [queryText, setQueryText] = useState(initialSavedQuery?.query ?? initialQuery ?? savedProjectStudy?.query ?? '');
-  const [purpose, setPurpose] = useState(initialSavedQuery?.purpose ?? '');
-  const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>('balanced');
-  const [useModelTerms, setUseModelTerms] = useState(false);
+  const [purpose, setPurpose] = useState(initialSavedQuery?.purpose ?? initialRequest?.purpose ?? '');
+  const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>(initialRequest?.retrievalWidth ?? 'balanced');
+  const [useModelTerms, setUseModelTerms] = useState(initialRequest?.useModelTerms ?? true);
   const [sourceMode, setSourceMode] = useState<ExploreSourceMode | null>(
-    hasOriginProject ? (initialArchiveRefId ? 'archive' : 'project_content') : null,
+    initialRequest?.sourceMode ?? (hasOriginProject ? (initialArchiveRefId ? 'archive' : 'project_content') : null),
   );
   const [platforms, setPlatforms] = useState<ExploreResearchPlatform[]>(() =>
-    initialSavedQuery?.platforms ?? savedProjectStudy?.platformStudies?.map(({ platform }) => platform) ?? ['web', 'reddit', 'x']);
+    initialSavedQuery?.platforms ?? savedProjectStudy?.platformStudies?.map(({ platform }) => platform) ?? initialPlatforms ?? ['web', 'reddit', 'x']);
   const [activePlatform, setActivePlatform] = useState<ExploreResearchPlatform | null>(null);
   const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const [archiveRefId, setArchiveRefId] = useState(initialArchiveRefId ?? '');
-  const [subredditsText, setSubredditsText] = useState('');
-  const [fromDate, setFromDate] = useState(initialSavedQuery?.fromDate ?? '');
-  const [toDate, setToDate] = useState(initialSavedQuery?.toDate ?? '');
-  const [groupBy, setGroupBy] = useState<ExploreGroupBy>('group');
-  const [profile, setProfile] = useState<ExploreProfile>(initialSavedQuery?.profile ?? 'fast');
+  const [subredditsText, setSubredditsText] = useState(initialRequest?.subreddits?.join(', ') ?? '');
+  const [fromDate, setFromDate] = useState(initialSavedQuery?.fromDate ?? initialRequest?.from?.slice(0, 10) ?? '');
+  const [toDate, setToDate] = useState(initialSavedQuery?.toDate ?? (initialRequest?.to ? new Date(Date.parse(initialRequest.to) - 86_400_000).toISOString().slice(0, 10) : ''));
+  const [groupBy, setGroupBy] = useState<ExploreGroupBy>(initialRequest?.groupBy ?? 'group');
+  const [profile, setProfile] = useState<ExploreProfile>(initialSavedQuery?.profile ?? initialRequest?.profile ?? 'fast');
   const saveQuery = useMutation({
     mutationFn: (filter: SavedResearchQuery) => liveFetch('/workspace/queries', {
       method: 'POST', body: JSON.stringify({ name: filter.query.slice(0, 100) || t('Platform research', '平台研究'), filter }),
     }),
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['queries'] }); },
   });
-  const [includeComments, setIncludeComments] = useState(false);
-  const [sampleLimitText, setSampleLimitText] = useState('2000');
+  const [includeComments, setIncludeComments] = useState(initialRequest?.includeComments ?? false);
+  const [sampleLimitText, setSampleLimitText] = useState(String(initialRequest?.limit ?? 2000));
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showImpactDetails, setShowImpactDetails] = useState(false);
 
-  const [activeScenario, setActiveScenario] = useState<ExploreScenarioId>('pulse');
-  const [evidenceState, setEvidenceState] = useState<{ studyId: string; evidenceId: string; title: string } | null>(null);
+  const [activeScenario, setActiveScenario] = useState<ExploreTopicId>('overview');
+  const [evidenceState, setEvidenceState] = useState<{ studyId: string; evidenceId: string; title: string } | null>(
+    initialStudyId && initialEvidenceId ? { studyId: initialStudyId, evidenceId: initialEvidenceId, title: t('Saved research evidence', '收藏的研究证据') } : null);
 
   // Live progress run tracking
   const [activeRun, setActiveRun] = useState<{ runId: string; query: string; sourceLabel: string } | null>(null);
@@ -141,7 +154,17 @@ export function ExploreInsightsWorkspace({
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: setDisplayedResult,
+    onSuccess: async (study) => {
+      setDisplayedResult(study);
+      setEditResearch(false);
+      if (initialProjectId && projects.find((project) => project.id === initialProjectId)?.can_edit) {
+        await liveFetch(`/explore/studies/${encodeURIComponent(study.studyId)}/project`, {
+          method: 'POST', body: JSON.stringify({ name: (originProject?.name ?? (study.query || 'Research')).slice(0, 80), projectId: initialProjectId }),
+        });
+        void queryClient.invalidateQueries({ queryKey: ['project-explore-study', initialProjectId] });
+        void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      }
+    },
     onSettled: () => {
       setActiveRun(null);
     },
@@ -192,25 +215,16 @@ export function ExploreInsightsWorkspace({
     setSampleLimitText(String(parseSampleLimit(sampleLimitText)));
   };
 
-  const runExplore = (overridesReq?: Partial<ExploreAnalyzeRequest>) => {
+  const buildResearchRequest = (overridesReq?: Partial<ExploreAnalyzeRequest>): ExploreAnalyzeRequest => {
     const nextMode = overridesReq?.sourceMode ?? resolvedSourceMode;
     const nextQuery = (overridesReq?.query ?? queryText).trim();
     const resolvedLimit = overridesReq?.limit ?? parseSampleLimit(sampleLimitText);
-    const runId = createRunId();
     const subreddits = subredditsText
       .split(/[,，\s]+/)
       .map((s) => s.trim().replace(/^r\//i, ''))
       .filter(Boolean);
 
-    const meta = EXPLORE_SOURCE_OPTIONS.find((s) => s.mode === nextMode);
-    setActiveRun({
-      runId,
-      query: nextQuery,
-      sourceLabel: meta ? t(meta.titleEn, meta.titleZh) : nextMode,
-    });
-
     const payload: ExploreAnalyzeRequest = {
-      runId,
       query: nextQuery,
       purpose: purpose.trim() || undefined,
       retrievalWidth,
@@ -231,6 +245,12 @@ export function ExploreInsightsWorkspace({
       limit: resolvedLimit,
       ...overridesReq,
     };
+    return payload;
+  };
+  const runExplore = (overridesReq?: Partial<ExploreAnalyzeRequest>) => {
+    const payload = { ...buildResearchRequest(overridesReq), runId: createRunId() };
+    const meta = EXPLORE_SOURCE_OPTIONS.find((source) => source.mode === payload.sourceMode);
+    setActiveRun({ runId: payload.runId, query: payload.query, sourceLabel: meta ? t(meta.titleEn, meta.titleZh) : payload.sourceMode });
     analyzeMut.mutate(payload);
   };
 
@@ -252,14 +272,14 @@ export function ExploreInsightsWorkspace({
     if (step.suggestedQuery) {
       setQueryText(step.suggestedQuery);
       runExplore({ query: step.suggestedQuery });
-      if (step.targetScenario) setActiveScenario(step.targetScenario);
+      if (step.targetScenario) setActiveScenario(GUIDED_TOPIC[step.targetScenario]);
       return;
     }
     if (step.evidenceRefId && result) {
       setEvidenceState({ studyId: result.studyId, evidenceId: step.evidenceRefId, title: step.title });
       return;
     }
-    if (step.targetScenario) setActiveScenario(step.targetScenario);
+    if (step.targetScenario) setActiveScenario(GUIDED_TOPIC[step.targetScenario]);
   };
 
   const handleRefineWithTerm = (term: string) => {
@@ -398,7 +418,7 @@ export function ExploreInsightsWorkspace({
       </header>}
 
       {/* Search, quick prompts and data scope */}
-      {!savedProjectStudy && <ExploreControlPanel
+      {(!savedProjectStudy || editResearch) && <ExploreControlPanel
         queryText={queryText}
         onQueryChange={setQueryText}
         purpose={purpose}
@@ -442,7 +462,7 @@ export function ExploreInsightsWorkspace({
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="outline" size="sm" disabled={!platforms.length || (fromDate !== '' && toDate !== '' && fromDate > toDate) || saveQuery.isPending}
             onClick={() => saveQuery.mutate({ kind: 'research', query: queryText.trim(), purpose: purpose.trim(),
-              platforms, fromDate, toDate, profile: profile === 'fast' ? 'fast' : 'deep' })}>
+              platforms, fromDate, toDate, profile: profile === 'fast' ? 'fast' : 'deep', request: buildResearchRequest() })}>
             {t('Save research query', '保存研究查询')}
           </Button>
           {saveQuery.isSuccess && <span role="status" className="text-sm">{t('Research query saved', '研究查询已保存')}</span>}
@@ -483,10 +503,7 @@ export function ExploreInsightsWorkspace({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <Database size={14} className="text-primary" />
-                  <strong className="text-foreground">{result.sourceProfile.sourceLabel}</strong>
-                  <Badge variant="secondary" className="font-mono text-[10.5px]">
-                    {result.sourceProfile.engineLabel}
-                  </Badge>
+                  <strong className="text-foreground">{platformResult ? t(EXPLORE_PLATFORMS[platformResult.platform][0], EXPLORE_PLATFORMS[platformResult.platform][1]) : result.sourceProfile.sourceLabel}</strong>
                   <Badge variant="outline" className="font-mono text-[10.5px]">
                     {result.sourceProfile.sampleUnit === 'article_event' ? t('News events / articles', '资讯事件 / 文章') : t('Analyzed', '有效去重')} {result.sourceProfile.analyzedDocuments.toLocaleString()} / {result.sourceProfile.rawDocuments.toLocaleString()}
                   </Badge>
@@ -499,6 +516,9 @@ export function ExploreInsightsWorkspace({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {savedProjectStudy && <Button type="button" size="xs" variant="outline" onClick={() => setEditResearch((previous) => !previous)}>
+                    {editResearch ? t('Keep snapshot', '保留当前快照') : t('Update analysis', '更新分析')}
+                  </Button>}
                   {!hasOriginProject && onNavigate && research.sourceProfile.analyzedDocuments > 0 && (
                     <Button type="button" size="xs" variant="outline" disabled={saveProject.isPending}
                       aria-busy={saveProject.isPending} onClick={() => saveProject.mutate(research)}>
@@ -553,6 +573,9 @@ export function ExploreInsightsWorkspace({
                   {t('Review related material', '查看关联资料')} · {result.semanticContext.relatedEvidence.member_count}
                 </Button>
               )}
+              {result.semanticContext?.roles && <p className="m-0 text-xs text-muted-foreground">
+                {t('Core', '核心')} {result.semanticContext.roles.core?.member_count ?? 0} · {t('Related', '关联')} {result.semanticContext.roles.related?.member_count ?? 0} · {t('Background', '背景')} {result.semanticContext.roles.background?.member_count ?? 0} · {t('Rejected / duplicate', '排除或重复')} {result.semanticContext.roles.rejected?.member_count ?? 0} · {t('Unconfirmed', '未判定')} {result.semanticContext.roles.unknown?.member_count ?? 0}
+              </p>}
 
               {result.sourceProfile.platformBreakdown.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -567,6 +590,7 @@ export function ExploreInsightsWorkspace({
 
               {showImpactDetails && (
                 <ul className="m-0 list-disc space-y-1 border-t border-border/60 pt-2 pl-4 text-[11.5px] leading-relaxed text-muted-foreground">
+                  <li>{result.sourceProfile.sourceLabel} · {result.sourceProfile.engineLabel}</li>
                   {result.retrieval?.archiveQuery && <li>{t('Archive query', '归档检索式')} · {result.retrieval.archiveQuery}</li>}
                   {Boolean(result.retrieval?.onlineTerms.length) && <li>{t('Online terms', '站内检索词')} · {result.retrieval?.onlineTerms.join(' · ')}</li>}
                   {result.retrieval?.warnings.map((warning) => <li key={warning}>{warning}</li>)}
@@ -578,6 +602,7 @@ export function ExploreInsightsWorkspace({
             </CardContent>
           </Card>
 
+          <ExploreResearchSummary key={`summary:${result.studyId}`} studyId={result.studyId} title={t('Core research findings', '本次研究的核心发现')} />
           {/* Dynamic Guided Next Steps */}
           {result.guidedNextSteps.length > 0 && (
             <section aria-label={t('Guided next steps', '动态探索引导')} className="space-y-2">
@@ -640,6 +665,17 @@ export function ExploreInsightsWorkspace({
               })}
             </div>
 
+            {activeScenario !== 'overview' && <ExploreResearchSummary key={`${result.studyId}:${activeScenario}`} studyId={result.studyId}
+              panelIds={EXPLORE_SCENARIO_LIST.find((scenario) => scenario.id === activeScenario)?.panels}
+              title={t('Topic summary', '专题总结')} />}
+            {(activeScenario === 'needs' || activeScenario === 'opportunities') && Boolean(result.semanticContext?.opportunityMetrics?.length) && (['P10', 'P14'] as const).map((pid) => panelMap[pid] && <ExplorePanelCard
+              key={`${result.studyId}:related:${pid}`} topic="related" query={result.query}
+              panel={{ ...panelMap[pid], metrics: result.semanticContext!.opportunityMetrics!.filter((metric) =>
+                pid === 'P10' ? ['PR02', 'PR03', 'OD03', 'OD04'].includes(metric.metric_id) : ['PR13', 'OD16'].includes(metric.metric_id)) }}
+              sourceProfile={{ ...result.sourceProfile, analyzedDocuments: result.semanticContext!.opportunityDocuments ?? 0,
+                sourceLabel: `${result.sourceProfile.sourceLabel} · 关联资料`,
+                impactNotes: [t('This related sample is separate from the core sample used for sentiment and brand voice.', '本卡分母为已判定关联样本；核心口碑、品牌声量和原研究分母保持原值。')] }}
+              onOpenEvidence={(evidenceId, title) => setEvidenceState({ studyId: result.studyId, evidenceId, title })} />)}
             <AdaptiveLayerLayout
               group={resolvedGroup}
               onSetOverride={setOverride}
@@ -651,7 +687,9 @@ export function ExploreInsightsWorkspace({
                 if (!panelData) return null;
                 return (
                   <ExplorePanelCard
+                    key={`${result.studyId}:${activeScenario}:${pid}`}
                     panel={panelData}
+                    topic={activeScenario}
                     query={result.query}
                     sourceProfile={result.sourceProfile}
                     headerExtras={headerExtras}
@@ -673,6 +711,11 @@ export function ExploreInsightsWorkspace({
           studyId={evidenceState.studyId}
           evidenceId={evidenceState.evidenceId}
           title={evidenceState.title}
+          panels={result?.studyId === evidenceState.studyId ? [...result.panels,
+            ...(panelMap.P14 && result.semanticContext?.opportunityMetrics ? [{ ...panelMap.P14, metrics: result.semanticContext.opportunityMetrics }] : [])] : undefined}
+          initialIntersections={initialIntersections}
+          initialOffset={initialEvidenceId === evidenceState.evidenceId ? initialEvidenceOffset : undefined}
+          projectId={initialProjectId}
           sampleCount={result?.studyId === evidenceState.studyId ? result.sourceProfile.analyzedDocuments : undefined}
           onClose={() => setEvidenceState(null)}
         />

@@ -116,6 +116,8 @@ test("builtin explore analysis produces 12 canonical panels, deduplicates, and r
   assert.equal(result.panels.length, 12);
   // 5 raw docs with 1 exact duplicate => 4 deduplicated docs
   assert.equal(result.analyzedDocuments, 4);
+  assert.equal(result.platformBreakdown.reduce((total, row) => total + row.documents, 0), result.analyzedDocuments);
+  assert.equal(result.platformBreakdown.find((row) => row.platform === 'reddit')?.documents, 2);
 
   const p01 = result.panels.find((p) => p.panel_id === "P01");
   assert.ok(p01);
@@ -147,6 +149,15 @@ test("builtin explore analysis produces 12 canonical panels, deduplicates, and r
   assert.equal(resolved.state, "ready");
   assert.equal(resolved.total, evRef.member_count);
   assert.ok(resolved.items.length >= 2);
+  const allRef = sl26?.data.evidence_ref as { id: string };
+  const intersection = resolveBuiltinEvidence(result.studyId, allRef.id, 0, 1, undefined, [evRef.id]);
+  assert.ok(intersection);
+  assert.equal(intersection.total, resolved.total);
+  assert.equal(intersection.items.length, 1);
+  assert.equal(intersection.has_more, true);
+  const tail = resolveBuiltinEvidence(result.studyId, allRef.id, 1, 100, undefined, [evRef.id]);
+  assert.deepEqual([intersection.items[0], ...tail!.items].map((item) => item.document_id), resolved.items.map((item) => item.document_id));
+  assert.equal(resolveBuiltinEvidence(result.studyId, allRef.id, 0, 20, undefined, ['unknown-ref']), null);
 
   // Dynamic guidance adapts to demand, price, lexical terms, and archive availability
   const notes = buildSourceImpactNotes("live_content", "pg_builtin_fast", {

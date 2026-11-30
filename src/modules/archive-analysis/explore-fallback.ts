@@ -137,6 +137,7 @@ export function resolveBuiltinEvidence(
   offset = 0,
   limit = 20,
   ownerUserId?: string,
+  intersectEvidenceIds: readonly string[] = [],
 ): ExploreEvidenceResponse | null {
   pruneStudyCache();
   const entry = studyCache.get(studyId);
@@ -148,7 +149,11 @@ export function resolveBuiltinEvidence(
   if (!bucket) return null;
   const safeOffset = Math.max(0, offset);
   const safeLimit = Math.max(1, Math.min(limit, 100));
-  const slice = bucket.indices.slice(safeOffset, safeOffset + safeLimit);
+  const intersections = intersectEvidenceIds.map((id) => entry.evidences.get(id));
+  if (intersections.some((value) => !value)) return null;
+  const sets = intersections.map((value) => new Set(value!.indices));
+  const indices = bucket.indices.filter((index) => sets.every((set) => set.has(index)));
+  const slice = indices.slice(safeOffset, safeOffset + safeLimit);
   const items: ExploreEvidenceItem[] = slice.map((idx) => {
     const d = entry.docs[idx];
     return {
@@ -173,10 +178,10 @@ export function resolveBuiltinEvidence(
   return {
     id: evidenceId,
     state: "ready",
-    total: bucket.indices.length,
+    total: indices.length,
     offset: safeOffset,
-    has_more: safeOffset + items.length < bucket.indices.length,
-    predicate: bucket.predicate,
+    has_more: safeOffset + items.length < indices.length,
+    predicate: { ...bucket.predicate, ...(sets.length ? { intersections: intersectEvidenceIds } : {}) },
     items,
   };
 }
@@ -854,11 +859,17 @@ export function runBuiltinExploreAnalysis(
   studyCache.set(studyId, { studyId, ownerUserId: opts.ownerUserId, createdAt: Date.now(), docs: allDocs, evidences });
 
   const days = [...new Set(keptIndices.flatMap((index) => allDocs[index].day ? [allDocs[index].day] : []))].sort();
+  const sourceCounts = new Map<string, number>();
+  for (const index of keptIndices) {
+    const platform = allDocs[index].source_type || 'unknown';
+    sourceCounts.set(platform, (sourceCounts.get(platform) ?? 0) + 1);
+  }
   return {
     studyId,
     analyzedDocuments: n,
     duplicateIdentities: opts.redditIdentityOnly ? allDocs.length - n : 0,
     timeRange: { from: days[0] ?? null, to: days.at(-1) ?? null, activeDays: days.length },
+    platformBreakdown: [...sourceCounts].map(([platform, documents]) => ({ platform, documents, sharePct: Math.round(documents * 1000 / Math.max(1, n)) / 10 })),
     panels,
   };
 }

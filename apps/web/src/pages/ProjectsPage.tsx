@@ -336,7 +336,7 @@ function resolveProjectActiveView(
 
 function resolveActiveProjectTab(view: ProjectPageView): ProjectTabKey {
   if (view === 'batches' || view === 'collect') return 'batches';
-  if (view === 'overview') return 'overview';
+  if (view === 'overview') return 'summary';
   if (view === 'jobs' || view === 'intelligence') return 'jobs';
   if (view === 'reports') return 'reports';
   return 'summary';
@@ -517,6 +517,7 @@ export function ProjectsPage({
     : projects.find((p) => p.id === (urlProjectId || selectedProjectId)) || projects[0];
   const canWrite = Boolean(selectedProject?.can_edit ?? isAdmin);
   const activeView = resolveProjectActiveView(urlView, urlProjectId);
+  const legacyAnalysis = searchParams.get('legacy') === '1';
   const isSpaceLevelView = activeView === 'list' || activeView === 'resources' || activeView === 'my-jobs';
   const projectReportsQuery = useReportsListQuery(
     { projectId: selectedProject?.id, limit: 20 },
@@ -532,7 +533,7 @@ export function ProjectsPage({
   const overviewQuery = useProjectOverviewQuery(selectedProject?.id, selectedProject?.revision);
   const projectStudyQuery = useQuery({
     queryKey: ['project-explore-study', selectedProject?.id],
-    queryFn: ({ signal }) => liveFetch<{ study: ExploreAnalyzeResponse | null }>(
+    queryFn: ({ signal }) => liveFetch<{ study: ExploreAnalyzeResponse | null; request?: import('../../../../packages/contracts/src/explore').ExploreAnalyzeRequest }>(
       `/explore/projects/${encodeURIComponent(selectedProject!.id)}/study`, { signal },
     ),
     enabled: Boolean(selectedProject && (activeView === 'overview' || activeView === 'summary'
@@ -875,13 +876,16 @@ export function ProjectsPage({
             {t('Back to All Studies', '返回全部研究')}
           </button>
         </div>
-      ) : selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.data?.study ? (
+      ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.data?.study ? (
         <ExploreInsightsWorkspace key={selectedProject.id} initialProjectId={selectedProject.id}
-          savedProjectStudy={projectStudyQuery.data.study} onNavigate={go} />
-      ) : selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.isLoading ? (
+          savedProjectStudy={projectStudyQuery.data.study} initialRequest={projectStudyQuery.data.request} onNavigate={go} />
+      ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.isLoading ? (
         <p role="status">{t('Loading the saved research…', '正在读取已保存的研究…')}</p>
-      ) : selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.isError ? (
+      ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.isError ? (
         <p role="alert">{formatApiError(projectStudyQuery.error)}</p>
+      ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') ? (
+        <ExploreInsightsWorkspace key={selectedProject.id} initialProjectId={selectedProject.id}
+          initialQuery={selectedProject.research_goal ?? ''} onNavigate={go} />
       ) : activeView === 'summary' && selectedProject ? (
         <ProjectSummaryView project={selectedProject} monitors={monitors} onNavigate={go} />
       ) : activeView === 'collect' && selectedProject ? (
@@ -1026,6 +1030,12 @@ export function ProjectsPage({
         </>
       )}
 
+      {selectedProject && (activeView === 'summary' || activeView === 'overview') && <details className="mt-5 text-xs text-muted-foreground">
+        <summary>{t('Historical analysis and compatibility tools', '历史分析与兼容工具')}</summary>
+        <button type="button" className="ds-btn ds-btn--ghost" onClick={() => go(`/projects?view=overview&projectId=${encodeURIComponent(selectedProject.id)}&legacy=1`)}>
+          {t('Open previous analysis tools', '查看原有分析工具与历史结果')}
+        </button>
+      </details>}
       {/* Create / Edit Project Modal (Real API + 409 Conflict Guard) */}
       {modalMode && (
         <div className="sr-modal-backdrop" onClick={() => setModalMode(null)}>

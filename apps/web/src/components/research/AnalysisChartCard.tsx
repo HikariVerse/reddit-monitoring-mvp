@@ -57,6 +57,8 @@ export interface AnalysisChartCardProps {
   onRetry?: () => void;
   onChartEvents?: Record<string, (params: unknown) => void>;
   onTraceEvidence?: () => void;
+  rowEvidenceIds?: Array<string | undefined>;
+  onRowEvidence?: (evidenceId: string, row: Record<string, unknown>) => void;
   traceLabel?: string;
   exportDisabled?: boolean;
   defaultView?: 'chart' | 'table';
@@ -92,6 +94,8 @@ export function AnalysisChartCard({
   onRetry,
   onChartEvents,
   onTraceEvidence,
+  rowEvidenceIds,
+  onRowEvidence,
   traceLabel,
   exportDisabled = false,
   defaultView = 'chart',
@@ -335,6 +339,7 @@ export function AnalysisChartCard({
                       {c.label}
                     </TableHead>
                   ))}
+                  {onRowEvidence && <TableHead>{t('Evidence', '证据')}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -345,6 +350,8 @@ export function AnalysisChartCard({
                         {String(row[c.key] ?? '—')}
                       </TableCell>
                     ))}
+                    {onRowEvidence && <TableCell>{rowEvidenceIds?.[idx] && <Button type="button" size="xs" variant="ghost"
+                      onClick={() => onRowEvidence(rowEvidenceIds[idx]!, row)}>{t('Inspect row evidence', '查看本行原文')}</Button>}</TableCell>}
                   </TableRow>
                 ))}
               </TableBody>

@@ -6,8 +6,10 @@ import type {
 } from '../../../../../packages/contracts/src/explore';
 import type { PanelPolicyRule, TranslateFn } from '../research/panelRegistry';
 
+export type ExploreTopicId = 'overview' | 'market' | 'topics' | 'needs' | 'brands' | 'opportunities';
+
 export interface ExploreScenarioMeta {
-  id: ExploreScenarioId;
+  id: ExploreTopicId;
   titleEn: string;
   titleZh: string;
   descEn: string;
@@ -16,47 +18,17 @@ export interface ExploreScenarioMeta {
 }
 
 export const EXPLORE_SCENARIO_LIST: readonly ExploreScenarioMeta[] = [
-  {
-    id: 'pulse',
-    titleEn: 'Market Pulse & Scale',
-    titleZh: '市场热度与讨论全局',
-    descEn: 'Track volume dynamics, archive share, anomaly spikes, event lifecycles, and corpus quality.',
-    descZh: '一眼掌握声量走势、全库声量比、讨论活跃度、声量异常爆发事件与语料去重质量。',
-    panels: ['P01', 'P07', 'P08', 'P02'],
-  },
-  {
-    id: 'audience',
-    titleEn: 'Audience & Language',
-    titleZh: '受众社区与语言特征',
-    descEn: 'Compare communities, per-platform engagement percentiles, distinctive terms, and phrases.',
-    descZh: '对比不同社区/来源的讨论份额、各平台独立互动分位数、特征词与高频多词搭配。',
-    panels: ['P03', 'P04'],
-  },
-  {
-    id: 'topics',
-    titleEn: 'Topics & Rhythm',
-    titleZh: '主题聚类与时空节律',
-    descEn: 'Discover semantic topic clusters, representative threads, and UTC posting heatmaps.',
-    descZh: '通过语义向量聚类拆分核心子话题、定位高代表性原帖与日历/星期小时发布节律。',
-    panels: ['P05', 'P06'],
-  },
-  {
-    id: 'voice',
-    titleEn: 'Voice, Demand & Pricing',
-    titleZh: '口碑、用户需求与商业机会',
-    descEn: 'Analyze opinion polarity, active needs, feature requests, pain points, prices, and buying stages.',
-    descZh: '深入拆解观点情感与正负口碑、主动需求与功能请求、痛点簇、价格关注带与购买阶段。',
-    panels: ['P09', 'P10', 'P11', 'P12'],
-  },
-  {
-    id: 'commercial',
-    titleEn: 'Brands, Competition & Scenarios',
-    titleZh: '商业竞品、属性口碑与场景',
-    descEn: 'Compare brand SOV, direct competitor switches, brand × attribute sentiment matrix, scenarios, and workarounds.',
-    descZh: '拆解品牌声量与份额（MI05/06/07）、直接竞品比较（MI14）、品牌×属性口碑热力（MI19/PR07）、使用场景需求（PR13）与用户变通方案（OD16）。',
-    panels: ['P13', 'P14'],
-  },
+  { id: 'overview', titleEn: 'Research overview', titleZh: '研究总览', descEn: 'Core findings and research coverage.', descZh: '核心发现与研究覆盖。', panels: ['P01', 'P05', 'P10', 'P13'] },
+  { id: 'market', titleEn: 'Market & trends', titleZh: '市场与趋势', descEn: 'Volume, communities, time and events.', descZh: '讨论趋势、社区、时间与事件。', panels: ['P01', 'P03', 'P06', 'P07', 'P08', 'P02'] },
+  { id: 'topics', titleEn: 'Topics & viewpoints', titleZh: '主题与观点', descEn: 'Topics, distinctive language and representative sources.', descZh: '核心话题、差异表达与代表原文。', panels: ['P05', 'P04', 'P09'] },
+  { id: 'needs', titleEn: 'Needs & experience', titleZh: '需求与体验', descEn: 'Consumer needs, opinions, pain points and scenarios.', descZh: '需求表达、使用体验、痛点与场景。', panels: ['P10', 'P11', 'P09', 'P14'] },
+  { id: 'brands', titleEn: 'Brands & competition', titleZh: '品牌与竞争', descEn: 'Brand discussion, comparisons and attribute reputation.', descZh: '品牌讨论、直接比较、属性口碑。', panels: ['P13', 'P14'] },
+  { id: 'opportunities', titleEn: 'Pricing & opportunities', titleZh: '价格与机会', descEn: 'Price cohorts, purchase stages and opportunities to validate.', descZh: '价格区间、购买阶段与待验证机会。', panels: ['P12', 'P14'] },
 ];
+
+export const GUIDED_TOPIC: Record<ExploreScenarioId, ExploreTopicId> = {
+  pulse: 'market', audience: 'market', topics: 'topics', voice: 'needs', commercial: 'brands',
+};
 
 export interface ExplorePanelMeta {
   id: ExplorePanelId;
@@ -75,7 +47,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P01',
     scenario: 'pulse',
     titleEn: 'Discussion Volume & Coverage',
-    titleZh: '讨论规模与覆盖（P01）',
+    titleZh: '讨论规模与覆盖',
     subtitleEn: 'Daily/weekly volume trajectory, archive share (SL02), and meaningful discussion density (SL03).',
     subtitleZh: '按日/周追踪讨论声量与增速（SL01）、全库归档声量比（SL02）及作者/线程/有效讨论占比（SL03）。',
     priority: 100,
@@ -91,7 +63,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P02',
     scenario: 'pulse',
     titleEn: 'Corpus Deduplication & Quality',
-    titleZh: '语料去重与质量（P02）',
+    titleZh: '语料去重与质量',
     subtitleEn: 'Normalized exact and SimHash near-duplicate removal breakdown (SL26).',
     subtitleZh: '统计规范化精确去重与 SimHash 近似去重前后变化（SL26），确保高频转发不扭曲结论。',
     priority: 72,
@@ -105,7 +77,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P03',
     scenario: 'audience',
     titleEn: 'Group Share & Platform Engagement',
-    titleZh: '分组覆盖与独立互动分布（P03）',
+    titleZh: '分组覆盖与独立互动分布',
     subtitleEn: 'Community/group share dynamics (SR01/SR03) and per-platform engagement percentiles (SR17).',
     subtitleZh: '对比各社区/来源的文档份额（SR01/SR03），并按平台原量纲独立计算互动中位数与分位数（SR17）。',
     priority: 95,
@@ -120,7 +92,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P04',
     scenario: 'audience',
     titleEn: 'Distinctive Terms & Collocations',
-    titleZh: '特征词汇、差异词与多词搭配（P04）',
+    titleZh: '特征词汇、差异词与多词搭配',
     subtitleEn: 'Sublinear TF-IDF / Log-Odds distinctive terms (SR04/SR05) and recurring phrases (SR06).',
     subtitleZh: '提取最具区分度的核心特征词（SR04）、组间方向性特有词（SR05）以及高频二/三元短语搭配（SR06）。',
     priority: 90,
@@ -134,7 +106,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P05',
     scenario: 'topics',
     titleEn: 'Semantic Topic Space & Representatives',
-    titleZh: '共用主题空间与代表内容（P05）',
+    titleZh: '共用主题空间与代表内容',
     subtitleEn: 'Potion vector clustering with c-TF-IDF topic labels (SR08) and centroid-nearest threads (SR29).',
     subtitleZh: '基于 Potion 语义向量构建共用主题空间（SR08），并为每个主题选出最贴近质心的独立代表原帖（SR29）。',
     priority: 95,
@@ -149,7 +121,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P06',
     scenario: 'topics',
     titleEn: 'Topic Temporal Rhythm',
-    titleZh: '主题时间分布与星期×小时热力（P06）',
+    titleZh: '主题时间分布与星期×小时热力',
     subtitleEn: 'Topic calendar by UTC day (SR24) and UTC weekday × hour posting rhythm (SR25).',
     subtitleZh: '观察各语义主题的 UTC 日历活跃度（SR24）与星期×小时发帖节律热力图（SR25）。',
     priority: 85,
@@ -162,7 +134,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P07',
     scenario: 'pulse',
     titleEn: 'Volume Anomalies & Alert Events',
-    titleZh: '声量异常检测与突发事件（P07）',
+    titleZh: '声量异常检测与突发事件',
     subtitleEn: 'Past-only rolling Z-score anomaly detection (SL04) and alert window clustering (SL15).',
     subtitleZh: '使用无未来泄漏的历史滚动基线 Z-score 识别异常峰值（SL04），归并连续突发事件窗口（SL15）。',
     priority: 90,
@@ -176,7 +148,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P08',
     scenario: 'pulse',
     titleEn: 'Event Lifecycle & Evidence Summary',
-    titleZh: '异常事件生命周期与摘要（P08）',
+    titleZh: '异常事件生命周期与摘要',
     subtitleEn: 'Observed anomaly phases, peak dates (SL17), and extractive event summaries (SL30).',
     subtitleZh: '展示突发事件的起止时间、观测峰值与持续天数（SL17），并抽取事件核心词与证据摘要（SL30）。',
     priority: 78,
@@ -190,7 +162,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P09',
     scenario: 'voice',
     titleEn: 'Sentiment Structure & Reputation',
-    titleZh: '情感观点结构与正负口碑（P09）',
+    titleZh: '情感观点结构与正负口碑',
     subtitleEn: 'Opinion polarity breakdown (SL07) and positive/negative reputation ratio (SL09).',
     subtitleZh: '区分明确观点与中性陈述（SL07），追踪正负口碑比率及每日负面波动趋势（SL09）。',
     priority: 98,
@@ -204,7 +176,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P10',
     scenario: 'voice',
     titleEn: 'Active Demand & Explicit Requests',
-    titleZh: '主动需求规模与显式诉求（P10）',
+    titleZh: '主动需求规模与显式诉求',
     subtitleEn: 'Active demand volume & density (PR02/PR03), feature requests (OD03), and unmet needs (OD04).',
     subtitleZh: '量化求推荐、找替代品、显式功能请求（OD03）与明确未满足需求（OD04）的规模与密度。',
     priority: 94,
@@ -218,7 +190,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P11',
     scenario: 'voice',
     titleEn: 'Need & Pain Point Clusters',
-    titleZh: '未满足需求与痛点聚类（P11）',
+    titleZh: '未满足需求与痛点聚类',
     subtitleEn: 'Grounded active-need clusters (OD05), pain clusters (OD06), and usage/price contexts (OD30).',
     subtitleZh: '独立呈现需求语义簇（OD05）、高频痛点主题簇（OD06）及关联的使用与价格语境（OD30）。',
     priority: 88,
@@ -231,7 +203,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P12',
     scenario: 'voice',
     titleEn: 'Price Attention & Purchase Stages',
-    titleZh: '价格关注带与购买决策阶段（P12）',
+    titleZh: '价格关注带与购买决策阶段',
     subtitleEn: 'Price clause attention (PR24), currency/period price cohorts (MI24), and buying funnel (MI28).',
     subtitleZh: '统计价格敏感讨论占比（PR24）、按币种与计费周期拆分价格分布（MI24）与多标签购买决策阶段（MI28）。',
     priority: 86,
@@ -245,7 +217,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P13',
     scenario: 'commercial',
     titleEn: 'Brand Landscape & Direct Competition',
-    titleZh: '品牌格局与竞品比较（P13）',
+    titleZh: '品牌格局与竞品比较',
     subtitleEn: 'Normalized brand voice & SOV (MI05/MI06/MI07), direct comparisons (MI14), and co-occurrence Lift (MI13).',
     subtitleZh: '归一品牌别名计算声量排行（MI05）、加总为 100% 的品牌份额（MI06）、提及覆盖率（MI07）以及同句直接竞品对比/切换（MI14）与共提网络（MI13）。',
     priority: 99,
@@ -260,7 +232,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P14',
     scenario: 'commercial',
     titleEn: 'Brand × Attribute Matrix, Scenarios & Workarounds',
-    titleZh: '品牌属性口碑、场景需求与变通机会（P14）',
+    titleZh: '品牌属性口碑、场景需求与变通机会',
     subtitleEn: 'Clause-bound brand × attribute sentiment (MI19), attribute negative rate (PR07), scenarios (PR13), and workarounds (OD16).',
     subtitleZh: '基于分句目标归属构建品牌×属性情感热力矩阵（MI19）与属性负面率（PR07），并拆解使用场景主动需求（PR13）与用户变通/自制方案（OD16）。',
     priority: 97,
@@ -345,7 +317,7 @@ function summarizeReason(metrics: readonly ExploreMetricResult[], t: TranslateFn
 }
 
 export function buildExplorePanelRules(
-  scenario: ExploreScenarioId,
+  scenario: ExploreTopicId,
 ): readonly PanelPolicyRule<Record<ExplorePanelId, ExplorePanelResult | undefined>>[] {
   const scenarioMeta = EXPLORE_SCENARIO_LIST.find((s) => s.id === scenario);
   const panelIds = scenarioMeta?.panels ?? [];

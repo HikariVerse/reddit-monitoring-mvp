@@ -10,11 +10,14 @@ import { bootstrapOwner } from "../../src/modules/access/sql";
 import { registerArchiveAnalysisModule } from "../../src/modules/archive-analysis/index";
 import { workOnce } from "../../src/modules/collection/worker";
 import { commitContentBatch, prepareContentBatch } from "../../src/modules/content/index";
-import { recoverInterruptedReportRuns, triggerReportScheduleOnce } from "../../src/modules/reports/orchestrator";
+import { executeReportRun, recoverInterruptedReportRuns, triggerReportScheduleOnce } from "../../src/modules/reports/orchestrator";
+import { buildPureDataNarrative } from "../../src/modules/reports/llm";
+import type { ReportScopeSummary, ReportSectionData, ReportEvidenceItem } from "../../src/modules/reports/types";
 import { computeNextRunAt, createPgExploreStudyStore, type ReportScheduleRow } from "../../src/modules/reports/sql";
 import { transaction } from "../../src/storage/db";
 import { testDatabase } from "../helpers/database";
 import { batchItem } from "../helpers/content-batch-fixtures";
+import { discoverResearchResources } from "../../src/modules/reports/discovery";
 
 test("V3 study is temporary until saved and a reused result produces one immutable report", async (t) => {
   const db = await testDatabase();
@@ -171,6 +174,29 @@ test("V3 study is temporary until saved and a reused result produces one immutab
     payload: { studyId: study.studyId, evidenceId: ref } });
   const originalEvidence = await readEvidence();
   assert.equal(originalEvidence.statusCode, 200, originalEvidence.body);
+  const assetInput = { kind: "evidence", studyId: study.studyId, evidenceId: ref, documentId: originalEvidence.json().items[0].document_id };
+  const asset = await app.inject({ method: "POST", url: "/v1/workspace/assets", headers: owner, payload: assetInput });
+  assert.equal(asset.statusCode, 200, asset.body);
+  assert.equal((await app.inject({ method: "POST", url: "/v1/workspace/assets", headers: owner, payload: assetInput })).json().id, asset.json().id);
+  const finding = await app.inject({ method: "POST", url: "/v1/workspace/assets", headers: owner,
+    payload: { kind: "finding", studyId: study.studyId, evidenceId: ref, intersectEvidenceIds: [ref] } });
+  assert.equal(finding.statusCode, 200, finding.body);
+  assert.equal((await app.inject({ url: "/v1/workspace/assets", headers: owner })).json().assets.length, 2);
+  const firstAssetPage = (await app.inject({ url: '/v1/workspace/assets?limit=1', headers: owner })).json();
+  assert.equal(firstAssetPage.assets.length, 1);
+  assert.equal(firstAssetPage.hasMore, true);
+  const secondAssetPage = (await app.inject({ url: '/v1/workspace/assets?limit=1&offset=1', headers: owner })).json();
+  assert.equal(secondAssetPage.hasMore, false);
+  assert.notEqual(firstAssetPage.assets[0].id, secondAssetPage.assets[0].id);
+  const evidenceFavorites = (await app.inject({ url: '/v1/workspace/assets?kind=evidence', headers: owner })).json();
+  assert.deepEqual(evidenceFavorites.assets.map((entry: { id: string }) => entry.id), [asset.json().id]);
+  assert.deepEqual((await app.inject({ url: "/v1/workspace/assets", headers: viewer })).json().assets, []);
+  const fabricated = await app.inject({ method: "POST", url: "/v1/workspace/assets", headers: owner,
+    payload: { ...assetInput, documentId: "fabricated-document" } });
+  assert.equal(fabricated.statusCode, 404, fabricated.body);
+  const unknownIntersection = await app.inject({ method: "POST", url: "/v1/explore/evidence", headers: owner,
+    payload: { studyId: study.studyId, evidenceId: ref, intersectEvidenceIds: ["unknown"] } });
+  assert.equal(unknownIntersection.statusCode, 404, unknownIntersection.body);
   await addPost("555000004", "2026-01-05T00:00:00.000Z", "2026-04-02T00:00:00.000Z");
   for (let i = 0; i < 18; i++) {
     const response = await app.inject({ method: "POST", url: "/v1/explore/analyze", headers: owner,
@@ -254,7 +280,18 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const viewerReport = await awaitState(viewerRun.json().run.id, "ready", viewer);
   const viewerStudyPath = `/v1/explore/studies/${viewerStudy.studyId}`;
   const viewerReportPath = `/v1/reports/${viewerReport.reportId}`;
+  const viewerRef = evidenceId(viewerStudy.panels)!;
+  const viewerAsset = await app.inject({ method: "POST", url: "/v1/workspace/assets", headers: viewer,
+    payload: { kind: "finding", studyId: viewerStudy.studyId, evidenceId: viewerRef } });
+  assert.equal(viewerAsset.statusCode, 200, viewerAsset.body);
   await setViewerSources([]);
+  const revokedAssets = (await app.inject({ url: "/v1/workspace/assets", headers: viewer })).json();
+  assert.deepEqual(revokedAssets.assets, []);
+  assert.equal(revokedAssets.unavailable, 1);
+  const revokedSearch = (await app.inject({ url: '/v1/workspace/assets?q=Headphones', headers: viewer })).json();
+  assert.deepEqual(revokedSearch.assets, []);
+  assert.equal(revokedSearch.unavailable, 0);
+  assert.equal(revokedSearch.hasMore, false);
   assert.equal((await app.inject({ url: viewerStudyPath, headers: viewer })).statusCode, 403);
   assert.equal((await app.inject({ url: viewerReportPath, headers: viewer })).statusCode, 403);
   const viewerEvidenceId = evidenceId(viewerStudy.panels);
@@ -275,7 +312,10 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.equal((await app.inject({ url: viewerReportPath, headers: viewer })).statusCode, 200);
   const unavailableSummary = await summaryRequest(viewerStudy.studyId, viewerEvidenceId);
   assert.equal(unavailableSummary.statusCode, 200, unavailableSummary.body);
-  assert.deepEqual(unavailableSummary.json(), { state: "unavailable", sampled: 1, points: [] });
+  assert.equal(unavailableSummary.json().state, "unavailable");
+  assert.equal(unavailableSummary.json().sampled, 1);
+  assert.deepEqual(unavailableSummary.json().points, []);
+  assert.equal(unavailableSummary.json().context, undefined);
 
   const selected = { enabled: true, confirmed: true, platform: "x", targetType: "keyword", targetValue: "Headphones isolation", limit: 10 };
   const outOfScope = await submit("Wrong platform", owner, { idempotencyKey: "v3-collection-wrong-platform",
@@ -317,7 +357,22 @@ test("V3 study is temporary until saved and a reused result produces one immutab
     "UPDATE report_schedule SET next_run_at=$2 WHERE id=$1 RETURNING *", [trackingRun.id, to]);
   const analysisApp = Fastify();
   t.after(() => analysisApp.close());
-  const archiveRuntime = await registerArchiveAnalysisModule(analysisApp, db.pool, { studyStore: createPgExploreStudyStore(db.pool) });
+  let expansionCalls = 0;
+  const archiveRuntime = await registerArchiveAnalysisModule(analysisApp, db.pool, {
+    studyStore: createPgExploreStudyStore(db.pool),
+    expandResearchTerms: async () => { expansionCalls++; return { model: "translated-alias-fixture", aliases: ["Headphones"], related: [] }; },
+  });
+  const userId = (await db.pool.query("SELECT id FROM app_user WHERE email=$1", [email])).rows[0].id;
+  const researchActor = { userId, email, role: "owner" as const, clientKind: "browser" as const, sessionId: randomUUID(), scopes: [], allowedSourceIds: null };
+  const translated = await archiveRuntime.runExplore(researchActor, { query: "长途会议耳机", sourceMode: "x_api", from, to, limit: 25, useModelTerms: true });
+  assert.ok(translated.sourceProfile.analyzedDocuments > 0, "retrieved English aliases must pass the same core admission as discovery");
+  assert.ok(translated.retrieval?.coreTerms.includes("Headphones"));
+  const translatedDiscovery = await discoverResearchResources(db.pool, researchActor, { topic: "长途会议耳机", platforms: ["x"], from, to, useModelTerms: true }, archiveRuntime);
+  assert.equal(translatedDiscovery.pgChannel.matchedContentCount, translated.sourceProfile.rawDocuments);
+  const callsBeforeExact = expansionCalls;
+  const exactChinese = await archiveRuntime.runExplore(researchActor, { query: "长途会议耳机", sourceMode: "x_api", from, to, limit: 25, retrievalWidth: "exact", useModelTerms: true });
+  assert.equal(exactChinese.sourceProfile.analyzedDocuments, 0);
+  assert.equal(expansionCalls, callsBeforeExact);
   const runDeps = { pool: db.pool, archiveRuntime };
   const [period, samePeriod] = await Promise.all([triggerReportScheduleOnce(runDeps, scheduled), triggerReportScheduleOnce(runDeps, scheduled)]);
   assert.equal(period.runId, samePeriod.runId);
@@ -431,4 +486,68 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const recoveredReport = (await app.inject({ url: `/v1/reports/${recovered.reportId}`, headers: owner })).json().report;
   assert.equal(recoveredReport.scopes[0].analyzedCount, study.sourceProfile.analyzedDocuments);
   assert.ok(!recoveredReport.evidence.some((entry: { url?: string }) => entry.url?.endsWith("/555000005")));
+
+  // Resume an actual saved analysis snapshot. Only external model responses are a controlled fixture.
+  const originalReport = detail.json().report as { scopes: ReportScopeSummary[]; sections: ReportSectionData[]; evidence: ReportEvidenceItem[] };
+  const dataSections = originalReport.sections.filter((section) => !['executive_summary', 'business_actions', 'sources_appendix'].includes(section.id)
+    && (section.state === 'ready' || section.state === 'exploratory')).slice(0, 2);
+  assert.equal(dataSections.length, 2);
+  const kept = buildPureDataNarrative(dataSections[0], 'zh');
+  const model = Fastify();
+  t.after(() => model.close());
+  let fault: 'none' | 'cancel' | 'revoke' = 'none';
+  let writingRunId = '';
+  const requestedSections: string[] = [];
+  model.post('/chat/completions', async (request) => {
+    const body = request.body as { messages: Array<{ content: string }> };
+    const packet = body.messages[1].content;
+    const reviewing = body.messages[0].content.includes('strict research claim reviewer');
+    requestedSections.push(reviewing ? 'review' : packet.startsWith('{') ? JSON.parse(packet).section.sectionId : 'synthesis');
+    if (fault === 'cancel') await db.pool.query('UPDATE report_run SET cancel_requested=true WHERE id=$1', [writingRunId]);
+    if (fault === 'revoke') await db.pool.query("UPDATE app_user SET status='disabled' WHERE id=$1", [userId]);
+    return { id: 'local-lifecycle-fixture', choices: [{ message: { content: reviewing ? JSON.stringify({ summarySupported: true, supportedFindings: [] }) : fault === 'none'
+      ? JSON.stringify({ summary: '当前范围已完成统计，解释仅限本次授权样本。', findings: [], limitations: [] }) : JSON.stringify({ summary: '', findings: [] }) } }],
+      usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 } };
+  });
+  const modelAddress = await model.listen({ host: '127.0.0.1', port: 0 });
+  const changedEnv = { REPORT_LLM_BASE_URL: modelAddress, REPORT_LLM_API_KEY: 'isolated-local-fixture',
+    REPORT_LLM_MODEL: 'lifecycle-fixture', REPORT_LLM_MAX_CONCURRENCY: '1' };
+  const previousEnv = Object.fromEntries(Object.keys(changedEnv).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, changedEnv);
+  try {
+    for (const scenario of ['none', 'cancel', 'revoke'] as const) {
+      fault = scenario;
+      writingRunId = randomUUID();
+      requestedSections.length = 0;
+      const beforeReports = await count('report_document');
+      await db.pool.query(`INSERT INTO report_run(id,owner_user_id,template,title,scope_hash,plan_json,state,snapshot_json,narrative_checkpoint_json,data_version)
+        VALUES($1::uuid,$2,'commerce','Resume checkpoint',($1::uuid)::text,$3,'writing',$4,$5,$6)`,
+        [writingRunId, userId, { template: 'commerce', title: 'Resume checkpoint', topic: study.query, primarySource: 'explore_study', reuseStudyId: study.studyId },
+          { scopes: originalReport.scopes, sections: dataSections, evidence: originalReport.evidence }, { [dataSections[0].id]: kept }, study.dataVersion]);
+      await executeReportRun(runDeps, writingRunId, { retryFrom: 'writing' });
+      const { rows: [after] } = await db.pool.query('SELECT state,report_id,narrative_checkpoint_json FROM report_run WHERE id=$1', [writingRunId]);
+      assert.deepEqual(after.narrative_checkpoint_json[dataSections[0].id], kept);
+      assert.equal(requestedSections.filter((id) => id === dataSections[0].id).length, 0, 'completed chapter must not be sent again');
+      if (scenario === 'none') {
+        assert.equal(after.state, 'ready');
+        assert.equal(await count('report_document'), beforeReports + 1);
+        assert.equal(requestedSections.filter((id) => id === dataSections[1].id).length, 1);
+        assert.equal(requestedSections.filter((id) => id === 'synthesis').length, 2);
+        assert.equal(requestedSections.filter((id) => id === 'review').length, 3);
+        await executeReportRun(runDeps, writingRunId);
+        assert.equal(await count('report_document'), beforeReports + 1);
+      } else {
+        assert.equal(after.state, scenario === 'cancel' ? 'canceled' : 'failed');
+        assert.equal(after.report_id, null);
+        assert.equal(await count('report_document'), beforeReports);
+        assert.deepEqual(requestedSections, [dataSections[1].id], 'cancel/revoke must prevent repair and synthesis requests');
+      }
+      await db.pool.query("UPDATE app_user SET status='active' WHERE id=$1", [userId]);
+    }
+  } finally {
+    await db.pool.query("UPDATE app_user SET status='active' WHERE id=$1", [userId]);
+    for (const [key, value] of Object.entries(previousEnv)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
 });

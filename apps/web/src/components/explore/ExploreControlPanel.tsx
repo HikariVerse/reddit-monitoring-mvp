@@ -406,6 +406,7 @@ export function ExploreControlPanel({
                   <label className="explore-filter-field" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', paddingTop: 18 }}>
                     <input
                       type="checkbox"
+                      style={{ width: 16, height: 16, flex: '0 0 16px', minHeight: 16, padding: 0 }}
                       checked={includeComments}
                       onChange={(e) => onIncludeCommentsChange(e.target.checked)}
                     />

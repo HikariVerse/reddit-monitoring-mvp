@@ -301,9 +301,10 @@ test(
         return c.rows[0].id;
       };
 
-      await insertContent("auto-1", "Introducing Claude Sonnet 4.5", "https://www.anthropic.com/news/claude-sonnet-4-5", "2026-11-20T12:00:00Z");
+      const recentPublication = new Date(Date.now() - 24 * 3600_000).toISOString();
+      await insertContent("auto-1", "Introducing Claude Sonnet 4.5", "https://www.anthropic.com/news/claude-sonnet-4-5", recentPublication);
       await insertContent("auto-nodate", "Introducing Claude Haiku 4.5", "https://www.anthropic.com/news/claude-haiku-4-5", null);
-      await insertContent("auto-unofficial", "Introducing Claude 5 Rumor", "https://random-blog.example.com/claude-5", "2026-11-20T12:00:00Z");
+      await insertContent("auto-unofficial", "Introducing Claude 5 Rumor", "https://random-blog.example.com/claude-5", recentPublication);
 
       // Shadow run first (vendor auto_publish_enabled defaults to FALSE)
       const shadow = await runOfficialEventDiscovery(pool, { shadowMode: false, lookbackHours: 168 });
@@ -336,7 +337,7 @@ test(
       };
       const autoEv = autoEvents.items.find((e) => e.title === "Introducing Claude Sonnet 4.5");
       assert.ok(autoEv);
-      assert.equal(autoEv.eventDate, "2026-11-20");
+      assert.equal(autoEv.eventDate, recentPublication.slice(0, 10));
 
       // Rollback auto-published event -> hidden immediately + audit/alert created
       const rb = await rollbackAiEvent(pool, autoEv.id, "Test rollback");

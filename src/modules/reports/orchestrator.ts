@@ -763,6 +763,10 @@ export async function executeReportRun(
     };
     await verifyCurrentAccess();
     const llmCfg = readReportLlmConfig(skipLlm ? undefined : await deps.resolveReportLlm?.());
+    llmCfg.beforeRequest = async () => {
+      if (await isRunCancelled(pool, runId)) fail(409, "report_run_canceled");
+      await verifyCurrentAccess();
+    };
     const checkpoints: Record<string, ReportNarrative> = {
       ...((runRow.narrative_checkpoint_json as Record<string, ReportNarrative>) ?? {}),
     };
@@ -899,6 +903,7 @@ export async function executeReportRun(
 
     const usageSummary = summarizeUsage(llmCfg.model, calls);
     const execSummary = orderedSections.find((s) => s.id === "executive_summary")?.narrative?.summary ?? "";
+    await verifyCurrentAccess();
 
     await transaction(pool, async (client) => {
       const { rows: [current] } = await client.query<Pick<ReportRunRow, "cancel_requested" | "report_id">>(
@@ -924,7 +929,7 @@ export async function executeReportRun(
         evidence,
         provenance: {
           model: mode === "pure_data" ? null : llmCfg.model,
-          promptVersion: "v1.0",
+          promptVersion: "v3.3-grounded-review-1",
           schemaVersion: "1.0",
           mode,
           usage: usageSummary,
@@ -953,6 +958,10 @@ export async function executeReportRun(
       });
     });
   } catch (err) {
+    if (await isRunCancelled(pool, runId)) {
+      await updateRunState(pool, runId, { state: "canceled", stageLabel: "任务已取消", finishedAt: true });
+      return;
+    }
     deps.logError?.(err, "Report run execution failed");
     await updateRunState(pool, runId, {
       state: "failed",
@@ -967,7 +976,8 @@ export async function executeReportRun(
 function summarizeUsage(model: string, calls: LlmCallMetrics[]) {
   return {
     model,
-    callCount: calls.length,
+    callCount: calls.reduce((sum, call) => sum + (call.externalCalls ?? 1), 0),
+    hasUnknownUsage: calls.some((call) => call.usageUnknown),
     succeededCalls: calls.filter((c) => c.status === "ok").length,
     failedCalls: calls.filter((c) => c.status === "error").length,
     fallbackCalls: calls.filter((c) => c.status === "fallback").length,
@@ -975,8 +985,8 @@ function summarizeUsage(model: string, calls: LlmCallMetrics[]) {
     completionTokens: calls.reduce((s, c) => s + c.completionTokens, 0),
     totalTokens: calls.reduce((s, c) => s + c.totalTokens, 0),
     totalLatencyMs: calls.reduce((s, c) => s + c.latencyMs, 0),
-    requestIds: calls.map((c) => c.requestId).filter((id): id is string => Boolean(id)),
-    calls: calls.map(({ requestId, sectionId, model: m, promptTokens, completionTokens, totalTokens, latencyMs, status, repaired, error }) => ({
+    requestIds: calls.flatMap((c) => c.requestIds ?? (c.requestId ? [c.requestId] : [])),
+    calls: calls.map(({ requestId, sectionId, model: m, promptTokens, completionTokens, totalTokens, latencyMs, status, repaired, error, usageUnknown, externalCalls, requestIds }) => ({
       requestId,
       sectionId,
       model: m,
@@ -986,6 +996,7 @@ function summarizeUsage(model: string, calls: LlmCallMetrics[]) {
       latencyMs,
       status,
       repaired,
+      usageUnknown, externalCalls, requestIds,
       ...(error ? { error } : {}),
     })),
   };

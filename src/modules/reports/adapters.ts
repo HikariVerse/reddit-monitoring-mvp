@@ -634,6 +634,12 @@ export async function adaptExploreAnalysis(
   for (const row of asArray(findMetric(p14, "OD16")?.data.categories).slice(0, 2)) {
     queueRef("scenario_workaround", row, `用户变通方案代表原文（${String(row.category ?? "")}）`, String(row.category ?? ""), 2);
   }
+  for (const metric of explore.semanticContext?.opportunityMetrics ?? []) {
+    if (!['PR02', 'PR13', 'OD16'].includes(metric.metric_id)) continue;
+    const rows = metric.metric_id === 'PR13' ? asArray(metric.data.scenarios) : metric.metric_id === 'OD16' ? asArray(metric.data.categories) : asArray(metric.data.states);
+    for (const row of rows.slice(0, 3)) queueRef('scenario_workaround', row,
+      '关联样本中的需求或变通线索；不计入核心口碑和声量', `关联资料 · ${String(row.scenario ?? row.category ?? '')}`, 2);
+  }
 
   // Run evidence pulls in small batches of 4
   for (let i = 0; i < refJobs.length; i += 4) {
@@ -1417,6 +1423,27 @@ export async function adaptExploreAnalysis(
     method: "多标签场景识别区分「普通提及」与「场景内明确需求/痛点」；变通方案基于 DIY、第三方配件与绕行规则抽取，产品改进建议均以「可验证线索」呈现。",
     warnings: ["多标签场景不可直接相加；变通方案属于定性机会线索，建议结合后续用户访谈或小规模测试验证。"],
   });
+
+  const relatedN = explore.semanticContext?.opportunityDocuments;
+  const relatedScenarios = explore.semanticContext?.opportunityMetrics?.find((metric) => metric.metric_id === 'PR13');
+  const relatedWorkarounds = explore.semanticContext?.opportunityMetrics?.find((metric) => metric.metric_id === 'OD16');
+  if (relatedN && relatedScenarios && relatedWorkarounds) {
+    const section = sectionsById.get('scenario_workaround')!;
+    const denominator = `独立关联样本 N=${relatedN}；不计入核心口碑和声量`;
+    section.metrics.push({ id: 'M_RELATED_SAMPLE', label: '机会研究关联样本', value: relatedN, formatted: fmtInt(relatedN), unit: '篇', denominator });
+    const needs = explore.semanticContext?.opportunityMetrics?.find((metric) => metric.metric_id === 'PR02');
+    if (typeof needs?.data.documents === 'number') section.metrics.push({ id: 'M_RELATED_ACTIVE_NEEDS', label: '关联资料中的主动需求',
+      value: needs.data.documents, formatted: fmtInt(needs.data.documents), unit: '篇', denominator });
+    const relatedRows = asArray(relatedScenarios.data.scenarios);
+    if (relatedRows.length) section.charts.push({ id: 'C_RELATED_SCENARIOS', title: `关联需求场景（${denominator}）`, kind: 'table', unit: '篇', xLabels: [], series: [],
+      table: { columns: ['场景', '提及文档', '明确需求文档', '痛点文档'], rows: relatedRows.map((row) =>
+        [String(row.scenario), asNum(row.documents), asNum(row.demand_documents), asNum(row.pain_documents)]) }, evidenceIds: section.evidenceIds });
+    const relatedCases = asArray(relatedWorkarounds.data.cases);
+    if (relatedCases.length) section.charts.push({ id: 'C_RELATED_WORKAROUNDS', title: `关联变通方案（${denominator}）`, kind: 'table', unit: '条', xLabels: [], series: [],
+      table: { columns: ['变通类别', '原文做法'], rows: relatedCases.slice(0, 8).map((row) => [String(row.category), String(row.excerpt)]) }, evidenceIds: section.evidenceIds });
+    section.warnings.push(denominator);
+    section.method += ' 关联样本复用相同场景和变通算子，单独列示分母，保持核心样本指标不变。';
+  }
 
   return {
     scopes: [scope],

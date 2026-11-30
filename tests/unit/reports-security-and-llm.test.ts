@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { validateAndGroundNarrative, buildPureDataNarrative, expandResearchTerms, readReportLlmConfig, summarizeExploreEvidence } from "../../src/modules/reports/llm";
+import { validateAndGroundNarrative, buildPureDataNarrative, expandResearchTerms, readReportLlmConfig, summarizeExploreEvidence, synthesizeSectionNarrative, synthesizeExecutiveSummary } from "../../src/modules/reports/llm";
 import { renderStandaloneReportHtml } from "../../src/modules/reports/html-export";
 import { appendArchiveAliases, candidateConcepts, parseResearchQuery } from "../../src/shared/text/research-query";
 import { scoreBilingualSentiment } from "../../src/shared/text/sentiment";
@@ -67,7 +67,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(await expandResearchTerms({ keywords: "开放式耳机" }, { ...config, enabled: false }, failing), null);
     assert.equal(calls, 2);
   });
-  it("grounds evidence summaries in selected source numbers and falls back without a second request", async () => {
+  it("grounds and independently reviews evidence summaries; transport failure does not retry", async () => {
     const config = readReportLlmConfig(null, {
       REPORT_LLM_BASE_URL: "https://research-model.example.test/v1",
       REPORT_LLM_API_KEY: "fixture-model-key",
@@ -81,8 +81,14 @@ describe("reports security, grounding, HTML export & query parser", () => {
     let calls = 0;
     const model: typeof fetch = async (_url, init) => {
       calls++;
-      if (calls > 1) return new Response(null, { status: 503 });
+      if (calls > 2) return new Response(null, { status: 503 });
       const payload = JSON.parse(String(init?.body));
+      if (calls === 2) {
+        const review = JSON.parse(payload.messages[1].content);
+        assert.deepEqual(review.samples, samples);
+        assert.equal(review.points.length, 1);
+        return new Response(JSON.stringify({ choices: [{ message: { content: '{"supported":[0]}' } }] }));
+      }
       assert.deepEqual(JSON.parse(payload.messages[1].content), input);
       const points = [
         { kind: "workaround", text: "Moving the headset lower relieved pressure.", sources: [4] },
@@ -96,7 +102,31 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.deepEqual(await summarizeExploreEvidence(input, config, model),
       [{ kind: "workaround", text: "Moving the headset lower relieved pressure.", sources: [4] }]);
     assert.equal(await summarizeExploreEvidence(input, config, model), null);
-    assert.equal(calls, 2);
+    assert.equal(calls, 3);
+  });
+  it("removes unsupported disagreements and checks current authorization before each external request", async () => {
+    const config = readReportLlmConfig(null, { REPORT_LLM_BASE_URL: "https://research-model.example.test/v1",
+      REPORT_LLM_API_KEY: "fixture-key", REPORT_LLM_MODEL: "support-review" });
+    const input = { language: "en" as const, samples: [
+      { number: 1, text: "ChatGPT helps me draft sales emails." },
+      { number: 2, text: "I wonder when ChatGPT's new release will arrive." },
+    ] };
+    let calls = 0;
+    const model: typeof fetch = async () => {
+      calls++;
+      return new Response(JSON.stringify({ choices: [{ message: { content: calls % 2 ? JSON.stringify({ points: [
+        { kind: "view", text: "One user drafts sales emails with ChatGPT.", sources: [1] },
+        { kind: "difference", text: "Users disagree about ChatGPT's value for sales emails.", sources: [1, 2] },
+      ] }) : '{"supported":[0]}' } }] }));
+    };
+    assert.equal((await summarizeExploreEvidence(input, config, model))?.length, 1);
+    let checks = 0;
+    calls = 0;
+    assert.equal(await summarizeExploreEvidence(input, { ...config, beforeRequest: async () => {
+      if (++checks > 1) throw Error("source_revoked");
+    } }, model), null);
+    assert.equal(calls, 1);
+    assert.equal(checks, 2);
   });
   it("rejects unsafe script markup and strips hallucinated scope/metric/evidence IDs", () => {
     const allowedScopes = new Set(["S1"]);
@@ -164,6 +194,60 @@ describe("reports security, grounding, HTML export & query parser", () => {
     ] }, constraints);
     assert.ok(result.ok);
     assert.equal(result.narrative.findings.length, 1);
+  });
+
+  it("reviews report meaning beyond valid citation IDs and keeps unknown usage explicit", async () => {
+    const config = readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://research-model.example.test/v1',
+      REPORT_LLM_API_KEY: 'fixture-key', REPORT_LLM_MODEL: 'report-support-review' });
+    const section: ReportSectionData = { id: 'scope_overview', moduleId: 'scope_overview', title: '样本', description: '', scopeId: 'S1',
+      state: 'ready', stateMessage: '', engineSource: 'test', unit: '篇', denominatorLabel: '本次样本', sampleCount: 10,
+      metrics: [{ id: 'M1', label: '样本量', value: 10, formatted: '10', unit: '篇' }], charts: [], evidenceIds: ['E1'], method: 'count', warnings: [] };
+    let calls = 0;
+    const provider: typeof fetch = async (_url, init) => {
+      calls++;
+      const packet = JSON.parse(String(init?.body));
+      if (calls === 2) {
+        const reviewInput = JSON.parse(packet.messages[1].content);
+        assert.equal(reviewInput.context.section.metrics[0].value, 10);
+        assert.equal(reviewInput.narrative.findings[0].evidenceIds[0], 'E1');
+      }
+      return new Response(JSON.stringify({ id: `request-${calls}`, choices: [{ message: { content: calls === 1 ? JSON.stringify({
+        summary: '共有999篇独立样本。', findings: [{ title: '错误归因', text: '所有用户因价格过高而退货。', kind: 'observation',
+          scopeIds: ['S1'], metricIds: ['M1'], evidenceIds: ['E1'] }],
+      }) : JSON.stringify({ summarySupported: false, supportedFindings: [] }) } }] }));
+    };
+    const result = await synthesizeSectionNarrative({ template: 'commerce', topic: '耳机', question: '', focus: '', language: 'zh',
+      scopes: [{ id: 'S1', sourceKind: 'pg_content', sourceLabel: 'X', query: '耳机', range: { from: null, to: null, activeDays: 1 }, dataVersion: 'v1',
+        matchedCount: 10, matchedUnit: '篇', matchedStatus: 'exact', analyzedCount: 10, analyzedUnit: '篇', samplingNote: '本次样本', engineLabel: 'test' }],
+      section, evidence: [{ id: 'E1', scopeId: 'S1', moduleId: 'scope_overview', title: '', excerpt: 'How much does it cost?',
+        sourceLabel: 'X', platform: 'x', publishedAt: null, url: null, documentId: 'doc1', reason: 'price question' }], config, fetcher: provider });
+    assert.equal(calls, 2);
+    assert.equal(result.narrative.summary, buildPureDataNarrative(section, 'zh').summary);
+    assert.deepEqual(result.narrative.findings, []);
+    assert.equal(result.call.usageUnknown, true);
+    assert.equal(result.call.externalCalls, 2);
+    assert.deepEqual(result.call.requestIds, ['request-1', 'request-2']);
+  });
+  it('rejects unmeasured authenticity and sampling-cause claims even when IDs exist', () => {
+    const constraints = { sectionId: 'scope_overview', fallbackHeading: '样本', allowedScopeIds: new Set(['S1']),
+      allowedMetricIds: new Set(['M1']), allowedEvidenceIds: new Set(['E1']) };
+    const result = validateAndGroundNarrative({ summary: '样本重复占比为0。', findings: [
+      { title: '零重复说明讨论以自发表达为主', text: '语义质量较高。', metricIds: ['M1'], evidenceIds: ['E1'] },
+      { title: '零需求更可能是采集口径问题', text: '需求为0条。', metricIds: ['M1'] },
+      { title: '本次规则未检出主动需求', text: '当前结果不代表总体需求不存在。', metricIds: ['M1'] },
+    ] }, constraints);
+    assert.ok(result.ok);
+    assert.deepEqual(result.narrative.findings.map((finding) => finding.title), ['本次规则未检出主动需求']);
+  });
+  it('keeps source denominators separate in the executive fallback', async () => {
+    const result = await synthesizeExecutiveSummary({ template: 'commerce', topic: '耳机', question: '', focus: '', language: 'zh',
+      scopes: [10, 20].map((n, index) => ({ id: `S${index + 1}`, sourceKind: 'pg_content', sourceLabel: index ? 'X' : '资讯', query: '耳机',
+        range: { from: null, to: null, activeDays: 1 }, dataVersion: 'v1', matchedCount: n, matchedUnit: '篇', matchedStatus: 'exact', analyzedCount: n,
+        analyzedUnit: '篇', samplingNote: '独立来源', engineLabel: 'test' })), verifiedSections: [], evidence: [],
+      config: readReportLlmConfig({ source: 'disabled', enabled: false }) });
+    assert.match(result.summaryNarrative.summary, /资讯 10 篇；X 20 篇/);
+    assert.ok(!result.summaryNarrative.summary.includes('30'));
+    assert.match(result.summaryNarrative.summary, /0 个数据章节/);
   });
 
   it("escapes HTML and rejects javascript: URLs in standalone offline HTML export", () => {
