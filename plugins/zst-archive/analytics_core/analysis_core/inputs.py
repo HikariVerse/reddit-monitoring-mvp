@@ -63,8 +63,11 @@ class Config:
     accel_mode: str | None = None
     use_v2_sentiment: bool = True
     identity_only: bool = False
+    admission_version: int = 1
 
     def __post_init__(self):
+        if self.admission_version not in (1, 2):
+            raise ValueError('Unsupported admission version')
         if self.profile in {"standard", "deep"}:
             # Map V2 profile names onto balanced linguistic/semantic core cleanly
             object.__setattr__(self, "profile", "balanced")

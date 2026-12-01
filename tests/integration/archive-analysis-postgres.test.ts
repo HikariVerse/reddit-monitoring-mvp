@@ -161,6 +161,13 @@ test("PG16 archive references enforce project and source grants without writing 
   assert.equal((await app.inject({ url: viewerPath, headers: viewer })).json().references.length, 1);
   assert.deepEqual(await snapshot(), before);
 
+  const oldWorker = await app.inject({ method: 'POST', url: '/v1/explore/analyze', headers: owner,
+    payload: { sourceMode: 'archive', query: 'DuckDB', from: '2026-10-01T00:00:00Z', to: '2026-11-01T00:00:00Z', limit: 25 } });
+  assert.equal(oldWorker.statusCode, 503, oldWorker.body);
+  assert.equal(oldWorker.json().error.message, 'research_worker_upgrade_required');
+  assert.equal(calls.filter((call) => call.path === '/analyze/archive').at(-1)!.data.admissionVersion, 2,
+    'an old worker may not silently advertise the new admission version');
+
   process.env.ARCHIVE_ANALYSIS_ENABLED = "false";
   const disabled = await buildApp({
     pool: db.pool, origin, secureCookies: false, providers: [], sessionSecret: "archive-pg-test-fixture".repeat(3),

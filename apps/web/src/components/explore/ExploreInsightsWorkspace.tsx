@@ -649,6 +649,9 @@ export function ExploreInsightsWorkspace({
               {result.semanticContext?.roles && <p className="m-0 text-xs text-muted-foreground">
                 {t('Core', '核心')} {result.semanticContext.roles.core?.member_count ?? 0} · {t('Related', '关联')} {result.semanticContext.roles.related?.member_count ?? 0} · {t('Background', '背景')} {result.semanticContext.roles.background?.member_count ?? 0} · {t('Rejected / duplicate', '排除或重复')} {result.semanticContext.roles.rejected?.member_count ?? 0} · {t('Unconfirmed', '未判定')} {result.semanticContext.roles.unknown?.member_count ?? 0}
               </p>}
+              {showImpactDetails && Boolean(result.semanticContext?.coreAliases?.length) && <p className="m-0 text-xs text-muted-foreground">
+                {t('Names used to qualify core passages: ', '核心语段准入名称：')}{result.semanticContext!.coreAliases!.join(' · ')}
+              </p>}
 
               {result.sourceProfile.platformBreakdown.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">

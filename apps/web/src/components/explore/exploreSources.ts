@@ -155,6 +155,8 @@ export function resolveSourceAvailability(
 export function formatExploreError(t: ExploreTranslate, err: unknown): string {
   const code = err instanceof Error ? err.message : String(err);
   switch (code) {
+    case 'research_worker_upgrade_required':
+      return t('The analysis service needs an update before it can run this research. Please retry after the service update.', '分析服务需要更新后才能执行本次研究，请在服务更新后重试。');
     case 'research_archive_query_too_long':
       return t('The combined archive expression exceeds 256 characters. Reduce terms or simplify the base expression.', '归档组合表达式超过 256 字符，请减少等价词、关联词或排除词，或简化基础表达式。');
     case 'research_archive_exclusions_need_indexed_language':

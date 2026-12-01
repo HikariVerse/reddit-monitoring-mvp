@@ -370,6 +370,9 @@ def _research_context(study, request):
         result["roles"] = {"core": study.evidence(core, population_role="core"),
                            "rejected": study.evidence(rejected, population_role="rejected_or_duplicate"),
                            "unknown": study.evidence(candidates, population_role="unknown")}
+    contextual_admission = study.config.admission_version >= 2
+    if contextual_admission:
+        result['coreAliases'] = list(getattr(study, 'core_aliases', ()))
     if not study.encoder or not candidates:
         return result
     if len(core) < 3 and not roles:
@@ -403,9 +406,30 @@ def _research_context(study, request):
     query = " / ".join(dict.fromkeys([query, *map(str, request.get("anchors", [])[:6])]))
     supporting_terms = [str(term) for term in request.get("candidateTerms", [])[:5] if term]
     supporting_match = pattern(supporting_terms) if supporting_terms else None
+    candidate_texts = [study.rows[i]['norm'][:840] for i in sample]
+    if contextual_admission and supporting_terms:
+        from research.relevance import classify_texts
+        passages = classify_texts([study.rows[i]['norm'] for i in sample], supporting_terms)
+        candidate_texts = [(study.rows[index].get('title', '')[:180] + '\n' + row['focus'][:600] + '\n' + text[:500])
+                           for index, row, text in zip(sample, passages, candidate_texts, strict=True)]
+    if contextual_admission:
+        from analysis_core.commercial import BRAND_CATALOG
+        brand_names = pattern([alias for brand in BRAND_CATALOG.values() for alias in brand['aliases']])
+        named_terms = [pattern([term]) for term in supporting_terms if brand_names.search(term) or re.search(r'[a-z].*\d|\d.*[a-z]', term, re.I)]
+    else:
+        named_terms = []
+    def related_support(index, t, s):
+        row = study.rows[index]
+        if contextual_admission and row['admission'].startswith('context:incidental_'):
+            return False
+        if contextual_admission and row['admission'] in {'context:adjacent_fixed_storage', 'context:unconfirmed_power_model'}:
+            return True
+        explicit_entity = contextual_admission and t >= .15 and any(rx.search(row['norm']) for rx in named_terms)
+        return (explicit_entity or t >= topical_floor and s >= neighborhood_floor) and (
+            supporting_match is None or supporting_match.search(row['norm'] if contextual_admission else row['norm'][:3000]))
     try:
         vectors = study.embed([query[:420], purpose or query[:420], *[study.rows[i]["focus"] for i in anchors],
-                               *[study.rows[i]["norm"][:840] for i in sample]], 256)
+                               *candidate_texts], 256)
         units = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-8)
         core_units = units[2:len(anchors) + 2]
         candidate_units = units[len(anchors) + 2:]
@@ -428,8 +452,7 @@ def _research_context(study, request):
             topical_floor, neighborhood_floor = .45, .30
         related = sorted(((float(.50 * t + .40 * s + .10 * q), index)
                           for index, t, s, q in zip(sample, topical, similarity, intent, strict=True)
-                          if t >= topical_floor and s >= neighborhood_floor
-                          and (supporting_match is None or supporting_match.search(study.rows[index]["norm"][:3000]))),
+                          if related_support(index, t, s)),
                          key=lambda item: (-item[0], item[1]))
         shown = [index for _, index in related[:30]]
         result.update(state="sampled_embedding", scoredCandidates=len(sample),
@@ -480,8 +503,10 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
         docs = _merge_reddit_documents([], docs)
 
     config = Config(seeds=seeds, profile=profile, group_by=group_by, accel_mode=accel_mode, use_v2_sentiment=use_v2_sent,
+                    admission_version=2 if payload.get('admissionVersion') == 2 else 1,
                     identity_only=reddit_pool or bool(payload.get("identityOnly")))
-    study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days, encoder=_get_encoder())
+    study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days, encoder=_get_encoder(),
+                         admission_context=payload.get('researchContext'))
     _update_progress(run_id, stage="computing_panels", stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始计算分析面板", percent=30, rawDocuments=len(docs), analyzedDocuments=len(study.core))
     panels = _run_panels(study, panel_ids, run_id=run_id)
     semantic_context = _research_context(study, payload.get("researchContext"))
@@ -492,6 +517,7 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "studyId": study.id,
         "dataVersion": study.data_version,
         "engine": "python_potion_worker",
+        "admissionVersion": study.config.admission_version,
         "potionModelReady": _get_encoder() is not None,
         "analyzedDocuments": len(study.core),
         "rawDocuments": len(docs),
@@ -608,6 +634,7 @@ def analyze_archive_scope(
     research_context: dict | None = None,
     secondary_recall: bool = False,
     legacy_ledger_dates: bool = False,
+    admission_version: int = 1,
 ) -> dict[str, Any]:
     """Query open-corpus-v1 via DuckDB + FTS5 and run V2 analytics over matched documents."""
     t0 = time.perf_counter()
@@ -639,6 +666,7 @@ def analyze_archive_scope(
             research_context,
             secondary_recall,
             legacy_ledger_dates,
+            admission_version,
         ],
         ensure_ascii=False,
     )
@@ -798,6 +826,7 @@ def analyze_archive_scope(
         accel_mode=accel_mode,
         use_v2_sentiment=use_v2_sentiment,
         identity_only=online_documents is not None,
+        admission_version=admission_version,
     )
     data_version = ":".join(part for part in ("archive", version[:16], scope_namespace, online_version) if part)
     study = Study.ingest(
@@ -806,6 +835,7 @@ def analyze_archive_scope(
         config=config,
         coverage_days=merged_coverage or None,
         encoder=_get_encoder(),
+        admission_context=research_context,
     )
     if archive_meta is not None:
         study.archive_meta = archive_meta
@@ -826,6 +856,7 @@ def analyze_archive_scope(
         "studyId": study.id,
         "dataVersion": study.data_version,
         "engine": "duckdb_potion_worker",
+        "admissionVersion": study.config.admission_version,
         "potionModelReady": _get_encoder() is not None,
         "analyzedDocuments": len(study.core),
         "rawDocuments": total_matched,

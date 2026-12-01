@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 from math import sqrt
+import re
 
 import numpy as np
 
@@ -28,12 +29,17 @@ def _centroid_ids(vectors, members):
 def representatives(study, ranked, limit=6):
     result = []
     used = set()
+    used_passages = set()
     for i, similarity in ranked:
         row = study.rows[i]
         key = row["thread_id"] or row["document_id"]
         if key in used:
             continue
+        passage = re.sub(r'\s+', ' ', row['focus']).strip().casefold()
+        if study.config.admission_version >= 2 and passage in used_passages:
+            continue
         used.add(key)
+        used_passages.add(passage)
         result.append({"document_id": row["document_id"], "thread_id": row["thread_id"] or None,
                        "excerpt": row["focus"][:360], "similarity": similarity,
                        "evidence_ref": study.evidence([i], role="representative")})
@@ -107,7 +113,8 @@ def topic(study, mid, ids, filters):
             "noise": {"documents": len(noise), "share": len(noise) / len(ids), "evidence_ref": _topic_evidence(study, noise, -1)}}
     if mid == "SR29":
         return ("exploratory" if topics_summary else "insufficient_data", "", {"topics": topics_summary,
-                "selection": "highest similarity to own topic centroid; distinct known threads"})
+                "selection": "highest similarity to own topic centroid; distinct known threads" +
+                    (" and normalized passages" if study.config.admission_version >= 2 else "")})
     dated = [i for i in ids if study.rows[i]["created_utc"] is not None and assignment[i] >= 0]
     if not dated:
         return "missing_fields", "No assigned topics with a creation timestamp", {}

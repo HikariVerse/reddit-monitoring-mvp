@@ -215,6 +215,7 @@ export const ExploreStudyResult = Type.Object({
     }))),
   })),
   semanticContext: Type.Optional(Type.Object({
+    coreAliases: Type.Optional(Type.Array(Type.String())),
     state: Type.Union([Type.Literal("sampled_embedding"), Type.Literal("lexical_only"), Type.Literal("insufficient_anchors")]),
     scoredCandidates: Type.Integer({ minimum: 0 }),
     backgroundCandidates: Type.Integer({ minimum: 0 }),

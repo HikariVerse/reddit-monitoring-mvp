@@ -144,12 +144,13 @@ class Study:
 
     @classmethod
     @managed_job("first_batch_ingest")
-    def ingest(cls, documents, *, data_version, config=None, coverage_days=None, encoder=None):
+    def ingest(cls, documents, *, data_version, config=None, coverage_days=None, encoder=None, admission_context=None):
         if not isinstance(data_version, str) or not data_version:
             raise ValueError("data_version is required")
         config = config or Config()
         items = documents.load(config) if hasattr(documents, "load") else documents
         rows = []
+        admission_documents = {}
         from textproc import detect_language
         for value in items:
             document = from_document(value)
@@ -159,6 +160,8 @@ class Study:
                        not fields[key] for key in ("source_id", "source_type", "dataset_id", "document_id")):
                 raise ValueError("Document identifiers and text must be strings, with source and IDs present")
             ns = (document.source_id, document.dataset_id)
+            if config.admission_version >= 2:
+                admission_documents[identity(*ns, document.document_id)] = document
             stamp = utc_seconds(document.created_utc)
             group = fields[{"source": "source_id", "dataset": "dataset_id"}.get(config.group_by, config.group_by)]
             if config.group_by == "language" and not group:
@@ -171,10 +174,22 @@ class Study:
                          "created_utc": stamp, "observed_at": utc_seconds(document.observed_at),
                          "day": utc_day(stamp), "group": group, "engagement_channels": channels(document.engagement_channels)})
         rows.sort(key=lambda row: row["document_id"])
-        study_id = stable_id([VERSION, data_version, asdict(config), coverage_days, rows])
+        config_identity = asdict(config)
+        if config.admission_version == 1:
+            config_identity.pop('admission_version')  # Preserve exact IDs and replay for existing saved studies.
+        else:
+            config_identity['admission_context'] = admission_context
+        study_id = stable_id([VERSION, data_version, config_identity, coverage_days, rows])
         texts = [row["text"] for row in rows]
         args = (config.seeds,) if config.seeds else ()
-        batches = ordered_map(relevance.admit_batch if args else _plain_admission, texts, *args, label="selected_relevance")
+        core_aliases = ()
+        if config.admission_version >= 2 and config.seeds:
+            from .admission import prepare
+            pairs, core_aliases = prepare([admission_documents[row['document_id']] for row in rows], config.seeds,
+                                          (admission_context or {}).get('candidateTerms', []))
+            batches = [pairs]
+        else:
+            batches = ordered_map(relevance.admit_batch if args else _plain_admission, texts, *args, label="selected_relevance")
         candidates = []
         polysemy_excluded = Counter()
         for index, (norm, admitted) in enumerate(pair for batch in batches for pair in batch):
@@ -196,9 +211,10 @@ class Study:
                 kept, dedupe = features.dedupe(pd.DataFrame(candidates, columns=["doc_id", "norm", "text"]),
                                                near=config.near_duplicates)
             keep = set(kept.doc_id)
-        return cls(rows, (i for i, row in enumerate(rows) if row["document_id"] in keep), config=config,
-                   data_version=data_version, study_id=study_id, dedupe=dedupe, coverage_days=coverage_days,
-                   encoder=encoder)
+        result = cls(rows, (i for i, row in enumerate(rows) if row["document_id"] in keep), config=config,
+                     data_version=data_version, study_id=study_id, dedupe=dedupe, coverage_days=coverage_days, encoder=encoder)
+        result.core_aliases = core_aliases
+        return result
 
     @classmethod
     @managed_job("first_batch_load_v4")
@@ -234,7 +250,10 @@ class Study:
                                              "attrs": record.attrs or []}
         coverage = {row["date"]: "complete" for row in meta.get("archive_daily", ())}
         source_version = meta.get("data_version", "archive")
-        study_id = stable_id([VERSION, meta.get("scope_id"), source_version, asdict(config)])
+        config_identity = asdict(config)
+        if config.admission_version == 1:
+            config_identity.pop('admission_version')
+        study_id = stable_id([VERSION, meta.get("scope_id"), source_version, config_identity])
         return cls(rows, range(scope.n), config=config, data_version=source_version, study_id=study_id,
                    dedupe=meta.get("dedupe", {}), coverage_days=coverage, archive_meta=meta,
                    archive_resolver=archive_resolver, encoder=encoder, vectors=np.asarray(scope.emb), features_by_index=parsed)
