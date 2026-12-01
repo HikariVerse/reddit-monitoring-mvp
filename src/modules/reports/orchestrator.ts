@@ -307,7 +307,8 @@ async function waitForCollectionJob(
 export async function executeReportRun(
   deps: ReportOrchestratorDeps,
   runId: string,
-  options?: { deliverPureDataOnly?: boolean; retryFrom?: "analysis" | "writing"; regenerateSectionId?: string; focusOverride?: string },
+  options?: { deliverPureDataOnly?: boolean; retryFrom?: "analysis" | "writing"; regenerateSectionId?: string; focusOverride?: string;
+    recovery?: boolean; retryFailedWriting?: boolean; acknowledgeUnknownUsage?: boolean },
 ): Promise<void> {
   const { pool, archiveRuntime, providers } = deps;
   const { rows: [runRow] } = await pool.query<ReportRunRow>("SELECT * FROM report_run WHERE id = $1", [runId]);
@@ -338,6 +339,18 @@ export async function executeReportRun(
   const collectionOnly = executionKind === "collection";
   const lang = plan.language ?? "zh";
   const progress: Record<string, unknown> = { ...(runRow.step_progress_json ?? {}) };
+  const savedAttempt = progress.modelAttempt as { pending?: string[] } | undefined;
+  const modelPending = Array.isArray(savedAttempt?.pending) ? savedAttempt.pending.filter((id) => typeof id === 'string') : undefined;
+  if (options?.recovery && runRow.state === 'writing' && !plan.skipLlm && (!modelPending || modelPending.length)) {
+    await updateRunState(pool, runId, { state: 'needs_action', stageLabel: '上次模型请求结果待确认，已停止自动重发',
+      errorCode: 'llm_outcome_unconfirmed', errorMessage: '已保存分析与成功章节。请核对用量后确认重试，或交付已有纯数据结果。',
+      llmUsage: { ...(runRow.llm_usage_json ?? {}), hasUnknownUsage: true, hasUnconfirmedOutcome: true } });
+    return;
+  }
+  if (options?.acknowledgeUnknownUsage) {
+    progress.modelAttempt = { pending: [] };
+    progress.modelAttemptAcknowledgedAt = new Date().toISOString();
+  }
   const collection = progress.skipCollection === true ? undefined : plan.collectionAction;
   const collectionItems = progress.skipCollection === true ? [] : validateReportCollectionItems(plan);
   const hasCollection = Boolean(collection?.enabled || collectionItems.length);
@@ -840,6 +853,25 @@ export async function executeReportRun(
     const calls: LlmCallMetrics[] = Array.isArray((runRow.llm_usage_json as { calls?: LlmCallMetrics[] })?.calls)
       ? [...((runRow.llm_usage_json as { calls: LlmCallMetrics[] }).calls)]
       : [];
+    const sectionStatuses: Record<string, LlmCallMetrics['status']> = { ...((progress.modelSectionStatus as Record<string, LlmCallMetrics['status']>) ?? {}) };
+    for (const call of calls) sectionStatuses[call.sectionId] = call.status;
+    if (options?.retryFailedWriting) for (const [id, status] of Object.entries(sectionStatuses)) if (status !== 'ok') delete checkpoints[id];
+    const pendingIds = new Set<string>((progress.modelAttempt as { pending?: string[] } | undefined)?.pending ?? []);
+    const previousUsageUnknown = Boolean(runRow.llm_usage_json?.hasUnknownUsage || runRow.error_code === 'llm_outcome_unconfirmed');
+    const summarizeRunUsage = () => {
+      const usage = summarizeUsage(llmCfg.model, calls);
+      return { ...usage, hasUnknownUsage: previousUsageUnknown || usage.hasUnknownUsage, hasUnconfirmedOutcome: pendingIds.size > 0 };
+    };
+    let checkpointWrite = Promise.resolve();
+    const saveWritingCheckpoint = () => {
+      checkpointWrite = checkpointWrite.then(async () => {
+        progress.modelAttempt = { pending: [...pendingIds], updatedAt: new Date().toISOString() };
+        progress.modelSectionStatus = sectionStatuses;
+        await updateRunState(pool, runId, { narrativeCheckpoint: checkpoints, llmUsage: summarizeRunUsage(), stepProgress: { ...progress,
+          completedSections: Object.keys(checkpoints).length, totalSections: orderedSections.length } });
+      });
+      return checkpointWrite;
+    };
 
     const dataChapters = orderedSections.filter(
       (s) => !["executive_summary", "business_actions", "sources_appendix"].includes(s.id),
@@ -858,7 +890,10 @@ export async function executeReportRun(
       const pendingChapters = dataChapters.filter((sec) => {
         if (checkpoints[sec.id]) {
           sec.narrative = checkpoints[sec.id];
-          llmSuccessCount++;
+          if (sec.state !== 'unsupported_source' && sec.state !== 'unavailable_dependency') {
+            if (sectionStatuses[sec.id] === 'ok') llmSuccessCount++; else llmErrorCount++;
+          }
+          pendingIds.delete(sec.id);
           return false;
         }
         if (sec.state === "unsupported_source" || sec.state === "unavailable_dependency") {
@@ -877,9 +912,11 @@ export async function executeReportRun(
         }
         await verifyCurrentAccess();
         const batch = pendingChapters.slice(i, i + llmCfg.maxConcurrency);
-        const results = await Promise.all(
-          batch.map((sec) =>
-            synthesizeSectionNarrative({
+        batch.forEach((section) => pendingIds.add(section.id));
+        await saveWritingCheckpoint();
+        await Promise.all(
+          batch.map(async (sec) => {
+            const res = await synthesizeSectionNarrative({
               template: plan.template,
               topic: plan.topic,
               question: plan.question || plan.topic,
@@ -889,32 +926,26 @@ export async function executeReportRun(
               section: sec,
               evidence,
               config: llmCfg,
-            }),
-          ),
+            });
+            sec.narrative = res.narrative;
+            calls.push(res.call);
+            sectionStatuses[sec.id] = res.call.status;
+            if (res.call.status === 'ok' || !res.call.usageUnknown) {
+              checkpoints[sec.id] = res.narrative;
+              pendingIds.delete(sec.id);
+            }
+            if (res.call.status === 'ok') llmSuccessCount++; else llmErrorCount++;
+            await saveWritingCheckpoint();
+          }),
         );
-        for (let j = 0; j < batch.length; j++) {
-          const sec = batch[j];
-          const res = results[j];
-          sec.narrative = res.narrative;
-          calls.push(res.call);
-          if (res.call.status === "ok") {
-            checkpoints[sec.id] = res.narrative;
-            llmSuccessCount++;
-          } else {
-            llmErrorCount++;
-          }
-        }
-        await updateRunState(pool, runId, {
-          narrativeCheckpoint: checkpoints,
-          llmUsage: summarizeUsage(llmCfg.model, calls),
-          stepProgress: {
-            ...progress,
-            completedSections: Object.keys(checkpoints).length,
-            totalSections: orderedSections.length,
-          },
-        });
       }
 
+      // Cancellation and revoked access take precedence over offering a writing retry.
+      if (await isRunCancelled(pool, runId)) {
+        await updateRunState(pool, runId, { state: 'canceled', stageLabel: '任务已取消', finishedAt: true });
+        return;
+      }
+      await verifyCurrentAccess();
       // If ALL LLM calls failed with hard network/provider error, pause at needs_action so user can retry writing OR deliver pure data!
       if (llmSuccessCount === 0 && llmErrorCount > 0 && !runRow.schedule_id) {
         await updateRunState(pool, runId, {
@@ -923,31 +954,45 @@ export async function executeReportRun(
           errorCode: "llm_synthesis_failed",
           errorMessage: "AI 文字整理服务暂时超时或不可用。您可以重试文字整理，或直接交付纯数据统计报告。",
           narrativeCheckpoint: checkpoints,
-          llmUsage: summarizeUsage(llmCfg.model, calls),
+          llmUsage: summarizeRunUsage(),
         });
         return;
       }
 
       // Synthesize Executive Summary & Business Actions from verified chapters
       await verifyCurrentAccess();
-      const synth = await synthesizeExecutiveSummary({
-        template: plan.template,
-        topic: plan.topic,
-        question: plan.question || plan.topic,
-        focus: options?.focusOverride || plan.focus || "",
-        language: lang,
-        scopes,
-        verifiedSections: orderedSections,
-        evidence,
-        config: llmCfg,
-      });
+      let synth: Awaited<ReturnType<typeof synthesizeExecutiveSummary>>;
+      if (checkpoints.executive_summary && checkpoints.business_actions) {
+        synth = { summaryNarrative: checkpoints.executive_summary, actionsNarrative: checkpoints.business_actions, calls: [] };
+      } else {
+        pendingIds.add('executive_summary'); pendingIds.add('business_actions');
+        await saveWritingCheckpoint();
+        synth = await synthesizeExecutiveSummary({
+          template: plan.template,
+          topic: plan.topic,
+          question: plan.question || plan.topic,
+          focus: options?.focusOverride || plan.focus || "",
+          language: lang,
+          scopes,
+          verifiedSections: orderedSections,
+          evidence,
+          config: llmCfg,
+        });
+      }
       calls.push(...synth.calls);
+      for (const call of synth.calls) sectionStatuses[call.sectionId] = call.status;
+      for (const id of ['executive_summary', 'business_actions']) {
+        if (sectionStatuses[id] === 'ok') llmSuccessCount++; else llmErrorCount++;
+        // The returned fallback is a known result; the call receipts retain any unknown usage.
+        pendingIds.delete(id);
+      }
       for (const sec of orderedSections) {
         if (sec.id === "executive_summary") sec.narrative = synth.summaryNarrative;
         if (sec.id === "business_actions") sec.narrative = synth.actionsNarrative;
       }
       checkpoints.executive_summary = synth.summaryNarrative;
       checkpoints.business_actions = synth.actionsNarrative;
+      await saveWritingCheckpoint();
     } else {
       // Pure-data report mode
       for (const sec of orderedSections) {
@@ -963,7 +1008,7 @@ export async function executeReportRun(
           ? "partial_llm"
           : "llm_verified";
 
-    const usageSummary = summarizeUsage(llmCfg.model, calls);
+    const usageSummary = summarizeRunUsage();
     const execSummary = orderedSections.find((s) => s.id === "executive_summary")?.narrative?.summary ?? "";
     await verifyCurrentAccess();
 
@@ -1164,13 +1209,16 @@ export async function handleReportRunAction(
   }
   await assertRunAccessReverified(pool, actor, run, deps.archiveRuntime);
   if (activeRunIds.has(runId) || queuedRunIds.has(runId) || run.cancel_requested) return formatRunForActor(pool, actor, run, deps.archiveRuntime);
+  const attempt = run.step_progress_json?.modelAttempt as { pending?: unknown[] } | undefined;
+  const hasUnconfirmedModelOutcome = run.error_code === 'llm_outcome_unconfirmed' || Boolean(attempt?.pending?.length);
+  if (hasUnconfirmedModelOutcome && action.action !== 'deliver_pure_data' && !action.acknowledgeUnknownUsage) fail(409, 'llm_previous_request_unconfirmed');
 
   if (action.action === "deliver_pure_data") {
     await updateRunState(pool, runId, { state: "writing", stageLabel: "正在生成纯数据统计报告" });
     scheduleRunWork(deps, runId, () => executeReportRun(deps, runId, { deliverPureDataOnly: true, retryFrom: "writing" }));
   } else if (action.action === "retry_writing") {
     await updateRunState(pool, runId, { state: "writing", stageLabel: "正在重试文字归纳" });
-    scheduleRunWork(deps, runId, () => executeReportRun(deps, runId, { retryFrom: "writing" }));
+    scheduleRunWork(deps, runId, () => executeReportRun(deps, runId, { retryFrom: "writing", retryFailedWriting: true, acknowledgeUnknownUsage: action.acknowledgeUnknownUsage }));
   } else if (action.action === "retry_analysis" || action.action === "continue_with_partial") {
     if (action.action === 'continue_with_partial') {
       await cancelReportCollectionItems(pool, run.step_progress_json ?? {}, actor.userId);
@@ -1180,7 +1228,7 @@ export async function handleReportRunAction(
       stageLabel: "正在使用当前可用资料继续分析",
       stepProgress: action.action === "continue_with_partial" ? { ...run.step_progress_json, skipCollection: true } : undefined,
     });
-    scheduleRunWork(deps, runId, () => executeReportRun(deps, runId, { retryFrom: "analysis" }));
+    scheduleRunWork(deps, runId, () => executeReportRun(deps, runId, { retryFrom: "analysis", acknowledgeUnknownUsage: action.acknowledgeUnknownUsage }));
   } else if (action.action === "regenerate_section" && action.sectionId) {
     await updateRunState(pool, runId, { state: "writing", stageLabel: `正在重新整理章节：${action.sectionId}` });
     scheduleRunWork(deps, runId, () =>
@@ -1188,6 +1236,7 @@ export async function handleReportRunAction(
         retryFrom: "writing",
         regenerateSectionId: action.sectionId,
         focusOverride: action.focusOverride,
+        acknowledgeUnknownUsage: action.acknowledgeUnknownUsage,
       }),
     );
   }
@@ -1209,7 +1258,7 @@ export async function recoverInterruptedReportRuns(deps: ReportOrchestratorDeps)
        ORDER BY id LIMIT 100`, [after],
     );
     const { rows } = result;
-    for (const { id } of rows) scheduleRunWork(deps, id, () => executeReportRun(deps, id));
+    for (const { id } of rows) scheduleRunWork(deps, id, () => executeReportRun(deps, id, { recovery: true }));
     queued += rows.length;
     if (rows.length < 100) return queued;
     after = rows[rows.length - 1].id;

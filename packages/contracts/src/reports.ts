@@ -214,6 +214,7 @@ export const ReportRunActionInput = Type.Object(
     ]),
     sectionId: Type.Optional(Type.String({ maxLength: 64 })),
     focusOverride: Type.Optional(Type.String({ maxLength: 600 })),
+    acknowledgeUnknownUsage: Type.Optional(Type.Boolean()),
   },
   strict,
 );

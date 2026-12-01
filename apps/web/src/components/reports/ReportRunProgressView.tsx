@@ -42,16 +42,23 @@ export function ReportRunProgressView({
   const runQuery = useReportRunQuery(runId);
   const actionMut = useReportRunActionMutation();
   const [err, setErr] = useState<string | null>(null);
+  const [modelAcknowledgement, setModelAcknowledgement] = useState<string | null>(null);
 
   const run = runQuery.data?.run;
   const isTerminal = Boolean(run && ['ready', 'pure_data_ready', 'failed', 'canceled'].includes(run.state));
   const isNeedsAction = run?.state === 'needs_action';
   const curRank = run ? stateRank(run.state) : 0;
+  const attempt = run?.stepProgress?.modelAttempt as { pending?: unknown[]; updatedAt?: string } | undefined;
+  const needsModelAcknowledgement = Boolean((isNeedsAction || run?.state === 'failed') &&
+    (run?.errorCode === 'llm_outcome_unconfirmed' || attempt?.pending?.length));
+  const acknowledgementKey = `${run?.id}:${attempt?.updatedAt ?? run?.updatedAt}:${run?.errorCode}`;
+  const modelRetryApproved = modelAcknowledgement === acknowledgementKey;
 
   const triggerAction = async (action: 'cancel' | 'retry_writing' | 'retry_analysis' | 'deliver_pure_data' | 'continue_with_partial') => {
     setErr(null);
     try {
-      await actionMut.mutateAsync({ id: runId, body: { action } });
+      await actionMut.mutateAsync({ id: runId, body: { action,
+        acknowledgeUnknownUsage: needsModelAcknowledgement ? modelRetryApproved : undefined } });
     } catch (e) {
       setErr(formatApiError(e));
     }
@@ -243,10 +250,14 @@ export function ReportRunProgressView({
             <div style={{ fontWeight: 700, fontSize: 13.5, color: '#92400e' }}>
               {run.errorMessage || '任务暂停，请选择后续处理方式'}
             </div>
+            {needsModelAcknowledgement && <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={modelRetryApproved} onChange={(event) => setModelAcknowledgement(event.target.checked ? acknowledgementKey : null)} />
+              上次模型请求可能已计费但结果未确认；我已核对，确认重试可能再次计费。
+            </label>}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {run.errorCode === 'llm_synthesis_failed' ? (
+              {run.errorCode === 'llm_synthesis_failed' || run.errorCode === 'llm_outcome_unconfirmed' ? (
                 <>
-                  <button type="button" className="ds-btn" disabled={actionMut.isPending} onClick={() => void triggerAction('retry_writing')}>
+                  <button type="button" className="ds-btn" disabled={actionMut.isPending || (needsModelAcknowledgement && !modelRetryApproved)} onClick={() => void triggerAction('retry_writing')}>
                     <RefreshCw size={13} />
                     <span>重试文字归纳（不重复分析）</span>
                   </button>
@@ -256,10 +267,10 @@ export function ReportRunProgressView({
                 </>
               ) : (
                 <>
-                  <button type="button" className="ds-btn" disabled={actionMut.isPending} onClick={() => void triggerAction('continue_with_partial')}>
+                  <button type="button" className="ds-btn" disabled={actionMut.isPending || (needsModelAcknowledgement && !modelRetryApproved)} onClick={() => void triggerAction('continue_with_partial')}>
                     <span>使用当前可用资料继续生成</span>
                   </button>
-                  <button type="button" className="ds-btn ds-btn--ghost" disabled={actionMut.isPending} onClick={() => void triggerAction('retry_analysis')}>
+                  <button type="button" className="ds-btn ds-btn--ghost" disabled={actionMut.isPending || (needsModelAcknowledgement && !modelRetryApproved)} onClick={() => void triggerAction('retry_analysis')}>
                     <RefreshCw size={13} />
                     <span>重试分析阶段</span>
                   </button>

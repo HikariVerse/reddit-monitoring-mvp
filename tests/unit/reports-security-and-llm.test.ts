@@ -228,6 +228,26 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(result.call.externalCalls, 2);
     assert.deepEqual(result.call.requestIds, ['request-1', 'request-2']);
   });
+  it('does not resend a report chapter after an unconfirmed transport outcome', async () => {
+    const config = readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://research-model.example.test/v1',
+      REPORT_LLM_API_KEY: 'fixture-key', REPORT_LLM_MODEL: 'no-replay' });
+    const section: ReportSectionData = { id: 'scope_overview', moduleId: 'scope_overview', title: 'Scope', description: '', scopeId: 'S1',
+      state: 'ready', stateMessage: '', engineSource: 'test', unit: 'posts', denominatorLabel: 'sample', sampleCount: 1,
+      metrics: [], charts: [], evidenceIds: [], method: 'count', warnings: [] };
+    for (const response of ['disconnect', '503'] as const) {
+      let calls = 0;
+      const result = await synthesizeSectionNarrative({ template: 'commerce', topic: 'headphones', question: '', focus: '', language: 'en',
+        scopes: [], section, evidence: [], config, fetcher: async () => {
+          calls++;
+          if (response === 'disconnect') throw new Error('connection closed after sending request');
+          return new Response(null, { status: 503 });
+        } });
+      assert.equal(calls, 1);
+      assert.equal(result.call.externalCalls, 1);
+      assert.equal(result.call.usageUnknown, true);
+      assert.notEqual(result.call.status, 'ok');
+    }
+  });
   it('rejects unmeasured authenticity and sampling-cause claims even when IDs exist', () => {
     const constraints = { sectionId: 'scope_overview', fallbackHeading: '样本', allowedScopeIds: new Set(['S1']),
       allowedMetricIds: new Set(['M1']), allowedEvidenceIds: new Set(['E1']) };

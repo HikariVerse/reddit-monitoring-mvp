@@ -477,6 +477,34 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   await page.getByText("ChatGPT", { exact: false }).first().waitFor();
   if (process.env.CAPTURE_V3_RESEARCH === "1") await page.screenshot({ path: `${target}/pure-data-report.png` });
 
+  // Real persisted recovery state; only the retry response is intercepted to avoid any paid model call.
+  const recoveryId = crypto.randomUUID();
+  await db.pool.query(`INSERT INTO report_run(id,owner_user_id,template,title,scope_hash,plan_json,state,snapshot_json,data_version,step_progress_json,error_code,error_message)
+    SELECT $1::uuid,owner_user_id,template,'模型请求结果待确认',($1::uuid)::text,jsonb_set(plan_json,'{skipLlm}','false'),
+      'needs_action',snapshot_json,data_version,'{"modelAttempt":{"pending":["scope_overview"]}}',
+      'llm_outcome_unconfirmed','请核对用量后确认重试，或交付纯数据结果。' FROM report_run WHERE report_id=$2`, [recoveryId, reportId]);
+  await page.goto(`${origin}/reports/runs/${recoveryId}`);
+  const retryWriting = page.getByRole('button', { name: '重试文字归纳（不重复分析）' });
+  await retryWriting.waitFor();
+  assert.equal(await retryWriting.isDisabled(), true);
+  assert.equal(await page.getByRole('button', { name: '交付纯数据统计报告' }).isEnabled(), true);
+  const recoveryPath = `**/api/v1/reports/runs/${recoveryId}/action`;
+  let acknowledged = false;
+  await page.route(recoveryPath, async (route) => {
+    acknowledged = route.request().postDataJSON().acknowledgeUnknownUsage === true;
+    const current = await page.request.get(`${origin}/api/v1/reports/runs/${recoveryId}`);
+    await route.fulfill({ json: await current.json() });
+  });
+  await page.getByRole('checkbox', { name: /上次模型请求可能已计费但结果未确认/ }).check();
+  const retryResponse = page.waitForResponse((response) => response.url().endsWith(`/reports/runs/${recoveryId}/action`));
+  await retryWriting.click();
+  await retryResponse;
+  assert.equal(acknowledged, true);
+  await page.unroute(recoveryPath);
+  await page.getByRole('button', { name: '交付纯数据统计报告' }).click();
+  await page.getByRole('button', { name: '立即查看报告' }).waitFor();
+  await page.goto(`${origin}/reports/${reportId}`);
+
   if (captureWorkbench) {
     await page.goto(`${origin}/projects?view=jobs&projectId=${projectId}`);
     const schedulesPanel = page.locator("section").filter({ has: page.getByRole("button", { name: "新建周期计划" }) });

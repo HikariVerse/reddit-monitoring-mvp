@@ -10,7 +10,7 @@ import { bootstrapOwner } from "../../src/modules/access/sql";
 import { registerArchiveAnalysisModule } from "../../src/modules/archive-analysis/index";
 import { workOnce } from "../../src/modules/collection/worker";
 import { commitContentBatch, prepareContentBatch } from "../../src/modules/content/index";
-import { executeReportRun, recoverInterruptedReportRuns, triggerReportScheduleOnce } from "../../src/modules/reports/orchestrator";
+import { executeReportRun, handleReportRunAction, recoverInterruptedReportRuns, triggerReportScheduleOnce } from "../../src/modules/reports/orchestrator";
 import { buildPureDataNarrative } from "../../src/modules/reports/llm";
 import type { ReportScopeSummary, ReportSectionData, ReportEvidenceItem } from "../../src/modules/reports/types";
 import { computeNextRunAt, createPgExploreStudyStore, type ReportScheduleRow } from "../../src/modules/reports/sql";
@@ -555,11 +555,15 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   let fault: 'none' | 'cancel' | 'revoke' = 'none';
   let writingRunId = '';
   const requestedSections: string[] = [];
+  let heldSection: string | undefined;
+  let releaseModel: (() => void) | undefined;
+  let modelGate: Promise<void> | undefined;
   model.post('/chat/completions', async (request) => {
     const body = request.body as { messages: Array<{ content: string }> };
     const packet = body.messages[1].content;
     const reviewing = body.messages[0].content.includes('strict research claim reviewer');
     requestedSections.push(reviewing ? 'review' : packet.startsWith('{') ? JSON.parse(packet).section?.sectionId ?? 'synthesis' : 'synthesis');
+    if (!reviewing && heldSection && requestedSections.at(-1) === heldSection) await modelGate;
     if (fault === 'cancel') await db.pool.query('UPDATE report_run SET cancel_requested=true WHERE id=$1', [writingRunId]);
     if (fault === 'revoke') await db.pool.query("UPDATE app_user SET status='disabled' WHERE id=$1", [userId]);
     return { id: 'local-lifecycle-fixture', choices: [{ message: { content: reviewing ? JSON.stringify({ summarySupported: true, supportedFindings: [] }) : fault === 'none'
@@ -572,6 +576,73 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const previousEnv = Object.fromEntries(Object.keys(changedEnv).map((key) => [key, process.env[key]]));
   Object.assign(process.env, changedEnv);
   try {
+    const insertWritingRun = async (progress: object, checkpoint = { [dataSections[0].id]: kept }, usage: object = {}) => {
+      const id = randomUUID();
+      await db.pool.query(`INSERT INTO report_run(id,owner_user_id,template,title,scope_hash,plan_json,state,snapshot_json,narrative_checkpoint_json,data_version,step_progress_json,llm_usage_json)
+        VALUES($1::uuid,$2,'commerce','Writing recovery',($1::uuid)::text,$3,'writing',$4,$5,$6,$7,$8)`,
+      [id, userId, { template: 'commerce', title: 'Writing recovery', topic: study.query, primarySource: 'explore_study', reuseStudyId: study.studyId },
+        { scopes: originalReport.scopes, sections: dataSections, evidence: originalReport.evidence }, checkpoint, study.dataVersion, progress, usage]);
+      return id;
+    };
+    // A missing marker on an older writing run is also ambiguous. Neither case may auto-bill again.
+    for (const legacy of [false, true]) {
+      const progress = legacy ? {} : { modelAttempt: { pending: [dataSections[1].id] } };
+      const id = await insertWritingRun(progress);
+      requestedSections.length = 0;
+      assert.equal(await recoverInterruptedReportRuns(runDeps), 1);
+      const paused = await awaitState(id, 'needs_action');
+      assert.equal(paused.errorCode, 'llm_outcome_unconfirmed');
+      assert.equal(paused.llmUsage.hasUnknownUsage, true);
+      assert.deepEqual(requestedSections, []);
+      await assert.rejects(handleReportRunAction(runDeps, researchActor, id, { action: 'retry_writing' }), /llm_previous_request_unconfirmed/);
+      await handleReportRunAction(runDeps, researchActor, id, { action: 'deliver_pure_data' });
+      await awaitState(id, 'ready');
+      assert.deepEqual(requestedSections, [], 'pure-data delivery must not issue a model request');
+    }
+    // An acknowledged retry retains prior receipts and the unknown cost flag, while reusing completed chapters.
+    const oldCall = { sectionId: dataSections[0].id, requestId: 'previous-paid-request', model: 'lifecycle-fixture',
+      promptTokens: 7, completionTokens: 3, totalTokens: 10, latencyMs: 1, status: 'ok', repaired: false, externalCalls: 1 };
+    const retryId = await insertWritingRun({ modelAttempt: { pending: [dataSections[1].id] }, modelSectionStatus: { [dataSections[0].id]: 'ok' } },
+      undefined, { calls: [oldCall], hasUnknownUsage: true });
+    await executeReportRun(runDeps, retryId, { recovery: true });
+    requestedSections.length = 0;
+    await handleReportRunAction(runDeps, researchActor, retryId, { action: 'retry_writing', acknowledgeUnknownUsage: true });
+    const retried = await awaitState(retryId, 'ready');
+    assert.equal(requestedSections.includes(dataSections[0].id), false);
+    assert.equal(retried.llmUsage.calls[0].requestId, oldCall.requestId);
+    assert.equal(retried.llmUsage.hasUnknownUsage, true);
+    assert.equal(retried.llmUsage.hasUnconfirmedOutcome, false);
+    assert.ok(retried.llmUsage.totalTokens >= 10);
+
+    // Persist one completed parallel chapter while another external response is still in flight.
+    process.env.REPORT_LLM_MAX_CONCURRENCY = '2';
+    const parallelId = await insertWritingRun({ modelAttempt: { pending: [] } }, {});
+    heldSection = dataSections[1].id;
+    modelGate = new Promise<void>((resolve) => { releaseModel = resolve; });
+    const inFlight = executeReportRun(runDeps, parallelId, { retryFrom: 'writing' });
+    try {
+      let durable;
+      for (let attempt = 0; attempt < 200; attempt++) {
+        durable = (await db.pool.query('SELECT narrative_checkpoint_json,step_progress_json,llm_usage_json FROM report_run WHERE id=$1', [parallelId])).rows[0];
+        if (durable.narrative_checkpoint_json?.[dataSections[0].id]) break;
+        await delay(20);
+      }
+      assert.ok(durable?.narrative_checkpoint_json?.[dataSections[0].id]);
+      assert.deepEqual(durable.step_progress_json.modelAttempt.pending, [dataSections[1].id]);
+      assert.equal(durable.llm_usage_json.calls[0].sectionId, dataSections[0].id);
+      const crashId = await insertWritingRun(durable.step_progress_json, durable.narrative_checkpoint_json, durable.llm_usage_json);
+      const before = requestedSections.length;
+      await executeReportRun(runDeps, crashId, { recovery: true });
+      assert.equal((await app.inject({ url: `/v1/reports/runs/${crashId}`, headers: owner })).json().run.state, 'needs_action');
+      assert.equal(requestedSections.length, before, 'recovery of a persisted in-flight marker must not resend');
+      await handleReportRunAction(runDeps, researchActor, crashId, { action: 'deliver_pure_data' });
+      await awaitState(crashId, 'ready');
+    } finally {
+      releaseModel?.();
+      await inFlight;
+      heldSection = undefined;
+      process.env.REPORT_LLM_MAX_CONCURRENCY = '1';
+    }
     for (const scenario of ['none', 'cancel', 'revoke'] as const) {
       fault = scenario;
       writingRunId = randomUUID();

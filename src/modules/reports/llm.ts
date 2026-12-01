@@ -471,7 +471,8 @@ async function callOpenAiCompatibleJson(
   }
   const url = buildChatCompletionsUrl(config.baseUrl);
   await assertSafeLlmTarget(url, config.source === "env", fetcher === fetch);
-  const maxAttempts = callOpts?.maxAttempts ?? 3;
+  // A transport failure may already have been billed. A new attempt needs an explicit user action.
+  const maxAttempts = callOpts?.maxAttempts ?? 1;
   const maxTokens = callOpts?.maxTokens ?? config.maxOutputTokens;
   const temperature = callOpts?.temperature ?? 0.2;
   const timeoutMs = callOpts?.timeoutMs ?? config.timeoutMs;
