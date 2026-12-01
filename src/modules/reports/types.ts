@@ -65,7 +65,7 @@ export interface ReportChartSpec {
   xLabels: string[];
   series: Array<{
     name: string;
-    data: number[];
+    data: Array<number | null>;
     color?: string;
   }>;
   heatmap?: {

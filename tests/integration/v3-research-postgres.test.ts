@@ -235,6 +235,9 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const multiDetail = (await app.inject({ url: `/v1/reports/${multiDone.reportId}`, headers: owner })).json().report;
   assert.deepEqual(multiDetail.scopes.map((scope: { id: string; analyzedCount: number }) => [scope.id, scope.analyzedCount]),
     [["S1", 0], ["S2", 1]]);
+  assert.equal(multiDetail.analyzedCount, null);
+  assert.equal(multiDetail.scopeCount, 2);
+  assert.match(multiDetail.sampleSummary, /0.*1/);
   assert.ok(multiDetail.evidence.length);
   assert.ok(multiDetail.evidence.every((entry: { scopeId: string }) => entry.scopeId === "S2"));
   assert.deepEqual(multiDetail.scopes.map((scope: { rootStudyId: string; requestedWindow: unknown }) =>
@@ -796,4 +799,12 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   await setViewerSources([]);
   assert.equal((await app.inject({ method: 'POST', url: '/v1/explore/evidence', headers: viewer,
     payload: { studyId: viewerStudy.studyId, evidenceId: viewerEvidenceId } })).statusCode, 403, 'frozen input must not bypass current grants');
+  // A historical independent report may reference a still-live project without
+  // an association FK. Only actual deletion may label it "project deleted".
+  await db.pool.query("UPDATE report_document SET scope_json=jsonb_set(scope_json,'{scopes,0,projectId}',to_jsonb($2::text)) WHERE id=$1",
+    [finished.reportId, saved.json().projectId]);
+  assert.equal((await app.inject({ url: reportPath, headers: owner })).json().report.projectDeleted, false);
+  await db.pool.query('DELETE FROM monitor_project WHERE id=$1', [saved.json().projectId]);
+  assert.equal((await app.inject({ url: reportPath, headers: owner })).json().report.projectDeleted, true);
+  assert.equal((await app.inject({ url: `${reportPath}/export`, headers: owner })).statusCode, 200, 'legacy retained report still reads after FK-only project deletion');
 });

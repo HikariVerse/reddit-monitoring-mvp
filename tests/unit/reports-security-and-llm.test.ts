@@ -5,8 +5,42 @@ import { renderStandaloneReportHtml } from "../../src/modules/reports/html-expor
 import { appendArchiveAliases, candidateConcepts, parseResearchQuery } from "../../src/shared/text/research-query";
 import { scoreBilingualSentiment } from "../../src/shared/text/sentiment";
 import type { ReportSectionData } from "../../src/modules/reports/types";
+import { Value } from '@sinclair/typebox/value';
+import { ExploreAnalyzeResponse, ExplorePanelResult, ExploreMetricResult } from '../../packages/contracts/src/explore';
+import { adaptExploreAnalysis } from '../../src/modules/reports/adapters';
+import { summarizeReportScopes } from '../../packages/contracts/src/reports';
 
 describe("reports security, grounding, HTML export & query parser", () => {
+  it('does not pool unlike or potentially overlapping report scopes into a unique sample total', () => {
+    const scope = { sourceLabel: 'X', analyzedCount: 12, analyzedUnit: '篇', range: { from: null, to: null } };
+    assert.equal(summarizeReportScopes([scope]).analyzedCount, 12);
+    const summary = summarizeReportScopes([scope, { ...scope, sourceLabel: '信息流', analyzedCount: 2, analyzedUnit: '事件' }]);
+    assert.equal(summary.analyzedCount, null);
+    assert.equal(summary.scopeCount, 2);
+    assert.match(summary.composition, /X 12 篇.*信息流 2 事件/);
+    assert.equal(summarizeReportScopes([scope, scope]).analyzedCount, null, 'same-unit scopes can still overlap');
+  });
+  it('retains unknown trend days through report adaptation and offline export without counting them as active', async () => {
+    const study = Value.Create(ExploreAnalyzeResponse);
+    study.studyId = 'trend-regression';
+    study.sourceProfile.analyzedDocuments = 5;
+    const panel = Value.Create(ExplorePanelResult), metric = Value.Create(ExploreMetricResult);
+    panel.panel_id = 'P01'; metric.metric_id = 'SL01'; metric.state = 'ready'; metric.selected_documents = 5;
+    metric.data = { days: [
+        { day: '2026-11-01', count: 2 }, { day: '2026-11-02', count: null }, { day: '2026-11-03', count: 0 }, { day: '2026-11-04', count: 3 },
+      ] };
+    panel.metrics = [metric]; study.panels = [panel];
+    const bundle = await adaptExploreAnalysis(study, { userId: 'test', email: '', role: 'viewer', clientKind: 'browser', sessionId: 'test', scopes: [], allowedSourceIds: [] }, undefined);
+    const section = bundle.sectionsById.get('discussion_trend')!;
+    assert.equal(section.metrics.find((metric) => metric.id === 'M_P01_DAYS')!.value, 2);
+    assert.equal(section.metrics.find((metric) => metric.id === 'M_P01_PEAK')!.value, 3);
+    assert.deepEqual(section.charts[0].series[0].data, [2, null, 0, 3]);
+    const html = renderStandaloneReportHtml({ id: 'gap-test', title: '缺测趋势', subtitle: '', template: 'commerce', mode: 'pure_data',
+      createdAt: '2026-12-01', summary: '', scopes: bundle.scopes, sections: [section], evidence: [], provenance: {} });
+    assert.equal((html.match(/class="svg-pt-group"/g) ?? []).length, 3, 'missing day has no fabricated zero dot');
+    assert.equal((html.match(/<polyline /g) ?? []).length, 2, 'line is split across missing day');
+    assert.ok(!/<(?:circle|polyline|polygon)[^>]*NaN/.test(html));
+  });
   it("keeps archive model expansions indexable, deduped and within the full query length limit", () => {
     assert.equal(appendArchiveAliases("", ["开放式耳机", "the", "2026", "便携 Comandante C40", "comandante c40"]),
       '"Comandante C40"');
@@ -188,12 +222,14 @@ describe("reports security, grounding, HTML export & query parser", () => {
     const constraints = { sectionId: "section", fallbackHeading: "样本", allowedScopeIds: new Set(["S1"]),
       allowedMetricIds: new Set(["M1"]), allowedEvidenceIds: new Set(["E-01"]), allowedPercentages: new Set([25, 8.5]) };
     assert.equal(validateAndGroundNarrative({ summary: "达到 99%", findings: [] }, constraints).ok, false);
-    const result = validateAndGroundNarrative({ summary: "样本中占 25％。", findings: [
+    const result = validateAndGroundNarrative({ heading: '扩大为99%市场', summary: "样本中占 25％。", limitations: ['样本覆盖率为99%', '仅基于本次授权样本。'], findings: [
       { title: "观察", text: "样本中为 8.5%", scopeIds: ["S1"], metricIds: ["M1"], evidenceIds: ["E-01"] },
       { title: "未经确认", text: "样本中为 90%" },
     ] }, constraints);
     assert.ok(result.ok);
     assert.equal(result.narrative.findings.length, 1);
+    assert.equal(result.narrative.heading, '样本');
+    assert.deepEqual(result.narrative.limitations, ['仅基于本次授权样本。']);
   });
 
   it("reviews report meaning beyond valid citation IDs and keeps unknown usage explicit", async () => {
@@ -212,9 +248,9 @@ describe("reports security, grounding, HTML export & query parser", () => {
         assert.equal(reviewInput.narrative.findings[0].evidenceIds[0], 'E1');
       }
       return new Response(JSON.stringify({ id: `request-${calls}`, choices: [{ message: { content: calls === 1 ? JSON.stringify({
-        summary: '共有999篇独立样本。', findings: [{ title: '错误归因', text: '所有用户因价格过高而退货。', kind: 'observation',
+        heading: '所有用户的默认用法', summary: '共有999篇独立样本。', limitations: ['缺少用户价格数据，无法分析。'], findings: [{ title: '错误归因', text: '所有用户因价格过高而退货。', kind: 'observation',
           scopeIds: ['S1'], metricIds: ['M1'], evidenceIds: ['E1'] }],
-      }) : JSON.stringify({ summarySupported: false, supportedFindings: [] }) } }] }));
+      }) : JSON.stringify({ summarySupported: false, headingSupported: false, supportedFindings: [], supportedLimitations: [], supportedTopicLabels: [] }) } }] }));
     };
     const result = await synthesizeSectionNarrative({ template: 'commerce', topic: '耳机', question: '', focus: '', language: 'zh',
       scopes: [{ id: 'S1', sourceKind: 'pg_content', sourceLabel: 'X', query: '耳机', range: { from: null, to: null, activeDays: 1 }, dataVersion: 'v1',
@@ -224,6 +260,8 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(calls, 2);
     assert.equal(result.narrative.summary, buildPureDataNarrative(section, 'zh').summary);
     assert.deepEqual(result.narrative.findings, []);
+    assert.equal(result.narrative.heading, '样本');
+    assert.deepEqual(result.narrative.limitations, [], 'unsupported limitations are not exempt from semantic review');
     assert.equal(result.call.usageUnknown, true);
     assert.equal(result.call.externalCalls, 2);
     assert.deepEqual(result.call.requestIds, ['request-1', 'request-2']);
@@ -254,10 +292,14 @@ describe("reports security, grounding, HTML export & query parser", () => {
     const result = validateAndGroundNarrative({ summary: '样本重复占比为0。', findings: [
       { title: '零重复说明讨论以自发表达为主', text: '语义质量较高。', metricIds: ['M1'], evidenceIds: ['E1'] },
       { title: '零需求更可能是采集口径问题', text: '需求为0条。', metricIds: ['M1'] },
+      { title: '多模型并用心智削弱单一品牌忠诚', text: '一位发帖者使用多个模型。', evidenceIds: ['E1'] },
+      { title: '教程构成可见的主动需求', text: '帖子宣传教程下载。', evidenceIds: ['E1'] },
       { title: '本次规则未检出主动需求', text: '当前结果不代表总体需求不存在。', metricIds: ['M1'] },
     ] }, constraints);
     assert.ok(result.ok);
     assert.deepEqual(result.narrative.findings.map((finding) => finding.title), ['本次规则未检出主动需求']);
+    assert.equal(validateAndGroundNarrative({ summary: '30条候选去重后得到25条。', findings: [] }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '零重复不能证明讨论真实自发表达；需求为0条不能据此说明采集覆盖不足。', findings: [] }, constraints).ok, true);
   });
   it('keeps source denominators separate in the executive fallback', async () => {
     const result = await synthesizeExecutiveSummary({ template: 'commerce', topic: '耳机', question: '', focus: '', language: 'zh',

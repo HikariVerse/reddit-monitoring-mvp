@@ -226,6 +226,8 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   const captureWorkbench = process.env.CAPTURE_V3_WORKBENCH === "1";
   const workbenchEvidence = process.env.SIFTLINE_V3_EVIDENCE_DIR ?? "output/playwright/siftline-v3-workbench";
   assert.deepEqual(research.platformStudies.map((result: { platform: string }) => result.platform), withArchive ? ["web", "reddit", "x"] : ["web", "x"]);
+  if (withArchive) assert.deepEqual(research.platformStudies.map((result: { study: { sourceProfile: { engine: string } } }) => result.study.sourceProfile.engine),
+    ['python_potion_worker', 'duckdb_potion_worker', 'python_potion_worker'], 'concurrent platforms must wait for configured real worker slots rather than silently choose basic analysis');
   assert.ok(research.platformStudies[1].study.sourceProfile.analyzedDocuments > 0);
   await page.getByRole("button", { name: "保存研究查询", exact: true }).click();
   await page.getByText("研究查询已保存", { exact: true }).waitFor();
@@ -461,6 +463,7 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   await page.getByRole("button", { name: "将结果生成报告" }).click();
   await page.waitForURL(/\/reports\/new/);
   assert.equal(new URL(page.url()).searchParams.get("studyId"), research.studyId);
+  assert.equal(new URL(page.url()).searchParams.get("projectId"), projectId, 'report from project keeps its explicit association');
   await page.getByRole("button", { name: "开始研究并生成报告" }).click();
   await page.getByRole("button", { name: "立即查看报告" }).click();
   await page.waitForURL(/\/reports\/[0-9a-f-]+$/);

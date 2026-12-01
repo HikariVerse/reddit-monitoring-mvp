@@ -407,7 +407,7 @@ export function ReportWorkbenchView({ onNavigate }: { onNavigate: (path: string)
                       {rep.title}
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
-                      {rep.primarySourceLabel || rep.template} · 有效样本 {rep.analyzedCount.toLocaleString()} · {rep.createdAt.slice(0, 10)}
+                      {rep.sampleSummary || rep.primarySourceLabel || rep.template} · {rep.createdAt.slice(0, 10)}
                     </div>
                   </div>
                   <button

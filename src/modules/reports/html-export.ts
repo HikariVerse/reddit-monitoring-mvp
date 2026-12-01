@@ -175,7 +175,7 @@ function renderOfflineSvgChart(chart: ReportChartSpec): string {
   const padB = 42;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
-  const allVals = chart.series.flatMap((s) => s.data.map((v) => Number(v) || 0));
+  const allVals = chart.series.flatMap((s) => s.data.filter((v): v is number => typeof v === "number" && Number.isFinite(v)));
   const maxVal = Math.max(1, ...allVals);
   const stepX = labels.length > 1 ? plotW / (labels.length - 1) : plotW;
 
@@ -192,18 +192,26 @@ function renderOfflineSvgChart(chart: ReportChartSpec): string {
     .slice(0, 4)
     .map((s, si) => {
       const color = s.color || CHART_COLORS[si % CHART_COLORS.length];
-      const coords = s.data.map((v, i) => ({
+      const coords = s.data.map((v, i) => typeof v === "number" && Number.isFinite(v) ? {
         x: padL + i * stepX,
-        y: padT + plotH * (1 - (Number(v) || 0) / maxVal),
-        v: Number(v) || 0,
+        y: padT + plotH * (1 - v / maxVal), v,
         lbl: labels[i] ?? `#${i + 1}`,
-      }));
-      const pts = coords.map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(" ");
-      const areaPts =
-        si === 0 && coords.length > 1
-          ? `${padL},${padT + plotH} ${pts} ${coords[coords.length - 1].x.toFixed(1)},${padT + plotH}`
-          : "";
-      const dots = coords
+      } : null);
+      // Separate contiguous observed segments. Neither line nor area may bridge a missing day.
+      const segments: Array<Array<NonNullable<typeof coords[number]>>> = [];
+      let segment: Array<NonNullable<typeof coords[number]>> = [];
+      for (const point of coords) {
+        if (point) segment.push(point);
+        else if (segment.length) { segments.push(segment); segment = []; }
+      }
+      if (segment.length) segments.push(segment);
+      const paths = segments.map((points) => {
+        const pts = points.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ");
+        const area = si === 0 && points.length > 1
+          ? `<polygon points="${points[0].x.toFixed(1)},${padT + plotH} ${pts} ${points.at(-1)!.x.toFixed(1)},${padT + plotH}" fill="${esc(color)}" opacity="0.09" />` : "";
+        return `${area}<polyline fill="none" stroke="${esc(color)}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />`;
+      }).join("");
+      const dots = coords.filter((point) => point !== null)
         .map((c) => {
           const valFmt = Number.isInteger(c.v) ? c.v.toLocaleString() : c.v.toFixed(2);
           return `<g class="svg-pt-group" data-tip-title="${esc(c.lbl)}" data-tip-val="${esc(valFmt)} ${esc(chart.unit)}" data-tip-sub="${esc(s.name)}">
@@ -212,9 +220,7 @@ function renderOfflineSvgChart(chart: ReportChartSpec): string {
           </g>`;
         })
         .join("");
-      return `${areaPts ? `<polygon points="${areaPts}" fill="${esc(color)}" opacity="0.09" />` : ""}
-        <polyline fill="none" stroke="${esc(color)}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" points="${pts}" />
-        ${dots}`;
+      return `${paths}${dots}`;
     })
     .join("");
 
@@ -634,7 +640,7 @@ export function renderStandaloneReportHtml(doc: {
         <ul>${doc.scopes.map((s) => `<li>${esc(s.sourceLabel)} · ${esc(s.analyzedCount)} ${esc(s.analyzedUnit)}
           ${s.range.from || s.range.to ? ` · ${esc(formatReportWindow(s.range))}` : ""}</li>`).join("")}</ul>
         <div class="hero-kpis">
-          <div class="hero-kpi"><small>已分析资料合计</small><strong>${esc(coverage.analyzedCount.toLocaleString())}</strong></div>
+          <div class="hero-kpi"><small>${coverage.analyzedCount === null ? '独立研究范围' : '核心有效样本'}</small><strong>${coverage.analyzedCount === null ? `${coverage.scopeCount} 个（分开计算）` : esc(coverage.analyzedCount.toLocaleString())}</strong></div>
           <div class="hero-kpi"><small>实际发表范围</small><strong>${esc(rangeLabel)}</strong></div>
           <div class="hero-kpi"><small>研究章节</small><strong>${doc.sections.length} 章</strong></div>
           <div class="hero-kpi"><small>可溯源原文证据</small><strong>${doc.evidence.length} 条</strong></div>

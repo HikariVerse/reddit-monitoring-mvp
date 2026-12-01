@@ -128,7 +128,8 @@ export function ReportChartRenderer({
       series: chart.series.map((s, idx) => ({
         name: s.name,
         type: 'line',
-        smooth: true,
+        smooth: false,
+        connectNulls: false,
         symbolSize: 5,
         lineStyle: { width: 2.2, color: s.color || PALETTE[idx % PALETTE.length] },
         itemStyle: { color: s.color || PALETTE[idx % PALETTE.length] },

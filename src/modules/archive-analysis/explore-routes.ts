@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import { Type } from "@sinclair/typebox";
@@ -325,21 +326,30 @@ async function callPythonWorker<T>(
   const timeout = Math.max(bridge.timeoutMs, 240_000);
   const signal = AbortSignal.timeout(timeout);
   try {
-    const res = await fetch(new URL(path, bridge.url), {
-      method: "POST",
-      redirect: "error",
-      signal,
-      headers: {
-        authorization: "Bearer " + bridge.token,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-    const parsed = (await res.json()) as T & { code?: string };
-    if (!res.ok) {
-      fail(res.status >= 400 && res.status < 600 ? res.status : 503, parsed?.code || "analytics_unavailable");
+    let busyAttempt = 0;
+    while (true) {
+      const res = await fetch(new URL(path, bridge.url), {
+        method: "POST",
+        redirect: "error",
+        signal,
+        headers: {
+          authorization: "Bearer " + bridge.token,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      });
+      const parsed = (await res.json()) as T & { code?: string };
+      if (res.status === 503 && parsed?.code === 'archive_busy') {
+        // The read-only worker explicitly rejected admission before starting work.
+        // Wait for a slot; other errors and paid providers are never retried here.
+        await delay(Math.min(2000, 250 * 2 ** Math.min(busyAttempt++, 3)), undefined, { signal });
+        continue;
+      }
+      if (!res.ok) {
+        fail(res.status >= 400 && res.status < 600 ? res.status : 503, parsed?.code || "analytics_unavailable");
+      }
+      return parsed;
     }
-    return parsed;
   } catch (err) {
     if (err instanceof AppError) throw err;
     if (signal.aborted) fail(503, "query_timeout");
@@ -1030,9 +1040,10 @@ export async function executeExploreAnalysis(
       links: doc.related_links ?? [], doc })),
   ).map((cluster) => cluster.reduce((best, candidate) => candidate.doc.text.length > best.doc.text.length ? candidate : best).doc) : undefined;
   const pg = newsEvents ? { ...loaded, docs: newsEvents, dataVersion: `${loaded.dataVersion}:story-events-v1` } : loaded;
-  const workerHealth = await checkPythonWorkerHealth(bridge);
-
-  if (workerHealth.pythonWorkerReady && pg.docs.length > 0 && options?.replay?.response.sourceProfile.engine !== "pg_builtin_fast") {
+  let workerFailed = false;
+  // Health probes are for diagnostics. A short probe timeout under load must not
+  // choose a different algorithm for one platform in a concurrent study.
+  if (bridge.enabled && bridge.url && bridge.token && pg.docs.length > 0 && options?.replay?.response.sourceProfile.engine !== "pg_builtin_fast") {
     try {
       setLocalProgress(runId, actor.userId, {
         delegatedToPython: true,
@@ -1095,6 +1106,7 @@ export async function executeExploreAnalysis(
       });
     } catch (error) {
       if (error instanceof AppError && error.message === 'research_worker_upgrade_required') throw error;
+      workerFailed = true;
       // Gracefully degrade to builtin fast engine if Python worker fails mid-flight
     }
   }
@@ -1124,6 +1136,7 @@ export async function executeExploreAnalysis(
   if (newsEvents) sourceProfile.sampleUnit = "article_event";
   sourceProfile.timeRange = fallback.timeRange;
   sourceProfile.platformBreakdown = fallback.platformBreakdown;
+  if (workerFailed) sourceProfile.impactNotes.unshift('完整分析服务本次未能完成，当前显示内置基础分析。部分商业专题不可用；可保留本次结果或稍后明确重新分析。');
   if (redditPool) sourceProfile.coverage = {
     cutoff, archive: poolArchiveState, archiveMatchedPosts: null, archiveRetrieved: 0,
     onlineRetrieved: pg.docs.length, duplicateIdentities: fallback.duplicateIdentities, candidateCount: pg.docs.length,

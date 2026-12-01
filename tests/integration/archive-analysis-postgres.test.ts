@@ -24,6 +24,7 @@ test("PG16 archive references enforce project and source grants without writing 
   };
   const empty = { query: "", subreddits: [], from: null, to: null };
   const calls: { path?: string; data: Record<string, unknown> }[] = [];
+  let busyResponses = 0;
   const server = createServer((request, response) => {
     assert.equal(request.headers.authorization, "Bearer " + token);
     const chunks: Buffer[] = [];
@@ -31,6 +32,12 @@ test("PG16 archive references enforce project and source grants without writing 
     request.on("end", () => {
       const data = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
       calls.push({ path: request.url, data });
+      if (request.url === '/analyze/archive' && busyResponses > 0) {
+        busyResponses--;
+        response.writeHead(503, { 'Content-Type': 'application/json' });
+        response.end(JSON.stringify({ code: 'archive_busy' }));
+        return;
+      }
       const body = JSON.stringify(request.url === "/archives"
         ? { archiveId: selection.archiveId, version: selection.version, months: [
           { month: "2026-10", from: "2026-10-01T00:00:00Z", to: "2026-11-01T00:00:00Z", postsRows: 0, commentsRows: 0 },
@@ -161,10 +168,12 @@ test("PG16 archive references enforce project and source grants without writing 
   assert.equal((await app.inject({ url: viewerPath, headers: viewer })).json().references.length, 1);
   assert.deepEqual(await snapshot(), before);
 
+  busyResponses = 2;
   const oldWorker = await app.inject({ method: 'POST', url: '/v1/explore/analyze', headers: owner,
     payload: { sourceMode: 'archive', query: 'DuckDB', from: '2026-10-01T00:00:00Z', to: '2026-11-01T00:00:00Z', limit: 25 } });
   assert.equal(oldWorker.statusCode, 503, oldWorker.body);
   assert.equal(oldWorker.json().error.message, 'research_worker_upgrade_required');
+  assert.equal(calls.filter((call) => call.path === '/analyze/archive').length, 3, 'explicit local worker busy waits and retries without changing the engine');
   assert.equal(calls.filter((call) => call.path === '/analyze/archive').at(-1)!.data.admissionVersion, 2,
     'an old worker may not silently advertise the new admission version');
 

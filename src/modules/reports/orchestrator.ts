@@ -811,7 +811,8 @@ export async function executeReportRun(
         snapshot: { scopes, sections: orderedSections, evidence },
         stepProgress: {
           ...progress,
-          analyzedDocuments: scopes.reduce((s, sc) => s + sc.analyzedCount, 0),
+          analyzedDocuments: summarizeReportScopes(scopes).analyzedCount,
+          analyzedScopeCount: scopes.length,
           evidenceCount: evidence.length,
           sectionsPlanned: orderedSections.length,
         },

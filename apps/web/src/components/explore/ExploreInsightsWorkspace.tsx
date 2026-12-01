@@ -609,7 +609,7 @@ export function ExploreInsightsWorkspace({
                           studyId: research.studyId,
                           topic: research.query || originProject?.name || '',
                         });
-                        if (hasOriginProject && inheritProjectScope && initialProjectId) {
+                        if (hasOriginProject && initialProjectId) {
                           sp.set('projectId', initialProjectId);
                         } else if (resolvedSourceMode === 'project_content' && effectiveProjectId) {
                           sp.set('projectId', effectiveProjectId);

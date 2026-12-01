@@ -76,7 +76,7 @@ export interface ReportChartSpec {
   unit: string;
   denominator?: string;
   xLabels: string[];
-  series: Array<{ name: string; data: number[]; color?: string }>;
+  series: Array<{ name: string; data: Array<number | null>; color?: string }>;
   heatmap?: { xLabels: string[]; yLabels: string[]; values: Array<[number, number, number]> };
   table?: { columns: string[]; rows: Array<Array<string | number>> };
   evidenceIds?: string[];
@@ -353,7 +353,9 @@ export interface ReportSummaryDto {
   sectionCount: number;
   evidenceCount: number;
   primarySourceLabel: string;
-  analyzedCount: number;
+  analyzedCount: number | null;
+  scopeCount: number;
+  sampleSummary: string;
   createdAt: string;
   updatedAt: string;
 }

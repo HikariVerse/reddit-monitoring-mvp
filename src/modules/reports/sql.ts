@@ -459,7 +459,7 @@ async function assertScopeAccessReverified(pool: Pool, actor: Actor, scopes: Rep
 export async function listReports(pool: Pool, actor: Actor, query: Static<typeof ReportListQuery>, archiveRuntime?: ArchiveRuntimeFacade) {
   const searchPattern = query.search?.trim() ? `%${query.search.trim().toLowerCase()}%` : null;
   const { rows } = await pool.query<ReportDocumentRow>(
-    `SELECT * FROM report_document
+    `SELECT *, ${deletedProjectExpression} AS project_deleted FROM report_document
      WHERE owner_user_id = $1
        AND deleted_at IS NULL
        AND ($2::text IS NULL OR template = $2)
@@ -488,7 +488,7 @@ export async function getReportForActor(
   archiveRuntime?: ArchiveRuntimeFacade,
 ) {
   const { rows } = await pool.query<ReportDocumentRow>(
-    "SELECT * FROM report_document WHERE id = $1 AND deleted_at IS NULL",
+    `SELECT *, ${deletedProjectExpression} AS project_deleted FROM report_document WHERE id = $1 AND deleted_at IS NULL`,
     [reportId],
   );
   if (!rows[0]) fail(404, "Report not found");
@@ -505,13 +505,19 @@ export async function deleteReportForActor(pool: Pool, actor: Actor, reportId: s
   return { deleted: true };
 }
 
+const deletedProjectExpression = `(project_deleted OR (project_id IS NULL AND EXISTS (
+  SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(scope_json->'scopes')='array' THEN scope_json->'scopes' ELSE '[]'::jsonb END) AS scope
+  WHERE NULLIF(scope->>'projectId','') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM monitor_project project WHERE project.id::text=scope->>'projectId')
+)))`;
+
 export function formatReportSummary(row: ReportDocumentRow) {
   const scopes = row.scope_json?.scopes ?? [];
   const coverage = summarizeReportScopes(scopes);
   return {
     id: row.id,
     projectId: row.project_id,
-    projectDeleted: row.project_deleted || Boolean(row.project_id === null && scopes.some((sc) => Boolean(sc.projectId))),
+    projectDeleted: row.project_deleted,
     runId: row.run_id,
     scheduleId: row.schedule_id,
     template: row.template,
@@ -526,6 +532,8 @@ export function formatReportSummary(row: ReportDocumentRow) {
     evidenceCount: Array.isArray(row.evidence_json) ? row.evidence_json.length : 0,
     primarySourceLabel: coverage.sourceLabel,
     analyzedCount: coverage.analyzedCount,
+    scopeCount: coverage.scopeCount,
+    sampleSummary: coverage.composition,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };

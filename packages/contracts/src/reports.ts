@@ -39,7 +39,10 @@ export function summarizeReportScopes(scopes: ReadonlyArray<{
   const starts = scopes.flatMap(({ range }) => range.from ? [range.from] : []).sort();
   const ends = scopes.flatMap(({ range }) => range.to ? [range.to] : []).sort();
   return {
-    analyzedCount: scopes.reduce((sum, scope) => sum + scope.analyzedCount, 0),
+    // Multiple scopes may overlap or use unlike units (events, posts, mentions).
+    // Their union is unknown without membership; never present their sum as a sample.
+    analyzedCount: scopes.length > 1 ? null : scopes[0]?.analyzedCount ?? 0,
+    scopeCount: scopes.length,
     sourceLabel: [...new Set(scopes.map((scope) => scope.sourceLabel))].join(" / "),
     composition: scopes.map((scope) => `${scope.sourceLabel} ${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}`).join(" / "),
     range: { from: starts[0] ?? null, to: ends.at(-1) ?? null },

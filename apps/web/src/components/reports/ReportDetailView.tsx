@@ -289,9 +289,9 @@ export function ReportDetailView({
             <p style={{ fontSize: 14, color: 'var(--ink-3)', margin: 0, lineHeight: 1.6 }}>{report.subtitle}</p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 10, marginTop: 16 }}>
               <div style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 8, padding: '9px 12px' }}>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>已分析资料合计</div>
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>{coverage.analyzedCount === null ? '独立研究范围' : '核心有效样本'}</div>
                 <div style={{ fontSize: 16, fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: 2 }}>
-                  {report.analyzedCount.toLocaleString()}
+                  {coverage.analyzedCount === null ? `${coverage.scopeCount} 个（分开计算）` : coverage.analyzedCount.toLocaleString()}
                 </div>
               </div>
               <div style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 8, padding: '9px 12px' }}>

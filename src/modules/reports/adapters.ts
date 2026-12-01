@@ -455,12 +455,12 @@ export async function adaptExploreAnalysis(
     matchedUnit: sp.sourceMode === "archive" ? "讨论串" : sp.sampleUnit === "article_event" ? "资讯文章" : "记录",
     matchedStatus: sp.isSampled ? "truncated" : sp.coverage?.countIsLowerBound ? "candidate" : "exact",
     analyzedCount: sp.analyzedDocuments,
-    analyzedUnit: sp.sampleUnit === "article_event" ? "去重资讯事件" : "有效去重样本",
+    analyzedUnit: sp.sampleUnit === "article_event" ? "去重资讯事件" : "核心有效样本",
     samplingNote: sp.coverage
       ? `截止 ${sp.coverage.cutoff}，归档读取 ${sp.coverage.archiveRetrieved} 条，站内读取 ${sp.coverage.onlineRetrieved} 条，按身份合并 ${sp.coverage.duplicateIdentities} 条重复记录。实际用于分析 ${sp.analyzedDocuments} 条。覆盖以可用样本为准。`
       : sp.isSampled
       ? `命中超出本次明细上限（${sp.sampleCap.toLocaleString()}）。${sp.engine === "duckdb_potion_worker" ? "归档按日分层抽样" : "站内按近期发表取样"}，有效样本 ${sp.analyzedDocuments.toLocaleString()} 条。`
-      : `全量分析 ${sp.analyzedDocuments.toLocaleString()} 条去重有效样本。`,
+      : `检索读取 ${sp.rawDocuments.toLocaleString()} 条候选记录，按本次相关性与样本规则准入 ${sp.analyzedDocuments.toLocaleString()} 条核心有效样本。候选与核心数量之差不等于重复移除量。`,
     engineLabel: sp.engineLabel,
     projectId: extraScopeMeta?.projectId ?? null,
     archiveRefId: extraScopeMeta?.archiveRefId ?? null,
@@ -665,15 +665,15 @@ export async function adaptExploreAnalysis(
     scopeId,
     state: sp.analyzedDocuments > 0 ? "ready" : "insufficient_data",
     stateMessage: sp.analyzedDocuments > 0
-      ? `本次有效分析去重样本 ${fmtInt(sp.analyzedDocuments)} 条（匹配总量 ${fmtInt(sp.rawDocuments)}），覆盖 ${sp.timeRange.activeDays} 个活跃日。`
+      ? `本次读取候选 ${fmtInt(sp.rawDocuments)} 条，准入核心有效样本 ${fmtInt(sp.analyzedDocuments)} 条，覆盖 ${sp.timeRange.activeDays} 个活跃日。候选缩减不等于去重，活跃日期数不等于连续窗口长度。`
       : "当前检索条件下有效样本为 0，请调整检索词或扩大范围。",
     engineSource: sp.engineLabel,
     unit: "条",
     denominatorLabel: "有效去重样本",
     sampleCount: sp.analyzedDocuments,
     metrics: [
-      { id: "M_RAW", label: "匹配总量", value: sp.rawDocuments, formatted: fmtInt(sp.rawDocuments), unit: scope.matchedUnit },
-      { id: "M_ANALYZED", label: "有效去重样本", value: sp.analyzedDocuments, formatted: fmtInt(sp.analyzedDocuments), unit: "条" },
+      { id: "M_RAW", label: "读取候选记录", value: sp.rawDocuments, formatted: fmtInt(sp.rawDocuments), unit: scope.matchedUnit },
+      { id: "M_ANALYZED", label: "核心有效样本", value: sp.analyzedDocuments, formatted: fmtInt(sp.analyzedDocuments), unit: "条" },
       ...(distinctThreads > 0 ? [{ id: "M_THREADS", label: "独立讨论串", value: distinctThreads, formatted: fmtInt(distinctThreads), unit: "串" }] : []),
       ...(distinctAuthors > 0 ? [{ id: "M_AUTHORS", label: "参与独立作者", value: distinctAuthors, formatted: fmtInt(distinctAuthors), unit: "人" }] : []),
       { id: "M_DUP", label: "重复/模板占比", value: dupRatio, formatted: fmtPct(dupRatio), unit: "" },
@@ -690,6 +690,13 @@ export async function adaptExploreAnalysis(
   const sl02 = findMetric(p01, "SL02");
   const archiveShare = sl02?.data.rate ?? sl02?.data.overall_share;
   const dayPoints = asArray(sl01?.data.days ?? sl01?.data.series);
+  const dayCounts = dayPoints.map((day) => {
+    const value = day.count ?? day.documents;
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  });
+  const activeDays = dayCounts.filter((count) => count !== null && count > 0).length;
+  const measuredCounts = dayCounts.filter((count): count is number => count !== null);
+  const peak = measuredCounts.length ? Math.max(...measuredCounts) : null;
   const p01State = mapMetricState(sl01?.state);
   sectionsById.set("discussion_trend", {
     id: "discussion_trend",
@@ -704,8 +711,8 @@ export async function adaptExploreAnalysis(
     denominatorLabel: "有效去重样本",
     sampleCount: sl01?.selected_documents ?? sp.analyzedDocuments,
     metrics: [
-      { id: "M_P01_DAYS", label: "活跃天数", value: dayPoints.length, formatted: fmtInt(dayPoints.length), unit: "天" },
-      { id: "M_P01_PEAK", label: "单日峰值", value: Math.max(0, ...dayPoints.map((d) => asNum(d.count ?? d.documents))), formatted: fmtInt(Math.max(0, ...dayPoints.map((d) => asNum(d.count ?? d.documents)))), unit: "条" },
+      { id: "M_P01_DAYS", label: "活跃天数", value: activeDays, formatted: fmtInt(activeDays), unit: "天" },
+      { id: "M_P01_PEAK", label: "单日峰值", value: peak, formatted: peak === null ? "暂无观测" : fmtInt(peak), unit: "条" },
       ...(sl02?.state === "ready" && typeof archiveShare === "number"
         ? [{ id: "M_SL02_SHARE", label: "全归档声量占比", value: archiveShare, formatted: `${(archiveShare * 10000).toFixed(2)}‱`,
           unit: "万分比", denominator: `同范围归档讨论串（n=${fmtInt(asNum(sl02.data.denominator))}）` }]
@@ -719,12 +726,12 @@ export async function adaptExploreAnalysis(
             kind: "line",
             unit: "条",
             xLabels: dayPoints.map((d) => String(d.day ?? d.date ?? "")),
-            series: [{ name: "讨论量", data: dayPoints.map((d) => asNum(d.count ?? d.documents)), color: "#0f766e" }],
+            series: [{ name: "讨论量", data: dayCounts, color: "#0f766e" }],
           },
         ]
       : [],
     evidenceIds: evidence.slice(0, 4).map((e) => e.id),
-    method: "按发布日期（UTC）聚合去重样本；空缺日未填零。",
+    method: "按发布日期（UTC）聚合去重样本；活跃天数仅计有实际内容的日期。缺测保留断点，已观测零值保留为零。",
     warnings: [],
   });
 

@@ -134,7 +134,7 @@ export function ReportLibraryView({
                     {rep.summary ? rep.summary.slice(0, 180) : rep.subtitle}
                   </p>
                   <div style={{ fontSize: 11.5, color: 'var(--faint)' }}>
-                    资料来源：{rep.primarySourceLabel || '—'} · 有效样本 {rep.analyzedCount.toLocaleString()} · {rep.sectionCount} 个章节 · {rep.evidenceCount} 条证据 · {rep.createdAt.slice(0, 16).replace('T', ' ')} UTC
+                    研究样本：{rep.sampleSummary || (rep.analyzedCount === null ? '各范围独立计算' : `${rep.analyzedCount.toLocaleString()} 条`)} · {rep.sectionCount} 个章节 · {rep.evidenceCount} 条证据 · {rep.createdAt.slice(0, 16).replace('T', ' ')} UTC
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
