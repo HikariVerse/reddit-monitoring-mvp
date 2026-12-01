@@ -1,6 +1,7 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Id, Platform } from "./common";
-import { ResearchRetrievalPlan } from './retrieval';
+import { ResearchRetrievalPlan, ResearchSupplementalMaterial } from './retrieval';
+import { ExploreGroupBy } from './explore';
 
 const strict = { additionalProperties: false };
 
@@ -104,6 +105,9 @@ export const ResourceDiscoverRequest = Type.Object(
     languages: Type.Optional(Type.Array(Type.String({ maxLength: 16 }), { maxItems: 8 })),
     sourceGroup: Type.Optional(Type.String({ maxLength: 64 })),
     projectId: Type.Optional(Id),
+    archiveRefId: Type.Optional(Id),
+    sourceIds: Type.Optional(Type.Array(Id, { maxItems: 100 })),
+    batchIds: Type.Optional(Type.Array(Id, { maxItems: 100 })),
     verifyArchivePhrase: Type.Optional(Type.Boolean()),
     includeSamples: Type.Optional(Type.Boolean()),
   },
@@ -148,6 +152,7 @@ export const ReportRunCreateInput = Type.Object(
     title: Type.String({ minLength: 1, maxLength: 200 }),
     topic: Type.String({ maxLength: 300 }),
     retrievalPlan: Type.Optional(ResearchRetrievalPlan),
+    supplementalMaterial: Type.Optional(ResearchSupplementalMaterial),
     question: Type.Optional(Type.String({ maxLength: 600 })),
     focus: Type.Optional(Type.String({ maxLength: 600 })),
     language: Type.Optional(Type.Union([Type.Literal("zh"), Type.Literal("en")])),
@@ -183,6 +188,8 @@ export const ReportRunCreateInput = Type.Object(
     monitorId: Type.Optional(Type.Union([Id, Type.Null()])),
     sampleLimit: Type.Optional(Type.Integer({ minimum: 25, maximum: 10000 })),
     profile: Type.Optional(Type.Union([Type.Literal("fast"), Type.Literal("balanced"), Type.Literal("deep")])),
+    groupBy: Type.Optional(ExploreGroupBy),
+    useV2Sentiment: Type.Optional(Type.Boolean()),
     retrievalWidth: Type.Optional(Type.Union([Type.Literal("exact"), Type.Literal("balanced"), Type.Literal("broad")])),
     useModelTerms: Type.Optional(Type.Boolean()),
     accelMode: Type.Optional(Type.Union([Type.Literal("off"), Type.Literal("auto"), Type.Literal("prefer_gpu")])),

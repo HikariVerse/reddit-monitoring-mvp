@@ -289,7 +289,40 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const viewerAsset = await app.inject({ method: "POST", url: "/v1/workspace/assets", headers: viewer,
     payload: { kind: "finding", studyId: viewerStudy.studyId, evidenceId: viewerRef } });
   assert.equal(viewerAsset.statusCode, 200, viewerAsset.body);
+  const viewerProgressPath = `/v1/reports/runs/${viewerReport.id}`;
+  assert.equal((await app.inject({ url: viewerProgressPath, headers: viewer })).json().run.dataAccess, 'available');
+  const cachedDraft = await app.inject({ method: 'POST', url: '/v1/reports/drafts', headers: viewer,
+    payload: { template: 'commerce', title: 'Private draft conditions', input: { topic: 'Headphones' },
+      discovery: { cachedExcerpt: 'Previously authorized source text', matchedCount: 1 } } });
+  assert.equal(cachedDraft.statusCode, 200, cachedDraft.body);
+  assert.equal(cachedDraft.json().draft.discovery, null, 'cached previews require a fresh authorized discovery');
+  const storedDraftId = cachedDraft.json().draft.id;
   await setViewerSources([]);
+  const revokedProgress = (await app.inject({ url: viewerProgressPath, headers: viewer })).json().run;
+  assert.equal(revokedProgress.dataAccess, 'revoked');
+  assert.deepEqual(revokedProgress.stepProgress, {});
+  assert.deepEqual(revokedProgress.llmUsage, {});
+  const revokedRuns = (await app.inject({ url: '/v1/reports/runs', headers: viewer })).json().runs;
+  assert.equal(revokedRuns.find((run: { id: string }) => run.id === viewerReport.id).dataAccess, 'revoked');
+  const revokedReplay = await submit('Viewer research', viewer, { idempotencyKey: 'v3-viewer', reuseStudyId: viewerStudy.studyId });
+  assert.equal(revokedReplay.statusCode, 200, revokedReplay.body);
+  assert.deepEqual(revokedReplay.json().run.stepProgress, {});
+  const revokedAction = await app.inject({ method: 'POST', url: `${viewerProgressPath}/action`, headers: viewer, payload: { action: 'retry_writing' } });
+  assert.deepEqual(revokedAction.json().run.stepProgress, {});
+  const restoredDrafts = (await app.inject({ url: '/v1/reports/drafts', headers: viewer })).json().drafts;
+  assert.equal(restoredDrafts.find((draft: { id: string }) => draft.id === storedDraftId).discovery, null);
+  assert.equal((await db.pool.query('SELECT discovery_json FROM report_draft WHERE id=$1', [storedDraftId])).rows[0].discovery_json.cachedExcerpt,
+    'Previously authorized source text', 'privacy protection must not rewrite the stored draft');
+  const revokedPendingId = randomUUID();
+  await db.pool.query(`INSERT INTO report_run(id,owner_user_id,template,title,scope_hash,plan_json,state,step_progress_json)
+    SELECT $1::uuid,id,'commerce','Private paused task',($1::uuid)::text,$2,'needs_action','{"analyzedDocuments":13}'
+    FROM app_user WHERE email=$3`, [revokedPendingId, { template: 'commerce', title: 'Private paused task', topic: 'Headphones',
+    primarySource: 'explore_study', reuseStudyId: viewerStudy.studyId, skipLlm: true }, viewerEmail]);
+  assert.equal((await app.inject({ method: 'POST', url: `/v1/reports/runs/${revokedPendingId}/action`, headers: viewer,
+    payload: { action: 'retry_analysis' } })).statusCode, 403);
+  const revokeCancel = await app.inject({ method: 'POST', url: `/v1/reports/runs/${revokedPendingId}/action`, headers: viewer, payload: { action: 'cancel' } });
+  assert.equal(revokeCancel.statusCode, 200);
+  await awaitState(revokedPendingId, 'canceled', viewer);
   const revokedAssets = (await app.inject({ url: "/v1/workspace/assets", headers: viewer })).json();
   assert.deepEqual(revokedAssets.assets, []);
   assert.equal(revokedAssets.unavailable, 1);
@@ -313,6 +346,7 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.equal(deniedLibrary.statusCode, 200, deniedLibrary.body);
   assert.deepEqual(deniedLibrary.json().reports, []);
   await setViewerSources([firstSource]);
+  assert.equal((await app.inject({ url: viewerProgressPath, headers: viewer })).json().run.dataAccess, 'available');
   assert.equal((await app.inject({ url: viewerStudyPath, headers: viewer })).statusCode, 200);
   assert.equal((await app.inject({ url: viewerReportPath, headers: viewer })).statusCode, 200);
   const unavailableSummary = await summaryRequest(viewerStudy.studyId, viewerEvidenceId);
@@ -635,6 +669,33 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.equal(cancelledJobs.rowCount, 2);
   assert.ok(cancelledJobs.rows.every((job) => job.status === 'cancelled' && job.request_count === 0));
   assert.equal(executedQueries.length, beforePlanCalls + 2);
+
+  const viewerBEmail = 'viewer-b@v3.test';
+  assert.equal((await app.inject({ method: 'POST', url: '/v1/auth/register', headers: { origin }, payload: { email: viewerBEmail, password } })).statusCode, 200);
+  const viewerB = await login(viewerBEmail);
+  const sharedSourceId = collectedRun.stepProgress.collectionSourceId;
+  await setViewerSources([sharedSourceId]);
+  await db.pool.query('UPDATE app_user SET quota_override=$2 WHERE email=$1', [viewerBEmail, { allowedSourceIds: [sharedSourceId] }]);
+  const discoverShared = (headers: typeof owner) => app.inject({ method: 'POST', url: '/v1/research/resources/discover', headers,
+    payload: { topic: 'Headphones', platforms: ['x'], sourceIds: [sharedSourceId], batchIds: [collectedRun.stepProgress.collectionBatchId], from, to } });
+  for (const headers of [viewer, viewerB]) {
+    const found = await discoverShared(headers);
+    assert.equal(found.statusCode, 200, found.body);
+    assert.equal(found.json().pgChannel.matchedContentCount, 1);
+  }
+  // Admin MFA itself is covered by access tests; this fixture establishes a stepped-up local session.
+  await db.pool.query('UPDATE app_session SET mfa_verified_at=now(),mfa_step_up_at=now() WHERE user_id=$1', [userId]);
+  const privateBatch = await app.inject({ method: 'PATCH', url: `/v1/batches/${collectedRun.stepProgress.collectionBatchId}/visibility`, headers: owner, payload: { visibility: 'private' } });
+  assert.equal(privateBatch.statusCode, 200, privateBatch.body);
+  for (const headers of [viewer, viewerB]) {
+    const hidden = await discoverShared(headers);
+    assert.equal(hidden.json().pgChannel.matchedContentCount, 0, 'same request must recheck batch visibility rather than serve its previous cached result');
+    assert.deepEqual(hidden.json().pgChannel.samples, []);
+  }
+  assert.equal((await app.inject({ method: 'PATCH', url: `/v1/batches/${collectedRun.stepProgress.collectionBatchId}/visibility`, headers: owner,
+    payload: { visibility: 'shared' } })).statusCode, 200);
+  for (const headers of [viewer, viewerB]) assert.equal((await discoverShared(headers)).json().pgChannel.matchedContentCount, 1);
+  await setViewerSources([firstSource]);
 
   const { rows: [versionedContent] } = await db.pool.query<{ id: string; platform_id: string }>(
     `SELECT c.id,cs.platform_id FROM content c CROSS JOIN collection_source cs

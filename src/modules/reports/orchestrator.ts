@@ -36,6 +36,8 @@ import {
   computeNextRunAt,
   createSchedule,
   formatRun,
+  formatRunForActor,
+  assertRunAccessReverified,
   insertReportDocumentAtomic,
   validateScheduleConfig,
   type ReportRunRow,
@@ -353,8 +355,8 @@ export async function executeReportRun(
       await updateRunState(pool, runId, { stepProgress: progress });
     }
     let batchIds = [...new Set([...(plan.batchIds ?? []), ...(Array.isArray(progress.collectionBatchIds) ? progress.collectionBatchIds as string[] : [])])];
-    const supplementalMaterial = () => Array.isArray(progress.collectionItems) ? (progress.collectionItems as CollectionItemProgress[])
-      .flatMap((item) => item.batchId ? [{ batchId: item.batchId, query: item.target, role: item.role }] : []) : undefined;
+    const supplementalMaterial = () => [...(plan.supplementalMaterial ?? []), ...(Array.isArray(progress.collectionItems) ? (progress.collectionItems as CollectionItemProgress[])
+      .flatMap((item) => item.batchId ? [{ batchId: item.batchId, query: item.target, role: item.role }] : []) : [])];
     const reuseId = plan.primarySource === "explore_study" ? plan.reuseStudyId : undefined;
 
     // ---------------- PHASE 1: Preparing (Auto-create/reuse project, attach batches/archiveRef) ----------------
@@ -431,6 +433,8 @@ export async function executeReportRun(
               retrievalPlan: savedStudy?.request.retrievalPlan ?? plan.retrievalPlan,
               retrievalWidth: savedStudy?.request.retrievalWidth ?? plan.retrievalWidth,
               useModelTerms: savedStudy?.request.useModelTerms ?? plan.useModelTerms,
+              groupBy: savedStudy?.request.groupBy ?? plan.groupBy, accelMode: savedStudy?.request.accelMode ?? plan.accelMode,
+              useV2Sentiment: savedStudy?.request.useV2Sentiment ?? plan.useV2Sentiment,
               platforms: savedStudy?.request.platforms ?? plan.platforms, profile: savedStudy?.request.profile ?? plan.profile,
               subreddits: savedStudy?.request.subreddits ?? plan.subreddits, includeComments: savedStudy?.request.includeComments ?? plan.includeComments,
               sampleLimit: savedStudy?.request.limit ?? plan.sampleLimit, skipLlm: plan.skipLlm, windowMode: "period",
@@ -475,6 +479,7 @@ export async function executeReportRun(
       // ---------------- PHASE 2: Optional Real Collection (F03) ----------------
       if (collectionItems.length) {
         const originalRequest = reuseId && archiveRuntime ? (await archiveRuntime.loadStudy(actor, reuseId)).request : null;
+        if ((originalRequest?.supplementalMaterial?.length ?? 0) + (plan.supplementalMaterial?.length ?? 0) + collectionItems.length > 12) fail(422, 'research_supplemental_scope_limit');
         const researchMode = originalRequest?.sourceMode ?? plan.primarySource;
         const selectedPlatforms = originalRequest?.platforms ?? plan.platforms;
         if (collectionItems.some(({ action }) => (selectedPlatforms?.length && !selectedPlatforms.includes(action.platform)) ||
@@ -633,6 +638,7 @@ export async function executeReportRun(
         from: plan.from, to: plan.to, cutoff: runRow.created_at.toISOString(),
         platforms: plan.platforms, subreddits: plan.subreddits, profile: plan.profile,
         retrievalPlan: plan.retrievalPlan, retrievalWidth: plan.retrievalWidth, useModelTerms: plan.useModelTerms,
+        groupBy: plan.groupBy, accelMode: plan.accelMode, useV2Sentiment: plan.useV2Sentiment,
         includeComments: plan.includeComments, limit: plan.sampleLimit,
       });
       if (await isRunCancelled(pool, runId)) {
@@ -707,7 +713,7 @@ export async function executeReportRun(
             batchIds: request.batchIds?.length ? [...new Set([...request.batchIds, ...supplementalBatches])] : undefined,
             sourceIds: request.sourceIds?.length ? [...new Set([...request.sourceIds, ...supplementalSources])] : request.sourceIds,
             useModelTerms: false,
-            supplementalMaterial: [...(request.supplementalMaterial ?? []), ...(supplementalMaterial() ?? [])].slice(-6),
+            supplementalMaterial: [...(request.supplementalMaterial ?? []), ...supplementalMaterial()],
           });
           saved = await archiveRuntime.loadStudy(refreshedActor, fresh.studyId);
         }
@@ -757,6 +763,7 @@ export async function executeReportRun(
           to: plan.to ?? null,
           platforms: plan.platforms?.length ? plan.platforms : undefined,
           profile: plan.profile ?? "fast",
+          groupBy: plan.groupBy, useV2Sentiment: plan.useV2Sentiment,
           accelMode: plan.accelMode,
           includeComments: Boolean(plan.includeComments),
           limit: plan.sampleLimit ?? 2000,
@@ -1106,7 +1113,7 @@ export async function startOrReuseReportRun(
     if (!sameSlot && !isDeepStrictEqual(existing.plan_json, JSON.parse(JSON.stringify(input)))) {
       fail(409, "report_idempotency_key_conflict");
     }
-    return formatRun(existing);
+    return formatRunForActor(pool, actor, existing, deps.archiveRuntime);
   }
 
   if (input.draftId) {
@@ -1133,7 +1140,7 @@ export async function handleReportRunAction(
   );
   if (!run) fail(404, "Research run not found");
   if (run.report_id || run.state === "ready" || run.state === "pure_data_ready" || run.state === "canceled") {
-    return formatRun(run);
+    return formatRunForActor(pool, actor, run, deps.archiveRuntime);
   }
 
   if (action.action === "cancel") {
@@ -1153,9 +1160,10 @@ export async function handleReportRunAction(
     });
     if (canceled) scheduleRunWork(deps, runId, () => executeReportRun(deps, runId));
     const { rows: [updated] } = await pool.query<ReportRunRow>("SELECT * FROM report_run WHERE id = $1", [runId]);
-    return formatRun(updated);
+    return formatRunForActor(pool, actor, updated, deps.archiveRuntime);
   }
-  if (activeRunIds.has(runId) || queuedRunIds.has(runId) || run.cancel_requested) return formatRun(run);
+  await assertRunAccessReverified(pool, actor, run, deps.archiveRuntime);
+  if (activeRunIds.has(runId) || queuedRunIds.has(runId) || run.cancel_requested) return formatRunForActor(pool, actor, run, deps.archiveRuntime);
 
   if (action.action === "deliver_pure_data") {
     await updateRunState(pool, runId, { state: "writing", stageLabel: "正在生成纯数据统计报告" });
@@ -1185,7 +1193,7 @@ export async function handleReportRunAction(
   }
 
   const { rows: [refreshed] } = await pool.query<ReportRunRow>("SELECT * FROM report_run WHERE id = $1", [runId]);
-  return formatRun(refreshed);
+  return formatRunForActor(pool, actor, refreshed, deps.archiveRuntime);
 }
 
 // ---------------- Restart Recovery & Real Periodic Report Scheduler ----------------
@@ -1280,6 +1288,9 @@ export async function triggerReportScheduleOnce(
     retrievalPlan: cfg.retrievalPlan as ReportRunCreateInputType['retrievalPlan'],
     retrievalWidth: cfg.retrievalWidth as ReportRunCreateInputType['retrievalWidth'],
     useModelTerms: cfg.useModelTerms === true,
+    groupBy: cfg.groupBy as ReportRunCreateInputType['groupBy'],
+    accelMode: cfg.accelMode as ReportRunCreateInputType['accelMode'],
+    useV2Sentiment: typeof cfg.useV2Sentiment === 'boolean' ? cfg.useV2Sentiment : undefined,
     from: windowStart.toISOString(),
     to: windowTo,
     sections: Array.isArray(cfg.sections) ? (cfg.sections as string[]) : undefined,

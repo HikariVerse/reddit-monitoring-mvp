@@ -40,8 +40,10 @@ import type { ResearchPlanPreviewResponse } from '../../contracts/api';
 import { ResearchKeywordsInput, ResearchScopeFields } from '../research/ResearchScopeFields';
 import { ResearchTermEditor } from '../research/ResearchTermEditor';
 import { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
+import type { ResearchSupplementalMaterial } from '../../../../../packages/contracts/src/retrieval';
 import { Value } from '@sinclair/typebox/value';
-import { ReportCollectionPlanItem } from '../../../../../packages/contracts/src/reports';
+import { ReportCollectionPlanItem, ReportRunCreateInput } from '../../../../../packages/contracts/src/reports';
+import type { ReportRunCreateInputType } from '../../../../../packages/contracts/src/reports';
 import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/exploreSources';
 import { SOURCE_GROUPS } from '../../lib/sourceLabels';
 
@@ -240,6 +242,11 @@ export function ReportWizardView({
   const [retrievalPlan, setRetrievalPlan] = useState<ResearchRetrievalPlan>();
   const [includeComments, setIncludeComments] = useState(false);
   const [projectId, setProjectId] = useState(urlProjectId);
+  const [scopeSourceIds, setScopeSourceIds] = useState<string[]>();
+  const [scopeBatchIds, setScopeBatchIds] = useState<string[]>();
+  const [scopeArchiveRefId, setScopeArchiveRefId] = useState<string>();
+  const [scopeSupplementalMaterial, setScopeSupplementalMaterial] = useState<ResearchSupplementalMaterial>();
+  const [scopeExecution, setScopeExecution] = useState<Pick<ReportRunCreateInputType, 'groupBy' | 'accelMode' | 'useV2Sentiment'>>({});
   const [sourceGroup, setSourceGroup] = useState(urlSourceGroup);
   const [storyView, setStoryView] = useState<'latest' | 'hot' | 'digest'>(urlStoryView);
   const [storyDate] = useState(urlStoryDate);
@@ -284,7 +291,8 @@ export function ReportWizardView({
   // Optional Periodic Report Schedule (when mode === 'continuous')
   const [scheduleCadence, setScheduleCadence] = useState<'daily' | 'weekly'>('daily');
   const planSignature = JSON.stringify([topic, focus, template, mode, platforms, fromDate, toDate, englishQuery, projectId,
-    extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence, useModelTerms, retrievalWidth, retrievalPlan, coreCollectSelected, collectionRows]);
+    extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence, useModelTerms, retrievalWidth, retrievalPlan, coreCollectSelected, collectionRows,
+    primarySource, selectedBatchIds, scopeSourceIds, scopeBatchIds, scopeArchiveRefId, scopeSupplementalMaterial, scopeExecution]);
   const confirmPaidOrTracking = confirmedPlan === planSignature;
   const selectedCollectionItems: ReportCollectionPlanItem[] = !extraCollect ? [] : [
     ...(coreCollectSelected ? [{ id: 'core', role: 'core' as const, action: { enabled: true, confirmed: true, platform: collectPlatform,
@@ -365,6 +373,16 @@ export function ReportWizardView({
       if (typeof inp.collectTargetValue === 'string') setCollectTargetValue(inp.collectTargetValue);
       if (typeof inp.collectLimit === 'number') setCollectLimit(inp.collectLimit);
       if (typeof inp.collectLookbackDays === 'number') setCollectLookbackDays(inp.collectLookbackDays);
+      if (Value.Check(ReportRunCreateInput.properties.sourceIds, inp.sourceIds)) setScopeSourceIds(inp.sourceIds);
+      if (Value.Check(ReportRunCreateInput.properties.batchIds, inp.batchIds)) setScopeBatchIds(inp.batchIds);
+      if (typeof inp.archiveRefId === 'string' && Value.Check(ReportRunCreateInput.properties.archiveRefId, inp.archiveRefId)) setScopeArchiveRefId(inp.archiveRefId);
+      if (Value.Check(ReportRunCreateInput.properties.supplementalMaterial, inp.supplementalMaterial)) setScopeSupplementalMaterial(inp.supplementalMaterial);
+      if (typeof inp.includeComments === 'boolean') setIncludeComments(inp.includeComments);
+      const execution: typeof scopeExecution = {};
+      for (const key of ['groupBy', 'accelMode', 'useV2Sentiment'] as const) {
+        if (Value.Check(ReportRunCreateInput.properties[key], inp[key])) Object.assign(execution, { [key]: inp[key] });
+      }
+      setScopeExecution(execution);
       if (inp.retrievalWidth === 'exact' || inp.retrievalWidth === 'balanced' || inp.retrievalWidth === 'broad') setRetrievalWidth(inp.retrievalWidth);
       const savedMode = SOURCE_MODE_OPTIONS.find(({ id }) => id === found.plan?.primarySource)?.id;
       if (savedMode) setPrimarySource(savedMode);
@@ -417,6 +435,7 @@ export function ReportWizardView({
           useModelTerms,
           retrievalWidth,
           retrievalPlan,
+          sourceIds: scopeSourceIds, batchIds: scopeBatchIds, archiveRefId: scopeArchiveRefId,
           question: focus.trim() || undefined,
           template,
           mode,
@@ -433,7 +452,7 @@ export function ReportWizardView({
         ac.signal,
       );
       setDiscovery(res);
-      setSelectedBatchIds(primarySource === 'pg_content' ? res.recommendation.recommendedBatchIds : []);
+      setSelectedBatchIds(primarySource === 'pg_content' ? scopeBatchIds ?? res.recommendation.recommendedBatchIds : []);
       if (!collectTargetValue && (res.parsedQuery.englishQuery || topic.trim())) {
         setCollectTargetValue(res.parsedQuery.coreTerms[0] || topic.trim());
       }
@@ -469,7 +488,9 @@ export function ReportWizardView({
         template,
         title: effectiveTitle,
         input: { topic, focus, mode, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan,
-          extraCollect, coreCollectSelected, collectionRows, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays },
+          extraCollect, coreCollectSelected, collectionRows, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays,
+          sourceIds: scopeSourceIds, batchIds: scopeBatchIds, archiveRefId: scopeArchiveRefId, supplementalMaterial: scopeSupplementalMaterial, includeComments, ...scopeExecution },
+        // Scope restrictions survive draft handoff and resume; association alone does not expand them.
         discovery: discovery ? (discovery as unknown as Record<string, unknown>) : null,
         plan: { primarySource, selectedBatchIds, extraCollect, collectPlatform, collectTargetValue, collectLimit },
         sections: selectedSections,
@@ -545,7 +566,10 @@ export function ReportWizardView({
         sourceGroup: sourceGroup || undefined,
         storyView: template === 'industry' ? storyView : undefined,
         storyDate: template === 'industry' && storyView === 'digest' && storyDate ? storyDate : null,
-        batchIds: selectedBatchIds.length ? selectedBatchIds : undefined,
+        batchIds: selectedBatchIds.length ? selectedBatchIds : scopeBatchIds,
+        sourceIds: scopeSourceIds, archiveRefId: scopeArchiveRefId,
+        supplementalMaterial: scopeSupplementalMaterial,
+        ...scopeExecution,
         monitorId: urlMonitorId || null,
         sampleLimit,
         profile,
@@ -733,6 +757,9 @@ export function ReportWizardView({
                 fromDate={fromDate} onFromDateChange={(value) => { setFromDate(value); setDiscovery(null); }}
                 toDate={toDate} onToDateChange={(value) => { setToDate(value); setDiscovery(null); }}
                 profile={profile} onProfileChange={setProfile} />
+              {(scopeSourceIds?.length || scopeBatchIds?.length || scopeArchiveRefId) && <p className="text-xs text-muted-foreground">
+                已继承原研究的资料范围；扩大范围时，请返回探索重新选择资料。
+              </p>}
               {effectiveSource === 'platforms' && (
                 <div className="flex flex-wrap items-center gap-3 text-sm">
                   <label className="flex items-center gap-2">召回广度

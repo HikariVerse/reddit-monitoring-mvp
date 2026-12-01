@@ -618,9 +618,9 @@ function attachScenarios(
   }));
 }
 
-function intersectArchiveRefScope(
+export function intersectArchiveRefScope(
   refScope: { months: string[]; query: string; subreddits: string[]; from: string | null; to: string | null },
-  body: ExploreAnalyzeRequest,
+  body: Pick<ExploreAnalyzeRequest, 'query' | 'subreddits' | 'from' | 'to'>,
 ): { months: string[]; query: string; subreddits: string[]; from: string | null; to: string | null } {
   const months = refScope.months;
   const reqQuery = body.query.trim();
@@ -763,7 +763,7 @@ export async function executeExploreAnalysis(
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
     .update(selectionVersion ?? "v3.1").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '')
-    .update(body.supplementalMaterial ? JSON.stringify(body.supplementalMaterial) : '').digest("hex");
+    .update(body.supplementalMaterial?.length ? JSON.stringify(body.supplementalMaterial) : '').digest("hex");
 
   setLocalProgress(runId, actor.userId, {
     stage: "retrieving",

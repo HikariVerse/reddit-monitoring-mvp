@@ -21,6 +21,7 @@ import {
   executeExploreAnalysis,
   executeExploreEvidence,
   loadAuthorizedStudy,
+  intersectArchiveRefScope,
   registerExploreRoutes,
   type ExploreArchiveBridge,
   type ExploreStudyStore,
@@ -232,7 +233,7 @@ export interface ArchiveRuntimeFacade {
     version?: string;
     sourceId?: string;
   }>;
-  discover: (actor: Actor, req: ArchiveFastDiscoveryRequest, verifyExact?: boolean) => Promise<ArchiveFastDiscoveryResult>;
+  discover: (actor: Actor, req: ArchiveFastDiscoveryRequest, verifyExact?: boolean, bound?: { projectId: string; archiveRefId: string }) => Promise<ArchiveFastDiscoveryResult>;
   ensureProjectArchiveRef: (
     actor: Actor,
     projectId: string,
@@ -449,8 +450,15 @@ export async function registerArchiveAnalysisModule(
   return {
     expandTerms: (actor, input) => options?.expandResearchTerms?.(actor, input) ?? Promise.resolve(null),
     checkStatus: (actor) => bridge.checkArchiveStatus(pool, actor),
-    discover: async (actor, req, verifyExact = false) => {
+    discover: async (actor, req, verifyExact = false, bound) => {
       await requireSource(pool, actor);
+      if (bound) {
+        const ref = await reference(actor, bound.projectId, bound.archiveRefId);
+        const current = await bridge.checkArchiveStatus(pool, actor);
+        if (!current.available) fail(503, 'archive_unavailable');
+        if (ref.version !== current.version) fail(409, 'archive_version_changed');
+        req = { ...req, ...intersectArchiveRefScope(ref.scope, req) };
+      }
       return callArchiveDiscover(config, verifyExact ? "discover/verify" : "discover", { ...req, verifyExact });
     },
     ensureProjectArchiveRef,

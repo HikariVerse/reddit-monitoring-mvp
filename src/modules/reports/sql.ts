@@ -311,7 +311,9 @@ export function formatDraft(row: ReportDraftRow) {
     template: row.template,
     title: row.title,
     input: row.input_json,
-    discovery: row.discovery_json,
+    // A draft stores conditions, not a durable authorization grant for cached excerpts/counts.
+    // Re-run discovery under current permissions when resuming; keep the stored asset unchanged.
+    discovery: null,
     plan: row.plan_json,
     sections: row.sections_json,
     projectId: row.project_id,
@@ -323,7 +325,7 @@ export function formatDraft(row: ReportDraftRow) {
 
 // ---------------- Runs ----------------
 
-export async function listRuns(pool: Pool, actor: Actor, opts?: { projectId?: string; limit?: number }) {
+export async function listRuns(pool: Pool, actor: Actor, opts?: { projectId?: string; limit?: number }, archiveRuntime?: ArchiveRuntimeFacade) {
   const { rows } = await pool.query<ReportRunRow>(
     `SELECT * FROM report_run
      WHERE owner_user_id = $1
@@ -332,16 +334,50 @@ export async function listRuns(pool: Pool, actor: Actor, opts?: { projectId?: st
      LIMIT $3`,
     [actor.userId, opts?.projectId ?? null, opts?.limit ?? 30],
   );
-  return rows.map(formatRun);
+  return Promise.all(rows.map((row) => formatRunForActor(pool, actor, row, archiveRuntime)));
 }
 
-export async function getRunForActor(pool: Pool, actor: Actor, runId: string) {
+export async function getRunForActor(pool: Pool, actor: Actor, runId: string, archiveRuntime?: ArchiveRuntimeFacade) {
   const { rows } = await pool.query<ReportRunRow>(
     "SELECT * FROM report_run WHERE id = $1 AND owner_user_id = $2",
     [runId, actor.userId],
   );
   if (!rows[0]) fail(404, "Research run not found");
-  return formatRun(rows[0]);
+  return formatRunForActor(pool, actor, rows[0], archiveRuntime);
+}
+
+export async function assertRunAccessReverified(pool: Pool, actor: Actor, row: ReportRunRow, archiveRuntime?: ArchiveRuntimeFacade) {
+  if (row.owner_user_id !== actor.userId) fail(403, 'run_forbidden');
+  const plan = row.plan_json as unknown as ReportRunCreateInputType;
+  const scopes = (row.snapshot_json as { scopes?: ReportScopeSummary[] } | null)?.scopes ?? [];
+  if (row.report_id) {
+    const report = (await pool.query<ReportDocumentRow>('SELECT * FROM report_document WHERE id=$1', [row.report_id])).rows[0];
+    if (report) await assertReportAccessReverified(pool, actor, report, archiveRuntime);
+    else if (scopes.length) await assertScopeAccessReverified(pool, actor, scopes, archiveRuntime);
+  } else if (scopes.length) await assertScopeAccessReverified(pool, actor, scopes, archiveRuntime);
+  const studyId = plan.reuseStudyId ?? (typeof row.step_progress_json?.studyId === 'string' ? row.step_progress_json.studyId : undefined);
+  if (!row.report_id && studyId) {
+    if (!archiveRuntime) fail(503, 'analysis_runtime_unavailable');
+    await archiveRuntime.loadStudy(actor, studyId);
+  }
+  const collectedSources = Array.isArray(row.step_progress_json?.collectionSourceIds) ? row.step_progress_json.collectionSourceIds as string[]
+    : typeof row.step_progress_json?.collectionSourceId === 'string' ? [row.step_progress_json.collectionSourceId] : [];
+  if (actor.allowedSourceIds !== null && [...(plan.sourceIds ?? []), ...collectedSources].some((id) => !actor.allowedSourceIds!.includes(id))) fail(403, 'run_source_revoked');
+  const batchIds = [...new Set([...(plan.batchIds ?? []), ...(plan.supplementalMaterial?.map((item) => item.batchId) ?? [])])];
+  if (batchIds.length && (await loadAuthorizedBatches(pool, actor, batchIds)).length !== batchIds.length) fail(403, 'run_batch_revoked');
+  if (row.project_id) await projectSources(pool, actor, row.project_id);
+}
+
+export async function formatRunForActor(pool: Pool, actor: Actor, row: ReportRunRow, archiveRuntime?: ArchiveRuntimeFacade) {
+  try {
+    await assertRunAccessReverified(pool, actor, row, archiveRuntime);
+    return { ...formatRun(row), dataAccess: 'available' as const };
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    return { ...formatRun(row), dataAccess: error.statusCode < 500 ? 'revoked' as const : 'unavailable' as const,
+      stageLabel: '研究资料当前不可访问；仅保留个人任务状态', stepProgress: {}, llmUsage: {}, dataVersion: '', scopeHash: '',
+      errorCode: 'run_data_unavailable', errorMessage: '恢复资料权限后可重新查看。' };
+  }
 }
 
 export function formatRun(row: ReportRunRow) {
@@ -382,7 +418,10 @@ export async function assertReportAccessReverified(
   if (row.owner_user_id !== actor.userId) {
     fail(403, "report_forbidden");
   }
-  const scopes = row.scope_json?.scopes ?? [];
+  await assertScopeAccessReverified(pool, actor, row.scope_json?.scopes ?? [], archiveRuntime);
+}
+
+async function assertScopeAccessReverified(pool: Pool, actor: Actor, scopes: ReportScopeSummary[], archiveRuntime?: ArchiveRuntimeFacade) {
   for (const scope of scopes) {
     if (scope.researchAccess) {
       if (!archiveRuntime) fail(503, "analysis_runtime_unavailable");
@@ -403,7 +442,7 @@ export async function assertReportAccessReverified(
         fail(403, "report_source_revoked");
       }
     }
-    if (scope.projectId && !row.project_deleted) {
+    if (scope.projectId) {
       try {
         await projectSources(pool, actor, scope.projectId);
       } catch {
@@ -510,7 +549,7 @@ export function validateScheduleConfig(config: Record<string, unknown>, projectI
   kind: "report" | "analysis" | "collection";
   collectionAction?: ReportRunCreateInputType["collectionAction"];
 } {
-  for (const key of ['retrievalPlan', 'retrievalWidth', 'useModelTerms'] as const) {
+  for (const key of ['retrievalPlan', 'retrievalWidth', 'useModelTerms', 'groupBy', 'accelMode', 'useV2Sentiment'] as const) {
     if (config[key] !== undefined && !Value.Check(ReportRunCreateInput.properties[key], config[key])) fail(422, 'invalid_schedule_retrieval_plan');
   }
   const kind = config.kind ?? "report";

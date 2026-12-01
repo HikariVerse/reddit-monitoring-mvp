@@ -193,6 +193,30 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   const preflightResponse = await preflight;
   assert.equal(preflightResponse.status(), 200);
   assert.deepEqual(preflightResponse.request().postDataJSON().retrievalPlan.exclusions, ['nonexistent-browser-exclusion']);
+  if (!withArchive) {
+    const handoff = page.waitForResponse((response) => response.url().endsWith('/v1/reports/drafts') && response.request().method() === 'POST');
+    await page.getByRole('button', { name: '用此范围生成报告或补充资料', exact: true }).click();
+    const handoffReply = await handoff;
+    assert.equal(handoffReply.status(), 200);
+    assert.deepEqual(handoffReply.request().postDataJSON().input.platforms, ['web', 'x']);
+    await page.waitForURL(/\/reports\/new\?draftId=/);
+    await page.getByRole('textbox', { name: '研究关键词' }).waitFor();
+    await page.getByRole('textbox', { name: '研究关键词' }).filter({ visible: true }).waitFor();
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[aria-label="研究关键词"]')?.value === 'ChatGPT');
+    assert.equal(await page.getByLabel('开始日期（UTC）').inputValue(), firstDay);
+    assert.equal(await page.getByRole('checkbox', { name: 'Reddit', exact: true }).isChecked(), false);
+    await page.goto(`${origin}/explore`);
+    await page.getByRole('textbox', { name: '研究关键词' }).fill('ChatGPT');
+    await page.getByRole('textbox', { name: '研究目的', exact: true }).fill('了解产品使用场景');
+    await page.getByRole('checkbox', { name: 'Reddit', exact: true }).uncheck();
+    await page.getByLabel('开始日期（UTC）').fill(firstDay);
+    await page.getByLabel('结束日期（UTC）').fill(lastDay);
+    await page.getByText('审核检索条件', { exact: true }).click();
+    await page.getByLabel('等价名称', { exact: true }).fill('OpenAI ChatGPT');
+    await page.getByLabel('关联词', { exact: true }).fill('AI assistant');
+    await page.getByLabel('排除词', { exact: true }).fill('nonexistent-browser-exclusion');
+    await page.getByRole('button', { name: '应用检索条件', exact: true }).click();
+  }
   const done = page.waitForResponse((response) => response.url().includes("/v1/explore/analyze") && response.request().method() === "POST", { timeout: 120_000 });
   await page.getByRole("button", { name: "开始探索", exact: true }).click();
   const studyResponse = await done;

@@ -29,11 +29,15 @@ test("PG16 archive references enforce project and source grants without writing 
     const chunks: Buffer[] = [];
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
-      calls.push({ path: request.url, data: chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {} });
+      const data = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {};
+      calls.push({ path: request.url, data });
       const body = JSON.stringify(request.url === "/archives"
         ? { archiveId: selection.archiveId, version: selection.version, months: [
           { month: "2026-10", from: "2026-10-01T00:00:00Z", to: "2026-11-01T00:00:00Z", postsRows: 0, commentsRows: 0 },
         ] }
+        : request.url?.startsWith('/discover') ? { status: 'exact', version: selection.version, months: data.months ?? selection.scope.months,
+          query: data.query, ftsCandidates: 2, matchedThreads: 2, associatedComments: 0, reportedCommentsSum: 0, needsExactVerify: false,
+          dateRange: { earliest: '2026-10-01', latest: '2026-10-02', activeDays: 2 }, byMonth: [{ month: '2026-10', count: 2 }], topCommunities: [], samples: [], elapsedMs: 1 }
         : { posts: [], nextCursor: null, totalMatches: 0, sampleSize: 0, isTruncated: false, months: selection.scope.months });
       response.writeHead(200, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) });
       response.end(body);
@@ -130,6 +134,26 @@ test("PG16 archive references enforce project and source grants without writing 
     ...selection,
     scope: { ...selection.scope, subreddits: ["localllama"] }, reference: refId, filters: { ...empty, query: "agent" },
   });
+  const discoverScope = (subreddits = ['LocalLLaMA']) => app.inject({ method: 'POST', url: '/v1/research/resources/discover', headers: viewer,
+    payload: { topic: 'agent', platforms: ['reddit'], projectId: shared, archiveRefId: refId, subreddits,
+      from: '2026-09-01T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' } });
+  const discovery = await discoverScope();
+  assert.equal(discovery.statusCode, 200, discovery.body);
+  assert.equal(discovery.json().archiveChannel.matchedThreads, 2);
+  const actualScope = calls.filter((call) => call.path === '/discover').at(-1)!.data;
+  assert.deepEqual(actualScope.months, ['2026-10']);
+  assert.deepEqual(actualScope.subreddits, ['localllama']);
+  assert.equal(actualScope.query, '(DuckDB) AND (agent)');
+  assert.equal(discovery.json().archiveChannel.queryUsed, actualScope.query);
+  const discoverCalls = () => calls.filter((call) => call.path === '/discover').length;
+  const scopedCalls = discoverCalls();
+  await discoverScope(['outside-saved-community']);
+  assert.equal(discoverCalls(), scopedCalls, 'out-of-bounds communities must never reach the archive engine');
+  await db.pool.query('UPDATE app_user SET quota_override=$2 WHERE id=$1', [user, { allowedSourceIds: [] }]);
+  const revokedDiscovery = await discoverScope();
+  assert.equal(revokedDiscovery.json().archiveChannel.status, 'forbidden');
+  assert.equal(discoverCalls(), scopedCalls);
+  await db.pool.query('UPDATE app_user SET quota_override=$2 WHERE id=$1', [user, { allowedSourceIds: [sourceId], manualCollectEnabled: false }]);
   assert.equal((await app.inject({ method: "DELETE", url: `${sharedPath}/${refId}`, headers: viewer })).statusCode, 403);
   assert.equal((await app.inject({ method: "POST", url: viewerPath, headers: viewer, payload: selection })).statusCode, 200);
   assert.equal((await app.inject({ method: "DELETE", url: `${sharedPath}/${refId}`, headers: owner })).statusCode, 200);

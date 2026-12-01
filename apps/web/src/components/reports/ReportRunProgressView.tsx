@@ -81,6 +81,15 @@ export function ReportRunProgressView({
   }
 
   const sp = run.stepProgress ?? {};
+  if (run.dataAccess && run.dataAccess !== 'available') return <div className="ds-page grid gap-3">
+    <h1 className="text-xl font-semibold">{run.title}</h1>
+    <p role="alert">当前资料权限或分析服务不可用，已隐藏历史统计和预检内容。任务状态保留，恢复访问后可继续查看。</p>
+    <p>任务状态：{({ preparing: '准备中', collecting: '补采中', analyzing: '分析中', writing: '整理中', ready: '已完成', pure_data_ready: '纯数据报告已完成', failed: '失败', canceled: '已取消', cancel_requested: '取消中', needs_action: '需要处理' } as Record<string, string>)[run.state] ?? '待处理'}</p>
+    <div className="flex gap-2">
+      <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate('/reports')}>返回工作台</button>
+      {!['ready', 'pure_data_ready', 'canceled', 'failed'].includes(run.state) && <button type="button" className="ds-btn ds-btn--ghost" disabled={actionMut.isPending} onClick={() => void triggerAction('cancel')}>取消任务</button>}
+    </div>
+  </div>;
   const usage = run.llmUsage ?? {};
   const collectionItems = Array.isArray(sp.collectionItems) ? sp.collectionItems as Array<{ id: string; role: string; platform: string; target: string; status: string; insertedCount?: number; processedCount?: number; error?: string }> : [];
   const hasCollectionStep = Boolean(sp.collectionTarget || sp.collectionJobId || collectionItems.length || run.state === 'collecting');

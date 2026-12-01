@@ -110,7 +110,7 @@ export async function registerReportsRoutes(
   api.get("/v1/reports/runs", { config: read }, async (request) => {
     const q = request.query as { projectId?: string; limit?: string };
     const limit = Math.min(100, Math.max(1, Number(q.limit) || 30));
-    return { runs: await listRuns(pool, request.actor!, { projectId: q.projectId || undefined, limit }) };
+    return { runs: await listRuns(pool, request.actor!, { projectId: q.projectId || undefined, limit }, archiveRuntime) };
   });
 
   api.post(
@@ -122,7 +122,7 @@ export async function registerReportsRoutes(
   api.get(
     "/v1/reports/runs/:id",
     { config: read, schema: { params: ParamsId } },
-    async (request) => ({ run: await getRunForActor(pool, request.actor!, request.params.id) }),
+    async (request) => ({ run: await getRunForActor(pool, request.actor!, request.params.id, archiveRuntime) }),
   );
 
   api.post(

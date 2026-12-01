@@ -150,6 +150,8 @@ function buildPgDiscoveryFilter(req: ResourceDiscoverRequestType, parsed: Parsed
   if (req.subreddits?.length) filter.communities = req.subreddits;
   if (req.languages?.length) filter.languages = req.languages;
   if (req.sourceGroup) filter.sourceGroup = req.sourceGroup;
+  if (req.sourceIds?.length) filter.sourceIds = req.sourceIds;
+  if (req.batchIds?.length) filter.batchIds = req.batchIds;
   if (req.retrievalPlan?.exclusions.length) filter.exclusions = req.retrievalPlan.exclusions;
   const terms = discoveryTerms(parsed);
   if (terms.length === 1) {
@@ -541,13 +543,14 @@ async function discoverArchiveChannel(
         includeCommentsCount: true,
       },
       Boolean(req.verifyArchivePhrase),
+      req.projectId && req.archiveRefId ? { projectId: req.projectId, archiveRefId: req.archiveRefId } : undefined,
     );
     return {
       status: disc.matchedThreads === 0 ? "empty" : disc.status,
       available: true,
       version: disc.version,
       months: disc.months,
-      queryUsed,
+      queryUsed: disc.query,
       matchedThreads: disc.matchedThreads,
       associatedComments: disc.associatedComments,
       reportedCommentsSum: disc.reportedCommentsSum,
@@ -677,36 +680,9 @@ async function discoverStoriesChannel(
   }
 }
 
-const DISCOVERY_CACHE_TTL_MS = 5 * 60 * 1000;
-const DISCOVERY_CACHE_MAX = 64;
-const discoveryCache = new Map<string, { expiresAt: number; value: ResourceDiscoveryResponse }>();
-
-function buildDiscoveryCacheKey(actor: Actor, req: ResourceDiscoverRequestType): string {
-  const allowed = actor.allowedSourceIds ? [...actor.allowedSourceIds].sort() : "*";
-  return JSON.stringify([
-    actor.role,
-    actor.userId ?? null,
-    allowed,
-    req.topic.trim().toLowerCase(),
-    req.question?.trim() ?? "",
-    req.template ?? "commerce",
-    req.mode ?? "comprehensive",
-    req.aliases ?? [],
-    req.englishQuery?.trim() ?? "",
-    req.from ?? null,
-    req.to ?? null,
-    req.platforms ?? [],
-    req.subreddits ?? [],
-    req.languages ?? [],
-    req.sourceGroup ?? "",
-    req.projectId ?? null,
-    Boolean(req.verifyArchivePhrase),
-    req.includeSamples !== false,
-    req.useModelTerms ?? false,
-    req.retrievalWidth ?? "balanced",
-    req.retrievalPlan ?? null,
-  ]);
-}
+// Source grants, batch visibility and project membership can change independently.
+// Discovery rereads authorized membership; model plans and immutable archive indexes
+// have their own versioned caches and do not authorize a cached full response.
 
 export async function discoverResearchResources(
   pool: Pool,
@@ -716,22 +692,13 @@ export async function discoverResearchResources(
 ): Promise<ResourceDiscoveryResponse> {
   const t0 = Date.now();
   if (!req.platforms || req.platforms.includes('reddit')) validateArchiveExclusions(req.retrievalPlan);
-  const cacheKey = buildDiscoveryCacheKey(actor, req);
+  if (req.archiveRefId && !req.projectId) fail(400, 'project_id_required');
   const now = Date.now();
   const windowEnd = req.to ? Date.parse(req.to) : now;
   const windowStart = req.from ? Date.parse(req.from) : -Infinity;
   if (!Number.isFinite(windowEnd) || Number.isNaN(windowStart) || windowStart >= windowEnd) fail(400, "invalid_research_window");
   const shortWindow = windowEnd - windowStart <= 30 * 86_400_000;
   const recentFrom = new Date(Math.max(windowStart, windowEnd - (req.mode === "recent" ? 7 : 30) * 86_400_000));
-  const hit = discoveryCache.get(cacheKey);
-  if (hit && hit.expiresAt > now) {
-    return {
-      ...hit.value,
-      discoveryId: `disc_${now.toString(36)}_cached`,
-      generatedAt: new Date(now).toISOString(),
-      elapsedMs: Math.max(1, Date.now() - t0),
-    };
-  }
   const parsed = parseResearchQuery({
     topic: req.topic,
     question: req.question,
@@ -947,12 +914,5 @@ export async function discoverResearchResources(
       recommendedBatchIds: pgChannel.batches.slice(0, 5).map((b) => b.batchId),
     },
   };
-  if (archiveChannel.status !== "error" && archiveChannel.status !== "timeout") {
-    discoveryCache.set(cacheKey, { expiresAt: Date.now() + DISCOVERY_CACHE_TTL_MS, value: response });
-    if (discoveryCache.size > DISCOVERY_CACHE_MAX) {
-      const oldest = discoveryCache.keys().next().value;
-      if (oldest) discoveryCache.delete(oldest);
-    }
-  }
   return response;
 }

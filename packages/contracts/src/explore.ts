@@ -1,6 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Id, Platform } from "./common";
-import { ResearchRetrievalPlan } from './retrieval';
+import { ResearchRetrievalPlan, ResearchSupplementalMaterial } from './retrieval';
 
 const strict = { additionalProperties: false };
 
@@ -80,8 +80,7 @@ export const ExploreAnalyzeRequest = Type.Object(
     retrievalWidth: Type.Optional(Type.Union([Type.Literal("exact"), Type.Literal("balanced"), Type.Literal("broad")])),
     useModelTerms: Type.Optional(Type.Boolean()),
     retrievalPlan: Type.Optional(ResearchRetrievalPlan),
-    supplementalMaterial: Type.Optional(Type.Array(Type.Object({ batchId: Id, query: Type.String({ maxLength: 200 }),
-      role: Type.Union([Type.Literal('core'), Type.Literal('related')]) }, strict), { maxItems: 6 })),
+    supplementalMaterial: Type.Optional(ResearchSupplementalMaterial),
     sourceMode: ExploreSourceMode,
     projectId: Type.Optional(Id),
     archiveRefId: Type.Optional(Id),

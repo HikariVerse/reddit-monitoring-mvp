@@ -155,6 +155,12 @@ export function resolveSourceAvailability(
 export function formatExploreError(t: ExploreTranslate, err: unknown): string {
   const code = err instanceof Error ? err.message : String(err);
   switch (code) {
+    case 'research_archive_query_too_long':
+      return t('The combined archive expression exceeds 256 characters. Reduce terms or simplify the base expression.', '归档组合表达式超过 256 字符，请减少等价词、关联词或排除词，或简化基础表达式。');
+    case 'research_archive_exclusions_need_indexed_language':
+      return t('Archive exclusions need English/indexed terms. Translate the excluded phrases before matching Reddit archives.', '归档排除词需要使用索引可识别的英文表达，请翻译排除词后重新匹配 Reddit 历史资料。');
+    case 'scope_out_of_bounds':
+      return t('These communities do not overlap the saved project scope. Adjust them or start a new research scope.', '所选社区与已保存项目范围不重叠，请调整社区或新开研究范围。');
     case 'recall_limit':
       return t(
         'Too many archive matches (exceeds 125k per shard or 500k total). Use a more specific keyword or filter by community/date.',

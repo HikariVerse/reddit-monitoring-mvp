@@ -312,6 +312,7 @@ export interface ReportDraftDto {
 }
 
 export interface ReportRunDto {
+  dataAccess?: 'available' | 'revoked' | 'unavailable';
   id: string;
   draftId: string | null;
   scheduleId: string | null;

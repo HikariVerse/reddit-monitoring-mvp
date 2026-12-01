@@ -105,11 +105,26 @@ export function ExploreInsightsWorkspace({
   const [useModelTerms, setUseModelTerms] = useState(initialRequest?.useModelTerms ?? true);
   const [retrievalPlan, setRetrievalPlan] = useState<ResearchRetrievalPlan | undefined>(initialRequest?.retrievalPlan);
   const [preview, setPreview] = useState<{ signature: string; value: ResourceDiscoveryResponse }>();
+  const prepareReport = useMutation({
+    mutationFn: async () => {
+      const request = buildResearchRequest();
+      return reportsApi.upsertDraft({ template: 'commerce', title: request.query.slice(0, 160), input: {
+        topic: request.query, focus: request.purpose ?? '', platforms: request.platforms, fromDate, toDate,
+        subredditsText, profile: request.profile, sampleLimit: request.limit, retrievalWidth: request.retrievalWidth,
+        useModelTerms: request.useModelTerms, retrievalPlan: request.retrievalPlan,
+        sourceIds: request.sourceIds, batchIds: request.batchIds, archiveRefId: request.archiveRefId,
+        includeComments: request.includeComments, supplementalMaterial: request.supplementalMaterial,
+        groupBy: request.groupBy, accelMode: request.accelMode, useV2Sentiment: request.useV2Sentiment,
+      }, projectId: request.projectId ?? null, plan: { primarySource: 'platforms' } });
+    },
+    onSuccess: ({ draft }) => onNavigate?.(`/reports/new?draftId=${encodeURIComponent(draft.id)}`),
+  });
   const previewMutation = useMutation({
     mutationFn: async () => {
       const request = buildResearchRequest();
       const value = await reportsApi.discoverResources({ topic: request.query, question: request.purpose,
         retrievalPlan: request.retrievalPlan, retrievalWidth: request.retrievalWidth, useModelTerms: request.useModelTerms,
+        sourceIds: request.sourceIds, batchIds: request.batchIds, projectId: request.projectId, archiveRefId: request.archiveRefId,
         platforms: request.platforms, from: request.from, to: request.to, subreddits: request.subreddits, includeSamples: true });
       return { signature: JSON.stringify(request), value };
     },
@@ -263,6 +278,8 @@ export function ExploreInsightsWorkspace({
       to: toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
       groupBy,
       profile,
+      accelMode: initialRequest?.accelMode,
+      useV2Sentiment: initialRequest?.useV2Sentiment,
       includeComments: nextMode === 'archive' || nextMode === 'reddit_pool' || nextMode === 'platforms' ? includeComments : undefined,
       limit: resolvedLimit,
       ...overridesReq,
@@ -492,11 +509,14 @@ export function ExploreInsightsWorkspace({
         </div>
         {previewMutation.error && <Alert variant="destructive">{formatExploreError(t, previewMutation.error)}</Alert>}
         {preview?.signature === JSON.stringify(buildResearchRequest()) && <div className="grid gap-2 rounded-lg border border-border p-3 text-sm" role="status">
-          <div>{t('Online material', '站内资料')}：{preview.value.pgChannel.matchedContentCount} · {preview.value.pgChannel.status}</div>
-          <div>{t('Archived threads', '归档帖子')}：{preview.value.archiveChannel.matchedThreads} · {preview.value.archiveChannel.status}</div>
+          <div>{t('Online material', '站内资料')}：{preview.value.pgChannel.matchedContentCount} · {({ exact: t('Matched', '已匹配'), empty: t('No matches', '未找到'), unavailable: t('Unavailable', '暂不可用'), error: t('Search failed', '检索失败') })[preview.value.pgChannel.status]}</div>
+          <div>{t('Archived threads', '归档帖子')}：{preview.value.archiveChannel.matchedThreads} · {preview.value.archiveChannel.status === 'exact' ? t('Verified', '已核实') : preview.value.archiveChannel.status === 'candidate' ? t('Candidates to verify', '候选，需复核') : preview.value.archiveChannel.message ?? t('Check archive availability', '请查看归档可用状态')}</div>
           <p className="text-xs text-muted-foreground">{preview.value.recommendation.rationale}</p>
           {preview.value.parsedQuery.ambiguityWarnings.map((warning) => <p key={warning} className="text-xs">{warning}</p>)}
           {preview.value.pgChannel.samples.slice(0, 3).map((sample) => <p key={sample.id} className="line-clamp-2 text-xs">{sample.platform} · {sample.title || sample.excerpt}</p>)}
+          {(!research || !research.sourceProfile.analyzedDocuments) && onNavigate && <Button type="button" size="sm" variant="outline" disabled={prepareReport.isPending}
+            onClick={() => prepareReport.mutate()}>{t('Use this scope for a report or supplements', '用此范围生成报告或补充资料')}</Button>}
+          {prepareReport.error && <Alert variant="destructive">{formatExploreError(t, prepareReport.error)}</Alert>}
         </div>}
       </>}
       {!savedProjectStudy && resolvedSourceMode === 'platforms' && (
