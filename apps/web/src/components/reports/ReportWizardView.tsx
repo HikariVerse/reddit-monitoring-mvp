@@ -41,6 +41,7 @@ import { ResearchKeywordsInput, ResearchScopeFields } from '../research/Research
 import { ResearchTermEditor } from '../research/ResearchTermEditor';
 import { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
 import { Value } from '@sinclair/typebox/value';
+import { ReportCollectionPlanItem } from '../../../../../packages/contracts/src/reports';
 import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/exploreSources';
 import { SOURCE_GROUPS } from '../../lib/sourceLabels';
 
@@ -270,35 +271,44 @@ export function ReportWizardView({
 
   // Optional Extra Collection (Step 2)
   const [extraCollect, setExtraCollect] = useState(false);
+  const [coreCollectSelected, setCoreCollectSelected] = useState(true);
+  const [collectionRows, setCollectionRows] = useState<ReportCollectionPlanItem[]>([]);
   const [collectPlatform, setCollectPlatform] = useState<'x' | 'reddit' | 'bluesky'>('x');
   const [collectTargetType, setCollectTargetType] = useState<'keyword' | 'community' | 'account'>('keyword');
   const [collectTargetValue, setCollectTargetValue] = useState('');
   const [collectLimit, setCollectLimit] = useState(100);
   const [collectLookbackDays, setCollectLookbackDays] = useState(7);
   const [confirmedPlan, setConfirmedPlan] = useState<string | null>(null);
-  const [collectionPreview, setCollectionPreview] = useState<{ plan: string; result?: ResearchPlanPreviewResponse; error?: string }>();
+  const [collectionPreview, setCollectionPreview] = useState<{ plan: string; results?: Array<{ id: string; result?: ResearchPlanPreviewResponse; error?: string }> }>();
 
   // Optional Periodic Report Schedule (when mode === 'continuous')
   const [scheduleCadence, setScheduleCadence] = useState<'daily' | 'weekly'>('daily');
   const planSignature = JSON.stringify([topic, focus, template, mode, platforms, fromDate, toDate, englishQuery, projectId,
-    extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence, useModelTerms, retrievalWidth, retrievalPlan]);
+    extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence, useModelTerms, retrievalWidth, retrievalPlan, coreCollectSelected, collectionRows]);
   const confirmPaidOrTracking = confirmedPlan === planSignature;
+  const selectedCollectionItems: ReportCollectionPlanItem[] = !extraCollect ? [] : [
+    ...(coreCollectSelected ? [{ id: 'core', role: 'core' as const, action: { enabled: true, confirmed: true, platform: collectPlatform,
+      targetType: collectTargetType, targetValue: collectTargetValue.trim(), limit: collectLimit, lookbackDays: collectLookbackDays, includeComments } }] : []),
+    ...collectionRows.filter((item) => item.action.enabled).map((item) => ({ ...item, action: { ...item.action, confirmed: true } })),
+  ];
+  const hasSelectedCollection = selectedCollectionItems.length > 0;
+  const updateCollectionRow = (id: string, patch: Partial<ReportCollectionPlanItem['action']>) => setCollectionRows((rows) =>
+    rows.map((row) => row.id === id ? { ...row, action: { ...row.action, ...patch } } : row));
 
-  const previewCollection = async () => {
-    const until = Math.min(Date.now(), toDate ? Date.parse(`${toDate}T00:00:00Z`) + 86_400_000 : Infinity);
-    const since = Math.max(fromDate ? Date.parse(`${fromDate}T00:00:00Z`) : -Infinity, until - collectLookbackDays * 86_400_000);
+  const previewCollection = async (requestedAt: number) => {
+    const until = Math.min(requestedAt, toDate ? Date.parse(`${toDate}T00:00:00Z`) + 86_400_000 : Infinity);
     setCollectionPreview({ plan: planSignature });
-    try {
-      const result = await apiClient.previewResearchPlan({
-        platform: collectPlatform, targetType: collectTargetType === 'keyword' ? 'search' : collectTargetType,
-        targetValue: collectTargetValue.trim(),
-        limit: collectLimit, includeComments, from: new Date(since).toISOString(), to: new Date(until).toISOString(),
-        projectId: projectId || undefined,
-      });
-      setCollectionPreview({ plan: planSignature, result });
-    } catch (error) {
-      setCollectionPreview({ plan: planSignature, error: formatApiError(error) });
-    }
+    const results = await Promise.all(selectedCollectionItems.map(async ({ id, action }) => {
+      try {
+        const since = Math.max(fromDate ? Date.parse(`${fromDate}T00:00:00Z`) : -Infinity, until - (action.lookbackDays ?? 7) * 86_400_000);
+        const result = await apiClient.previewResearchPlan({ platform: action.platform as 'x' | 'reddit' | 'bluesky',
+          targetType: action.targetType === 'keyword' ? 'search' : action.targetType, targetValue: action.targetValue,
+          limit: action.limit, includeComments: action.includeComments, from: new Date(since).toISOString(), to: new Date(until).toISOString(),
+          projectId: projectId || undefined });
+        return { id, result };
+      } catch (error) { return { id, error: formatApiError(error) }; }
+    }));
+    setCollectionPreview({ plan: planSignature, results });
   };
 
   // Step 3: Ordered sections
@@ -347,6 +357,14 @@ export function ReportWizardView({
       if (inp.profile === 'fast' || inp.profile === 'deep' || inp.profile === 'balanced') setProfile(inp.profile === 'fast' ? 'fast' : 'deep');
       if (typeof inp.useModelTerms === 'boolean') setUseModelTerms(inp.useModelTerms);
       if (Value.Check(ResearchRetrievalPlan, inp.retrievalPlan)) setRetrievalPlan(inp.retrievalPlan);
+      if (typeof inp.extraCollect === 'boolean') setExtraCollect(inp.extraCollect);
+      if (typeof inp.coreCollectSelected === 'boolean') setCoreCollectSelected(inp.coreCollectSelected);
+      if (Array.isArray(inp.collectionRows) && inp.collectionRows.length <= 5 && inp.collectionRows.every((row) => Value.Check(ReportCollectionPlanItem, row))) setCollectionRows(inp.collectionRows);
+      if (inp.collectPlatform === 'x' || inp.collectPlatform === 'reddit' || inp.collectPlatform === 'bluesky') setCollectPlatform(inp.collectPlatform);
+      if (inp.collectTargetType === 'keyword' || inp.collectTargetType === 'community' || inp.collectTargetType === 'account') setCollectTargetType(inp.collectTargetType);
+      if (typeof inp.collectTargetValue === 'string') setCollectTargetValue(inp.collectTargetValue);
+      if (typeof inp.collectLimit === 'number') setCollectLimit(inp.collectLimit);
+      if (typeof inp.collectLookbackDays === 'number') setCollectLookbackDays(inp.collectLookbackDays);
       if (inp.retrievalWidth === 'exact' || inp.retrievalWidth === 'balanced' || inp.retrievalWidth === 'broad') setRetrievalWidth(inp.retrievalWidth);
       const savedMode = SOURCE_MODE_OPTIONS.find(({ id }) => id === found.plan?.primarySource)?.id;
       if (savedMode) setPrimarySource(savedMode);
@@ -450,7 +468,8 @@ export function ReportWizardView({
         id: draftId,
         template,
         title: effectiveTitle,
-        input: { topic, focus, mode, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan },
+        input: { topic, focus, mode, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan,
+          extraCollect, coreCollectSelected, collectionRows, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays },
         discovery: discovery ? (discovery as unknown as Record<string, unknown>) : null,
         plan: { primarySource, selectedBatchIds, extraCollect, collectPlatform, collectTargetValue, collectLimit },
         sections: selectedSections,
@@ -488,7 +507,11 @@ export function ReportWizardView({
 
   const handleSubmitRun = async () => {
     setSubmitErr(null);
-    if ((extraCollect || mode === 'continuous') && !confirmPaidOrTracking) {
+    if (selectedCollectionItems.some(({ action }) => !action.targetValue.trim() || !Number.isInteger(action.limit) || action.limit < 10 || action.limit > 5000 || !Number.isInteger(action.lookbackDays ?? 7) || (action.lookbackDays ?? 7) < 1)) {
+      setSubmitErr('请核对每个已选补采项的检索词、获取上限和最近天数。');
+      return;
+    }
+    if ((hasSelectedCollection || mode === 'continuous') && !confirmPaidOrTracking) {
       setSubmitErr('请先勾选确认补充采集或持续跟踪方案。');
       return;
     }
@@ -530,18 +553,9 @@ export function ReportWizardView({
         retrievalWidth: effectiveSource === 'platforms' ? retrievalWidth : undefined,
         includeComments,
         sections: selectedSections.length ? selectedSections : undefined,
-        ...(extraCollect && collectTargetValue.trim()
+        ...(hasSelectedCollection
           ? {
-              collectionAction: {
-                enabled: true,
-                confirmed: true,
-                platform: collectPlatform,
-                targetType: collectTargetType,
-                targetValue: collectTargetValue.trim(),
-                limit: collectLimit,
-                lookbackDays: collectLookbackDays,
-                includeComments,
-              },
+              collectionActions: selectedCollectionItems,
             }
           : {}),
       });
@@ -1133,6 +1147,10 @@ export function ReportWizardView({
                       </label>
                       {extraCollect && (
                         <div style={{ display: 'grid', gap: 8, paddingTop: 4 }}>
+                          <label className="flex items-center gap-2 text-sm">
+                            <input type="checkbox" checked={coreCollectSelected} onChange={(event) => setCoreCollectSelected(event.target.checked)} />
+                            选择核心词补采
+                          </label>
                           <div className="wb-grid-2">
                             <div className="wb-field">
                               <label>补充平台</label>
@@ -1173,20 +1191,53 @@ export function ReportWizardView({
                               </div>
                             </div>
                           </div>
+                          {collectionRows.map((item, index) => <fieldset key={item.id} className="grid gap-2 rounded-lg border border-border p-3">
+                            <legend className="px-1 text-sm">补采项 {index + 2}</legend>
+                            <div className="flex flex-wrap items-center gap-3">
+                              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={item.action.enabled}
+                                onChange={(event) => updateCollectionRow(item.id, { enabled: event.target.checked })} />选择此补采项</label>
+                              <select className="wb-select" aria-label={`补采项 ${index + 2} 用途`} value={item.role}
+                                onChange={(event) => setCollectionRows((rows) => rows.map((row) => row.id === item.id ? { ...row, role: event.target.value === 'core' ? 'core' : 'related' } : row))}>
+                                <option value="core">核心对象</option><option value="related">关联研究</option>
+                              </select>
+                              <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setCollectionRows((rows) => rows.filter((row) => row.id !== item.id))}>移除此项</button>
+                            </div>
+                            <div className="wb-grid-2">
+                              <label className="wb-field">平台<select className="wb-select" aria-label={`补采项 ${index + 2} 平台`} value={item.action.platform}
+                                onChange={(event) => updateCollectionRow(item.id, { platform: event.target.value as 'x' | 'reddit' | 'bluesky' })}>
+                                <option value="x">X</option><option value="reddit">Reddit</option><option value="bluesky">Bluesky</option>
+                              </select></label>
+                              <label className="wb-field">检索词<input className="wb-input" aria-label={`补采项 ${index + 2} 检索词`} value={item.action.targetValue} maxLength={200}
+                                onChange={(event) => updateCollectionRow(item.id, { targetValue: event.target.value })} /></label>
+                              <label className="wb-field">获取上限<input className="wb-input" aria-label={`补采项 ${index + 2} 获取上限`} type="number" min={10} max={5000} value={item.action.limit}
+                                onChange={(event) => updateCollectionRow(item.id, { limit: Number(event.target.value) })} /></label>
+                              <label className="wb-field">最近天数<input className="wb-input" aria-label={`补采项 ${index + 2} 最近天数`} type="number" min={1} max={365} value={item.action.lookbackDays ?? 7}
+                                onChange={(event) => updateCollectionRow(item.id, { lookbackDays: Number(event.target.value) })} /></label>
+                            </div>
+                          </fieldset>)}
+                          <button type="button" className="ds-btn ds-btn--ghost" disabled={collectionRows.length >= 5} onClick={() => setCollectionRows((rows) => [...rows, {
+                            id: crypto.randomUUID().replaceAll('-', '').slice(0, 16), role: 'related', action: { enabled: false, confirmed: false,
+                              platform: collectPlatform, targetType: 'keyword', targetValue: retrievalPlan?.related[rows.length] ?? discovery?.parsedQuery.expandedTerms[rows.length] ?? '',
+                              limit: collectLimit, lookbackDays: collectLookbackDays, includeComments },
+                          }])}>添加关联补采项（默认不选）</button>
                           <div>
-                            <button type="button" className="ds-btn ds-btn--ghost" disabled={!collectTargetValue.trim()}
-                              onClick={() => void previewCollection()}>
+                            <button type="button" className="ds-btn ds-btn--ghost" disabled={!hasSelectedCollection || selectedCollectionItems.some((item) => !item.action.targetValue.trim())}
+                              onClick={() => void previewCollection(Date.now())}>
                               查看授权与预估用量
                             </button>
                             <p style={{ margin: '4px 0', fontSize: 12 }}>
-                              为当前研究补充已选词的近期资料。采集等待最多 2 分钟，届时使用已获得的资料继续。
+                              仅执行勾选项目，共用最多 2 分钟等待；已获得的资料继续参与同一份报告。关联词不会自动成为核心样本。
                             </p>
                             {collectionPreview?.plan === planSignature && (
                               <div role="status" style={{ fontSize: 12 }}>
-                                {collectionPreview.result ? <>
-                                  <div>预计最多 {collectionPreview.result.estimate.requests} 次请求 · 个人额度 {collectionPreview.result.estimate.personalResources} · 系统额度 {collectionPreview.result.estimate.systemResources}</div>
-                                  {collectionPreview.result.blockers.map((reason) => <div key={reason}>{reason}</div>)}
-                                </> : collectionPreview.error ?? '正在检查授权与额度…'}
+                                {collectionPreview.results ? <>
+                                  {collectionPreview.results.map((item) => <div key={item.id} className="my-2 rounded border border-border p-2">
+                                    <b>{selectedCollectionItems.find((row) => row.id === item.id)?.action.targetValue}</b>
+                                    {item.result ? <><div>预计最多 {item.result.estimate.requests} 次请求 · 个人额度 {item.result.estimate.personalResources} · 系统额度 {item.result.estimate.systemResources}</div>
+                                      {item.result.blockers.map((reason) => <div key={reason}>{reason}</div>)}</> : <div>{item.error}</div>}
+                                  </div>)}
+                                  <div>合计预计最多 {collectionPreview.results.reduce((sum, item) => sum + (item.result?.estimate.requests ?? 0), 0)} 次请求。供应商金额暂无报价；额度数量不代表货币费用。</div>
+                                </> : '正在逐项检查授权与额度…'}
                               </div>
                             )}
                           </div>
@@ -1202,7 +1253,7 @@ export function ReportWizardView({
                           <span style={{ color: 'var(--muted)' }}>（周期报告默认只读取已入库数据，不自动追加付费采集）</span>
                         </div>
                       )}
-                      {(extraCollect || mode === 'continuous') && (
+                      {(hasSelectedCollection || mode === 'continuous') && (
                         <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: '#92400e', background: '#fffbeb', padding: '8px 10px', borderRadius: 6 }}>
                           <input type="checkbox" checked={confirmPaidOrTracking} onChange={(e) => setConfirmedPlan(e.target.checked ? planSignature : null)} />
                           <span>我已核对采集目标、规模与持续计划，确认按账号当前配额执行。</span>
@@ -1223,7 +1274,7 @@ export function ReportWizardView({
                   className="ds-btn"
                   disabled={discovering}
                   onClick={() => {
-                    if ((extraCollect || mode === 'continuous') && !confirmPaidOrTracking) {
+                    if ((hasSelectedCollection || mode === 'continuous') && !confirmPaidOrTracking) {
                       setSubmitErr('请先勾选确认补充采集或持续跟踪方案。');
                       return;
                     }

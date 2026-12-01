@@ -34,10 +34,12 @@ test("V3 study is temporary until saved and a reused result produces one immutab
       assert.equal(source.target.type, "search");
       executedQueries.push(source.target.query);
       const fetchedAt = new Date().toISOString();
-      const item = batchItem(source.id, { platform: "x", kind: "post", externalId: "555000005", title: "Headphones isolation findings",
-        text: "Separate findings about how headphones fit and isolate a noisy commute.",
-        url: "https://x.com/i/status/555000005", publishedAt: "2026-01-29T00:00:00.000Z", fetchedAt,
-        platformDetails: { platform: "x", conversationId: "555000005", isReply: false, isRepost: false, isQuote: false, sensitive: false } });
+      const related = source.target.query === 'Meeting ear comfort';
+      const externalId = related ? '555000008' : source.target.query === 'Headphones core supplement' ? '555000007' : '555000005';
+      const item = batchItem(source.id, { platform: "x", kind: "post", externalId, title: related ? 'Meeting ear comfort' : "Headphones isolation findings",
+        text: related ? 'I need ear comfort during long office calls; I use a lightweight clip for pressure relief.' : "Separate findings about how headphones fit and isolate a noisy commute.",
+        url: `https://x.com/i/status/${externalId}`, publishedAt: "2026-01-29T00:00:00.000Z", fetchedAt,
+        platformDetails: { platform: "x", conversationId: externalId, isReply: false, isRepost: false, isQuote: false, sensitive: false } });
       item.observation = { ...item.observation, provider: "twitterapis", fetchedAt, sourceObservedAt: null, metrics: {} };
       return { items: [item], nextCheckpoint: null, exhausted: true, coverage: "partial", warning: null };
     },
@@ -571,6 +573,68 @@ test("V3 study is temporary until saved and a reused result produces one immutab
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
   }
+
+  const planItems = [
+    { id: 'core-plan', role: 'core', action: { ...selected, targetValue: 'Headphones core supplement' } },
+    { id: 'related-plan', role: 'related', action: { ...selected, targetValue: 'Meeting ear comfort' } },
+    { id: 'refused-plan', role: 'related', action: { ...selected, targetValue: 'Never dispatch this query', enabled: false, confirmed: false } },
+  ];
+  const beforePlanJobs = await count('source_collection_job');
+  const beforePlanCalls = executedQueries.length;
+  const multiRequest = () => submit('Selected core and related supplements', owner, { idempotencyKey: 'v3-multiple-collection', collectionActions: planItems });
+  const [multiPlanReply, multiPlanDuplicate] = await Promise.all([multiRequest(), multiRequest()]);
+  assert.equal(multiPlanReply.statusCode, 200, multiPlanReply.body);
+  assert.equal(multiPlanReply.json().run.id, multiPlanDuplicate.json().run.id);
+  const multiPlanId = multiPlanReply.json().run.id;
+  for (let attempt = 0; await count('source_collection_job') < beforePlanJobs + 2 && attempt < 200; attempt++) await delay(30);
+  assert.equal(await count('source_collection_job'), beforePlanJobs + 2);
+  assert.equal(await workOnce(db.pool, [provider]), true);
+  assert.equal(await workOnce(db.pool, [provider]), true);
+  const completedPlan = await awaitState(multiPlanId, 'ready');
+  assert.equal(completedPlan.stepProgress.collectionItems.length, 2);
+  assert.ok(completedPlan.stepProgress.collectionItems.every((item: { status: string }) => item.status === 'succeeded'));
+  assert.deepEqual(executedQueries.slice(beforePlanCalls).sort(), ['Headphones core supplement', 'Meeting ear comfort'].sort());
+  assert.equal((await multiRequest()).json().run.reportId, completedPlan.reportId);
+  assert.equal(await count('source_collection_job'), beforePlanJobs + 2);
+  const planReport = (await app.inject({ url: `/v1/reports/${completedPlan.reportId}`, headers: owner })).json().report;
+  const planStudy = (await db.pool.query('SELECT request_json,response_json,study_id FROM report_explore_study WHERE study_id=$1', [planReport.scopes[0].studyId])).rows[0];
+  assert.equal(planStudy.request_json.supplementalMaterial.length, 2);
+  const storedInput = await createPgExploreStudyStore(db.pool).loadInputForOwner!(planStudy.study_id, userId);
+  assert.ok(storedInput?.docs.some((document) => document.source_document_id === '555000008'), 'related collection must reach the analysis input even without the original term');
+  assert.ok(!planReport.evidence.some((entry: { url?: string }) => entry.url?.endsWith('/555000008')), 'related-only material must not inflate fallback core metrics');
+  const unconfirmedMulti = await submit('Unconfirmed multiple collection', owner, { idempotencyKey: 'v3-multiple-unconfirmed',
+    collectionActions: [{ ...planItems[0], action: { ...selected, confirmed: false } }] });
+  assert.equal(unconfirmedMulti.statusCode, 422);
+  assert.equal(await count('source_collection_job'), beforePlanJobs + 2);
+  const recoveredPlanId = randomUUID();
+  const planProgress = structuredClone(completedPlan.stepProgress);
+  const planFirstFinished = (await db.pool.query('SELECT finished_at FROM source_collection_job WHERE id=$1', [planProgress.collectionItems[0].jobId])).rows[0].finished_at as Date;
+  planProgress.collectionDeadline = planFirstFinished.getTime();
+  // The second receipt deliberately arrives after the saved plan cutoff.
+  await db.pool.query('UPDATE source_collection_job SET finished_at=$2 WHERE id=$1', [planProgress.collectionItems[1].jobId, new Date(planFirstFinished.getTime() + 1000)]);
+  await db.pool.query(`INSERT INTO report_run(id,owner_user_id,template,title,scope_hash,plan_json,state,step_progress_json)
+    VALUES($1::uuid,$2,'commerce','Recovered multi-item plan',($1::uuid)::text,$3,'collecting',$4)`, [recoveredPlanId, userId,
+    { template: 'commerce', title: 'Recovered multi-item plan', topic: study.query, primarySource: 'explore_study', reuseStudyId: study.studyId,
+      skipLlm: true, collectionActions: planItems }, planProgress]);
+  assert.equal(await recoverInterruptedReportRuns(runDeps), 1);
+  const resumedPlan = await awaitState(recoveredPlanId, 'ready');
+  assert.equal(resumedPlan.stepProgress.collectionStatus, 'timeout');
+  assert.equal(resumedPlan.stepProgress.collectionItems[0].status, 'succeeded');
+  assert.equal(resumedPlan.stepProgress.collectionItems[1].status, 'timeout');
+  assert.equal(resumedPlan.stepProgress.collectionBatchIds.length, 1);
+  assert.equal(await count('source_collection_job'), beforePlanJobs + 2, 'recovery only reads existing jobs');
+  assert.equal(executedQueries.length, beforePlanCalls + 2, 'recovery never restarts paid dispatch');
+  const canceledMulti = await submit('Cancel all selected items', owner, { idempotencyKey: 'v3-multiple-cancel', collectionActions: planItems });
+  assert.equal(canceledMulti.statusCode, 200, canceledMulti.body);
+  const canceledMultiId = canceledMulti.json().run.id;
+  for (let attempt = 0; await count('source_collection_job') < beforePlanJobs + 4 && attempt < 200; attempt++) await delay(30);
+  await app.inject({ method: 'POST', url: `/v1/reports/runs/${canceledMultiId}/action`, headers: owner, payload: { action: 'cancel' } });
+  const canceledMultiRun = await awaitState(canceledMultiId, 'canceled');
+  assert.equal(canceledMultiRun.reportId, null);
+  const cancelledJobs = await db.pool.query('SELECT status,request_count FROM source_collection_job WHERE id=ANY($1::uuid[])', [canceledMultiRun.stepProgress.collectionItems.map((item: { jobId: string }) => item.jobId)]);
+  assert.equal(cancelledJobs.rowCount, 2);
+  assert.ok(cancelledJobs.rows.every((job) => job.status === 'cancelled' && job.request_count === 0));
+  assert.equal(executedQueries.length, beforePlanCalls + 2);
 
   const { rows: [versionedContent] } = await db.pool.query<{ id: string; platform_id: string }>(
     `SELECT c.id,cs.platform_id FROM content c CROSS JOIN collection_source cs

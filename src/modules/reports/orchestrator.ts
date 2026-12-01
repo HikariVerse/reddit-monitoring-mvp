@@ -31,6 +31,7 @@ import {
   type ReportLlmCredentialResolver,
 } from "./llm";
 import { parseResearchQuery } from "../../shared/text/research-query";
+import { cancelReportCollectionItems, executeCollectionItems, summarizeCollectionItems, validateReportCollectionItems, type CollectionItemProgress } from './collection-plan';
 import {
   computeNextRunAt,
   createSchedule,
@@ -267,9 +268,6 @@ async function waitForCollectionJob(
   deadline: number,
 ): Promise<{ status: string; batchId: string | null; insertedCount: number; processedCount: number; error: string | null }> {
   for (;;) {
-    if (await isRunCancelled(pool, runId)) {
-      return { status: "canceled", batchId: null, insertedCount: 0, processedCount: 0, error: "User cancelled" };
-    }
     const { rows: [job] } = await pool.query<{
       status: string;
       records_inserted: number | null;
@@ -294,6 +292,9 @@ async function waitForCollectionJob(
         error: job.error,
       };
     }
+    if (await isRunCancelled(pool, runId)) {
+      return { status: 'canceled', batchId: null, insertedCount: 0, processedCount: 0, error: 'User cancelled' };
+    }
     const remaining = deadline - Date.now();
     if (remaining <= 0) break;
     await new Promise<void>((resolve) => setTimeout(resolve, Math.min(2000, remaining)));
@@ -312,7 +313,8 @@ export async function executeReportRun(
   if (runRow.cancel_requested) {
     const job = runRow.step_progress_json?.collectionJobId;
     if (typeof job === "string") await cancelUnstartedResearchCollection(pool, job, runRow.owner_user_id);
-    await updateRunState(pool, runId, { state: "canceled", stageLabel: "任务已取消", finishedAt: true });
+    await cancelReportCollectionItems(pool, runRow.step_progress_json ?? {}, runRow.owner_user_id);
+    await updateRunState(pool, runId, { state: "canceled", stageLabel: "任务已取消", finishedAt: true, stepProgress: runRow.step_progress_json });
     return;
   }
 
@@ -335,11 +337,24 @@ export async function executeReportRun(
   const lang = plan.language ?? "zh";
   const progress: Record<string, unknown> = { ...(runRow.step_progress_json ?? {}) };
   const collection = progress.skipCollection === true ? undefined : plan.collectionAction;
+  const collectionItems = progress.skipCollection === true ? [] : validateReportCollectionItems(plan);
+  const hasCollection = Boolean(collection?.enabled || collectionItems.length);
 
   try {
     let projectId = runRow.project_id ?? plan.projectId ?? null;
     let archiveRefId = plan.archiveRefId ?? null;
-    let batchIds = [...(plan.batchIds ?? [])];
+    if (progress.skipCollection === true && Array.isArray(progress.collectionItems)) {
+      const cutoff = Math.min(Date.now(), typeof progress.collectionDeadline === 'number' ? progress.collectionDeadline : Infinity);
+      const items = progress.collectionItems as CollectionItemProgress[];
+      const outcomes = await Promise.all(items.map((item) => item.jobId ? waitForCollectionJob(pool, item.jobId, runId, cutoff) : Promise.resolve(null)));
+      outcomes.forEach((outcome, index) => { if (outcome) Object.assign(items[index], outcome); });
+      summarizeCollectionItems(progress, items);
+      progress.analysisCutoff = new Date(cutoff).toISOString();
+      await updateRunState(pool, runId, { stepProgress: progress });
+    }
+    let batchIds = [...new Set([...(plan.batchIds ?? []), ...(Array.isArray(progress.collectionBatchIds) ? progress.collectionBatchIds as string[] : [])])];
+    const supplementalMaterial = () => Array.isArray(progress.collectionItems) ? (progress.collectionItems as CollectionItemProgress[])
+      .flatMap((item) => item.batchId ? [{ batchId: item.batchId, query: item.target, role: item.role }] : []) : undefined;
     const reuseId = plan.primarySource === "explore_study" ? plan.reuseStudyId : undefined;
 
     // ---------------- PHASE 1: Preparing (Auto-create/reuse project, attach batches/archiveRef) ----------------
@@ -351,7 +366,7 @@ export async function executeReportRun(
         startedAt: true,
         errorCode: null,
         errorMessage: null,
-        stepProgress: { ...progress, stageIndex: 1, totalStages: plan.collectionAction?.enabled ? 5 : 4 },
+        stepProgress: { ...progress, stageIndex: 1, totalStages: hasCollection ? 5 : 4 },
       });
 
       if (collection?.enabled && !collection.confirmed) {
@@ -458,7 +473,37 @@ export async function executeReportRun(
       }
 
       // ---------------- PHASE 2: Optional Real Collection (F03) ----------------
-      if (collection?.enabled) {
+      if (collectionItems.length) {
+        const originalRequest = reuseId && archiveRuntime ? (await archiveRuntime.loadStudy(actor, reuseId)).request : null;
+        const researchMode = originalRequest?.sourceMode ?? plan.primarySource;
+        const selectedPlatforms = originalRequest?.platforms ?? plan.platforms;
+        if (collectionItems.some(({ action }) => (selectedPlatforms?.length && !selectedPlatforms.includes(action.platform)) ||
+          (['archive', 'reddit_pool', 'reddit_api'].includes(researchMode) && action.platform !== 'reddit') ||
+          (researchMode === 'x_api' && action.platform !== 'x') || researchMode === 'info_stream' || researchMode === 'stories')) {
+          await updateRunState(pool, runId, { state: 'needs_action', stageLabel: '补采平台超出当前研究范围', errorCode: 'collection_outside_research_scope' });
+          return;
+        }
+        await updateRunState(pool, runId, { state: 'collecting', stageLabel: `正在执行 ${collectionItems.length} 项已确认补充采集`,
+          stepProgress: { ...progress, stageIndex: 2, totalStages: 5 } });
+        try {
+          const outcome = await executeCollectionItems({ pool, providers: providers ?? [], runId, items: collectionItems,
+            createdAt: runRow.created_at, projectId, from: originalRequest?.from ?? plan.from, to: originalRequest?.to ?? plan.to,
+            progress, refreshActor: () => hydrateActorByUserId(pool, runRow.owner_user_id),
+            wait: (jobId, deadline) => waitForCollectionJob(pool, jobId, runId, deadline) });
+          if (outcome.canceled) {
+            await updateRunState(pool, runId, { state: 'canceled', stageLabel: '任务已取消', finishedAt: true });
+            return;
+          }
+          for (const item of outcome.items) if (item.batchId) {
+            batchIds = [...new Set([...batchIds, item.batchId])];
+            if (projectId) await attachBatchToProject(pool, actor, projectId, item.batchId).catch(() => {});
+          }
+        } catch (error) {
+          await updateRunState(pool, runId, { state: 'needs_action', stageLabel: '部分补采需要处理；已提交项目保留原任务',
+            errorCode: 'collection_submit_failed', errorMessage: error instanceof Error ? error.message : '补采未完成' });
+          return;
+        }
+      } else if (collection?.enabled) {
         const reusedRequest = reuseId && archiveRuntime ? (await archiveRuntime.loadStudy(actor, reuseId)).request : null;
         const researchMode = reusedRequest?.sourceMode ?? plan.primarySource;
         const selectedPlatforms = reusedRequest?.platforms ?? plan.platforms;
@@ -628,7 +673,7 @@ export async function executeReportRun(
       await updateRunState(pool, runId, {
         state: "analyzing",
         stageLabel: "正在执行真实数据分析与证据抽样",
-        stepProgress: { ...progress, stageIndex: plan.collectionAction?.enabled ? 3 : 2, totalStages: plan.collectionAction?.enabled ? 5 : 4 },
+        stepProgress: { ...progress, stageIndex: hasCollection ? 3 : 2, totalStages: hasCollection ? 5 : 4 },
       });
 
       let bundle: AdaptedAnalysisBundle;
@@ -645,8 +690,11 @@ export async function executeReportRun(
         if (!archiveRuntime) fail(503, "Analysis runtime unavailable");
         const original = await archiveRuntime.loadStudy(refreshedActor, reuseId);
         let saved = original;
-        const supplementalBatch = typeof progress.collectionBatchId === "string" ? progress.collectionBatchId : null;
-        if (supplementalBatch && Number(progress.collectionProcessed) > 0) {
+        const supplementalBatches = Array.isArray(progress.collectionBatchIds) ? progress.collectionBatchIds as string[]
+          : typeof progress.collectionBatchId === 'string' ? [progress.collectionBatchId] : [];
+        const supplementalSources = Array.isArray(progress.collectionSourceIds) ? progress.collectionSourceIds as string[]
+          : typeof progress.collectionSourceId === 'string' ? [progress.collectionSourceId] : [];
+        if (supplementalBatches.length && Number(progress.collectionProcessed) > 0) {
           const request = original.request;
           const analysisCutoff = typeof progress.analysisCutoff === "string" ? progress.analysisCutoff : new Date().toISOString();
           progress.analysisCutoff = analysisCutoff;
@@ -656,10 +704,10 @@ export async function executeReportRun(
             runId: `rep_${runId.replace(/-/g, "").slice(0, 16)}`,
             cutoff: analysisCutoff,
             sourceMode: request.sourceMode === "archive" && !request.archiveRefId ? "reddit_pool" : request.sourceMode,
-            batchIds: request.batchIds?.length ? [...new Set([...request.batchIds, supplementalBatch])] : undefined,
-            sourceIds: request.sourceIds?.length && typeof progress.collectionSourceId === "string"
-              ? [...new Set([...request.sourceIds, progress.collectionSourceId])] : request.sourceIds,
+            batchIds: request.batchIds?.length ? [...new Set([...request.batchIds, ...supplementalBatches])] : undefined,
+            sourceIds: request.sourceIds?.length ? [...new Set([...request.sourceIds, ...supplementalSources])] : request.sourceIds,
             useModelTerms: false,
+            supplementalMaterial: [...(request.supplementalMaterial ?? []), ...(supplementalMaterial() ?? [])].slice(-6),
           });
           saved = await archiveRuntime.loadStudy(refreshedActor, fresh.studyId);
         }
@@ -696,11 +744,13 @@ export async function executeReportRun(
           retrievalWidth: plan.retrievalWidth,
           useModelTerms: plan.useModelTerms,
           retrievalPlan: plan.retrievalPlan,
+          supplementalMaterial: supplementalMaterial(),
           sourceMode,
           projectId: sourceMode === "project_content" || (archiveRefId && sourceMode !== "live_content") ? (projectId ?? undefined) : undefined,
           archiveRefId: (sourceMode === "archive" || sourceMode === "reddit_pool" || sourceMode === "platforms") ? (archiveRefId ?? undefined) : undefined,
           batchIds: plan.batchIds?.length ? batchIds : undefined,
-          sourceIds: plan.sourceIds,
+          sourceIds: plan.sourceIds?.length ? [...new Set([...plan.sourceIds,
+            ...(Array.isArray(progress.collectionSourceIds) ? progress.collectionSourceIds as string[] : typeof progress.collectionSourceId === 'string' ? [progress.collectionSourceId] : [])])] : undefined,
           cutoff: analysisCutoff,
           subreddits: plan.subreddits?.length ? plan.subreddits : undefined,
           from: plan.from ?? null,
@@ -795,7 +845,7 @@ export async function executeReportRun(
       await updateRunState(pool, runId, {
         state: "writing",
         stageLabel: `正在分章归纳研究发现（共 ${dataChapters.length} 个数据章节）`,
-        stepProgress: { ...progress, stageIndex: plan.collectionAction?.enabled ? 4 : 3, totalStages: plan.collectionAction?.enabled ? 5 : 4, completedSections: Object.keys(checkpoints).length, totalSections: orderedSections.length },
+        stepProgress: { ...progress, stageIndex: hasCollection ? 4 : 3, totalStages: hasCollection ? 5 : 4, completedSections: Object.keys(checkpoints).length, totalSections: orderedSections.length },
       });
 
       const pendingChapters = dataChapters.filter((sec) => {
@@ -954,8 +1004,8 @@ export async function executeReportRun(
         errorMessage: null,
         stepProgress: {
           ...progress,
-          stageIndex: plan.collectionAction?.enabled ? 5 : 4,
-          totalStages: plan.collectionAction?.enabled ? 5 : 4,
+          stageIndex: hasCollection ? 5 : 4,
+          totalStages: hasCollection ? 5 : 4,
           completedSections: orderedSections.length,
           totalSections: orderedSections.length,
         },
@@ -1015,6 +1065,7 @@ export async function startOrReuseReportRun(
 ) {
   const { pool } = deps;
   if (input.tracking && input.mode !== "continuous") fail(400, "continuous_tracking_not_enabled");
+  validateReportCollectionItems(input);
   const scopeHash = createHash("sha256")
     .update(JSON.stringify([actor.userId, input.template, input.primarySource, input.topic, input.englishQuery ?? "", input.projectId ?? null, input.from ?? null, input.to ?? null, input.batchIds ?? [], input.archiveRefId ?? null, input.sections ?? []]))
     .update(input.retrievalPlan ? JSON.stringify(input.retrievalPlan) : '')
@@ -1094,6 +1145,10 @@ export async function handleReportRunAction(
       );
       const job = updated?.step_progress_json?.collectionJobId;
       if (typeof job === "string") await cancelUnstartedResearchCollection(client, job, actor.userId);
+      if (updated) {
+        await cancelReportCollectionItems(client, updated.step_progress_json ?? {}, actor.userId);
+        await updateRunState(client, runId, { stepProgress: updated.step_progress_json });
+      }
       return Boolean(updated);
     });
     if (canceled) scheduleRunWork(deps, runId, () => executeReportRun(deps, runId));
@@ -1109,6 +1164,9 @@ export async function handleReportRunAction(
     await updateRunState(pool, runId, { state: "writing", stageLabel: "正在重试文字归纳" });
     scheduleRunWork(deps, runId, () => executeReportRun(deps, runId, { retryFrom: "writing" }));
   } else if (action.action === "retry_analysis" || action.action === "continue_with_partial") {
+    if (action.action === 'continue_with_partial') {
+      await cancelReportCollectionItems(pool, run.step_progress_json ?? {}, actor.userId);
+    }
     await updateRunState(pool, runId, {
       state: "analyzing",
       stageLabel: "正在使用当前可用资料继续分析",

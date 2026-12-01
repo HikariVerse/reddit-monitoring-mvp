@@ -265,6 +265,36 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     const editedReply = await editedDiscovery;
     assert.equal(editedReply.status(), 200);
     assert.deepEqual(editedReply.request().postDataJSON().retrievalPlan.exclusions, ['nonexistent-browser-exclusion']);
+    if (!withArchive) {
+      await recalledQueryPage.getByRole('checkbox', { name: '额外获取近期社媒研究资料（需确认额度与目标）' }).check();
+      await recalledQueryPage.getByRole('button', { name: '添加关联补采项（默认不选）' }).click();
+      const relatedCheck = recalledQueryPage.getByRole('checkbox', { name: '选择此补采项', exact: true });
+      assert.equal(await relatedCheck.isChecked(), false);
+      await recalledQueryPage.getByLabel('补采项 2 检索词').fill('AI assistant');
+      await relatedCheck.check();
+      await recalledQueryPage.getByRole('checkbox', { name: '选择核心词补采', exact: true }).uncheck();
+      const preview = recalledQueryPage.waitForResponse((response) => response.url().endsWith('/research/collection-plans/preview'));
+      await recalledQueryPage.getByRole('button', { name: '查看授权与预估用量', exact: true }).click();
+      const previewReply = await preview;
+      assert.equal(previewReply.request().postDataJSON().targetValue, 'AI assistant');
+      const confirmed = recalledQueryPage.getByRole('checkbox', { name: '我已核对采集目标、规模与持续计划，确认按账号当前配额执行。' });
+      await confirmed.check();
+      await recalledQueryPage.getByLabel('补采项 2 获取上限').fill('20');
+      assert.equal(await confirmed.isChecked(), false, 'changing a selected item invalidates the approval');
+      const savedDraft = recalledQueryPage.waitForResponse((response) => response.url().endsWith('/v1/reports/drafts') && response.request().method() === 'POST');
+      await recalledQueryPage.getByRole('button', { name: '保存草稿', exact: true }).click();
+      const draftReply = await savedDraft;
+      assert.equal(draftReply.status(), 200);
+      assert.equal(draftReply.request().postDataJSON().input.collectionRows[0].action.limit, 20);
+      const { draft } = await draftReply.json();
+      await recalledQueryPage.goto(`${origin}/reports/new?draftId=${draft.id}`);
+      await recalledQueryPage.getByRole('button', { name: '自动发现可用资料', exact: true }).click();
+      await recalledQueryPage.getByLabel('补采项 2 检索词').waitFor();
+      assert.equal(await recalledQueryPage.getByLabel('补采项 2 检索词').inputValue(), 'AI assistant');
+      assert.equal(await recalledQueryPage.getByRole('checkbox', { name: '选择核心词补采', exact: true }).isChecked(), false);
+      assert.equal(await recalledQueryPage.getByRole('checkbox', { name: '我已核对采集目标、规模与持续计划，确认按账号当前配额执行。' }).isChecked(), false);
+      assert.equal(Number((await db.pool.query('SELECT count(*)::int AS n FROM source_collection_job')).rows[0].n), 0, 'preview and draft restore never start collection');
+    }
   } finally {
     await recalledQueryPage.close();
   }

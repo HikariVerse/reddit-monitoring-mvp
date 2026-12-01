@@ -62,6 +62,7 @@ export interface ExploreOnlineInput {
   sampleCap: number;
   dataVersion: string;
   secondaryPass?: { source: 'pg'; terms: string[]; read: number; added: number };
+  primaryDocumentIds?: string[];
 }
 
 export interface ExploreStudyStore {
@@ -703,7 +704,8 @@ export async function executeExploreAnalysis(
   const coreTerms = parsed?.aliases.length && (retrievalWidth !== "exact" || body.retrievalPlan) && !booleanQuery
     ? [...new Set([...parsed.coreTerms, ...parsed.aliases])].slice(0, body.retrievalPlan ? 12 : 6)
     : [];
-  const expandedTerms = (retrievalWidth === "broad" || body.retrievalPlan) && parsed ? parsed.expandedTerms.slice(0, 8) : [];
+  const supplementalTerms = body.supplementalMaterial?.filter((item) => item.role === 'related').map((item) => item.query) ?? [];
+  const expandedTerms = [...((retrievalWidth === "broad" || body.retrievalPlan) && parsed ? parsed.expandedTerms.slice(0, 8) : []), ...supplementalTerms];
   const proposedTerms = useResearchPlan ? [...(modelExpansion?.aliases ?? []),
     ...(!currentSelection && retrievalWidth === "broad" ? modelExpansion?.related ?? [] : [])].slice(0, 4) : [];
   const translatedAliases = currentSelection && parsed?.translationSource === "fallback" && parsed.hasChinese
@@ -760,7 +762,8 @@ export async function executeExploreAnalysis(
     : undefined;
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
-    .update(selectionVersion ?? "v3.1").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '').digest("hex");
+    .update(selectionVersion ?? "v3.1").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '')
+    .update(body.supplementalMaterial ? JSON.stringify(body.supplementalMaterial) : '').digest("hex");
 
   setLocalProgress(runId, actor.userId, {
     stage: "retrieving",
@@ -859,17 +862,22 @@ export async function executeExploreAnalysis(
     const terms = !secondaryLimit ? [] : currentSelection
       ? [...new Set([...secondaryTerms.slice(0, 2), ...(body.retrievalPlan ? [] : candidateConcepts(first.docs, indexedTerms)), ...secondaryTerms])].slice(0, body.retrievalPlan ? 8 : 5)
       : secondaryTerms;
-    if (!terms.length) {
+    const relatedBatches = body.supplementalMaterial?.filter((item) => item.role === 'related').map((item) => item.batchId) ?? [];
+    if (!terms.length && !relatedBatches.length) {
       const result = { ...first, secondaryPass: undefined };
       if (freezeInputs) onlineInput = result;
       return result;
     }
-    const second = await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: secondaryLimit }, terms, snapshotIds);
-    const docs = [...new Map([...first.docs, ...second.docs].map((doc) => [doc.document_id, doc])).values()];
-    const version = createHash("sha256").update(JSON.stringify([first.dataVersion, second.dataVersion])).digest("hex").slice(0, 24);
-    const result = { ...first, docs, rawCount: docs.length, isSampled: first.isSampled || second.isSampled,
-      sampleCap: primaryLimit + secondaryLimit, dataVersion: `pg:${request.sourceMode}:${version}`,
-      secondaryPass: { source: "pg" as const, terms, read: second.docs.length, added: docs.length - first.docs.length } };
+    const second = terms.length ? await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: secondaryLimit }, terms, snapshotIds)
+      : { docs: [], dataVersion: '', isSampled: false };
+    const supplied = relatedBatches.length ? await loadAuthorizedPgDocuments(pool, actor, { ...request, query: '',
+      batchIds: relatedBatches, limit: Math.min(120, cap) }, undefined, snapshotIds) : { docs: [], dataVersion: '', isSampled: false };
+    const docs = [...new Map([...first.docs, ...second.docs, ...supplied.docs].map((doc) => [doc.document_id, doc])).values()];
+    const version = createHash("sha256").update(JSON.stringify([first.dataVersion, second.dataVersion, supplied.dataVersion])).digest("hex").slice(0, 24);
+    const result = { ...first, docs, rawCount: docs.length, isSampled: first.isSampled || second.isSampled || supplied.isSampled,
+      ...(relatedBatches.length ? { primaryDocumentIds: first.docs.map((doc) => doc.document_id) } : {}),
+      sampleCap: primaryLimit + secondaryLimit + (relatedBatches.length ? Math.min(120, cap) : 0), dataVersion: `pg:${request.sourceMode}:${version}`,
+      secondaryPass: { source: "pg" as const, terms: [...new Set([...terms, ...supplementalTerms])], read: second.docs.length + supplied.docs.length, added: docs.length - first.docs.length } };
     if (freezeInputs) onlineInput = result;
     return result;
   };
@@ -1090,7 +1098,8 @@ export async function executeExploreAnalysis(
     ownerUserId: actor.userId,
     redditIdentityOnly: redditPool,
     identityOnly: useResearchPlan,
-    coreTerms: onlineTerms.length ? alignedSelection ? admissionTerms : indexedTerms : undefined,
+    coreTerms: supplementalTerms.length && !booleanQuery ? admissionTerms : onlineTerms.length ? alignedSelection ? admissionTerms : indexedTerms : undefined,
+    coreDocumentIds: supplementalTerms.length && booleanQuery ? loaded.primaryDocumentIds : undefined,
     qualifyOpinion: currentSelection,
     stableInputHash: freezeInputs,
   });

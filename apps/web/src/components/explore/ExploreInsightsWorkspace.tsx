@@ -250,6 +250,8 @@ export function ExploreInsightsWorkspace({
       useModelTerms: useModelTerms && retrievalWidth !== 'exact',
       retrievalPlan,
       sourceMode: nextMode,
+      ...(initialRequest?.sourceMode === nextMode ? { sourceIds: initialRequest.sourceIds, batchIds: initialRequest.batchIds,
+        supplementalMaterial: initialRequest.supplementalMaterial } : {}),
       platforms: nextMode === 'platforms' ? platforms : undefined,
       projectId:
         nextMode === 'project_content' || (inheritProjectScope && archiveRefId)

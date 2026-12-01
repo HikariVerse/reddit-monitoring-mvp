@@ -125,6 +125,21 @@ export const ReportDraftUpsertInput = Type.Object(
   strict,
 );
 
+export const ReportCollectionAction = Type.Object({
+  enabled: Type.Boolean(), confirmed: Type.Boolean(), platform: Platform,
+  targetType: Type.Union([Type.Literal('keyword'), Type.Literal('community'), Type.Literal('account')]),
+  targetValue: Type.String({ minLength: 1, maxLength: 200 }),
+  limit: Type.Integer({ minimum: 10, maximum: 5000 }),
+  lookbackDays: Type.Optional(Type.Integer({ minimum: 1, maximum: 365 })),
+  includeComments: Type.Optional(Type.Boolean()),
+}, strict);
+export const ReportCollectionPlanItem = Type.Object({
+  id: Type.String({ minLength: 1, maxLength: 40, pattern: '^[a-zA-Z0-9_-]+$' }),
+  role: Type.Union([Type.Literal('core'), Type.Literal('related')]),
+  action: ReportCollectionAction,
+}, strict);
+export type ReportCollectionPlanItem = Static<typeof ReportCollectionPlanItem>;
+
 export const ReportRunCreateInput = Type.Object(
   {
     draftId: Type.Optional(Id),
@@ -173,21 +188,8 @@ export const ReportRunCreateInput = Type.Object(
     accelMode: Type.Optional(Type.Union([Type.Literal("off"), Type.Literal("auto"), Type.Literal("prefer_gpu")])),
     includeComments: Type.Optional(Type.Boolean()),
     sections: Type.Optional(Type.Array(Type.String({ maxLength: 64 }), { maxItems: 32 })),
-    collectionAction: Type.Optional(
-      Type.Object(
-        {
-          enabled: Type.Boolean(),
-          confirmed: Type.Boolean(),
-          platform: Platform,
-          targetType: Type.Union([Type.Literal("keyword"), Type.Literal("community"), Type.Literal("account")]),
-          targetValue: Type.String({ minLength: 1, maxLength: 200 }),
-          limit: Type.Integer({ minimum: 10, maximum: 5000 }),
-          lookbackDays: Type.Optional(Type.Integer({ minimum: 1, maximum: 365 })),
-          includeComments: Type.Optional(Type.Boolean()),
-        },
-        strict,
-      ),
-    ),
+    collectionAction: Type.Optional(ReportCollectionAction),
+    collectionActions: Type.Optional(Type.Array(ReportCollectionPlanItem, { maxItems: 6 })),
     skipLlm: Type.Optional(Type.Boolean()),
   },
   strict,

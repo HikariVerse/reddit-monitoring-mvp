@@ -189,7 +189,7 @@ export function resolveBuiltinEvidence(
 
 export function runBuiltinExploreAnalysis(
   rawDocs: readonly CanonicalExploreDoc[],
-  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[]; qualifyOpinion?: boolean; stableInputHash?: boolean },
+  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[]; coreDocumentIds?: string[]; qualifyOpinion?: boolean; stableInputHash?: boolean },
 ) {
   const studyId = stableHash([SCHEMA_VERSION, opts.ownerUserId ?? "anon", opts.dataVersion, opts.groupBy, opts.query,
     rawDocs.map((doc) => [doc.document_id, doc.observed_at, doc.text, doc.engagement_channels])], opts.stableInputHash);
@@ -210,7 +210,9 @@ export function runBuiltinExploreAnalysis(
 
   const ranked = opts.redditIdentityOnly ? [...rawDocs].sort((a, b) => (b.observed_at ?? -1) - (a.observed_at ?? -1)) : rawDocs;
   const anchors = opts.coreTerms?.map((term) => term.toLowerCase()) ?? [];
+  const coreIds = opts.coreDocumentIds ? new Set(opts.coreDocumentIds) : null;
   for (const raw of ranked) {
+    if (coreIds && !coreIds.has(raw.document_id)) continue;
     const focus = cleanTextForAnalysis(raw.text, false);
     if (!focus) continue;
     const norm = focus.toLowerCase().replace(/\s+/gu, " ").trim();

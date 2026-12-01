@@ -82,7 +82,8 @@ export function ReportRunProgressView({
 
   const sp = run.stepProgress ?? {};
   const usage = run.llmUsage ?? {};
-  const hasCollectionStep = Boolean(sp.collectionTarget || sp.collectionJobId || run.state === 'collecting');
+  const collectionItems = Array.isArray(sp.collectionItems) ? sp.collectionItems as Array<{ id: string; role: string; platform: string; target: string; status: string; insertedCount?: number; processedCount?: number; error?: string }> : [];
+  const hasCollectionStep = Boolean(sp.collectionTarget || sp.collectionJobId || collectionItems.length || run.state === 'collecting');
   const visibleStages = STAGE_ORDER.filter((s) => !s.optional || hasCollectionStep);
 
   return (
@@ -187,6 +188,14 @@ export function ReportRunProgressView({
         </div>
 
         {/* Real metrics counters (no fake progress bar) */}
+        {collectionItems.length > 0 && <div className="grid gap-2" aria-label="逐项补采进度">
+          {collectionItems.map((item) => <div key={item.id} className="rounded-lg border border-border p-3 text-sm">
+            <strong>{item.role === 'related' ? '关联研究' : '核心对象'} · {item.platform.toUpperCase()} · {item.target}</strong>
+            <p>{({ pending: '待提交', running: '采集中', succeeded: '已完成', completed: '已完成', failed: '失败', blocked: '受限', timeout: '已到等待截止', canceled: '已取消', cancelled: '已取消' } as Record<string, string>)[item.status] ?? item.status}
+              {typeof item.processedCount === 'number' ? ` · 已处理 ${item.processedCount} · 新增 ${item.insertedCount ?? 0}` : ''}</p>
+            {item.error && <p className="text-xs text-muted-foreground">{item.error}</p>}
+          </div>)}
+        </div>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
           <div style={{ padding: '10px 12px', border: '1px solid var(--line)', borderRadius: 8 }}>
             <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>有效分析样本</div>
