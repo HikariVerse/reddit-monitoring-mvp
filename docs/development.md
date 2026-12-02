@@ -50,7 +50,7 @@ npm --prefix apps/web run dev
 
 ## 轻量部署与运维
 
-本机 V3 已保留原业务环境升级至 `c24594a`，接续状态见[接管主线](plans/v3-takeover.md)。历史 `output/docker-v2` Compose 的镜像引用和环境项不足以代表当前运行配置。再次切换前核对实际镜像、会话密钥及凭据加密材料，并沿用已验证的完整环境与镜像替换流程；原 PG 容器和数据卷继续保留。首次隔离启动曾因随机替换会话加密材料而无法读取原凭据，保留原材料后验证通过。
+本机 V3 已保留原业务环境升级至 `13082b9`，接续状态见[接管主线](plans/v3-takeover.md)。历史 `output/docker-v2` Compose 的镜像引用和环境项不足以代表当前运行配置。再次切换前核对实际镜像、会话密钥及凭据加密材料，并沿用已验证的完整环境与镜像替换流程；原 PG 容器和数据卷继续保留。首次隔离启动曾因随机替换会话加密材料而无法读取原凭据，保留原材料后验证通过。
 
 基础 [Compose](../docker-compose.yml)描述在线 PostgreSQL、API 和 Caddy。资源受限时另叠加 [lightweight overlay](../deploy/lightweight.compose.yml)，通过 `DB_MEMORY_LIMIT`、`APP_MEMORY_LIMIT` 和 `PROXY_MEMORY_LIMIT` 调整。选用历史限额的环境使用该 overlay 继续部署。轻量栈保留原有 PostgreSQL 调参、代理内网和日志轮转。独立 R4 的部署和资源由[归档手册](r4-archive.md)管理。
 
