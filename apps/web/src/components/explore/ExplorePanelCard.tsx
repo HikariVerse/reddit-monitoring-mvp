@@ -142,7 +142,10 @@ export function ExplorePanelCard({
   const [p04Tab, setP04Tab] = useState<'terms' | 'diff' | 'phrases'>('terms');
   const [p05Tab, setP05Tab] = useState<'topics' | 'reps'>('topics');
   const [p06Tab, setP06Tab] = useState<'weekhour' | 'calendar'>('weekhour');
-  const [p11Tab, setP11Tab] = useState<'pain' | 'need'>('pain');
+  const [p11Tab, setP11Tab] = useState<'pain' | 'need' | 'context'>(() =>
+    asList(findMetric(panel, 'OD06')?.data?.clusters).length ? 'pain'
+      : asList(findMetric(panel, 'OD05')?.data?.clusters).length ? 'need'
+        : asList<{ documents?: number }>(findMetric(panel, 'OD30')?.data?.contexts).some((row) => (row.documents ?? 0) > 0) ? 'context' : 'pain');
   const [p12Tab, setP12Tab] = useState<'stages' | 'prices'>('stages');
   const [priceCohortIndex, setPriceCohortIndex] = useState(0);
   const [p13Tab, setP13Tab] = useState<'sov' | 'compare' | 'cooccur'>('sov');
@@ -670,7 +673,7 @@ export function ExplorePanelCard({
         yAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
         series: [
           { name: t('Observed', '实际声量'), type: 'line', smooth: false, itemStyle: { color: colors.primary }, data: days.map((d) => ({ value: d.documents ?? null, evidenceId: d.evidence_ref?.id })) },
-          { name: t('Baseline', '历史基线'), type: 'line', lineStyle: { type: 'dashed', color: colors.muted }, itemStyle: { color: colors.muted }, data: days.map((d) => ({ value: d.baseline !== null ? Math.round(d.baseline * 10) / 10 : null, evidenceId: d.history_evidence?.id })) },
+          { name: t('Baseline', '历史基线'), type: 'line', lineStyle: { type: 'dashed', color: colors.muted }, itemStyle: { color: colors.muted }, data: days.map((d) => ({ value: typeof d.baseline === 'number' ? Math.round(d.baseline * 10) / 10 : null, evidenceId: d.history_evidence?.id })) },
         ],
       } : null;
       return {
@@ -689,7 +692,9 @@ export function ExplorePanelCard({
         })),
         summary: anomalies.length > 0
           ? `检测到 ${anomalies.length} 个显著声量异常日，最高异常日 ${anomalies[0].date}（${anomalies[0].documents} 条，Z=${asNum(anomalies[0].z).toFixed(1)}）。`
-          : `已对 ${days.length} 个活跃日期计算滚动基线，当前未出现超过阈值的异常突增。`,
+          : days.some((day) => typeof day.z === 'number')
+            ? `本次有 ${days.filter((day) => typeof day.z === 'number').length} 个日期具备可评估的历史基线，未检出超过阈值的突增；其余日期仍受覆盖限制。`
+            : '当前没有具备完整历史基线的日期，尚不能评估异常强度；已观察声量不等于已确认没有异常。',
         primaryEvidenceId: anomalies[0]?.evidence_ref?.id,
         rowEvidenceIds: (anomalies.length ? anomalies : days.slice(-14)).map((a) => a.evidence_ref?.id),
         chartEvidenceIds: days.map((a) => a.evidence_ref?.id),
@@ -740,7 +745,7 @@ export function ExplorePanelCard({
             terms: formatTerms(sum?.terms) || '—',
           };
         }),
-        summary: lifecycles.length > 0 ? `共梳理出 ${lifecycles.length} 个突发异常事件的完整生命周期与诱因词。` : '当前无异常事件。',
+        summary: lifecycles.length > 0 ? `共梳理出 ${lifecycles.length} 个已观察异常事件的阶段与共现词；共现词不代表已验证诱因。` : '尚未形成可展示的异常生命周期；历史基线或连续覆盖不足时，不能据此确认没有异常。',
         primaryEvidenceId: lifecycles[0]?.evidence_ref?.id,
         rowEvidenceIds: lifecycles.map((l) => l.evidence_ref?.id),
       };
@@ -749,6 +754,7 @@ export function ExplorePanelCard({
     if (pid === 'P09') {
       const sl07 = findMetric(panel, 'SL07');
       const sl09 = findMetric(panel, 'SL09');
+      const sl08 = findMetric(panel, 'SL08');
       const labels = asList<{ label: string; documents: number; share: number; evidence_ref?: { id?: string } }>(sl07?.data?.labels);
       const labelColor = (lbl: string) =>
         lbl === 'positive' ? colors.teal : lbl === 'negative' ? colors.coral : colors.muted;
@@ -776,7 +782,7 @@ export function ExplorePanelCard({
         ],
         rows: labels.map((l) => ({ label: l.label, documents: l.documents, share: pctStr(l.share) })),
         summary: den > 0
-          ? `在 ${den.toLocaleString()} 条明确观点文档中，正面口碑占 ${posRate}，负面口碑占 ${negRate}（观点覆盖率 ${pctStr(sl07?.data?.coverage)}）。点击条形可回查对应极性原文。`
+          ? `在 ${den.toLocaleString()} 条明确正负评价文档中，正面占 ${posRate}，负面占 ${negRate}${typeof sl08?.data?.net_sentiment === 'number' ? `，净情感指数 ${sl08.data.net_sentiment.toFixed(2)}` : ''}。图中构成按全部核心样本计算；点击条形可回查对应极性原文。`
           : '当前样本以客观陈述为主，未识别出足够明确的正负观点。',
         primaryEvidenceId: labels.find((l) => l.label === 'negative')?.evidence_ref?.id ?? labels[0]?.evidence_ref?.id,
         rowEvidenceIds: labels.map((l) => l.evidence_ref?.id),
@@ -810,6 +816,22 @@ export function ExplorePanelCard({
     }
 
     if (pid === 'P11') {
+      if (p11Tab === 'context') {
+        const metric = findMetric(panel, 'OD30');
+        const contexts = asList<{ context: string; documents: number; denominator: number; rate: number | null; evidence_ref?: { id?: string } }>(metric?.data?.contexts);
+        const labels: Record<string, string> = { usage: t('Usage context', '使用语境'), price: t('Price context', '价格语境'), alternatives_and_workarounds: t('Alternatives & workarounds', '替代与变通语境') };
+        return {
+          option: contexts.length ? { tooltip: { trigger: 'axis' }, grid: { left: 130, right: 24, top: 20, bottom: 28 },
+            xAxis: { type: 'value', minInterval: 1 }, yAxis: { type: 'category', inverse: true, data: contexts.map((row) => labels[row.context] ?? row.context) },
+            series: [{ type: 'bar', name: t('Documents', '命中文档'), data: contexts.map((row) => ({ value: row.documents, evidenceId: row.evidence_ref?.id })), itemStyle: { color: colors.teal } }] } : null,
+          columns: [{ key: 'context', label: t('Context', '语境') }, { key: 'documents', label: t('Documents', '命中文档') },
+            { key: 'denominator', label: t('Eligible population', '本行合格分母') }, { key: 'rate', label: t('Rate', '本行占比') }],
+          rows: contexts.map((row) => ({ context: labels[row.context] ?? row.context, documents: row.documents, denominator: row.denominator, rate: typeof row.rate === 'number' ? pctStr(row.rate) : '—' })),
+          summary: '使用与价格语境以需求/痛点合格文档为分母；替代与变通以本研究有效样本为分母。各行可重叠，只描述同篇文档共现，不代表因果或购买转化。',
+          primaryEvidenceId: contexts.find((row) => row.documents > 0)?.evidence_ref?.id,
+          rowEvidenceIds: contexts.map((row) => row.evidence_ref?.id),
+        };
+      }
       const od05 = findMetric(panel, 'OD05');
       const od06 = findMetric(panel, 'OD06');
       const activeMetric = p11Tab === 'need' ? od05 : od06;
@@ -1250,9 +1272,10 @@ export function ExplorePanelCard({
     }
     if (panel.panel_id === 'P11') {
       return (
-        <ToggleGroup value={[p11Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'pain' || next === 'need') setP11Tab(next); }}>
+        <ToggleGroup value={[p11Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'pain' || next === 'need' || next === 'context') setP11Tab(next); }}>
           <ToggleGroupItem value="pain">{t('Pain Clusters (OD06)', '痛点簇')}</ToggleGroupItem>
           <ToggleGroupItem value="need">{t('Need Clusters (OD05)', '需求语义簇')}</ToggleGroupItem>
+          <ToggleGroupItem value="context">{t('Usage & price context', '使用与价格语境')}</ToggleGroupItem>
         </ToggleGroup>
       );
     }

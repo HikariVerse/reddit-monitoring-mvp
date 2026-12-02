@@ -17,10 +17,12 @@ import {
   useReportDetailQuery,
   useReportRunActionMutation,
   type ReportEvidenceItem,
+  type ReportChartSpec,
 } from '../../api/reports';
 import { formatApiError } from '../../api/hooks';
 import { safeHttpUrl } from '../../lib/sourceLabels';
 import { ReportChartRenderer } from './ReportChartRenderer';
+import { ExploreEvidenceModal } from '../explore/ExploreEvidenceModal';
 
 const KIND_LABELS: Record<string, { label: string; color: string; bg: string }> = {
   observation: { label: '观察事实', color: '#0f766e', bg: '#f0fdfa' },
@@ -68,6 +70,7 @@ export function ReportDetailView({
   const detailQuery = useReportDetailQuery(reportId);
   const runActionMut = useReportRunActionMutation();
   const [drawerState, setDrawerState] = useState<{ title: string; items: ReportEvidenceItem[] } | null>(null);
+  const [pointEvidence, setPointEvidence] = useState<NonNullable<NonNullable<ReportChartSpec['pointEvidence']>[number]> | null>(null);
   const [drawerSearch, setDrawerSearch] = useState('');
   const [regenNotice, setRegenNotice] = useState<string | null>(null);
   const [kindFilter, setKindFilter] = useState<'all' | 'observation' | 'interpretation' | 'hypothesis' | 'recommendation'>('all');
@@ -83,7 +86,8 @@ export function ReportDetailView({
   const openEvidence = (ids: string[], title: string) => {
     const items = ids.map((id) => evidenceMap.get(id)).filter((x): x is ReportEvidenceItem => Boolean(x));
     setDrawerSearch('');
-    setDrawerState({ title, items: items.length ? items : (report?.evidence ?? []).slice(0, 12) });
+    setPointEvidence(null);
+    setDrawerState({ title, items });
   };
 
   const filteredDrawerItems = useMemo(() => {
@@ -533,7 +537,9 @@ export function ReportDetailView({
                           }),
                         }
                       : ch;
-                  return <ReportChartRenderer key={ch.id} chart={mappedChart} onSelectEvidence={openEvidence} />;
+                  return <ReportChartRenderer key={ch.id} chart={mappedChart} onSelectEvidence={openEvidence} onSelectPoint={(point) => {
+                    setDrawerState(null); setPointEvidence(point);
+                  }} />;
                 })}
                   </div>
                 ))}
@@ -626,6 +632,10 @@ export function ReportDetailView({
       </div>
 
       {/* Slide-over Evidence Drawer with Search */}
+      {pointEvidence && <ExploreEvidenceModal studyId={pointEvidence.studyId} evidenceId={pointEvidence.evidenceId}
+        title={`${pointEvidence.label} · 本数据点全部证据（${pointEvidence.total}）`}
+        sampleCount={report.scopes.find((scope) => scope.studyId === pointEvidence.studyId)?.analyzedCount}
+        onClose={() => setPointEvidence(null)} />}
       {drawerState && (
         <div
           style={{

@@ -88,18 +88,18 @@ class Panel:
 PANELS = {
     "P01": Panel("讨论规模与覆盖", ("SL01", "SL02", "SL03"), "line / cards", ("dates", "groups", "sources")),
     "P02": Panel("语料与去重", ("SL26",), "bar / expandable table", ("dates", "groups", "sources")),
-    "P03": Panel("分组与互动", ("SR01", "SR03", "SR17"), "line / boxplot / table", ("dates", "groups", "sources")),
+    "P03": Panel("分组与互动", ("SR01", "SR03", "SR17"), "bar / table", ("dates", "groups", "sources")),
     "P04": Panel("词汇与差异", ("SR04", "SR05", "SR06"), "bar / diverging bar", ("dates", "groups", "sources")),
-    "P05": Panel("主题结构与代表内容", ("SR08", "SR29"), "bar / table", ("dates", "groups", "sources")),
+    "P05": Panel("主题结构与代表内容", ("SR08", "SR29"), "treemap / table", ("dates", "groups", "sources")),
     "P06": Panel("主题时间分布", ("SR24", "SR25"), "calendar / heatmap", ("dates", "groups", "sources")),
     "P07": Panel("声量异常与事件", ("SL04", "SL15"), "line / expandable table", ("dates", "groups", "sources")),
     "P08": Panel("生命周期", ("SL17", "SL30"), "timeline / table", ("dates", "groups", "sources")),
-    "P09": Panel("情感与口碑", ("SL07", "SL09", "SL08"), "stacked bar / line", ("dates", "groups", "sources")),
+    "P09": Panel("情感与口碑", ("SL07", "SL09", "SL08"), "bar / table", ("dates", "groups", "sources")),
     "P10": Panel("主动需求与显式诉求", ("PR02", "PR03", "OD03", "OD04"), "bar / cards", ("dates", "groups", "sources")),
     "P11": Panel("未满足需求与痛点", ("OD05", "OD06", "OD30"), "table / bar", ("dates", "groups", "sources")),
     "P12": Panel("价格与购买决策", ("PR24", "MI24", "MI28"), "histogram / table", ("dates", "groups", "sources")),
-    "P13": Panel("品牌格局与竞品比较", ("MI05", "MI06", "MI07", "MI14", "MI13"), "bar / table", ("dates", "groups", "sources")),
-    "P14": Panel("品牌属性口碑、场景与变通", ("PR07", "MI19", "PR13", "OD16", "PR01", "MI03"), "heatmap / bar / table", ("dates", "groups", "sources")),
+    "P13": Panel("品牌格局与竞品比较", ("MI05", "MI06", "MI07", "MI14", "MI13"), "treemap / graph / table", ("dates", "groups", "sources")),
+    "P14": Panel("品牌属性口碑、场景与变通", ("PR07", "MI19", "PR13", "OD16", "PR01", "MI03"), "heatmap / scatter / bar / table", ("dates", "groups", "sources")),
 }
 
 

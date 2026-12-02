@@ -8,9 +8,11 @@ const PALETTE = ['#0f766e', '#2563eb', '#d97706', '#7c3aed', '#dc2626', '#059669
 export function ReportChartRenderer({
   chart,
   onSelectEvidence,
+  onSelectPoint,
 }: {
   chart: ReportChartSpec;
   onSelectEvidence?: (evidenceIds: string[], title: string) => void;
+  onSelectPoint?: (point: NonNullable<NonNullable<ReportChartSpec['pointEvidence']>[number]>) => void;
 }) {
   const option = useMemo<EChartOption | null>(() => {
     if (chart.kind === 'table') return null;
@@ -155,7 +157,7 @@ export function ReportChartRenderer({
             style={{ fontSize: 11.5, padding: '2px 8px' }}
             onClick={() => onSelectEvidence(chart.evidenceIds!, chart.title)}
           >
-            查看关联证据（{chart.evidenceIds.length}）
+            本图已保存代表证据（{chart.evidenceIds.length}）
           </button>
         )}
       </div>
@@ -170,6 +172,7 @@ export function ReportChartRenderer({
                     {col}
                   </th>
                 ))}
+                {chart.pointEvidence && onSelectPoint && <th>精确证据</th>}
               </tr>
             </thead>
             <tbody>
@@ -180,6 +183,8 @@ export function ReportChartRenderer({
                       {String(cell)}
                     </td>
                   ))}
+                  {chart.pointEvidence && onSelectPoint && <td style={{ padding: '7px 9px' }}>{chart.pointEvidence[ri] && <button type="button" className="ds-btn ds-btn--quiet"
+                    onClick={() => onSelectPoint(chart.pointEvidence![ri]!)}>查看本行全部证据（{chart.pointEvidence[ri]!.total}）</button>}</td>}
                 </tr>
               ))}
             </tbody>
@@ -189,8 +194,10 @@ export function ReportChartRenderer({
           <ResearchChartViewport
             option={option}
             ariaLabel={chart.title}
-            onEvents={onSelectEvidence && chart.evidenceIds?.length ? { click: (params) => {
-              if ((params as { componentType?: string }).componentType === 'series') onSelectEvidence(chart.evidenceIds!, chart.title);
+            onEvents={onSelectPoint && chart.pointEvidence?.length ? { click: (params) => {
+              const event = params as { componentType?: string; dataIndex?: number };
+              const point = event.componentType === 'series' ? chart.pointEvidence?.[event.dataIndex ?? -1] : null;
+              if (point) onSelectPoint(point);
             } } : undefined}
             height={
               chart.kind === 'horizontal_bar'
@@ -205,6 +212,11 @@ export function ReportChartRenderer({
           暂无足够的有效数据点绘制图表。
         </div>
       )}
+      {chart.kind !== 'table' && chart.pointEvidence?.some(Boolean) && onSelectPoint && <details style={{ marginTop: 8, fontSize: 12 }}>
+        <summary>按数据点查看全部证据</summary>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>{chart.pointEvidence.map((point, index) => point &&
+          <button key={index} type="button" className="ds-btn ds-btn--quiet" onClick={() => onSelectPoint(point)}>{point.label}（{point.total}）</button>)}</div>
+      </details>}
     </div>
   );
 }

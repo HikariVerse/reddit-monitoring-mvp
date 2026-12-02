@@ -20,4 +20,6 @@ test('model input remains valid JSON within budget and preserves measures, sourc
   assert.ok(packet.value.samples.every(({ text }) => text === input.samples[0].text), 'keep source context intact while reducing whole records');
   assert.deepEqual(input, original, 'compaction must not mutate cached evidence');
   assert.equal(boundedResearchPacket({ narrative: { summary: 'x'.repeat(5000) } }, 4000), null);
+  assert.equal(boundedResearchPacket(input, 4000, { preserveRecords: true }), null,
+    'review cannot silently remove a cited source or measured row to fit the budget');
 });

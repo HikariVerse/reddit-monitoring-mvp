@@ -210,6 +210,9 @@ export function ExploreInsightsWorkspace({
     platformStudies?.find(({ study }) => Boolean(study?.sourceProfile.analyzedDocuments)) ??
     platformStudies?.find(({ study }) => study);
   const result = platformResult?.study ?? research;
+  const scale = result?.panels.flatMap((panel) => panel.metrics).find((metric) => metric.metric_id === 'PR01' && ['ready', 'exploratory'].includes(metric.state))?.data;
+  const kindCounts = scale && typeof scale.posts === 'number' && typeof scale.comments === 'number'
+    ? { posts: scale.posts, comments: scale.comments, other: Math.max(0, Number(scale.documents ?? 0) - scale.posts - scale.comments) } : null;
   const saveProject = useMutation({
     mutationFn: (study: ExploreAnalyzeResponse) => liveFetch<{ projectId: string }>(
       `/explore/studies/${encodeURIComponent(study.studyId)}/project`,
@@ -578,8 +581,11 @@ export function ExploreInsightsWorkspace({
                   <Database size={14} className="text-primary" />
                   <strong className="text-foreground">{platformResult ? t(EXPLORE_PLATFORMS[platformResult.platform][0], EXPLORE_PLATFORMS[platformResult.platform][1]) : result.sourceProfile.sourceLabel}</strong>
                   <Badge variant="outline" className="font-mono text-[10.5px]">
-                    {result.sourceProfile.sampleUnit === 'article_event' ? t('News events / articles', '资讯事件 / 文章') : t('Analyzed', '有效去重')} {result.sourceProfile.analyzedDocuments.toLocaleString()} / {result.sourceProfile.rawDocuments.toLocaleString()}
+                    {result.sourceProfile.sampleUnit === 'article_event' ? t('News events', '去重资讯事件') : t('Core sample', '核心有效样本')} {result.sourceProfile.analyzedDocuments.toLocaleString()} · {t('Retrieved candidates', '读取候选')} {result.sourceProfile.rawDocuments.toLocaleString()}
                   </Badge>
+                  {kindCounts && result.sourceProfile.sampleUnit !== 'article_event' && <span className="text-[11px] text-muted-foreground">
+                    {t('Posts', '帖子')} {kindCounts.posts} · {t('Actual comments', '实际评论')} {kindCounts.comments}{kindCounts.other > 0 ? ` · ${t('Other / unknown kind', '其他/未判类型')} ${kindCounts.other}` : ''}
+                  </span>}
                   {result.sourceProfile.timeRange.from && (
                     <span className="text-[11px] text-muted-foreground">
                       {result.sourceProfile.timeRange.from} ~ {result.sourceProfile.timeRange.to} UTC

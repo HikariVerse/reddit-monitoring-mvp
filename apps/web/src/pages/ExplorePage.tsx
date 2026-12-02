@@ -2,6 +2,8 @@ import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsW
 import { useSavedQueriesQuery } from '../api/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { liveFetch } from '../api/client';
+import { ApiError } from '../contracts/api';
+import { Button } from '../components/ui/button';
 import type { ExploreAnalyzeRequest, ExploreAnalyzeResponse } from '../../../../packages/contracts/src/explore';
 
 export function ExplorePage({ search, onNavigate }: { search: string; onNavigate: (path: string) => void }) {
@@ -13,7 +15,15 @@ export function ExplorePage({ search, onNavigate }: { search: string; onNavigate
   const study = useQuery({ queryKey: ['explore-study-full', studyId], enabled: Boolean(studyId), retry: false,
     queryFn: ({ signal }) => liveFetch<{ response: ExploreAnalyzeResponse; request: ExploreAnalyzeRequest }>(`/explore/studies/${encodeURIComponent(studyId!)}`, { signal }) });
   if (studyId && study.isPending) return <div className="ds-page" role="status">正在读取研究快照…</div>;
-  if (studyId && study.isError) return <div className="ds-page" role="alert">无法读取研究快照，请核对来源权限或重新研究。</div>;
+  if (studyId && study.isError) {
+    const status = study.error instanceof ApiError ? study.error.status : null;
+    const message = status === 429 ? '请求较频繁，请稍后重新读取研究快照。'
+      : status === 403 || status === 404 ? '无法读取研究快照，请核对来源权限或快照是否仍可用。'
+      : '暂时无法读取研究快照，请稍后重试。';
+    return <div className="ds-page space-y-3" role="alert"><p>{message}</p>
+      <Button variant="outline" onClick={() => { void study.refetch(); }}>重新读取快照</Button>
+    </div>;
+  }
   if (savedId && queries.isPending) return <div className="ds-page" role="status">正在加载研究查询…</div>;
   if (savedId && saved?.kind !== 'research') return <div className="ds-page" role="alert">无法读取该研究查询。</div>;
   return (

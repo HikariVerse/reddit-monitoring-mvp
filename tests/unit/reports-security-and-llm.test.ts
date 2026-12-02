@@ -13,6 +13,25 @@ import { resolveReportFactText } from '../../src/modules/reports/grounded-facts'
 import { diverseEvidence } from '../../src/modules/archive-analysis/explore-summary';
 
 describe("reports security, grounding, HTML export & query parser", () => {
+  it('reviews executive citations beyond the first page with their complete source context', async () => {
+    const evidence = Array.from({ length: 40 }, (_, index) => ({ id: `E-${index + 1}`, scopeId: 'S1', excerpt: `Source ${index + 1}: complete context` }));
+    let calls = 0;
+    const result = await synthesizeExecutiveSummary({ template: 'custom', topic: 'power station', question: '', focus: '', language: 'zh',
+      scopes: [{ id: 'S1', sourceLabel: 'Reddit', analyzedCount: 36, analyzedUnit: 'posts', range: { from: null, to: null, activeDays: 9 }, samplingNote: 'fixture' } as any], verifiedSections: [],
+      evidence: evidence as any, includeBusinessActions: false,
+      config: readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://research-model.example.test/v1', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MODEL: 'fixture' }),
+      fetcher: async (_url, init) => {
+        const request = JSON.parse(String(init?.body)); calls++;
+        if (calls === 2) {
+          const packet = JSON.parse(request.messages[1].content);
+          assert.deepEqual(packet.context.evidence, [evidence[31]], 'review receives the actual cited source, not an arbitrary prefix');
+        }
+        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(calls === 1
+          ? { summary: '当前材料提供探索性线索。', findings: [{ title: '发帖者的使用场景', text: '个别发帖者提到便携电源的使用场景。', scopeIds: ['S1'], evidenceIds: ['E-32'] }] }
+          : { summarySupported: true, headingSupported: true, supportedFindings: [0], supportedLimitations: [] }) } }] }));
+      } });
+    assert.equal(calls, 2); assert.equal(result.summaryNarrative.findings.length, 1);
+  });
   it('retains gift recipient and planned activity context when a matched passage omits them', () => {
     const gift = Value.Create(ExploreEvidenceItem), plan = Value.Create(ExploreEvidenceItem);
     gift.title = 'Coffee grinder help'; gift.text = 'I am planning to gift a grinder to my partner. He currently uses a manual grinder but I want to upgrade to electric.';
@@ -58,7 +77,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
           : { summarySupported: true, headingSupported: false, supportedFindings: [], supportedLimitations: [], supportedTopicLabels: [] }) } }] }));
       } });
     assert.equal(calls, 2, 'only summary generation and its semantic review are sent');
-    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.6-measured-facts-3'));
+    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.6-measured-facts-5'));
   });
   it('checkpoints a finished synthesis before its sibling and resumes without sending that chapter again', async () => {
     let releaseActions!: () => void;
@@ -79,7 +98,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
       scopes: [], verifiedSections: [], evidence: [], config, fetcher };
     const first = synthesizeExecutiveSummary({ ...params, onNarrative: async (narrative, call) => {
       checkpoints[narrative.sectionId] = narrative;
-      assert.equal(call.promptVersion, 'v3.6-measured-facts-3');
+      assert.equal(call.promptVersion, 'v3.6-measured-facts-5');
       if (narrative.sectionId === 'executive_summary') summarySaved();
     } });
     await saved;
@@ -95,6 +114,28 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.deepEqual(resumed.calls, []);
     await assert.rejects(synthesizeExecutiveSummary({ ...params, includeBusinessActions: false,
       onNarrative: async () => { throw new Error('checkpoint_write_failed'); } }), /checkpoint_write_failed/);
+  });
+  it('retains separate need clusters and context denominators when no pain cluster forms', async () => {
+    const study = Value.Create(ExploreAnalyzeResponse), panel = Value.Create(ExplorePanelResult);
+    study.sourceProfile.analyzedDocuments = 110; panel.panel_id = 'P11';
+    panel.metrics = ['OD05', 'OD06', 'OD30'].map((id) => {
+      const metric = Value.Create(ExploreMetricResult); metric.metric_id = id;
+      metric.state = id === 'OD06' ? 'insufficient_data' : 'exploratory';
+      metric.data = id === 'OD05' ? { clusters: [{ label: '办公需求', documents: 8 }] } : id === 'OD06' ? { clusters: [] } : { contexts: [
+        { context: 'usage', documents: 7, denominator: 12, rate: 7 / 12 },
+        { context: 'alternatives_and_workarounds', documents: 2, denominator: 110, rate: 2 / 110 },
+      ] }; return metric;
+    }); study.panels = [panel];
+    const result = await adaptExploreAnalysis(study, { userId: 'test', email: '', role: 'viewer', clientKind: 'browser', sessionId: 'test', scopes: [], allowedSourceIds: [] }, undefined);
+    const section = result.sectionsById.get('pain_points')!;
+    assert.equal(section.state, 'exploratory');
+    assert.equal(section.metrics.find((metric) => metric.id === 'M_PAIN_CLUSTERS')!.value, 0);
+    assert.equal(section.metrics.find((metric) => metric.id === 'M_NEED_CLUSTERS')!.value, 1);
+    assert.ok(section.charts.some((chart) => chart.id === 'C_P11_NEED'));
+    assert.ok(!section.charts.some((chart) => chart.id === 'C_P11_PAIN'));
+    const rows = section.charts.find((chart) => chart.id === 'C_P11_CONTEXT')!.table!.rows;
+    assert.equal(rows[0][2], '12'); assert.equal(rows[1][2], '110');
+    assert.match(section.metrics.find((metric) => metric.id === 'M_NEED_CONTEXT_1')!.denominator!, /需求\/痛点.*n=12/);
   });
   it('reports actual price observations and distinct targets even when purchase stages are unavailable', async () => {
     const study = Value.Create(ExploreAnalyzeResponse), panel = Value.Create(ExplorePanelResult);
@@ -137,7 +178,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
     const panel = Value.Create(ExplorePanelResult), metric = Value.Create(ExploreMetricResult);
     panel.panel_id = 'P01'; metric.metric_id = 'SL01'; metric.state = 'ready'; metric.selected_documents = 5;
     metric.data = { days: [
-        { period: '2026-11-01', documents: 2 }, { period: '2026-11-02', documents: null }, { period: '2026-11-03', documents: 0 }, { period: '2026-11-04', documents: 3 },
+        { period: '2026-11-01', documents: 2, evidence_ref: { id: 'first-day', member_count: 2 } }, { period: '2026-11-02', documents: null }, { period: '2026-11-03', documents: 0 }, { period: '2026-11-04', documents: 3 },
       ] };
     panel.metrics = [metric]; study.panels = [panel];
     const bundle = await adaptExploreAnalysis(study, { userId: 'test', email: '', role: 'viewer', clientKind: 'browser', sessionId: 'test', scopes: [], allowedSourceIds: [] }, undefined);
@@ -146,6 +187,8 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(section.metrics.find((metric) => metric.id === 'M_P01_PEAK')!.value, 3);
     assert.deepEqual(section.charts[0].series[0].data, [2, null, 0, 3]);
     assert.deepEqual(section.charts[0].xLabels, ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04']);
+    assert.deepEqual(section.charts[0].pointEvidence?.[0], { studyId: 'trend-regression', evidenceId: 'first-day', total: 2, label: '2026-11-01', savedEvidenceIds: [] });
+    assert.equal(section.charts[0].pointEvidence?.[1], null, 'an unknown day must not borrow another day membership');
     const html = renderStandaloneReportHtml({ id: 'gap-test', title: '缺测趋势', subtitle: '', template: 'commerce', mode: 'pure_data',
       createdAt: '2026-12-01', summary: '', scopes: bundle.scopes, sections: [section], evidence: [], provenance: {} });
     assert.equal((html.match(/class="svg-pt-group"/g) ?? []).length, 3, 'missing day has no fabricated zero dot');

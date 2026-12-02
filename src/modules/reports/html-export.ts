@@ -62,13 +62,17 @@ function formatSummaryParagraphs(text: string): string {
 }
 
 function renderOfflineSvgChart(chart: ReportChartSpec): string {
+  const pointAttrs = (index: number) => {
+    const point = chart.pointEvidence?.[index];
+    return point?.savedEvidenceIds.length ? ` data-open-ev="${esc(point.savedEvidenceIds.join(','))}" data-ev-title="${esc(`${point.label} · 已保存代表原文 ${point.savedEvidenceIds.length} / 全部文档 ${point.total}`)}"` : '';
+  };
   if (chart.kind === "table" && chart.table) {
     const head = chart.table.columns
       .map((c, ci) => `<th data-sort-col="${ci}" title="点击按此列排序">${esc(c)} <span class="sort-ind" aria-hidden="true">↕</span></th>`)
       .join("");
     const body = chart.table.rows
       .slice(0, 30)
-      .map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`)
+      .map((r, index) => `<tr${pointAttrs(index)}>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`)
       .join("");
     return `<div class="table-wrap"><table class="sortable-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
   }
@@ -122,7 +126,7 @@ function renderOfflineSvgChart(chart: ReportChartSpec): string {
           const fg = (hasNeg && Math.abs(v) >= 0.45) || (!hasNeg && v / maxAbs > 0.66) ? "#ffffff" : "#0f172a";
           const txt = hasNeg ? (v >= 0 ? `+${v.toFixed(2)}` : v.toFixed(2)) : String(v);
           cellMarkup.push(
-            `<g class="svg-bar-row" data-tip-title="${esc(rows[ri])} × ${esc(cols[ci])}" data-tip-val="${esc(txt)} ${esc(chart.unit)}" data-tip-sub="${esc(chart.subtitle || chart.title)}">` +
+            `<g class="svg-bar-row"${pointAttrs(hm.values.findIndex(([xi, yi]) => xi === ci && yi === ri))} data-tip-title="${esc(rows[ri])} × ${esc(cols[ci])}" data-tip-val="${esc(txt)} ${esc(chart.unit)}" data-tip-sub="${esc(chart.subtitle || chart.title)}">` +
             `<rect x="${x + 2}" y="${y + 2}" width="${cellW - 4}" height="${cellH - 4}" rx="4" fill="${bg}" />` +
             `<text x="${x + cellW / 2}" y="${y + 19}" text-anchor="middle" font-size="10.5" font-weight="600" fill="${fg}" pointer-events="none">${esc(txt)}</text></g>`,
           );
@@ -141,20 +145,18 @@ function renderOfflineSvgChart(chart: ReportChartSpec): string {
   if (chart.kind === "horizontal_bar" || (chart.kind === "bar" && labels.length <= 12)) {
     const rows = labels.slice(0, 12).map((lbl, i) => ({
       label: lbl,
-      val: Number(primary.data[i] ?? 0),
+      val: typeof primary.data[i] === 'number' ? primary.data[i] : null,
     }));
-    const maxVal = Math.max(1, ...rows.map((r) => r.val));
-    const sumVal = rows.reduce((s, r) => s + Math.max(0, r.val), 0);
+    const maxVal = Math.max(1, ...rows.flatMap((r) => r.val === null ? [] : [r.val]));
     const rowH = 32;
     const h = rows.length * rowH + 22;
     const barColor = primary.color || CHART_COLORS[0];
     const bars = rows
       .map((r, i) => {
         const y = 10 + i * rowH;
-        const w = Math.max(4, Math.round((r.val / maxVal) * 390));
-        const valFmt = Number.isInteger(r.val) ? r.val.toLocaleString() : r.val.toFixed(1);
-        const pct = sumVal > 0 ? `${((r.val / sumVal) * 100).toFixed(1)}%` : "";
-        return `<g class="svg-bar-row" pointer-events="bounding-box" data-tip-title="${esc(r.label)}" data-tip-val="${esc(valFmt)} ${esc(chart.unit)}" data-tip-sub="${esc(pct ? `占当前展示项 ${pct}` : primary.name)}">
+        const w = r.val === null ? 0 : Math.max(0, Math.round((r.val / maxVal) * 390));
+        const valFmt = r.val === null ? '—' : Number.isInteger(r.val) ? r.val.toLocaleString() : r.val.toFixed(1);
+        return `<g class="svg-bar-row"${pointAttrs(i)} pointer-events="bounding-box" data-tip-title="${esc(r.label)}" data-tip-val="${esc(valFmt)} ${esc(chart.unit)}" data-tip-sub="${esc(chart.denominator || primary.name)}">
           <rect x="0" y="${y}" width="680" height="${rowH}" rx="6" fill="transparent" pointer-events="all" class="svg-hit" />
           <text x="176" y="${y + 20}" text-anchor="end" font-size="12" pointer-events="none" class="svg-lbl">${esc(r.label.length > 22 ? r.label.slice(0, 21) + "…" : r.label)}</text>
           <rect x="188" y="${y + 7}" width="390" height="18" rx="5" pointer-events="none" class="svg-track" />
@@ -193,6 +195,7 @@ function renderOfflineSvgChart(chart: ReportChartSpec): string {
     .map((s, si) => {
       const color = s.color || CHART_COLORS[si % CHART_COLORS.length];
       const coords = s.data.map((v, i) => typeof v === "number" && Number.isFinite(v) ? {
+        index: i,
         x: padL + i * stepX,
         y: padT + plotH * (1 - v / maxVal), v,
         lbl: labels[i] ?? `#${i + 1}`,
@@ -214,7 +217,7 @@ function renderOfflineSvgChart(chart: ReportChartSpec): string {
       const dots = coords.filter((point) => point !== null)
         .map((c) => {
           const valFmt = Number.isInteger(c.v) ? c.v.toLocaleString() : c.v.toFixed(2);
-          return `<g class="svg-pt-group" data-tip-title="${esc(c.lbl)}" data-tip-val="${esc(valFmt)} ${esc(chart.unit)}" data-tip-sub="${esc(s.name)}">
+          return `<g class="svg-pt-group"${pointAttrs(c.index)} data-tip-title="${esc(c.lbl)}" data-tip-val="${esc(valFmt)} ${esc(chart.unit)}" data-tip-sub="${esc(s.name)}">
             <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="10" fill="transparent" />
             <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.4" fill="${esc(color)}" stroke="#ffffff" stroke-width="1.5" class="svg-pt" />
           </g>`;
@@ -334,9 +337,12 @@ export function renderStandaloneReportHtml(doc: {
                 <strong>${esc(ch.title)}</strong>
                 <span class="chart-sub">${esc(ch.subtitle || (ch.denominator ? `口径：${ch.denominator}` : `单位：${ch.unit}`))}</span>
               </div>
-              ${ch.evidenceIds?.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(ch.evidenceIds.join(","))}" data-ev-title="${esc(ch.title)}">查看关联证据 (${ch.evidenceIds.length})</button>` : ""}
+              ${ch.evidenceIds?.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(ch.evidenceIds.join(","))}" data-ev-title="${esc(ch.title)}">本图已保存代表证据 (${ch.evidenceIds.length})</button>` : ""}
             </div>
             ${renderOfflineSvgChart(ch)}
+            ${ch.pointEvidence?.some(Boolean) ? `<p class="chart-sub">在线原报告支持按数据点回查全部文档。此离线文件只含已保存代表原文，点击有代表原文的数据点可查看该点的精确子集。</p>` : ''}
+            ${ch.pointEvidence?.some((point) => point?.savedEvidenceIds.length) ? `<details><summary>按数据点查看已保存代表原文</summary><div class="topic-pills">${ch.pointEvidence.map((point) => point?.savedEvidenceIds.length
+              ? `<button type="button" class="mini-btn" data-open-ev="${esc(point.savedEvidenceIds.join(','))}" data-ev-title="${esc(`${point.label} · 已保存代表原文 ${point.savedEvidenceIds.length} / 全部文档 ${point.total}`)}">${esc(point.label)}（${point.savedEvidenceIds.length} / ${point.total}）</button>` : '').join('')}</div></details>` : ''}
           </div>`;
         })
         .join("");
@@ -884,7 +890,7 @@ export function renderStandaloneReportHtml(doc: {
 
   function openDrawer(ids, title){
     const picked = ids ? ids.split(',').map(id => evMap.get(id.trim())).filter(Boolean) : evidenceList;
-    currentDrawerItems = picked.length ? picked : evidenceList;
+    currentDrawerItems = picked;
     drawerTitle.textContent = title || '本报告全部原文证据';
     drawerFilter.value = '';
     renderDrawer(currentDrawerItems);

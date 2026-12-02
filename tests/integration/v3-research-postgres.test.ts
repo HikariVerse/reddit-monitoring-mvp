@@ -143,6 +143,14 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const detail = await app.inject({ url: reportPath, headers: owner });
   assert.equal(detail.statusCode, 200, detail.body);
   assert.equal(detail.json().report.scopes[0].analyzedCount, 1);
+  const reportPoints = detail.json().report.sections.flatMap((section: ReportSectionData) => section.charts.flatMap((chart) => chart.pointEvidence?.filter(Boolean) ?? []));
+  assert.ok(reportPoints.length > 0, 'new reports retain exact point membership references, beyond representative citations');
+  for (const point of reportPoints.slice(0, 4)) {
+    const selectedPoint = await app.inject({ method: 'POST', url: '/v1/explore/evidence', headers: owner,
+      payload: { studyId: point.studyId, evidenceId: point.evidenceId, limit: 25 } });
+    assert.equal(selectedPoint.statusCode, 200, selectedPoint.body);
+    assert.equal(selectedPoint.json().total, point.total);
+  }
   assert.ok(detail.json().report.evidence.length);
   assert.equal((await app.inject({ url: `${reportPath}/export`, headers: owner })).statusCode, 200);
   assert.equal((await app.inject({ url: reportPath, headers: viewer })).statusCode, 403);
@@ -510,6 +518,15 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.equal(removedPlan.statusCode, 200, removedPlan.body);
   assert.equal((await db.pool.query("SELECT id FROM report_schedule WHERE id=$1", [analysisPlan.id])).rowCount, 0);
   assert.equal((await app.inject({ url: `/v1/reports/${trackingDone.reportId}`, headers: owner })).statusCode, 200);
+  const keptReport = (await app.inject({ url: `/v1/reports/${trackingDone.reportId}`, headers: owner })).json().report;
+  const keptPoint = keptReport.sections.flatMap((section: ReportSectionData) => section.charts.flatMap((chart) => chart.pointEvidence?.filter(Boolean) ?? []))[0];
+  assert.ok(keptPoint, 'the deleted-project report fixture must contain a real point to exercise this boundary');
+  if (keptPoint) {
+    const keptEvidence = await app.inject({ method: 'POST', url: '/v1/explore/evidence', headers: owner,
+      payload: { studyId: keptPoint.studyId, evidenceId: keptPoint.evidenceId, limit: 25 } });
+    assert.equal(keptEvidence.statusCode, 200, 'deleting a project must not break the retained independent report point');
+    assert.equal(keptEvidence.json().total, keptPoint.total);
+  }
 
   const jobsBeforeCancel = await count("source_collection_job");
   const willCancel = await submit("Cancel queued collection", owner, { idempotencyKey: "v3-collection-cancel", collectionAction: selected });

@@ -78,6 +78,7 @@ export interface ReportChartSpec {
     rows: Array<Array<string | number>>;
   };
   evidenceIds?: string[];
+  pointEvidence?: Array<{ studyId: string; evidenceId: string; label: string; total: number; savedEvidenceIds: string[] } | null>;
 }
 
 export interface ReportFinding {

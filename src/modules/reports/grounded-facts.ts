@@ -51,7 +51,9 @@ export function resolveReportFactText(text: string, bindings: ReportFactBindings
 export function reportScopeLimitations(scopes: ReportScopeSummary[], sections: ReportSectionData[], language: 'zh' | 'en'): string[] {
   const common = language === 'zh' ? '结论仅适用于本次已授权研究样本，不能外推为平台总体、市场份额或销量。'
     : 'Conclusions apply only to the authorized research sample, not population coverage, market share or sales.';
-  return [...new Set([common, ...sections.flatMap((section) => section.warnings),
-    ...scopes.map((scope) => `${scope.sourceLabel}：${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}；${scope.range.activeDays} 个活跃日，活跃日期数不代表连续观测窗口。`),
-    ...scopes.map((scope) => scope.samplingNote).filter(Boolean)])].slice(0, 6);
+  const detection = language === 'zh' ? '语义分类和规则检出可能误判或漏判；零检出只表示本次方法未识别到，不证明原文中不存在相应表达。'
+    : 'Semantic classification and detectors can miss or misclassify expressions; zero detections do not prove their absence from the source text.';
+  return [...new Set([common, detection,
+    ...scopes.map((scope) => `${scope.sourceLabel}：${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}；${scope.range.activeDays} 个活跃日，活跃日期数不代表连续观测窗口。${scope.samplingNote}`),
+    ...sections.flatMap((section) => section.warnings)])].slice(0, 8);
 }

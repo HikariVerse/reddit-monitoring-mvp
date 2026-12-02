@@ -80,6 +80,7 @@ export interface ReportChartSpec {
   heatmap?: { xLabels: string[]; yLabels: string[]; values: Array<[number, number, number]> };
   table?: { columns: string[]; rows: Array<Array<string | number>> };
   evidenceIds?: string[];
+  pointEvidence?: Array<{ studyId: string; evidenceId: string; label: string; total: number; savedEvidenceIds: string[] } | null>;
 }
 
 export interface ReportFinding {

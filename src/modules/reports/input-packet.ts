@@ -1,5 +1,5 @@
 /** Bound structured model input without splitting JSON, numbers, chart axes or claims under review. */
-export function boundedResearchPacket<T>(input: T, maxChars: number): { value: T; json: string } | null {
+export function boundedResearchPacket<T>(input: T, maxChars: number, options?: { preserveRecords?: boolean }): { value: T; json: string } | null {
   const value = structuredClone(input) as T;
   const root = value as Record<string, unknown>;
   let json = JSON.stringify(value);
@@ -32,6 +32,10 @@ export function boundedResearchPacket<T>(input: T, maxChars: number): { value: T
     if (json.length <= maxChars) return { value, json };
   }
   // Keep whole records spread over the selected input, rather than falling back to the first page.
+  // A claim review must see every supplied measurement and cited source. If the
+  // complete context cannot fit, fail explicitly instead of judging a claim
+  // against a silently sampled subset of its supporting records.
+  if (options?.preserveRecords) return null;
   for (const cap of [12, 8, 4, 2, 1]) {
     visit(value, (object, key) => {
       if (!['samples', 'evidence', 'metrics', 'verifiedChapters'].includes(key) || !Array.isArray(object[key])) return;

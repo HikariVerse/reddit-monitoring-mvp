@@ -430,8 +430,27 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     await savedAssetsPage.getByRole("button", { name: "打开收藏快照" }).first().waitFor();
     assert.equal(await savedAssetsPage.getByRole("button", { name: "打开收藏快照" }).count(), 2);
     const projectCountBefore = (await db.pool.query("SELECT count(*)::int AS n FROM monitor_project")).rows[0].n;
+    let unexpectedAnalysis = 0;
+    savedAssetsPage.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/v1/explore/analyze')) unexpectedAnalysis++;
+    });
+    // Controlled transient GET failure: retry reading the retained snapshot,
+    // without suggesting a new analysis, permission change or paid request.
+    let transientReads = 0;
+    let allowSnapshotRead = false;
+    await savedAssetsPage.route('**/api/v1/explore/studies/*', (route) => {
+      if (allowSnapshotRead) return route.continue();
+      transientReads++;
+      return route.fulfill({ status: 429, contentType: 'application/json', body: JSON.stringify({ error: { code: 'rate_limited', message: 'Fixture rate limit', requestId: 'fixture', retryable: true } }) });
+    });
     await savedAssetsPage.getByRole("button", { name: "打开收藏快照" }).first().click();
+    await savedAssetsPage.getByRole('alert').waitFor();
+    assert.ok(transientReads >= 1, 'development StrictMode may cancel and remount the initial read');
+    assert.match(await savedAssetsPage.getByRole('alert').innerText(), /请求较频繁，请稍后重新读取研究快照。/);
+    allowSnapshotRead = true;
+    await savedAssetsPage.getByRole('button', { name: '重新读取快照', exact: true }).click();
     await savedAssetsPage.getByRole("dialog", { name: "证据原文回查" }).getByRole("button", { name: "收藏这条证据" }).first().waitFor();
+    assert.equal(unexpectedAnalysis, 0);
     assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM monitor_project")).rows[0].n, projectCountBefore);
   } finally { await savedAssetsPage.close(); }
   await evidence.getByRole("button", { name: "关闭", exact: true }).click();
@@ -479,6 +498,20 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     report.subtitle.includes(scope.sourceLabel) && scope.rootStudyId === research.studyId));
   await page.getByText("ChatGPT", { exact: false }).first().waitFor();
   if (process.env.CAPTURE_V3_RESEARCH === "1") await page.screenshot({ path: `${target}/pure-data-report.png` });
+  const pointControls = page.locator('details').filter({ has: page.getByText('按数据点查看全部证据', { exact: true }) }).first();
+  await pointControls.locator('summary').click();
+  const pointResponse = page.waitForResponse((response) => response.url().endsWith('/v1/explore/evidence') && response.request().method() === 'POST');
+  await pointControls.getByRole('button').first().click();
+  const exactReply = await pointResponse;
+  assert.equal(exactReply.status(), 200);
+  const requestedPoint = exactReply.request().postDataJSON();
+  const expectedPoint = report.sections.flatMap((section: { charts: Array<{ pointEvidence?: Array<{ studyId: string; evidenceId: string; total: number } | null> }> }) => section.charts.flatMap((chart) => chart.pointEvidence ?? []))
+    .find((point: { studyId: string; evidenceId: string } | null) => point?.studyId === requestedPoint.studyId && point?.evidenceId === requestedPoint.evidenceId);
+  assert.ok(expectedPoint);
+  assert.equal((await exactReply.json()).total, expectedPoint.total);
+  await page.getByRole('dialog', { name: '证据原文回查' }).waitFor();
+  if (process.env.CAPTURE_V3_RESEARCH === '1') await page.screenshot({ path: `${target}/report-exact-point-evidence.png` });
+  await page.getByRole('dialog', { name: '证据原文回查' }).getByRole('button', { name: '关闭', exact: true }).click();
 
   // Real persisted recovery state; only the retry response is intercepted to avoid any paid model call.
   const recoveryId = crypto.randomUUID();
