@@ -566,7 +566,8 @@ test("V3 study is temporary until saved and a reused result produces one immutab
     const packet = body.messages[1].content;
     const reviewing = body.messages[0].content.includes('strict research claim reviewer');
     requestedSections.push(reviewing ? 'review' : packet.startsWith('{') ? JSON.parse(packet).section?.sectionId ?? 'synthesis' : 'synthesis');
-    if (!reviewing && heldSection && requestedSections.at(-1) === heldSection) await modelGate;
+    if (!reviewing && heldSection && (requestedSections.at(-1) === heldSection
+      || heldSection === 'business_actions' && JSON.parse(packet).instruction?.includes('业务启示与后续行动建议'))) await modelGate;
     if (fault === 'cancel') await db.pool.query('UPDATE report_run SET cancel_requested=true WHERE id=$1', [writingRunId]);
     if (fault === 'revoke') await db.pool.query("UPDATE app_user SET status='disabled' WHERE id=$1", [userId]);
     return { id: 'local-lifecycle-fixture', choices: [{ message: { content: reviewing ? JSON.stringify({ summarySupported: true, supportedFindings: [] }) : fault === 'none'
@@ -579,12 +580,12 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const previousEnv = Object.fromEntries(Object.keys(changedEnv).map((key) => [key, process.env[key]]));
   Object.assign(process.env, changedEnv);
   try {
-    const insertWritingRun = async (progress: object, checkpoint = { [dataSections[0].id]: kept }, usage: object = {}) => {
+    const insertWritingRun = async (progress: object, checkpoint = { [dataSections[0].id]: kept }, usage: object = {}, sections = dataSections) => {
       const id = randomUUID();
       await db.pool.query(`INSERT INTO report_run(id,owner_user_id,template,title,scope_hash,plan_json,state,snapshot_json,narrative_checkpoint_json,data_version,step_progress_json,llm_usage_json)
         VALUES($1::uuid,$2,'commerce','Writing recovery',($1::uuid)::text,$3,'writing',$4,$5,$6,$7,$8)`,
       [id, userId, { template: 'commerce', title: 'Writing recovery', topic: study.query, primarySource: 'explore_study', reuseStudyId: study.studyId },
-        { scopes: originalReport.scopes, sections: dataSections, evidence: originalReport.evidence }, checkpoint, study.dataVersion, progress, usage]);
+        { scopes: originalReport.scopes, sections, evidence: originalReport.evidence }, checkpoint, study.dataVersion, progress, usage]);
       return id;
     };
     // A missing marker on an older writing run is also ambiguous. Neither case may auto-bill again.
@@ -646,6 +647,43 @@ test("V3 study is temporary until saved and a reused result produces one immutab
       heldSection = undefined;
       process.env.REPORT_LLM_MAX_CONCURRENCY = '1';
     }
+    // Summary completion is durable independently of a still-running actions request.
+    const synthesisSections = [...dataSections, ...originalReport.sections.filter((section) => ['executive_summary', 'business_actions'].includes(section.id))];
+    assert.equal(synthesisSections.length, dataSections.length + 2);
+    const completedData = Object.fromEntries(dataSections.map((section) => [section.id, buildPureDataNarrative(section, 'zh')]));
+    const synthesisId = await insertWritingRun({ modelAttempt: { pending: [] } }, completedData,
+      { calls: dataSections.map((section) => ({ ...oldCall, sectionId: section.id, status: 'ok' })) }, synthesisSections);
+    heldSection = 'business_actions';
+    modelGate = new Promise<void>((resolve) => { releaseModel = resolve; });
+    const synthesisFlight = executeReportRun(runDeps, synthesisId, { retryFrom: 'writing' });
+    let synthesisCrashId = '';
+    try {
+      let durable;
+      for (let attempt = 0; attempt < 200; attempt++) {
+        durable = (await db.pool.query('SELECT narrative_checkpoint_json,step_progress_json,llm_usage_json FROM report_run WHERE id=$1', [synthesisId])).rows[0];
+        if (durable.narrative_checkpoint_json?.executive_summary) break;
+        await delay(20);
+      }
+      assert.ok(durable?.narrative_checkpoint_json?.executive_summary);
+      assert.equal(durable.narrative_checkpoint_json.business_actions, undefined);
+      assert.deepEqual(durable.step_progress_json.modelAttempt.pending, ['business_actions']);
+      assert.equal(durable.llm_usage_json.calls.filter((call: { sectionId: string }) => call.sectionId === 'executive_summary').length, 1);
+      synthesisCrashId = await insertWritingRun(durable.step_progress_json, durable.narrative_checkpoint_json, durable.llm_usage_json, synthesisSections);
+      const before = requestedSections.length;
+      await executeReportRun(runDeps, synthesisCrashId, { recovery: true });
+      assert.equal((await app.inject({ url: `/v1/reports/runs/${synthesisCrashId}`, headers: owner })).json().run.state, 'needs_action');
+      assert.equal(requestedSections.length, before);
+    } finally {
+      releaseModel?.();
+      await synthesisFlight;
+      heldSection = undefined;
+    }
+    requestedSections.length = 0;
+    await handleReportRunAction(runDeps, researchActor, synthesisCrashId, { action: 'retry_writing', acknowledgeUnknownUsage: true });
+    const resumedSynthesis = await awaitState(synthesisCrashId, 'ready');
+    assert.equal(requestedSections.filter((id) => id === 'synthesis').length, 1, 'only actions are sent after explicit confirmation; summary is reused');
+    assert.equal(resumedSynthesis.llmUsage.calls.filter((call: { sectionId: string }) => call.sectionId === 'executive_summary').length, 1);
+
     for (const scenario of ['none', 'cancel', 'revoke'] as const) {
       fault = scenario;
       writingRunId = randomUUID();
@@ -663,8 +701,8 @@ test("V3 study is temporary until saved and a reused result produces one immutab
         assert.equal(after.state, 'ready');
         assert.equal(await count('report_document'), beforeReports + 1);
         assert.equal(requestedSections.filter((id) => id === dataSections[1].id).length, 1);
-        assert.equal(requestedSections.filter((id) => id === 'synthesis').length, 2);
-        assert.equal(requestedSections.filter((id) => id === 'review').length, 3);
+        assert.equal(requestedSections.filter((id) => id === 'synthesis').length, 1, 'unselected actions must not incur a model request');
+        assert.equal(requestedSections.filter((id) => id === 'review').length, 2);
         await executeReportRun(runDeps, writingRunId);
         assert.equal(await count('report_document'), beforeReports + 1);
       } else {

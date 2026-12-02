@@ -6,6 +6,7 @@ import type {
   ExploreSourceProfile,
 } from '../../../../../packages/contracts/src/explore';
 import { useI18n } from '@/i18n/translations';
+import { priceCohortLabel } from '../../../../../packages/contracts/src/price-presentation';
 import type { ExportTableColumn } from '@/lib/researchExport';
 import { useChartColors } from '../charts/chartUtils';
 import type { EChartOption } from '../charts/EChartBox';
@@ -120,7 +121,7 @@ export function ExplorePanelCard({
   onRefineQuery?: (term: string) => void;
   topic?: string;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const rawColors = useChartColors();
   const colors = useMemo(
     () => ({
@@ -859,14 +860,14 @@ export function ExplorePanelCard({
       const mi24 = findMetric(panel, 'MI24');
       const mi28 = findMetric(panel, 'MI28');
       if (p12Tab === 'prices') {
-        const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; kind?: string; amount_role?: string;
+        const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; target_label?: string; kind?: string; amount_role?: string;
           mentions?: number; observations?: number; min?: number; median?: number; max?: number; evidence_ref?: { id?: string };
           buckets?: Array<{ lower: number; upper: number; inclusive_upper: boolean; mentions: number; evidence_ref?: { id?: string } }> }>(
           mi24?.data?.cohorts,
         );
         const selected = cohorts[Math.min(priceCohortIndex, cohorts.length - 1)];
         const buckets = selected?.buckets ?? [];
-        const cohortLabel = (cohort: typeof selected) => cohort.cohort || [cohort.currency, cohort.period, cohort.target, cohort.kind, cohort.amount_role].filter(Boolean).join(' / ');
+        const cohortLabel = (cohort: typeof selected) => priceCohortLabel(cohort, lang);
         const option: EChartOption | null = buckets.length > 0 ? {
           tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
           grid: { left: 48, right: 24, top: 36, bottom: 56 },
@@ -1195,7 +1196,7 @@ export function ExplorePanelCard({
       summary: '暂无可用面板数据。',
       rowEvidenceIds: [],
     };
-  }, [panel, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, colors, sourceProfile, t]);
+  }, [panel, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, colors, sourceProfile, t, lang]);
 
   const block = useMemo(
     () => buildAdapterBlock(panel, sourceProfile, built.summary, glossaryNotes),
@@ -1256,7 +1257,7 @@ export function ExplorePanelCard({
       );
     }
     if (panel.panel_id === 'P12') {
-      const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; kind?: string; amount_role?: string }>(findMetric(panel, 'MI24')?.data?.cohorts);
+      const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; target_label?: string; kind?: string; amount_role?: string }>(findMetric(panel, 'MI24')?.data?.cohorts);
       return (
         <div className="flex flex-wrap items-center gap-2">
         <ToggleGroup value={[p12Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'stages' || next === 'prices') setP12Tab(next); }}>
@@ -1264,7 +1265,7 @@ export function ExplorePanelCard({
           <ToggleGroupItem value="prices">{t('Price Cohorts', '分币种价格带')}</ToggleGroupItem>
         </ToggleGroup>
         {p12Tab === 'prices' && cohorts.length > 0 && <select aria-label={t('Independent price cohort', '独立价格分组')} className="ds-input max-w-full text-xs" value={Math.min(priceCohortIndex, cohorts.length - 1)} onChange={(event) => setPriceCohortIndex(Number(event.target.value))}>
-          {cohorts.map((cohort, index) => <option key={index} value={index}>{cohort.cohort || [cohort.currency, cohort.period, cohort.target, cohort.kind, cohort.amount_role].filter(Boolean).join(' / ')}</option>)}
+          {cohorts.map((cohort, index) => <option key={index} value={index}>{priceCohortLabel(cohort, lang)}</option>)}
         </select>}
         </div>
       );
@@ -1289,7 +1290,7 @@ export function ExplorePanelCard({
       );
     }
     return null;
-  }, [panel, topic, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, t]);
+  }, [panel, topic, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, t, lang]);
 
   const onChartEvents = useMemo(
     () => ({

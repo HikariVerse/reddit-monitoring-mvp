@@ -56,13 +56,15 @@ def _sentence_items(text, expression, label):
                    "label": label, "method": "bounded_sentence_cue", "coordinate_space": "focus"}
 
 
-def _semantic_batch(items):
+def _semantic_batch(items, contextual_prices=False):
     output = []
     for text, parsed, entities in items:
         # Supply source sentences to the legacy intent extractor so it can
         # return absolute focus offsets even without spaCy.
         anchored = {**parsed, "sentences": parsed.get("sentences") or [sentence for _, _, sentence in semantics.sentences(text)]}
         row = features.semantic_document(text, anchored, entities)
+        if contextual_prices:
+            row['prices'] = semantics.prices(text, anchored, entities, contextual=True)
         for fact in row["prices"]:
             clause = fact["context"]
             if fact["kind"] == "订阅" and not SUBSCRIPTION.search(clause):
@@ -120,7 +122,8 @@ def _signals(study):
     def build():
         parsed = linguistics(study)
         items = [(study.rows[i]["focus"], parsed.get(i, {}), study.v4_features.get(i, {}).get("entities", ())) for i in study.core]
-        chunks = ordered_map(_semantic_batch, items, label="shared_semantic_rules", parallel=not parsed)
+        chunks = ordered_map(_semantic_batch, items, study.config.admission_version >= 3,
+                             label="shared_semantic_rules", parallel=not parsed)
         result = dict(zip(study.core, chain.from_iterable(chunks), strict=True))
 
         # S1-07: Upgrade sentiment consistently across all core docs via V2 multilingual ONNX (CPU INT8 / GPU FP16)
@@ -386,7 +389,8 @@ def price(study, mid, ids, filters):
     cohorts = defaultdict(list)
     omitted = []
     for i, fact in facts:
-        if fact["currency"].startswith("unknown") or fact["kind"] == "未分类":
+        if (fact["currency"].startswith("unknown") or fact["kind"] == "未分类"
+                or (study.config.admission_version >= 3 and not fact['target_id'])):
             omitted.append((i, fact))
             continue
         if fact["upper"] is None:
@@ -401,6 +405,8 @@ def price(study, mid, ids, filters):
         members, records, values = zip(*observations, strict=True)
         currency, period, target, kind, role = key
         cohort = {"currency": currency, "period": period, "target": target, "kind": kind, "amount_role": role}
+        if study.config.admission_version >= 3:
+            cohort['target_label'] = records[0].get('target_label', target)
         bins = np.histogram_bin_edges(values, bins=min(20, max(1, int(np.sqrt(len(values))))))
         codes = np.clip(np.searchsorted(bins, values, side="right") - 1, 0, len(bins) - 2)
         bucket_rows = []
@@ -419,12 +425,14 @@ def price(study, mid, ids, filters):
         output.append({**cohort, **stats.desc(values), "observations": len(values), "documents": len(set(members)),
                        "buckets": bucket_rows, "kde": kde, "evidence_ref": study.evidence(members, **cohort),
                        "examples": _examples(study, zip(members, records, strict=True))})
-    return ("exploratory" if output else "insufficient_data", "" if output else "No amounts with a known currency and price role",
+    return ("exploratory" if output else "insufficient_data", "" if output else
+            ("No amounts with known currency, price role and grounded target" if study.config.admission_version >= 3 else "No amounts with a known currency and price role"),
             {"facts": len(facts), "fact_documents": len({i for i, _ in facts}),
              "cohort_keys": ["currency", "period", "target", "kind", "amount_role"], "cohorts": output,
              "omitted_mentions": len(omitted), "omitted_examples": _examples(study, omitted),
              "evidence_ref": study.evidence((i for i, _ in facts), role="money_facts"),
-             "omitted_evidence": study.evidence((i for i, _ in omitted), role="ambiguous_currency_or_price_role")})
+             "omitted_evidence": study.evidence((i for i, _ in omitted), role="ambiguous_currency_price_role_or_target"
+                                               if study.config.admission_version >= 3 else "ambiguous_currency_or_price_role")})
 
 
 def entities(study, mid, ids, filters):

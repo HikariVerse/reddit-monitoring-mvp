@@ -66,7 +66,7 @@ class Config:
     admission_version: int = 1
 
     def __post_init__(self):
-        if self.admission_version not in (1, 2):
+        if self.admission_version not in (1, 2, 3):
             raise ValueError('Unsupported admission version')
         if self.profile in {"standard", "deep"}:
             # Map V2 profile names onto balanced linguistic/semantic core cleanly

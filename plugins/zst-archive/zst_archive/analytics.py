@@ -503,7 +503,7 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
         docs = _merge_reddit_documents([], docs)
 
     config = Config(seeds=seeds, profile=profile, group_by=group_by, accel_mode=accel_mode, use_v2_sentiment=use_v2_sent,
-                    admission_version=2 if payload.get('admissionVersion') == 2 else 1,
+                    admission_version=payload['admissionVersion'] if payload.get('admissionVersion') in (2, 3) else 1,
                     identity_only=reddit_pool or bool(payload.get("identityOnly")))
     study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days, encoder=_get_encoder(),
                          admission_context=payload.get('researchContext'))

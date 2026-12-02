@@ -66,7 +66,7 @@ export const EXPLORE_SCENARIOS: Array<{
 export const SOURCE_MODE_LABELS: Record<ExploreSourceMode, string> = {
   platforms: "跨平台研究",
   reddit_pool: "Reddit 研究资料",
-  archive: "全量离线 Reddit 归档（R4 DuckDB）",
+  archive: "Reddit 已归档资料",
   live_content: "站内全部已入库数据（信息流 + Reddit + X）",
   info_stream: "站内资讯信息流（RSS / Web）",
   reddit_api: "站内 Reddit API 采集数据",
@@ -92,7 +92,7 @@ export function buildSourceImpactNotes(
     notes.push("按 Reddit 帖子和评论的原始身份合并授权归档与站内样本。互动数取现有观测，覆盖取决于本次可访问的数据。");
   } else if (sourceMode === "archive") {
     notes.push(
-      "数据来源于本地 R4 历史归档（DuckDB + FTS5 引擎直查），覆盖所选归档月份的完整历史讨论，适合长周期趋势、社区对比与深度语义挖掘。",
+      "数据来自所选月份中当前可访问的 Reddit 归档记录，可用于历史讨论、社区对比与语义研究。已归档范围不等于 Reddit 全平台完整覆盖。",
     );
     notes.push(
       "Reddit 归档的互动字段包含帖子 score 与原帖报告评论数（reported_comments），评论数口径可能包含未归档或已删除评论。",
@@ -288,9 +288,9 @@ export function buildDynamicGuidance(
       id: "guide-switch-archive",
       priority: "info",
       category: "source",
-      title: "切换全量离线归档验证长周期基线",
-      description: "当前基于站内已入库实时样本；切换到 R4 DuckDB 全量归档可解锁历史多月趋势与全库归档声量比（SL02）。",
-      actionLabel: "切至全量归档",
+      title: "查看历史归档中的讨论基线",
+      description: "可查看已归档月份的讨论趋势与同范围归档讨论占比。实际可用月份和覆盖范围以当前资料为准。",
+      actionLabel: "查看历史归档",
       suggestedSourceMode: "archive",
     });
   } else if (sourceProfile.sourceMode === "archive") {

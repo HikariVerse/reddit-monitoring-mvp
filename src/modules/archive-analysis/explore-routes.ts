@@ -53,7 +53,7 @@ import {
 export type ExploreStoredRequest = ExploreAnalyzeRequest & {
   researchAccess?: ResearchAccess;
   modelExpansion?: ResearchQueryExpansion | null;
-  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5";
+  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6";
 };
 
 export interface ExploreOnlineInput {
@@ -689,8 +689,9 @@ export async function executeExploreAnalysis(
   if (redditPool || body.sourceMode === 'archive') validateArchiveExclusions(body.retrievalPlan);
   const useResearchPlan = redditPool || body.sourceMode === "info_stream" || body.sourceMode === "x_api";
   const originalQuery = body.query.trim();
-  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.5";
-  const contextualAdmission = selectionVersion === 'v3.5';
+  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.6";
+  const contextualAdmission = selectionVersion === 'v3.5' || selectionVersion === 'v3.6';
+  const admissionVersion = selectionVersion === 'v3.6' ? 3 : contextualAdmission ? 2 : 1;
   const freezeInputs = selectionVersion === 'v3.4' || contextualAdmission;
   const alignedSelection = selectionVersion === 'v3.3' || freezeInputs;
   const currentSelection = Boolean(selectionVersion);
@@ -954,13 +955,13 @@ export async function executeExploreAnalysis(
       ] : coreTerms.length ? coreTerms : undefined,
       researchContext,
       secondaryRecall: allowSecondary && !body.archiveRefId,
-      admissionVersion: contextualAdmission ? 2 : 1,
+      admissionVersion,
       legacyLedgerDates: !currentSelection,
     };
     let workerResult: WorkerAnalyzePayload | null = null;
     try {
       workerResult = await callPythonWorker<WorkerAnalyzePayload>(bridge, "analyze/archive", archiveRequest);
-      if (contextualAdmission && workerResult.admissionVersion !== 2) fail(503, 'research_worker_upgrade_required');
+      if (contextualAdmission && workerResult.admissionVersion !== admissionVersion) fail(503, 'research_worker_upgrade_required');
     } catch (error) {
       if (error instanceof AppError && error.message === 'research_worker_upgrade_required') throw error;
       if (!redditPool || !(error instanceof AppError)) throw error;
@@ -1063,7 +1064,7 @@ export async function executeExploreAnalysis(
         dataVersion: `${pg.dataVersion}:${scopeHash.slice(0, 24)}`,
         researchPool: redditPool ? "reddit" : undefined,
         identityOnly: useResearchPlan,
-        admissionVersion: contextualAdmission ? 2 : 1,
+        admissionVersion,
         researchContext: researchContext && { ...researchContext, candidateTerms: loaded.secondaryPass?.terms ?? secondaryTerms },
         seeds: admissionTerms.length ? admissionTerms : literalSeeds,
         groupBy,
@@ -1071,7 +1072,7 @@ export async function executeExploreAnalysis(
         accelMode: body.accelMode,
         useV2Sentiment: body.useV2Sentiment,
       });
-      if (contextualAdmission && workerResult.admissionVersion !== 2) fail(503, 'research_worker_upgrade_required');
+      if (contextualAdmission && workerResult.admissionVersion !== admissionVersion) fail(503, 'research_worker_upgrade_required');
       const panels = attachScenarios(workerResult.panels);
       const sourceProfile = summarizeSourceProfile(
         body.sourceMode,

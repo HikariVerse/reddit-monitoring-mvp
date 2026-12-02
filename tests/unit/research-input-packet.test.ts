@@ -17,6 +17,7 @@ test('model input remains valid JSON within budget and preserves measures, sourc
   assert.deepEqual(packet.value.metrics, input.metrics);
   assert.deepEqual(packet.value.narrative, input.narrative);
   assert.ok(packet.value.samples.some(({ number }) => number > 12), 'input must not become the first page only');
+  assert.ok(packet.value.samples.every(({ text }) => text === input.samples[0].text), 'keep source context intact while reducing whole records');
   assert.deepEqual(input, original, 'compaction must not mutate cached evidence');
   assert.equal(boundedResearchPacket({ narrative: { summary: 'x'.repeat(5000) } }, 4000), null);
 });

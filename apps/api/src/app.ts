@@ -370,7 +370,7 @@ export async function buildApp(options: {
       const config = readReportLlmConfig(await resolveReportLlm());
       config.beforeRequest = beforeRequest;
       if (!config.enabled) return null;
-      const key = createHash("sha256").update(JSON.stringify(["evidence-summary-v3", actor.userId, config.model, config.baseUrl, config.apiKey, input])).digest("hex");
+      const key = createHash("sha256").update(JSON.stringify(["evidence-summary-v5-context-packet", actor.userId, config.model, config.baseUrl, config.apiKey, input])).digest("hex");
       const cached = evidenceSummaryCache.get(key);
       if (cached && cached.expiresAt > Date.now()) return cached.result;
       if (pendingResearchModelCalls >= 2) return null;

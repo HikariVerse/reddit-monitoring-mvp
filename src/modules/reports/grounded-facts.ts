@@ -1,0 +1,57 @@
+import type { ReportScopeSummary, ReportSectionData } from './types';
+
+export type ReportFactBindings = Record<string, string>;
+
+/** Keep quantities, dates, units and population names together when the model cites a fact. */
+export function buildReportFactBindings(scopes: ReportScopeSummary[], sections: ReportSectionData[], global = false): ReportFactBindings {
+  const facts: ReportFactBindings = {};
+  for (const scope of scopes) {
+    facts[`scope:${scope.id}:sample`] = `${scope.sourceLabel}：${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}`;
+    facts[`scope:${scope.id}:window`] = `${scope.sourceLabel}实际内容日期：${scope.range.from ?? '起点未知'} 至 ${scope.range.to ?? '终点未知'}，${scope.range.activeDays} 个活跃日（不代表连续观测）`;
+  }
+  for (const section of sections) for (const metric of section.metrics) {
+    const scopeId = section.scopeBreakdown?.find((group) => group.metricIds.includes(metric.id))?.scopeId ?? section.scopeId;
+    const source = scopes.find((scope) => scope.id === scopeId)?.sourceLabel ?? scopeId;
+    const label = metric.label.replace(/\s*[（(](?:SL|SR|PR|OD|MI)\d+[）)]/g, '');
+    facts[global ? `${section.id}:${metric.id}` : metric.id] = `${scopes.length > 1 ? `${source} · ` : ''}${label}：${metric.value === null ? '暂无适用数据' : metric.formatted}${metric.unit ? ` ${metric.unit}` : ''}${metric.denominator ? `（分母：${metric.denominator}）` : ''}${metric.note ? `；${metric.note}` : ''}`;
+  }
+  return facts;
+}
+
+/** Exact quantitative prose comes from measured bindings, never a free numeric whitelist. */
+export function resolveReportFactText(text: string, bindings: ReportFactBindings, references?: unknown): { ok: true; text: string } | { ok: false; reason: string } {
+  if (references !== undefined && (!Array.isArray(references) || references.length > 4 || references.some((id) => typeof id !== 'string' || !Object.hasOwn(bindings, id)))) {
+    return { ok: false, reason: 'Invalid fact reference list' };
+  }
+  const withoutSlots = text.replace(/\{\{fact:([A-Za-z0-9_:.-]+)\}\}/g, '');
+  if (/\{\{|\}\}/.test(withoutSlots)) return { ok: false, reason: 'Malformed fact reference' };
+  if (/(?:本次|本节|系统|数据|报告).{0,12}(?:未做|未披露|未提供|未单独统计)|(?:未做|未披露).{0,20}(?:评估|条数|口径|去重)/u.test(withoutSlots)) {
+    return { ok: false, reason: 'Execution-method availability must come from measured context' };
+  }
+  // Product names may contain digits; standalone counts, dates and amounts must use a binding.
+  const withoutModelNames = withoutSlots.replace(/\b[A-Za-z][A-Za-z0-9]*[-_]?\d+(?:\.\d+)*[A-Za-z0-9-]*\b/g,
+    (name) => /^(?:USD|EUR|GBP|CNY|JPY|AUD|CAD|HKD|NZD|RMB|N)\d/i.test(name) ? name : '');
+  if (/\d|[零一二三四五六七八九十百千万两]+(?:条|篇|个活跃|个样本|天|倍|万元|美元|英镑)/u.test(withoutModelNames)) {
+    return { ok: false, reason: 'Quantities and dates must use supplied fact references' };
+  }
+  let unknown = false;
+  const used = new Set<string>();
+  let rendered = text.replace(/\{\{fact:([A-Za-z0-9_:.-]+)\}\}/g, (_, id: string) => {
+    if (!Object.hasOwn(bindings, id)) { unknown = true; return ''; }
+    used.add(id);
+    return bindings[id];
+  });
+  if (unknown) return { ok: false, reason: 'Unknown fact reference' };
+  const selected = [...new Set(Array.isArray(references) ? references : [])].filter((id) => !used.has(id)).map((id) => bindings[id]);
+  if (selected.length) rendered = `${rendered.replace(/[。.]$/, '')}（${selected.join('；')}）。`;
+  return rendered.length > 6000 ? { ok: false, reason: 'Rendered fact claim exceeds budget' } : { ok: true, text: rendered };
+}
+
+/** Method/coverage limitations are facts of execution, not model guesses about unavailable data. */
+export function reportScopeLimitations(scopes: ReportScopeSummary[], sections: ReportSectionData[], language: 'zh' | 'en'): string[] {
+  const common = language === 'zh' ? '结论仅适用于本次已授权研究样本，不能外推为平台总体、市场份额或销量。'
+    : 'Conclusions apply only to the authorized research sample, not population coverage, market share or sales.';
+  return [...new Set([common, ...sections.flatMap((section) => section.warnings),
+    ...scopes.map((scope) => `${scope.sourceLabel}：${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}；${scope.range.activeDays} 个活跃日，活跃日期数不代表连续观测窗口。`),
+    ...scopes.map((scope) => scope.samplingNote).filter(Boolean)])].slice(0, 6);
+}

@@ -234,7 +234,64 @@ def measurements(text):
     return output[:24]
 
 
-def prices(text, linguistic, entities):
+PRICE_BOUNDARY = re.compile(r"[,;，；]|\b(?:but|whereas|versus|vs\.?|or|and)\b", re.I)
+OBSERVED_MODEL = re.compile(r"(?<!\w)(?:[A-Z][A-Za-z0-9'-]*)(?:[ \t]+(?:[A-Z][A-Za-z0-9'-]*|[A-Za-z]*\d+[A-Za-z0-9-]*)){0,5}(?!\w)")
+
+
+def _price_context(sentence, match, sentence_start, entities):
+    boundaries = [boundary for boundary in PRICE_BOUNDARY.finditer(sentence)
+                  if not (match.start() <= boundary.start() < match.end())]
+    begin = max((boundary.end() for boundary in boundaries if boundary.end() <= match.start()), default=0)
+    finish = min((boundary.start() for boundary in boundaries if boundary.start() >= match.end()), default=len(sentence))
+    clause = sentence[begin:finish]
+    absolute_start, absolute_end = sentence_start + begin, sentence_start + finish
+    amount_start, amount_end = sentence_start + match.start(), sentence_start + match.end()
+    candidates = [entity for entity in entities if entity.get('t') in SPAN_TYPES and entity.get('entity_id')
+                  and absolute_start <= entity['start'] < entity['end'] <= absolute_end]
+    target = min(candidates, key=lambda entity: min(abs(entity['end'] - amount_start), abs(entity['start'] - amount_end)), default=None)
+    if target is None:
+        # These are exact source surfaces, not a claim that a model is in a catalog.
+        # Require a number, internal mixed case or acronym + name; plain capitalized
+        # prose and merchants alone cannot establish a product target.
+        surfaces = []
+        money_spans = [(absolute_start + amount.start(), absolute_start + amount.end())
+                       for amount in MONEY.finditer(clause) if amount['pre'] or amount['post']]
+        for surface in OBSERVED_MODEL.finditer(clause):
+            value = surface.group()
+            if not (re.search(r'\d|[a-z][A-Z]', value) or re.search(r'\b[A-Z]{2,}\s+[A-Z]', value)):
+                continue
+            start, end = absolute_start + surface.start(), absolute_start + surface.end()
+            if any(start < money_end and end > money_start for money_start, money_end in money_spans):
+                continue
+            surfaces.append(dict(entity_id='surface:' + re.sub(r'\s+', ' ', value.casefold()), start=start, end=end, surface=value))
+        target = min(surfaces, key=lambda entity: min(abs(entity['end'] - amount_start), abs(entity['start'] - amount_end)), default=None)
+    if target:
+        # Do not collapse an explicitly bundled offer into the bare product price.
+        suffix = sentence[target['end'] - sentence_start:match.start()]
+        bundle = re.search(r'\bwith\s+(?:an?\s+)?(?:extra|additional|spare)\s+(?:battery|panel|pack)\b', suffix, re.I)
+        if bundle:
+            target = {**target, 'entity_id': target['entity_id'] + ':bundle:' + bundle.group().casefold()}
+        # A single shared amount for a coordinated purchase is not a quote for
+        # whichever product happened to be closest to the currency marker.
+        prefix = sentence[:begin]
+        if begin and not any(amount['pre'] or amount['post'] for amount in MONEY.finditer(prefix)):
+            if re.search(r'\b(?:both|either|together|combined)\b', prefix, re.I) or (
+                    re.search(r'\b(?:bought|purchased|ordered)\b', prefix, re.I) and OBSERVED_MODEL.search(prefix)):
+                target = None
+    cues = [(min(abs(cue.end() + begin - match.start()), abs(cue.start() + begin - match.end())), name)
+            for name, rule in PRICE_RE.items() for cue in rule.finditer(clause)
+            if name != '订阅' or re.search(r'\b(?:subscription|subscribe|annual billing)\b|订阅', clause, re.I)]
+    for cue in re.finditer(r'\b(?:deals|retails? (?:at|for)|priced (?:at|from)|asking price)\b', clause, re.I):
+        cues.append((abs(cue.end() + begin - match.start()), '折扣' if cue.group().lower() == 'deals' else '标价'))
+    kind = min(cues)[1] if cues else '未分类'
+    if kind == '未分类' and target:
+        link = sentence[max(begin, target['end'] - sentence_start):match.start()]
+        if re.search(r'\b(?:at|for|is|costs?|priced)\s*$', link, re.I):
+            kind = '标价'
+    return target, kind
+
+
+def prices(text, linguistic, entities, *, contextual=False):
     if not re.search(r"[$€£¥]|(?i:\b(?:usd|cad|aud|eur|gbp|cny|jpy|dollars?|euros?|bucks)\b)|元", text):
         return []
     output = []
@@ -260,12 +317,22 @@ def prices(text, linguistic, entities):
             currency = CURRENCIES.get(indicator.lower(), indicator.upper())
             target = min((e for e in entities if e["t"] in SPAN_TYPES and start <= e["start"] < e["end"] <= end),
                          key=lambda e: abs(e["end"] - left), default=None)
+            if contextual:
+                target, kind = _price_context(sentence, m, start, entities)
+                if re.search(r'/\s*(?:month|mo)\b', suffix, re.I):
+                    period = 'monthly'
+                elif re.search(r'/\s*(?:year|yr)\b', suffix, re.I):
+                    period = 'annual'
             dependency = any(dep["rule"] == "purchase_object" and start <= dep["start"] < end
                              for dep in linguistic.get("dependencies", ()))
             output.append({"value": amount, "upper": upper, "currency": currency, "kind": kind, "period": period,
                            "context": sentence, "raw": text[left:right], "start": left, "end": right,
                            "target_id": target["entity_id"] if target else None, "coordinate_space": "focus",
-                           "method": "price_clause_dependency" if dependency and kind == "实付" else "money_span_v4"})
+                           **({'target_label': text[target['start']:target['end']] +
+                               ((' + ' + target['entity_id'].split(':bundle:', 1)[1]) if ':bundle:' in target['entity_id'] else '')}
+                              if contextual and target else {}),
+                           "method": "money_clause_context_v36" if contextual else
+                           "price_clause_dependency" if dependency and kind == "实付" else "money_span_v4"})
     return output[:24]
 
 

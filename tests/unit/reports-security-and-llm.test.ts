@@ -6,11 +6,121 @@ import { appendArchiveAliases, candidateConcepts, parseResearchQuery } from "../
 import { scoreBilingualSentiment } from "../../src/shared/text/sentiment";
 import type { ReportSectionData } from "../../src/modules/reports/types";
 import { Value } from '@sinclair/typebox/value';
-import { ExploreAnalyzeResponse, ExplorePanelResult, ExploreMetricResult } from '../../packages/contracts/src/explore';
+import { ExploreAnalyzeResponse, ExplorePanelResult, ExploreMetricResult, ExploreEvidenceItem } from '../../packages/contracts/src/explore';
 import { adaptExploreAnalysis } from '../../src/modules/reports/adapters';
 import { summarizeReportScopes } from '../../packages/contracts/src/reports';
+import { resolveReportFactText } from '../../src/modules/reports/grounded-facts';
+import { diverseEvidence } from '../../src/modules/archive-analysis/explore-summary';
 
 describe("reports security, grounding, HTML export & query parser", () => {
+  it('retains gift recipient and planned activity context when a matched passage omits them', () => {
+    const gift = Value.Create(ExploreEvidenceItem), plan = Value.Create(ExploreEvidenceItem);
+    gift.title = 'Coffee grinder help'; gift.text = 'I am planning to gift a grinder to my partner. He currently uses a manual grinder but I want to upgrade to electric.';
+    gift.focus = 'He currently uses a manual grinder but I want to upgrade to electric.';
+    plan.title = 'What should I bring next Tuesday?'; plan.text = 'My first onsite demo is next Tuesday. I plan to step outside between sections. Wearing open-ear clips lets me hear people calling me back.';
+    plan.focus = 'Wearing open-ear clips lets me hear people calling me back.';
+    const selected = diverseEvidence([{ number: 3, item: gift }, { number: 60, item: plan }]);
+    assert.equal(selected.length, 2);
+    assert.match(selected.find((item) => item.number === 3)!.text, /gift a grinder to my partner/);
+    assert.match(selected.find((item) => item.number === 60)!.text, /next Tuesday.*plan to/);
+    assert.ok(selected.every((item) => item.text.includes('[Matched passage]') && item.text.length <= 900));
+  });
+  it('renders quantitative claims from complete measured bindings and rejects free dates, amounts and unknown references', () => {
+    const constraints = { sectionId: 'trend', fallbackHeading: '讨论趋势', allowedScopeIds: new Set(['S1']), allowedMetricIds: new Set(['M_PEAK']),
+      allowedEvidenceIds: new Set(['E1']), factBindings: { M_PEAK: 'X · 单日峰值：19 条', M_PEAK_DAY: 'X · 峰值日（UTC）：2026-11-25' } };
+    assert.equal(validateAndGroundNarrative({ summary: '峰值19条发生在11月24日。' }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '{{fact:missing}}' }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '本次未做重复度评估。' }, constraints).ok, false);
+    const result = validateAndGroundNarrative({ summary: '{{fact:M_PEAK}}；{{fact:M_PEAK_DAY}}，仅供样本内参考。',
+      findings: [{ title: '原文中的使用观点', text: '部分发帖者介绍了工具用法。', evidenceIds: ['E1'] }],
+      limitations: ['本次未做任何重复度评估。'] }, constraints);
+    assert.ok(result.ok);
+    assert.equal(result.narrative.summary, 'X · 单日峰值：19 条；X · 峰值日（UTC）：2026-11-25，仅供样本内参考。');
+    assert.deepEqual(result.narrative.limitations, [], 'the model cannot invent execution-method limitations');
+    assert.equal(resolveReportFactText('费用USD500。', constraints.factBindings).ok, false);
+    assert.equal(resolveReportFactText('作者提及GPT-6.2。', constraints.factBindings).ok, true);
+    const structured = validateAndGroundNarrative({ summary: '讨论集中于少量已收录日期。', summaryFactIds: ['M_PEAK', 'M_PEAK_DAY'],
+      findings: [{ title: '观察到的讨论峰值', text: '只代表当前已收录资料。', factIds: ['M_PEAK'], evidenceIds: ['E1'] }] }, constraints);
+    assert.ok(structured.ok);
+    assert.match(structured.narrative.summary, /单日峰值：19 条.*峰值日（UTC）：2026-11-25/);
+    assert.deepEqual(structured.narrative.findings[0].metricIds, ['M_PEAK']);
+    assert.equal(validateAndGroundNarrative({ summary: '当前样本有限。', summaryFactIds: ['missing'] }, constraints).ok, false);
+  });
+  it('does not request an unselected business-actions chapter', async () => {
+    let calls = 0;
+    const result = await synthesizeExecutiveSummary({ template: 'custom', topic: 'ChatGPT', question: '', focus: '', language: 'zh',
+      scopes: [], verifiedSections: [], evidence: [], includeBusinessActions: false,
+      config: readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://research-model.example.test/v1', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MODEL: 'fixture' }),
+      fetcher: async () => {
+        calls++;
+        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(calls === 1
+          ? { summary: '当前材料只适合作为探索性线索。', summaryFactIds: [], findings: [], limitations: [] }
+          : { summarySupported: true, headingSupported: false, supportedFindings: [], supportedLimitations: [], supportedTopicLabels: [] }) } }] }));
+      } });
+    assert.equal(calls, 2, 'only summary generation and its semantic review are sent');
+    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.6-measured-facts-3'));
+  });
+  it('checkpoints a finished synthesis before its sibling and resumes without sending that chapter again', async () => {
+    let releaseActions!: () => void;
+    const actionsGate = new Promise<void>((resolve) => { releaseActions = resolve; });
+    let summarySaved!: () => void;
+    const saved = new Promise<void>((resolve) => { summarySaved = resolve; });
+    const checkpoints: Record<string, any> = {};
+    const config = readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://research-model.example.test/v1', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MODEL: 'fixture' });
+    const fetcher: typeof fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body));
+      const review = body.messages[0].content.includes('strict research claim reviewer');
+      if (!review && body.messages[1].content.includes('业务启示与后续行动建议')) await actionsGate;
+      return new Response(JSON.stringify({ usage: { prompt_tokens: 1, completion_tokens: 1 }, choices: [{ message: { content: JSON.stringify(review
+        ? { summarySupported: true, headingSupported: true, supportedFindings: [], supportedLimitations: [] }
+        : { summary: '当前材料只适合作为探索性线索。', findings: [], limitations: [] }) } }] }));
+    };
+    const params = { template: 'custom' as const, topic: 'test', question: '', focus: '', language: 'zh' as const,
+      scopes: [], verifiedSections: [], evidence: [], config, fetcher };
+    const first = synthesizeExecutiveSummary({ ...params, onNarrative: async (narrative, call) => {
+      checkpoints[narrative.sectionId] = narrative;
+      assert.equal(call.promptVersion, 'v3.6-measured-facts-3');
+      if (narrative.sectionId === 'executive_summary') summarySaved();
+    } });
+    await saved;
+    assert.ok(checkpoints.executive_summary);
+    assert.equal(checkpoints.business_actions, undefined, 'summary is durable while actions are still blocked');
+    releaseActions();
+    await first;
+    let newRequests = 0;
+    const resumed = await synthesizeExecutiveSummary({ ...params, includeBusinessActions: false,
+      completedNarratives: { executive_summary: checkpoints.executive_summary }, fetcher: async () => { newRequests++; throw new Error('unexpected replay'); } });
+    assert.equal(newRequests, 0);
+    assert.deepEqual(resumed.summaryNarrative, checkpoints.executive_summary);
+    assert.deepEqual(resumed.calls, []);
+    await assert.rejects(synthesizeExecutiveSummary({ ...params, includeBusinessActions: false,
+      onNarrative: async () => { throw new Error('checkpoint_write_failed'); } }), /checkpoint_write_failed/);
+  });
+  it('reports actual price observations and distinct targets even when purchase stages are unavailable', async () => {
+    const study = Value.Create(ExploreAnalyzeResponse), panel = Value.Create(ExplorePanelResult);
+    study.sourceProfile.analyzedDocuments = 10; panel.panel_id = 'P12';
+    const prices = Value.Create(ExploreMetricResult), purchase = Value.Create(ExploreMetricResult);
+    prices.metric_id = 'MI24'; prices.state = 'exploratory'; prices.data = { cohorts: [
+      { currency: 'GBP', period: 'unspecified', target: 'surface:ecoflow delta 3', target_label: 'Ecoflow Delta 3',
+        kind: '折扣', amount_role: 'point', observations: 3, n: 3, median: 360 },
+      { currency: 'GBP', period: 'unspecified', target: 'surface:dji power 2000:bundle:with an extra battery',
+        target_label: 'DJI Power 2000 + extra battery', kind: '标价', amount_role: 'point', observations: 1, n: 1, median: 999 },
+    ] };
+    purchase.metric_id = 'MI28'; purchase.state = 'insufficient_data'; purchase.reason = 'No grounded purchase stages';
+    panel.metrics = [prices, purchase]; study.panels = [panel];
+    const bundle = await adaptExploreAnalysis(study, { userId: 'test', email: '', role: 'viewer', clientKind: 'browser', sessionId: 'test', scopes: [], allowedSourceIds: [] }, undefined);
+    const section = bundle.sectionsById.get('price_purchase')!;
+    assert.equal(section.state, 'exploratory');
+    const table = section.charts.find((chart) => chart.id === 'C_P12_PRICES')!.table!;
+    assert.equal(table.rows[0][1], '3'); assert.equal(table.rows[1][1], '1');
+    assert.match(String(table.rows[0][0]), /Ecoflow Delta 3.*折扣.*单点报价/);
+    assert.match(String(table.rows[1][0]), /DJI Power 2000.*extra battery.*标价/);
+    const quote = section.metrics.find((metric) => metric.id === 'M_PRICE_COHORT_1')!;
+    assert.equal(quote.value, 360); assert.equal(quote.unit, 'GBP');
+    assert.match(quote.label, /Ecoflow Delta 3/);
+    assert.match(quote.denominator!, /n=3/);
+    assert.match(quote.note!, /不等于实际成交/);
+  });
   it('does not pool unlike or potentially overlapping report scopes into a unique sample total', () => {
     const scope = { sourceLabel: 'X', analyzedCount: 12, analyzedUnit: '篇', range: { from: null, to: null } };
     assert.equal(summarizeReportScopes([scope]).analyzedCount, 12);
@@ -27,7 +137,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
     const panel = Value.Create(ExplorePanelResult), metric = Value.Create(ExploreMetricResult);
     panel.panel_id = 'P01'; metric.metric_id = 'SL01'; metric.state = 'ready'; metric.selected_documents = 5;
     metric.data = { days: [
-        { day: '2026-11-01', count: 2 }, { day: '2026-11-02', count: null }, { day: '2026-11-03', count: 0 }, { day: '2026-11-04', count: 3 },
+        { period: '2026-11-01', documents: 2 }, { period: '2026-11-02', documents: null }, { period: '2026-11-03', documents: 0 }, { period: '2026-11-04', documents: 3 },
       ] };
     panel.metrics = [metric]; study.panels = [panel];
     const bundle = await adaptExploreAnalysis(study, { userId: 'test', email: '', role: 'viewer', clientKind: 'browser', sessionId: 'test', scopes: [], allowedSourceIds: [] }, undefined);
@@ -35,6 +145,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(section.metrics.find((metric) => metric.id === 'M_P01_DAYS')!.value, 2);
     assert.equal(section.metrics.find((metric) => metric.id === 'M_P01_PEAK')!.value, 3);
     assert.deepEqual(section.charts[0].series[0].data, [2, null, 0, 3]);
+    assert.deepEqual(section.charts[0].xLabels, ['2026-11-01', '2026-11-02', '2026-11-03', '2026-11-04']);
     const html = renderStandaloneReportHtml({ id: 'gap-test', title: '缺测趋势', subtitle: '', template: 'commerce', mode: 'pure_data',
       createdAt: '2026-12-01', summary: '', scopes: bundle.scopes, sections: [section], evidence: [], provenance: {} });
     assert.equal((html.match(/class="svg-pt-group"/g) ?? []).length, 3, 'missing day has no fabricated zero dot');
@@ -248,7 +359,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
         assert.equal(reviewInput.narrative.findings[0].evidenceIds[0], 'E1');
       }
       return new Response(JSON.stringify({ id: `request-${calls}`, choices: [{ message: { content: calls === 1 ? JSON.stringify({
-        heading: '所有用户的默认用法', summary: '共有999篇独立样本。', limitations: ['缺少用户价格数据，无法分析。'], findings: [{ title: '错误归因', text: '所有用户因价格过高而退货。', kind: 'observation',
+        heading: '所有用户的默认用法', summary: '所有用户因价格过高而退货。', limitations: ['缺少用户价格数据，无法分析。'], findings: [{ title: '错误归因', text: '所有用户因价格过高而退货。', kind: 'observation',
           scopeIds: ['S1'], metricIds: ['M1'], evidenceIds: ['E1'] }],
       }) : JSON.stringify({ summarySupported: false, headingSupported: false, supportedFindings: [], supportedLimitations: [], supportedTopicLabels: [] }) } }] }));
     };
@@ -261,9 +372,12 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(result.narrative.summary, buildPureDataNarrative(section, 'zh').summary);
     assert.deepEqual(result.narrative.findings, []);
     assert.equal(result.narrative.heading, '样本');
-    assert.deepEqual(result.narrative.limitations, [], 'unsupported limitations are not exempt from semantic review');
+    assert.ok(!result.narrative.limitations.some((note) => note.includes('缺少用户价格数据')), 'unsupported limitation is not preserved');
+    assert.ok(result.narrative.limitations.some((note) => note.includes('10 篇')), 'actual scope limitations come from measured execution');
     assert.equal(result.call.usageUnknown, true);
     assert.equal(result.call.externalCalls, 2);
+    assert.equal(result.call.status, 'fallback', 'a replaced AI summary must not mark the whole report fully LLM verified');
+    assert.equal(result.call.error, 'claim_review_summary_replaced');
     assert.deepEqual(result.call.requestIds, ['request-1', 'request-2']);
   });
   it('does not resend a report chapter after an unconfirmed transport outcome', async () => {
@@ -300,6 +414,10 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.deepEqual(result.narrative.findings.map((finding) => finding.title), ['本次规则未检出主动需求']);
     assert.equal(validateAndGroundNarrative({ summary: '30条候选去重后得到25条。', findings: [] }, constraints).ok, false);
     assert.equal(validateAndGroundNarrative({ summary: '零重复不能证明讨论真实自发表达；需求为0条不能据此说明采集覆盖不足。', findings: [] }, constraints).ok, true);
+    assert.equal(validateAndGroundNarrative({ summary: '抱怨与质疑更容易被表达出来。' }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '零检出可能反映讨论缺少集中抱怨，也可能只是覆盖有限。' }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '负面占比偏高更多是评价性发言稀少。' }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '发帖者认为软件更新导致耗电增加。' }, constraints).ok, true);
   });
   it('keeps source denominators separate in the executive fallback', async () => {
     const result = await synthesizeExecutiveSummary({ template: 'commerce', topic: '耳机', question: '', focus: '', language: 'zh',

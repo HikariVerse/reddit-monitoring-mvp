@@ -1,4 +1,5 @@
 import type { ExploreEvidenceItem, ExplorePanelResult, ExploreSummaryContext } from "../../../packages/contracts/src/explore";
+import { contextualEvidenceText } from '../../shared/text/research-evidence';
 
 export function evidenceReferences(value: unknown): Array<{ id: string; count: number; label: string }> {
   const refs = new Map<string, { id: string; count: number; label: string }>();
@@ -31,7 +32,9 @@ export function summaryMetrics(panels: readonly ExplorePanelResult[]): ExploreSu
 export function diverseEvidence(items: ReadonlyArray<{ number: number; item: ExploreEvidenceItem }>, limit = 24) {
   const seen = new Set<string>();
   const candidates = items.flatMap((entry) => {
-    const text = (entry.item.focus || entry.item.text || entry.item.title || "").replace(/\s+/g, " ").trim().slice(0, 900);
+    // Matched sentences alone can lose the subject, future tense, question or
+    // sponsorship disclosure. Keep bounded context alongside the actual match.
+    const text = contextualEvidenceText(entry.item);
     const key = text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
     if (key.length < 15 || seen.has(key)) return [];
     seen.add(key);

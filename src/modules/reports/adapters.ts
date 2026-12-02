@@ -8,6 +8,8 @@ import { computeStoryInsights, readStoryWindow } from "../content/index";
 import { getMonitorOverview, listMonitorPosts, listResearchTasks, runL2ResearchComparison } from "../intelligence/index";
 import { runL1ResearchOverview } from "../projects/index";
 import { parseResearchQuery } from '../../shared/text/research-query';
+import { contextualEvidenceText } from '../../shared/text/research-evidence';
+import { priceCohortLabel, pricePeriodLabel, priceAmountRoleLabel } from '../../../packages/contracts/src/price-presentation';
 import type {
   ModuleAvailabilityState,
   ReportEvidenceItem,
@@ -56,7 +58,7 @@ function friendlyStateMessage(state: ModuleAvailabilityState, fallbackReason: st
   if (state === "unsupported_source") return "当前数据源不提供该维度所需字段，已诚实略过。";
   if (state === "missing_fields") return "样本缺少该分析所需的完整字段。";
   if (state === "failed") return "该模块计算未完成，可稍后重试。";
-  return fallbackReason || "相关讨论样本较少，暂适合查看原文和基础统计。";
+  return /[\u3400-\u9fff]/u.test(fallbackReason) ? fallbackReason : "符合该指标条件的语料不足或未形成有效结果，可先查看原文和基础统计。";
 }
 
 // ---------------- 1. Stories / StoryInsights Adapter (F01 Industry Briefing) ----------------
@@ -499,7 +501,7 @@ export async function adaptExploreAnalysis(
           moduleId,
           groupLabel: groupLabel ?? item.group,
           title: item.title ?? "",
-          excerpt: (item.focus || item.text || "").slice(0, 460),
+          excerpt: contextualEvidenceText(item),
           sourceLabel: sp.sourceMode === "archive" ? "Reddit 历史讨论归档" : item.source_type || sp.sourceLabel,
           platform: item.source_type === "reddit_archive" ? "reddit" : item.source_type || "unknown",
           community: item.group ?? null,
@@ -606,6 +608,10 @@ export async function adaptExploreAnalysis(
     queueRef("pain_points", row, `产品痛点/未满足需求代表原文（${String(row.label ?? "")}）`, String(row.label ?? ""), 2);
   }
   // P12 price / stages
+  for (const cohort of asArray(findMetric(p12, 'MI24')?.data.cohorts).slice(0, 8)) {
+    const label = [cohort.currency, cohort.target_label ?? cohort.target, cohort.period, cohort.kind, cohort.amount_role].filter(Boolean).join(' / ');
+    queueRef('price_purchase', cohort, `明确报价原文（${label}）`, label, 1);
+  }
   queueRef("price_purchase", findMetric(p12, "PR24")?.data, "价格关注代表原文", "价格讨论", 3);
   for (const row of asArray(findMetric(p12, "MI28")?.data.stages).slice(0, 2)) {
     queueRef("price_purchase", row, `购买决策阶段代表原文（${String(row.stage ?? "")}）`, String(row.stage ?? ""), 2);
@@ -697,6 +703,8 @@ export async function adaptExploreAnalysis(
   const activeDays = dayCounts.filter((count) => count !== null && count > 0).length;
   const measuredCounts = dayCounts.filter((count): count is number => count !== null);
   const peak = measuredCounts.length ? Math.max(...measuredCounts) : null;
+  const peakDays = peak !== null && peak > 0 ? dayPoints.flatMap((day, index) => dayCounts[index] === peak
+    ? [String(day.period ?? day.day ?? day.date ?? '')].filter(Boolean) : []) : [];
   const p01State = mapMetricState(sl01?.state);
   sectionsById.set("discussion_trend", {
     id: "discussion_trend",
@@ -713,6 +721,8 @@ export async function adaptExploreAnalysis(
     metrics: [
       { id: "M_P01_DAYS", label: "活跃天数", value: activeDays, formatted: fmtInt(activeDays), unit: "天" },
       { id: "M_P01_PEAK", label: "单日峰值", value: peak, formatted: peak === null ? "暂无观测" : fmtInt(peak), unit: "条" },
+      { id: "M_P01_PEAK_DAY", label: "峰值日期（UTC，可能并列）", value: peakDays.length ? peakDays.join('、') : null,
+        formatted: peakDays.length ? peakDays.join('、') : '暂无观测', unit: '' },
       ...(sl02?.state === "ready" && typeof archiveShare === "number"
         ? [{ id: "M_SL02_SHARE", label: "全归档声量占比", value: archiveShare, formatted: `${(archiveShare * 10000).toFixed(2)}‱`,
           unit: "万分比", denominator: `同范围归档讨论串（n=${fmtInt(asNum(sl02.data.denominator))}）` }]
@@ -725,7 +735,7 @@ export async function adaptExploreAnalysis(
             title: "每日讨论声量趋势",
             kind: "line",
             unit: "条",
-            xLabels: dayPoints.map((d) => String(d.day ?? d.date ?? "")),
+            xLabels: dayPoints.map((d) => String(d.period ?? d.day ?? d.date ?? "")),
             series: [{ name: "讨论量", data: dayCounts, color: "#0f766e" }],
           },
         ]
@@ -1118,7 +1128,9 @@ export async function adaptExploreAnalysis(
   const priceRate = priceN > 0 && typeof pr24?.data.rate === "number" ? pr24.data.rate : null;
   const stages = asArray(mi28?.data.stages);
   const cohorts = asArray(mi24?.data.cohorts).slice(0, 8);
-  const p12State = mapMetricState(mi28?.state ?? pr24?.state);
+  const priceStateMetric = [pr24, mi24, mi28].find((metric) => metric?.state === 'ready')
+    ?? [pr24, mi24, mi28].find((metric) => metric?.state === 'exploratory') ?? mi28 ?? pr24 ?? mi24;
+  const p12State = mapMetricState(priceStateMetric?.state);
   const stageZh: Record<string, string> = {
     need: "需求萌生",
     research: "调研评估",
@@ -1136,7 +1148,7 @@ export async function adaptExploreAnalysis(
     description: "价格提及比例、币种价位带与消费者购买阶段文本信号",
     scopeId,
     state: p12State,
-    stateMessage: friendlyStateMessage(p12State, pr24?.reason ?? ""),
+    stateMessage: friendlyStateMessage(p12State, priceStateMetric?.reason ?? ""),
     engineSource: "Explore P12 (PR24/MI24/MI28)",
     unit: "条",
     denominatorLabel: `有效去重样本 N=${sp.analyzedDocuments}`,
@@ -1146,6 +1158,13 @@ export async function adaptExploreAnalysis(
       { id: "M_PRICE_RATE", label: "价格关注占比", value: priceRate, formatted: priceRate === null ? "—" : fmtPct(priceRate), unit: "",
         denominator: `价格指标合格样本（n=${priceN}）` },
       { id: "M_PRICE_COHORTS", label: "识别价位组", value: cohorts.length, formatted: fmtInt(cohorts.length), unit: "组" },
+      ...cohorts.map((cohort, index) => ({ id: `M_PRICE_COHORT_${index + 1}`,
+        label: `${String(cohort.target_label ?? cohort.target ?? '未绑定目标')} · ${String(cohort.kind ?? '价格提及')}中位金额`,
+        value: typeof cohort.median === 'number' ? cohort.median : null,
+        formatted: typeof cohort.median === 'number' ? cohort.median.toFixed(1) : '—', unit: String(cohort.currency ?? ''),
+        denominator: `该币种/目标/周期/价格语境/端点角色的金额提及（n=${asNum(cohort.observations ?? cohort.n ?? cohort.count ?? cohort.mentions)}）`,
+        note: `${pricePeriodLabel(String(cohort.period ?? 'unspecified'))}；${priceAmountRoleLabel(String(cohort.amount_role ?? ''))}；原文报价不等于实际成交价格`,
+      })),
     ],
     charts: [
       ...(stages.length
@@ -1171,10 +1190,10 @@ export async function adaptExploreAnalysis(
               xLabels: [],
               series: [],
               table: {
-                columns: ["币种/周期", "提及次数", "中位价", "区间 (P25–P75)"],
+                columns: ["币种/周期/目标/价格语境", "金额提及次数", "中位金额", "区间 (P25–P75)"],
                 rows: cohorts.map((c) => [
-                  `${String(c.currency ?? "币种待定")}${c.period ? ` / ${String(c.period)}` : ""}`,
-                  fmtInt(asNum(c.count ?? c.mentions)),
+                  priceCohortLabel(c),
+                  fmtInt(asNum(c.observations ?? c.n ?? c.count ?? c.mentions)),
                   typeof c.median === "number" ? c.median.toFixed(1) : "—",
                   typeof c.p25 === "number" && typeof c.p75 === "number" ? `${c.p25.toFixed(0)}–${c.p75.toFixed(0)}` : "—",
                 ]),
@@ -1317,7 +1336,7 @@ export async function adaptExploreAnalysis(
     sampleCount: pr07?.selected_documents ?? sp.analyzedDocuments,
     metrics: [
       ...(netSent !== null
-        ? [{ id: "M_OVERALL_NSI", label: "样本净情感指数 (SL08)", value: netSent, formatted: netSent >= 0 ? `+${netSent.toFixed(2)}` : netSent.toFixed(2), unit: "", denominator: "明确正负评价" }]
+        ? [{ id: "M_OVERALL_NSI", label: "样本净情感指数 (SL08)", value: netSent, formatted: netSent >= 0 ? `+${netSent.toFixed(2)}` : netSent.toFixed(2), unit: "", denominator: polarityDenominator }]
         : []),
       ...(ratedAttrs[0]
         ? [{ id: "M_TOP_NEG_ATTR", label: `最高负面率属性 (${String(ratedAttrs[0].attribute)})`, value: asNum(ratedAttrs[0].negative_rate), formatted: fmtPct(asNum(ratedAttrs[0].negative_rate)), unit: "", denominator: `n=${asNum(ratedAttrs[0].opinion_denominator)}` }]

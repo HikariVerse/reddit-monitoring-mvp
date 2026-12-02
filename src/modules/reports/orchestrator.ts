@@ -962,13 +962,25 @@ export async function executeReportRun(
 
       // Synthesize Executive Summary & Business Actions from verified chapters
       await verifyCurrentAccess();
+      const synthesisIds = ['executive_summary', ...(orderedSections.some((section) => section.id === 'business_actions') ? ['business_actions'] : [])];
       let synth: Awaited<ReturnType<typeof synthesizeExecutiveSummary>>;
-      if (checkpoints.executive_summary && checkpoints.business_actions) {
+      if (synthesisIds.every((id) => checkpoints[id])) {
         synth = { summaryNarrative: checkpoints.executive_summary, actionsNarrative: checkpoints.business_actions, calls: [] };
       } else {
-        pendingIds.add('executive_summary'); pendingIds.add('business_actions');
+        for (const id of synthesisIds) if (!checkpoints[id]) pendingIds.add(id);
         await saveWritingCheckpoint();
         synth = await synthesizeExecutiveSummary({
+          includeBusinessActions: orderedSections.some((section) => section.id === 'business_actions'),
+          completedNarratives: checkpoints,
+          onNarrative: async (narrative, call) => {
+            calls.push(call);
+            sectionStatuses[call.sectionId] = call.status;
+            if (call.status === 'ok' || !call.usageUnknown) {
+              checkpoints[call.sectionId] = narrative;
+              pendingIds.delete(call.sectionId);
+            }
+            await saveWritingCheckpoint();
+          },
           template: plan.template,
           topic: plan.topic,
           question: plan.question || plan.topic,
@@ -980,19 +992,13 @@ export async function executeReportRun(
           config: llmCfg,
         });
       }
-      calls.push(...synth.calls);
-      for (const call of synth.calls) sectionStatuses[call.sectionId] = call.status;
-      for (const id of ['executive_summary', 'business_actions']) {
+      for (const id of synthesisIds) {
         if (sectionStatuses[id] === 'ok') llmSuccessCount++; else llmErrorCount++;
-        // The returned fallback is a known result; the call receipts retain any unknown usage.
-        pendingIds.delete(id);
       }
       for (const sec of orderedSections) {
         if (sec.id === "executive_summary") sec.narrative = synth.summaryNarrative;
         if (sec.id === "business_actions") sec.narrative = synth.actionsNarrative;
       }
-      checkpoints.executive_summary = synth.summaryNarrative;
-      checkpoints.business_actions = synth.actionsNarrative;
       await saveWritingCheckpoint();
     } else {
       // Pure-data report mode
@@ -1037,7 +1043,7 @@ export async function executeReportRun(
         evidence,
         provenance: {
           model: mode === "pure_data" ? null : llmCfg.model,
-          promptVersion: "v3.3-grounded-review-1",
+          promptVersion: [...new Set(calls.map((call) => call.promptVersion ?? 'legacy-unversioned'))].join(' / ') || null,
           schemaVersion: "1.0",
           mode,
           usage: usageSummary,
@@ -1275,6 +1281,14 @@ export async function triggerReportScheduleOnce(
   if (schedule.last_status === "project_removed" || (!slotOverride && !schedule.enabled)) {
     return { runId: null, status: "skipped", skippedReason: "schedule_disabled" };
   }
+  // pg timestamps can contain microseconds (notably NOW() after retry errors),
+  // whereas pg's JS Date truncates to milliseconds. Retain the database token
+  // for the exact compare-and-swap; comparing the Date alone strands the slot.
+  const dueSlot = !slotOverride ? (await pool.query<{ token: string }>(
+    `SELECT next_run_at::text AS token FROM report_schedule
+     WHERE id=$1 AND enabled AND date_trunc('milliseconds',next_run_at)=$2`, [schedule.id, schedule.next_run_at],
+  )).rows[0]?.token : undefined;
+  if (!slotOverride && !dueSlot) return { runId: null, status: 'skipped', skippedReason: 'schedule_slot_changed' };
   const actor = await hydrateActorByUserId(pool, schedule.owner_user_id);
   if (!actor) {
     await pool.query(
@@ -1361,7 +1375,7 @@ export async function triggerReportScheduleOnce(
        SET last_run_at = NOW(), last_run_id = $2, last_status = 'triggered', last_error = NULL,
            next_run_at = $3, updated_at = NOW()
        WHERE id = $1 AND enabled AND next_run_at = $4`,
-      [schedule.id, run.id, nextRunAt.toISOString(), schedule.next_run_at],
+      [schedule.id, run.id, nextRunAt.toISOString(), dueSlot],
     );
   } else {
     await pool.query(

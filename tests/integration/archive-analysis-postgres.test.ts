@@ -174,7 +174,7 @@ test("PG16 archive references enforce project and source grants without writing 
   assert.equal(oldWorker.statusCode, 503, oldWorker.body);
   assert.equal(oldWorker.json().error.message, 'research_worker_upgrade_required');
   assert.equal(calls.filter((call) => call.path === '/analyze/archive').length, 3, 'explicit local worker busy waits and retries without changing the engine');
-  assert.equal(calls.filter((call) => call.path === '/analyze/archive').at(-1)!.data.admissionVersion, 2,
+  assert.equal(calls.filter((call) => call.path === '/analyze/archive').at(-1)!.data.admissionVersion, 3,
     'an old worker may not silently advertise the new admission version');
 
   process.env.ARCHIVE_ANALYSIS_ENABLED = "false";

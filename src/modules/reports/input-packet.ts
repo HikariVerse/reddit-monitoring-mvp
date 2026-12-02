@@ -5,7 +5,10 @@ export function boundedResearchPacket<T>(input: T, maxChars: number): { value: T
   let json = JSON.stringify(value);
   if (json.length <= maxChars) return { value, json };
   const protectedKeys = new Set(['narrative', 'points', 'findings']);
-  const prose = new Set(['text', 'excerpt', 'summary', 'topic', 'question', 'purpose', 'focus', 'title', 'reason', 'method', 'sampling', 'query', 'stateMessage', 'note']);
+  // Source excerpts already carry a bounded opening and matched passage. Keep
+  // that record intact; reduce whole source records below instead of severing
+  // the subject, hypothetical context or the actual supporting sentence.
+  const prose = new Set(['summary', 'topic', 'question', 'purpose', 'focus', 'title', 'reason', 'method', 'sampling', 'query', 'stateMessage', 'note']);
   const visit = (node: unknown, action: (object: Record<string, unknown>, key: string) => void) => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) { node.forEach((item) => visit(item, action)); return; }
