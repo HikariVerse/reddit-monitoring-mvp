@@ -270,6 +270,21 @@ function measuredPercentages(sections: ReportSectionData[]): Set<number> {
   ]));
 }
 
+function fullyObservedDailyScopes(sections: ReportSectionData[]): Set<string> {
+  return new Set(sections.flatMap((section) => section.charts.flatMap((chart) => {
+    if (!chart.id.endsWith('C_P01_TREND') || chart.xLabels.length < 2) return [];
+    const days = chart.xLabels.map((day) => /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(day + 'T00:00:00Z') : NaN);
+    const values = chart.series[0]?.data;
+    if (!values || values.length !== days.length || !values.every((value) => typeof value === 'number' && value > 0)
+      || !days.every((day, index) => Number.isFinite(day) && (!index || day - days[index - 1] === 86_400_000))) return [];
+    return [section.scopeBreakdown?.find((group) => group.chartIds.includes(chart.id))?.scopeId ?? section.scopeId];
+  })));
+}
+
+function contradictsDailyCoverage(text: string): boolean {
+  return /少数活跃日期|(?:只|仅).{0,8}少数日期|间歇(?:性)?分布|并非每日|不是每天|(?:日期|声量|讨论|发布).{0,10}(?:并非|不)连续|其余日期.{0,4}(?:为零|为0)|not every day|intermittent|only a few (?:active )?days/iu.test(text);
+}
+
 function unsupportedProxyInference(text: string): boolean {
   // These properties are not measured by the current research metrics. Explicit
   // denials and qualified future checks are not assertions of those properties.
@@ -284,7 +299,7 @@ function unsupportedProxyInference(text: string): boolean {
   const detectionAsAbsence = /零检出.{0,16}(?:说明|表明).{0,16}(?:未出现|不存在)|(?:样本|语料).{0,12}(?:未见|未出现|未发现|不存在).{0,12}(?:表达|反馈|需求|比较|对比)|(?:未发现|未出现|未见)同句.{0,8}(?:比较|对比)/u.test(asserted);
   const unmeasuredEffect = /(?:削弱|增强|提升|降低).{0,8}(?:品牌忠诚|转化率|获客效率)|(?:成为|成了|已是).{0,8}(?:常态|默认使用方式|代称级入口)|(?:说明|证明|表明).{0,8}(?:教程|教学).{0,8}(?:有效|获客)|(?:教程|教学).{0,8}(?:构成|证明|代表).{0,8}主动需求/i.test(asserted);
   const unmeasuredCause = text.split(/[。；;，,\n]/u).some((clause) =>
-    /导致|源于|使得|更容易|原因是|可能反映|可能只是|更可能|更多是|caused by|due to|more likely because/i.test(clause)
+    /导致|促使|驱动|源于|使得|更容易|原因是|可能反映|可能只是|更可能|更多是|caused by|due to|more likely because/i.test(clause)
     && !/不能|不应|无法|不等于|不可|尚不足以|does not|cannot|发帖者(?:称|认为|表示)|作者(?:称|认为|表示)|用户自述|according to|author (?:says|reports)/i.test(clause));
   return duplication && authenticity || absenceOfAds || zeroNeed && inferredCause || selectionAsDedup || detectionAsAbsence || unmeasuredEffect || unmeasuredCause;
 }
@@ -300,6 +315,7 @@ export function validateAndGroundNarrative(
     referenceScopes?: ReadonlyMap<string, string>;
     allowedPercentages?: Set<number>;
     factBindings?: ReportFactBindings;
+    fullyObservedDailyScopeIds?: ReadonlySet<string>;
   },
 ): { ok: true; narrative: ReportNarrative } | { ok: false; reason: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
@@ -322,6 +338,8 @@ export function validateAndGroundNarrative(
     percentClaims(text).every((value) => constraints.allowedPercentages?.has(value));
   if (!groundedPercentages(rawSummary)) return { ok: false, reason: "Summary contains an unverified percentage" };
   if (unsupportedProxyInference(rawSummary)) return { ok: false, reason: "Summary infers an unmeasured property from a proxy" };
+  const fullDailyScope = constraints.allowedScopeIds.size === 1 && constraints.fullyObservedDailyScopeIds?.has([...constraints.allowedScopeIds][0]);
+  if (fullDailyScope && contradictsDailyCoverage(rawSummary)) return { ok: false, reason: 'Every displayed consecutive UTC day has a positive observed count; narrative contradicts this measured daily coverage' };
 
   const validationNotes: string[] = [];
   const rawFindings = Array.isArray(obj.findings) ? obj.findings : [];
@@ -390,6 +408,10 @@ export function validateAndGroundNarrative(
     if (scopeIds.length === 0 && constraints.allowedScopeIds.size > 0) {
       scopeIds.push(...(linkedScopes.length ? linkedScopes : [[...constraints.allowedScopeIds][0]]));
     }
+    if (scopeIds.length && scopeIds.every((id) => constraints.fullyObservedDailyScopeIds?.has(id)) && contradictsDailyCoverage(`${title} ${text}`)) {
+      validationNotes.push('Dropped temporal claim contradicting the measured daily coverage');
+      continue;
+    }
     findings.push({ title, text, kind, scopeIds, metricIds, evidenceIds });
   }
 
@@ -428,7 +450,7 @@ export function validateAndGroundNarrative(
     ok: true,
     narrative: {
       sectionId: constraints.sectionId,
-      heading: typeof heading === "string" && !UNSAFE_MARKUP_RX.test(heading) && groundedPercentages(heading) && !unsupportedProxyInference(heading)
+      heading: typeof heading === "string" && !UNSAFE_MARKUP_RX.test(heading) && groundedPercentages(heading) && !unsupportedProxyInference(heading) && !(fullDailyScope && contradictsDailyCoverage(heading))
         ? sanitizeText(heading, constraints.factBindings ? 6000 : 120) || constraints.fallbackHeading : constraints.fallbackHeading,
       summary: sanitizeText(rawSummary, constraints.factBindings ? 6000 : 1400),
       findings,
@@ -777,7 +799,7 @@ export async function summarizeExploreEvidence(
   }
 }
 
-export const REPORT_NARRATIVE_PROMPT_VERSION = 'v3.6-measured-facts-6';
+export const REPORT_NARRATIVE_PROMPT_VERSION = 'v3.6-measured-facts-7';
 
 export async function synthesizeSectionNarrative(params: Parameters<typeof synthesizeSectionNarrativeImpl>[0]) {
   const result = await synthesizeSectionNarrativeImpl(params);
@@ -894,6 +916,7 @@ async function synthesizeSectionNarrativeImpl(params: {
     allowedEvidenceIds: new Set(packet.value.evidence.map((e) => e.id)),
     allowedPercentages: measuredPercentages([params.section]),
     factBindings: packet.value.factBindings,
+    fullyObservedDailyScopeIds: fullyObservedDailyScopes([params.section]),
     referenceScopes: new Map([
       ...params.section.metrics.map((metric): [string, string] => [
         metric.id, groups?.find((group) => group.metricIds.includes(metric.id))?.scopeId ?? params.section.scopeId,
@@ -1125,6 +1148,7 @@ async function synthesizeExecutiveSummaryImpl(params: {
         allowedEvidenceIds: allEvidenceIds,
         allowedPercentages: measuredPercentages(params.verifiedSections),
         factBindings: digestInput.factBindings,
+        fullyObservedDailyScopeIds: fullyObservedDailyScopes(params.verifiedSections),
         referenceScopes: new Map([
           ...params.verifiedSections.flatMap((section) => section.metrics.map((metric): [string, string] => [metric.id,
             section.scopeBreakdown?.find((group) => group.metricIds.includes(metric.id))?.scopeId ?? section.scopeId])),

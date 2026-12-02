@@ -43,13 +43,19 @@ function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId 
   const safeUrl = safeHttpUrl(item.url);
   const displayFocus = item.focus || item.text || '';
   const channelEntries = Object.entries(item.engagement_channels ?? {});
+  const channelLabels: Record<string, string> = { score: t('Platform score', '平台得分'), reported_comments: t('Reported comments', '原帖报告评论'),
+    likes: t('Likes', '点赞'), replies: t('Replies', '回复'), reposts: t('Reposts', '转发'), quotes: t('Quotes', '引用'), views: t('Views', '浏览'), bookmarks: t('Bookmarks', '收藏') };
+  const sourceLabel = item.source_type === 'reddit_archive' ? t('Reddit archive', 'Reddit 历史资料')
+    : item.source_type === 'web' ? t('News', '资讯') : item.source_type === 'x' ? 'X'
+      : item.source_type.includes('reddit') ? 'Reddit' : t('Research source', '研究资料');
+  const kindLabels: Record<string, string> = { post: t('Post', '帖子'), comment: t('Comment', '评论'), article: t('Article', '文章'), thread: t('Thread', '讨论串') };
 
   return (
     <article id={id} tabIndex={-1} className="space-y-2 rounded-lg border border-border/80 bg-card p-3 text-xs focus-visible:ring-2 focus-visible:ring-primary">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="outline" className="font-mono text-[10px]">
-            {item.source_type === 'reddit_archive' ? t('Reddit archive', 'Reddit 历史资料') : item.source_type === 'web' ? t('News', '资讯') : item.source_type}
+            {sourceLabel}
           </Badge>
           {item.group && (
             <Badge variant="secondary" className="text-[10px]">
@@ -57,7 +63,7 @@ function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId 
             </Badge>
           )}
           {item.kind && (
-            <span className="text-[10.5px] text-muted-foreground">{item.kind}</span>
+            <span className="text-[10.5px] text-muted-foreground">{kindLabels[item.kind] ?? t('Content', '内容')}</span>
           )}
         </div>
         <span className="font-mono text-[10.5px] text-muted-foreground">
@@ -72,13 +78,16 @@ function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId 
       <p className="m-0 whitespace-pre-wrap break-words leading-relaxed text-foreground/90">
         {renderHighlightedFocus(displayFocus, item.claim)}
       </p>
+      {item.text && item.focus && item.text !== item.focus && <details className="text-muted-foreground">
+        <summary className="cursor-pointer">{t('Read source context', '查看原文上下文')}</summary>
+        <p className="max-h-64 overflow-auto whitespace-pre-wrap break-words leading-relaxed">{item.text}</p>
+      </details>}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
-          {item.author_key && <span>@{item.author_key}</span>}
-          {channelEntries.map(([ch, val]) => (
+          {channelEntries.filter(([ch]) => channelLabels[ch]).map(([ch, val]) => (
             <span key={ch} className="font-mono">
-              {ch}: {val.toLocaleString()}
+              {channelLabels[ch]}: {val.toLocaleString()}
             </span>
           ))}
         </div>
@@ -97,6 +106,15 @@ function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId 
           )}
         </div>
       </div>
+      <details className="text-[10.5px] text-muted-foreground">
+        <summary className="cursor-pointer">{t('Source details', '来源详情')}</summary>
+        <div className="grid gap-1 break-all">
+          <div>{t('Content identity', '内容标识')}：{item.document_id}</div>
+          {item.author_key && <div>{t('Author identity', '作者标识')}：{item.author_key}</div>}
+          <div>{t('Source type', '来源类型')}：{item.source_type}</div>
+          {channelEntries.filter(([ch]) => !channelLabels[ch]).map(([ch, val]) => <div key={ch}>{ch}: {val.toLocaleString()}</div>)}
+        </div>
+      </details>
     </article>
   );
 }

@@ -1041,7 +1041,10 @@ export async function executeReportRun(
         scopes,
         sections: orderedSections,
         evidence,
+        reportVersion: typeof runRow.plan_json.regeneratedReportVersion === 'number' ? runRow.plan_json.regeneratedReportVersion : 1,
         provenance: {
+          ...(typeof runRow.plan_json.parentReportId === 'string' ? { parentReportId: runRow.plan_json.parentReportId,
+            regeneratedSectionId: runRow.plan_json.regeneratedSectionId, reusedCompletedNarratives: Object.keys(runRow.narrative_checkpoint_json ?? {}).length } : {}),
           model: mode === "pure_data" ? null : llmCfg.model,
           promptVersion: [...new Set(calls.map((call) => call.promptVersion ?? 'legacy-unversioned'))].join(' / ') || null,
           schemaVersion: "1.0",
@@ -1191,6 +1194,39 @@ export async function handleReportRunAction(
     [runId, actor.userId],
   );
   if (!run) fail(404, "Research run not found");
+  if (run.report_id && action.action === 'regenerate_section' && action.sectionId) {
+    await assertRunAccessReverified(pool, actor, run, deps.archiveRuntime);
+    const priorAttempt = run.step_progress_json.modelAttempt as { pending?: unknown[] } | undefined;
+    if ((run.llm_usage_json.hasUnknownUsage || run.error_code === 'llm_outcome_unconfirmed' || priorAttempt?.pending?.length)
+      && !action.acknowledgeUnknownUsage) fail(409, 'llm_previous_request_unconfirmed');
+    const parent = (await pool.query<{ report_version: number; sections_json: ReportSectionData[]; project_id: string | null }>(
+      'SELECT report_version,sections_json,project_id FROM report_document WHERE id=$1 AND owner_user_id=$2 AND deleted_at IS NULL',
+      [run.report_id, actor.userId])).rows[0];
+    if (!parent) fail(404, 'Report not found');
+    if (!parent.sections_json.some((section) => section.id === action.sectionId && !section.pinned)) fail(400, 'report_section_not_regenerable');
+    if (!run.snapshot_json) fail(409, '原报告缺少可复用分析快照，请回到研究重新生成。');
+    const key = 'regenerate:' + createHash('sha256').update(JSON.stringify([run.id, action.sectionId, action.focusOverride?.trim() ?? ''])).digest('hex');
+    const checkpoints = { ...run.narrative_checkpoint_json };
+    delete checkpoints[action.sectionId]; delete checkpoints.executive_summary;
+    const statuses = { ...(run.step_progress_json.modelSectionStatus as Record<string, unknown> ?? {}) };
+    delete statuses[action.sectionId]; delete statuses.executive_summary;
+    const plan = { ...run.plan_json, idempotencyKey: key, projectId: parent.project_id ?? undefined, mode: 'single', tracking: undefined, draftId: undefined,
+      collection: undefined, collectionActions: undefined, focus: action.focusOverride?.trim() || run.plan_json.focus,
+      parentReportId: run.report_id, regeneratedSectionId: action.sectionId, regeneratedReportVersion: parent.report_version + 1 };
+    const inserted = (await pool.query<ReportRunRow>(`INSERT INTO report_run
+      (id,owner_user_id,idempotency_key,template,title,project_id,scope_hash,data_version,plan_json,state,stage_label,
+       snapshot_json,narrative_checkpoint_json,step_progress_json,llm_usage_json)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'writing','正在基于原快照重新整理章节', $10::jsonb,$11::jsonb,$12::jsonb,'{}'::jsonb)
+      ON CONFLICT DO NOTHING RETURNING *`, [randomUUID(), actor.userId, key, run.template, run.title, parent.project_id,
+      run.scope_hash, run.data_version, JSON.stringify(plan), JSON.stringify(run.snapshot_json), JSON.stringify(checkpoints),
+      JSON.stringify({ modelAttempt: { pending: [] }, modelSectionStatus: statuses, regeneratedFromRunId: run.id })])).rows[0];
+    const child = inserted ?? (await pool.query<ReportRunRow>('SELECT * FROM report_run WHERE owner_user_id=$1 AND idempotency_key=$2', [actor.userId, key])).rows[0];
+    if (!child) fail(409, 'report_regeneration_conflict');
+    if (child.plan_json.parentReportId !== run.report_id || child.plan_json.regeneratedSectionId !== action.sectionId
+      || child.plan_json.focus !== plan.focus) fail(409, 'report_regeneration_identity_conflict');
+    if (inserted) scheduleRunWork(deps, child.id, () => executeReportRun(deps, child.id, { retryFrom: 'writing' }));
+    return formatRunForActor(pool, actor, child, deps.archiveRuntime);
+  }
   if (run.report_id || run.state === "ready" || run.state === "pure_data_ready" || run.state === "canceled") {
     return formatRunForActor(pool, actor, run, deps.archiveRuntime);
   }
@@ -1237,6 +1273,8 @@ export async function handleReportRunAction(
     });
     scheduleRunWork(deps, runId, () => executeReportRun(deps, runId, { retryFrom: "analysis", acknowledgeUnknownUsage: action.acknowledgeUnknownUsage }));
   } else if (action.action === "regenerate_section" && action.sectionId) {
+    const snapshotSections = (run.snapshot_json as { sections?: ReportSectionData[] } | null)?.sections ?? [];
+    if (!snapshotSections.some((section) => section.id === action.sectionId && !section.pinned)) fail(400, 'report_section_not_regenerable');
     await updateRunState(pool, runId, { state: "writing", stageLabel: `正在重新整理章节：${action.sectionId}` });
     scheduleRunWork(deps, runId, () =>
       executeReportRun(deps, runId, {

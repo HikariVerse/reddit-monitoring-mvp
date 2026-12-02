@@ -82,7 +82,7 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const firstSource = await addPost("555000001", from, fetchedAt);
   await addPost("555000002", to, fetchedAt);
   await addPost("555000003", "2026-01-04T00:00:00.000Z", "2026-04-01T00:00:00.000Z");
-  const count = async (table: "monitor_project" | "report_document" | "source_collection_job") =>
+  const count = async (table: "monitor_project" | "report_document" | "source_collection_job" | "report_explore_study") =>
     Number((await db.pool.query(`SELECT count(*) AS n FROM ${table}`)).rows[0].n);
   const initialProjects = await count("monitor_project");
   const initialJobs = await count("source_collection_job");
@@ -854,6 +854,32 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   await setViewerSources([]);
   assert.equal((await app.inject({ method: 'POST', url: '/v1/explore/evidence', headers: viewer,
     payload: { studyId: viewerStudy.studyId, evidenceId: viewerEvidenceId } })).statusCode, 403, 'frozen input must not bypass current grants');
+  const beforeRegeneration = { reports: await count('report_document'), studies: await count('report_explore_study'),
+    jobs: await count('source_collection_job'), providerCalls: executedQueries.length };
+  const parentHash = async () => (await db.pool.query('SELECT md5(scope_json::text||sections_json::text||evidence_json::text) hash FROM report_document WHERE id=$1', [finished.reportId])).rows[0].hash;
+  const originalHash = await parentHash();
+  const redo = (headers = owner, sectionId = 'discussion_trend') => app.inject({ method: 'POST', url: `/v1/reports/runs/${runId}/action`, headers,
+    payload: { action: 'regenerate_section', sectionId } });
+  assert.equal((await redo(viewer)).statusCode, 404, 'another user cannot regenerate a private report');
+  assert.equal((await app.inject({ method: 'POST', url: `/v1/reports/runs/${viewerReport.id}/action`, headers: viewer,
+    payload: { action: 'regenerate_section', sectionId: 'discussion_trend' } })).statusCode, 403, 'own completed report cannot bypass revoked sources');
+  const previousUsage = (await db.pool.query('SELECT llm_usage_json FROM report_run WHERE id=$1', [runId])).rows[0].llm_usage_json;
+  await db.pool.query("UPDATE report_run SET llm_usage_json=jsonb_set(llm_usage_json,'{hasUnknownUsage}','true') WHERE id=$1", [runId]);
+  assert.equal((await redo()).statusCode, 409, 'completed pure-data delivery does not authorize replay of an unconfirmed model outcome');
+  await db.pool.query('UPDATE report_run SET llm_usage_json=$2::jsonb WHERE id=$1', [runId, JSON.stringify(previousUsage)]);
+  assert.equal((await redo(owner, 'not-a-real-section')).statusCode, 400);
+  const [redoFirst, redoDuplicate] = await Promise.all([redo(), redo()]);
+  assert.equal(redoFirst.statusCode, 200, redoFirst.body); assert.equal(redoDuplicate.statusCode, 200, redoDuplicate.body);
+  const childId = redoFirst.json().run.id; assert.notEqual(childId, runId); assert.equal(childId, redoDuplicate.json().run.id);
+  const childRun = await awaitState(childId, 'ready'); assert.notEqual(childRun.reportId, finished.reportId);
+  const childReport = (await app.inject({ url: `/v1/reports/${childRun.reportId}`, headers: owner })).json().report;
+  assert.equal(childReport.reportVersion, 2); assert.equal(childReport.provenance.parentReportId, finished.reportId);
+  assert.equal(childReport.provenance.regeneratedSectionId, 'discussion_trend');
+  assert.equal(await parentHash(), originalHash, 'explicit rewriting creates a new report and preserves the old snapshot');
+  assert.equal(await count('report_document'), beforeRegeneration.reports + 1);
+  assert.equal(await count('report_explore_study'), beforeRegeneration.studies); assert.equal(await count('source_collection_job'), beforeRegeneration.jobs);
+  assert.equal(executedQueries.length, beforeRegeneration.providerCalls);
+  assert.equal((await redo()).json().run.id, childId, 'repeated original action returns its one existing child');
   // A historical independent report may reference a still-live project without
   // an association FK. Only actual deletion may label it "project deleted".
   await db.pool.query("UPDATE report_document SET scope_json=jsonb_set(scope_json,'{scopes,0,projectId}',to_jsonb($2::text)) WHERE id=$1",

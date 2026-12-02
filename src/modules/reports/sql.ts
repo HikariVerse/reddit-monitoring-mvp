@@ -739,14 +739,15 @@ export async function insertReportDocumentAtomic(
     sections: ReportSectionData[];
     evidence: ReportEvidenceItem[];
     provenance: Record<string, unknown>;
+    reportVersion?: number;
   },
 ): Promise<ReportDocumentRow> {
   const { rows } = await client.query<ReportDocumentRow>(
     `INSERT INTO report_document (
        id, owner_user_id, project_id, run_id, schedule_id, template,
        title, subtitle, summary, visibility, mode, scope_json,
-       sections_json, evidence_json, provenance_json
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'private',$10,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb)
+       sections_json, evidence_json, provenance_json, report_version
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'private',$10,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,$15)
      ON CONFLICT (run_id) DO NOTHING
      RETURNING *`,
     [
@@ -764,6 +765,7 @@ export async function insertReportDocumentAtomic(
       JSON.stringify(input.sections),
       JSON.stringify(input.evidence),
       JSON.stringify(input.provenance),
+      input.reportVersion ?? 1,
     ],
   );
   if (rows[0]) {

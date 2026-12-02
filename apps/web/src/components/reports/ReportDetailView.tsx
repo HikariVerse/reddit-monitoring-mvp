@@ -323,6 +323,8 @@ export function ReportDetailView({
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 10, fontSize: 11.5, color: 'var(--faint)' }}>
               <span>版本 v{report.reportVersion}</span>
               <span>· 历史报告快照（项目后续变动不影响本报告内容）</span>
+              {typeof report.provenance.parentReportId === 'string' && <button type="button" className="ds-btn ds-btn--ghost"
+                onClick={() => onNavigate(`/reports/${encodeURIComponent(String(report.provenance.parentReportId))}`)}>查看原报告</button>}
               {report.projectDeleted && <span>· 关联研究已删除，快照仍完整保留</span>}
             </div>
           </header>
@@ -424,17 +426,22 @@ export function ReportDetailView({
                         style={{ fontSize: 11.5 }}
                         disabled={runActionMut.isPending}
                         onClick={async () => {
+                          const usage = report.provenance.usage as { hasUnknownUsage?: boolean; hasUnconfirmedOutcome?: boolean } | undefined;
+                          const unknownUsage = Boolean(usage?.hasUnknownUsage || usage?.hasUnconfirmedOutcome);
+                          if (!window.confirm(`${unknownUsage ? '原任务存在结果或用量未确认的模型请求，重新调用可能重复计费。' : ''}将基于原分析快照重新整理本节和核心摘要，并生成一份新报告；旧报告保留。可能按实际模型用量产生费用，是否继续？`)) return;
                           setRegenNotice(null);
-                          await runActionMut.mutateAsync({
+                          try {
+                            const result = await runActionMut.mutateAsync({
                             id: report.runId!,
-                            body: { action: 'regenerate_section', sectionId: sec.id },
-                          });
-                          setRegenNotice(`已触发重新整理“${sec.title}”，完成后将自动更新报告版本。`);
-                          onNavigate(`/reports/runs/${encodeURIComponent(report.runId!)}`);
+                            body: { action: 'regenerate_section', sectionId: sec.id, acknowledgeUnknownUsage: unknownUsage || undefined },
+                            });
+                            setRegenNotice('已基于原快照启动新报告，原报告保留。');
+                            onNavigate(`/reports/runs/${encodeURIComponent(result.run.id)}`);
+                          } catch (error) { setRegenNotice(formatApiError(error)); }
                         }}
                       >
                         <RefreshCw size={11} />
-                        <span>重整理本节</span>
+                        <span>重新整理本节 · 新报告</span>
                       </button>
                     )}
                   </div>

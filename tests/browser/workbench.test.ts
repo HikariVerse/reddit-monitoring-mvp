@@ -510,8 +510,28 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   assert.ok(expectedPoint);
   assert.equal((await exactReply.json()).total, expectedPoint.total);
   await page.getByRole('dialog', { name: '证据原文回查' }).waitFor();
+  const member = (await exactReply.json()).items[0];
+  const sourceCard = page.getByRole('dialog', { name: '证据原文回查' }).locator('article').first();
+  assert.ok(!(await sourceCard.innerText()).includes(member.document_id), 'internal identity is hidden in closed source details');
+  await sourceCard.getByText('来源详情', { exact: true }).click();
+  assert.ok((await sourceCard.innerText()).includes(member.document_id));
+  await sourceCard.getByText('来源详情', { exact: true }).click();
   if (process.env.CAPTURE_V3_RESEARCH === '1') await page.screenshot({ path: `${target}/report-exact-point-evidence.png` });
   await page.getByRole('dialog', { name: '证据原文回查' }).getByRole('button', { name: '关闭', exact: true }).click();
+
+  page.once('dialog', (dialog) => dialog.accept());
+  const regeneratedReply = page.waitForResponse((response) => response.url().endsWith(`/reports/runs/${report.runId}/action`));
+  await page.locator('#report-sec-discussion_trend').getByRole('button', { name: '重新整理本节 · 新报告', exact: true }).click();
+  const regenerated = await regeneratedReply; assert.equal(regenerated.status(), 200);
+  const childRunId = (await regenerated.json()).run.id; assert.notEqual(childRunId, report.runId);
+  await page.waitForURL(new RegExp(`/reports/runs/${childRunId}$`));
+  await page.getByRole('button', { name: '立即查看报告', exact: true }).click();
+  await page.waitForURL(/\/reports\/[0-9a-f-]+$/);
+  const childReport = (await (await page.request.get(`${origin}/api/v1/reports/${new URL(page.url()).pathname.split('/').at(-1)}`)).json()).report;
+  assert.equal(childReport.reportVersion, 2); assert.equal(childReport.provenance.parentReportId, reportId);
+  assert.deepEqual(childReport.scopes, report.scopes);
+  assert.deepEqual((await (await page.request.get(`${origin}/api/v1/reports/${reportId}`)).json()).report, report);
+  await page.goto(`${origin}/reports/${reportId}`);
 
   // Real persisted recovery state; only the retry response is intercepted to avoid any paid model call.
   const recoveryId = crypto.randomUUID();

@@ -77,6 +77,28 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.deepEqual(structured.narrative.findings[0].metricIds, ['M_PEAK']);
     assert.equal(validateAndGroundNarrative({ summary: '当前样本有限。', summaryFactIds: ['missing'] }, constraints).ok, false);
   });
+  it('rejects intermittent-day prose when every consecutive displayed day has an observed positive count', async () => {
+    const section: ReportSectionData = { id: 'discussion_trend', moduleId: 'discussion_trend', title: '讨论趋势', description: '', scopeId: 'S1',
+      state: 'ready', stateMessage: '', engineSource: 'test', unit: '篇', denominatorLabel: '本次样本', sampleCount: 12,
+      metrics: [], charts: [{ id: 'C_P01_TREND', title: '每日讨论', kind: 'line', unit: '篇', xLabels: ['2026-10-23','2026-10-24','2026-10-25'],
+        series: [{ name: '讨论', data: [6,5,1] }] }], evidenceIds: [], method: 'count', warnings: [] };
+    let calls = 0;
+    const requests: any[] = [];
+    const result = await synthesizeSectionNarrative({ template: 'commerce', topic: 'power station', question: '', focus: '', language: 'zh',
+      scopes: [{ id: 'S1', sourceLabel: 'Reddit', analyzedCount: 12, analyzedUnit: '篇', range: { from: '2026-10-23', to: '2026-10-25', activeDays: 3 } } as any], section, evidence: [],
+      config: readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://research-model.example.test/v1', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MODEL: 'fixture' }),
+      fetcher: async (_url, init) => { requests.push(JSON.parse(String(init?.body))); calls++; return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ summary: '讨论分散在少数活跃日期，呈间歇性分布。', findings: [] }) } }] })); } });
+    assert.equal(calls, 2, 'one generation and one bounded repair; no semantic reviewer can override measured coverage');
+    assert.match(requests[1].messages[1].content, /Every displayed consecutive UTC day has a positive observed count/);
+    assert.equal(result.call.status, 'fallback'); assert.doesNotMatch(result.narrative.summary, /少数活跃日期|间歇/);
+    const constraints = { sectionId: 'trend', fallbackHeading: '趋势', allowedScopeIds: new Set(['S1']), allowedMetricIds: new Set<string>(),
+      allowedEvidenceIds: new Set(['E1']), fullyObservedDailyScopeIds: new Set(['S1']) };
+    const valid = validateAndGroundNarrative({ summary: '图中每天均有记录。', findings: [{ title: '间歇性分布', text: '并非每日都有内容。', scopeIds: ['S1'], evidenceIds: ['E1'] }] }, constraints);
+    assert.ok(valid.ok); assert.deepEqual(valid.narrative.findings, []);
+    assert.equal(validateAndGroundNarrative({ summary: '有实际内容的日期并非连续覆盖。' }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '讨论分散在少数活跃日期。' }, { ...constraints, fullyObservedDailyScopeIds: new Set() }).ok, true,
+      'unknown or sparse coverage must not be asserted to be complete');
+  });
   it('does not request an unselected business-actions chapter', async () => {
     let calls = 0;
     const result = await synthesizeExecutiveSummary({ template: 'custom', topic: 'ChatGPT', question: '', focus: '', language: 'zh',
@@ -89,7 +111,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
           : { summarySupported: true, headingSupported: false, supportedFindings: [], supportedLimitations: [], supportedTopicLabels: [] }) } }] }));
       } });
     assert.equal(calls, 2, 'only summary generation and its semantic review are sent');
-    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.6-measured-facts-6'));
+    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.6-measured-facts-7'));
   });
   it('checkpoints a finished synthesis before its sibling and resumes without sending that chapter again', async () => {
     let releaseActions!: () => void;
@@ -110,7 +132,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
       scopes: [], verifiedSections: [], evidence: [], config, fetcher };
     const first = synthesizeExecutiveSummary({ ...params, onNarrative: async (narrative, call) => {
       checkpoints[narrative.sectionId] = narrative;
-      assert.equal(call.promptVersion, 'v3.6-measured-facts-6');
+      assert.equal(call.promptVersion, 'v3.6-measured-facts-7');
       if (narrative.sectionId === 'executive_summary') summarySaved();
     } });
     await saved;
