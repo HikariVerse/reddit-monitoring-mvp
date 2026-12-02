@@ -21,7 +21,7 @@ export function buildReportFactBindings(scopes: ReportScopeSummary[], sections: 
 
 /** Exact quantitative prose comes from measured bindings, never a free numeric whitelist. */
 export function resolveReportFactText(text: string, bindings: ReportFactBindings, references?: unknown): { ok: true; text: string } | { ok: false; reason: string } {
-  if (references !== undefined && (!Array.isArray(references) || references.length > 4 || references.some((id) => typeof id !== 'string' || !Object.hasOwn(bindings, id)))) {
+  if (references !== undefined && (!Array.isArray(references) || references.length > 16 || references.some((id) => typeof id !== 'string' || !Object.hasOwn(bindings, id)))) {
     return { ok: false, reason: 'Invalid fact reference list' };
   }
   const withoutSlots = text.replace(/\{\{fact:([A-Za-z0-9_:.-]+)\}\}/g, '');
@@ -43,7 +43,9 @@ export function resolveReportFactText(text: string, bindings: ReportFactBindings
     return bindings[id];
   });
   if (unknown) return { ok: false, reason: 'Unknown fact reference' };
-  const selected = [...new Set(Array.isArray(references) ? references : [])].filter((id) => !used.has(id)).map((id) => bindings[id]);
+  // Four is a reading limit, not a reason to discard otherwise valid writing.
+  // Validate every supplied reference above, including those beyond this limit.
+  const selected = [...new Set(Array.isArray(references) ? references : [])].filter((id) => !used.has(id)).slice(0, 4).map((id) => bindings[id]);
   if (selected.length) rendered = `${rendered.replace(/[。.]$/, '')}（${selected.join('；')}）。`;
   return rendered.length > 6000 ? { ok: false, reason: 'Rendered fact claim exceeds budget' } : { ok: true, text: rendered };
 }

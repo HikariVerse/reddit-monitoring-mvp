@@ -15,6 +15,13 @@ import { contextualEvidenceText } from '../../src/shared/text/research-evidence'
 import { formatProjectStudySamples } from '../../packages/contracts/src/projects';
 
 describe("reports security, grounding, HTML export & query parser", () => {
+  it('caps displayed valid facts without discarding a summary, while still rejecting hidden unknown references', () => {
+    const facts = { A: '资讯：2 篇', B: 'Reddit：62 条', C: 'X：25 条', D: '正负分母：6 条', E: '品牌：5 个' };
+    const rendered = resolveReportFactText('各平台分开统计。', facts, ['A', 'B', 'C', 'D', 'E']);
+    assert.ok(rendered.ok); assert.match(rendered.text, /资讯：2 篇.*正负分母：6 条/); assert.doesNotMatch(rendered.text, /品牌：5/);
+    assert.equal(resolveReportFactText('各平台分开统计。', facts, ['A', 'B', 'C', 'D', 'missing']).ok, false);
+    assert.equal(resolveReportFactText('各平台分开统计。', facts, Array(17).fill('A')).ok, false);
+  });
   it('shows independent platform quantities for saved projects instead of a legacy mixed total', () => {
     const multi = { studyId: 'multi', generatedAt: '', analyzedCount: 89,
       platforms: [{ platform: 'web', count: 2 }, { platform: 'reddit', count: 62 }, { platform: 'x', count: 25 }] };
