@@ -111,7 +111,7 @@ export interface ExploreArchiveBridge {
   summarizeEvidence?: (actor: Actor, input: { language: "zh" | "en"; topic?: string; purpose?: string;
     context?: ExploreSummaryContext;
     samples: Array<{ number: number; text: string }> }, beforeRequest?: () => Promise<void>)
-    => Promise<ExploreEvidenceSummaryResponse["points"] | null>;
+    => Promise<{ points: ExploreEvidenceSummaryResponse["points"]; sampledNumbers: number[] } | null>;
   refreshEvidenceActor?: (request: FastifyRequest) => Promise<Actor>;
   authorizeArchiveSource: (db: Pool | PoolClient, actor: Actor) => Promise<string>;
   checkArchiveStatus: (
@@ -1334,7 +1334,7 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     if (!samples.length) return { state: "empty", sampled: 0, points: [] };
     const currentActor = await bridge.refreshEvidenceActor?.(request) ?? actor;
     const study = await authorizeStudyEvidence(pool, bridge, studyId, currentActor);
-    const points = await bridge.summarizeEvidence?.(currentActor, {
+    const summary = await bridge.summarizeEvidence?.(currentActor, {
       language, samples, topic: study?.response.query, purpose: study?.request.purpose,
       context: study ? { studyId, dataVersion: study.dataVersion, platform: study.response.sourceProfile.sourceLabel,
         from: study.request.from ?? null, to: study.request.to ?? null, selected: evidence.predicate,
@@ -1343,9 +1343,10 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
       await authorizeStudyEvidence(pool, bridge, studyId, await bridge.refreshEvidenceActor?.(request) ?? currentActor);
     }).catch(() => null);
     await authorizeStudyEvidence(pool, bridge, studyId, await bridge.refreshEvidenceActor?.(request) ?? currentActor);
-    return { state: !points ? "unavailable" : points.length ? "ready" : "empty", sampled: samples.length, points: points ?? [],
+    const included = new Set(summary?.sampledNumbers ?? []);
+    return { state: !summary ? "unavailable" : summary.points.length ? "ready" : "empty", sampled: included.size, points: summary?.points ?? [],
       total: evidence.total, selection: evidence.selection ?? "spread_pages_lexical_diversity_and_source_balance_v1",
-      sources: selected.map(({ number, item }) => ({ number, item })) };
+      sources: selected.filter(({ number }) => included.has(number)).map(({ number, item }) => ({ number, item })) };
   });
 
   api.post("/v1/explore/summary", {
@@ -1373,7 +1374,7 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     if (!selected.length) return { state: "empty", sampled: 0, points: [] };
     const currentActor = await bridge.refreshEvidenceActor?.(request) ?? actor;
     await loadAuthorizedStudy(pool, bridge, currentActor, studyId);
-    const points = await bridge.summarizeEvidence?.(currentActor, {
+    const summary = await bridge.summarizeEvidence?.(currentActor, {
       language, topic: study.response.query, purpose: study.request.purpose,
       samples: selected.map(({ number, text }) => ({ number, text })),
       context: { studyId, dataVersion: study.dataVersion, platform: study.response.sourceProfile.sourceLabel,
@@ -1382,8 +1383,9 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
       await loadAuthorizedStudy(pool, bridge, await bridge.refreshEvidenceActor?.(request) ?? currentActor, studyId);
     }).catch(() => null);
     await loadAuthorizedStudy(pool, bridge, await bridge.refreshEvidenceActor?.(request) ?? currentActor, studyId);
-    return { state: !points ? "unavailable" : points.length ? "ready" : "empty", sampled: selected.length, points: points ?? [],
-      sources: selected.map(({ number, item }) => ({ number, item })),
+    const included = new Set(summary?.sampledNumbers ?? []);
+    return { state: !summary ? "unavailable" : summary.points.length ? "ready" : "empty", sampled: included.size, points: summary?.points ?? [],
+      sources: selected.filter(({ number }) => included.has(number)).map(({ number, item }) => ({ number, item })),
       selection: "metric_membership_lexical_diversity_and_source_balance_v1", total: study.response.sourceProfile.analyzedDocuments };
   });
 

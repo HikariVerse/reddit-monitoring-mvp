@@ -48,8 +48,8 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     scenario: 'pulse',
     titleEn: 'Discussion Volume & Coverage',
     titleZh: '讨论规模与覆盖',
-    subtitleEn: 'Daily/weekly volume trajectory, archive share (SL02), and meaningful discussion density (SL03).',
-    subtitleZh: '按日/周追踪讨论声量与增速（SL01）、全库归档声量比（SL02）及作者/线程/有效讨论占比（SL03）。',
+    subtitleEn: 'Daily/weekly volume trajectory, archive query hit rate (SL02), and meaningful discussion density (SL03).',
+    subtitleZh: '按日/周追踪讨论声量与增速（SL01）、归档检索命中率（SL02）及作者/线程/有效讨论占比（SL03）。',
     priority: 100,
     defaultSpan: 'full',
     fieldGlossary: [

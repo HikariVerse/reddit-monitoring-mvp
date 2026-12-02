@@ -348,11 +348,11 @@ export function runBuiltinExploreAnalysis(
   );
   const sl02 = makeMetric(
     "SL02",
-    "全库归档声量比",
+    "归档检索命中率",
     "threads",
     "matched_admitted_threads_over_admitted_threads",
     "unsupported_source",
-    "全库归档声量比仅对具备完整归档分母账本的 R4 DuckDB 归档有效",
+    "归档检索命中率仅对具备完整归档分母账本的 R4 DuckDB 归档有效",
     {},
   );
   const meaningfulIds = keptIndices.filter(

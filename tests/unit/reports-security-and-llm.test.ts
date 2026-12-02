@@ -14,6 +14,63 @@ import { diverseEvidence } from '../../src/modules/archive-analysis/explore-summ
 import { contextualEvidenceText } from '../../src/shared/text/research-evidence';
 
 describe("reports security, grounding, HTML export & query parser", () => {
+  it('does not accept a truncated semantic review even when its JSON parses, and preserves known usage without retry', async () => {
+    const config = readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://api.deepseek.com', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MODEL: 'deepseek-flash' });
+    const section: ReportSectionData = { id: 'scope_overview', moduleId: 'scope_overview', title: '研究范围', description: '', scopeId: 'S1',
+      state: 'ready', stateMessage: '', engineSource: 'test', unit: '篇', denominatorLabel: '本次样本', sampleCount: 1,
+      metrics: [], charts: [], evidenceIds: [], method: 'count', warnings: [] };
+    let calls = 0;
+    const result = await synthesizeSectionNarrative({ template: 'commerce', topic: 'power', question: '', focus: '', language: 'zh',
+      scopes: [], section, evidence: [], config, fetcher: async () => {
+        calls++;
+        return new Response(JSON.stringify({ usage: { prompt_tokens: 11, completion_tokens: 22, total_tokens: 33 },
+          choices: [{ finish_reason: calls === 1 ? 'stop' : 'length', message: { content: JSON.stringify(calls === 1
+            ? { summary: '这些资料适合作为探索性线索。', findings: [] }
+            : { summarySupported: true, headingSupported: true, supportedFindings: [], supportedLimitations: [] }) } }] }));
+      } });
+    assert.equal(calls, 2); assert.equal(result.call.externalCalls, 2);
+    assert.equal(result.call.status, 'fallback'); assert.equal(result.call.error, 'claim_review_output_incomplete');
+    assert.equal(result.call.promptTokens, 22); assert.equal(result.call.completionTokens, 44); assert.equal(result.call.usageUnknown, false);
+    let summaryCalls = 0;
+    const summary = await summarizeExploreEvidence({ language: 'zh', samples: [{ number: 1, text: 'I use a battery for backup.' }] }, config, async () => {
+      summaryCalls++;
+      return new Response(JSON.stringify({ choices: [{ finish_reason: summaryCalls === 1 ? 'stop' : 'length', message: { content: JSON.stringify(summaryCalls === 1
+        ? { points: [{ kind: 'view', text: '发帖者使用电池备电。', sources: [1] }] } : { supported: [0] }) } }] }));
+    });
+    assert.equal(summaryCalls, 2); assert.equal(summary, null);
+  });
+  it('uses bounded thinking only for DeepSeek source verification and returns only the final supported points', async () => {
+    const requests: any[] = [];
+    const result = await summarizeExploreEvidence({ language: 'zh', topic: '便携电源', samples: [{ number: 1,
+      text: 'I read about local power cuts and am considering a portable power station for backup.' }] },
+    readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://api.deepseek.com', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MODEL: 'deepseek-flash' }),
+    async (_url, init) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return new Response(JSON.stringify({ usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 }, choices: [{ message: {
+        reasoning_content: 'Provider reasoning is not user-visible output.', content: JSON.stringify(requests.length === 1
+          ? { points: [{ kind: 'view', text: '有发帖者看到当地停电消息后考虑配置便携电源。', sources: [1] }] } : { supported: [0] }) } }] }));
+    });
+    assert.equal(requests.length, 2); assert.equal(requests[0].thinking.type, 'disabled');
+    assert.equal(requests[1].thinking.type, 'enabled'); assert.equal(requests[1].reasoning_effort, 'low');
+    assert.equal(requests[1].max_tokens, 8192); assert.equal(result?.points.length, 1);
+    assert.ok(!JSON.stringify(result).includes('Provider reasoning'));
+  });
+  it('reports the actual source numbers sent after input compaction, not the offered sample count', async () => {
+    const input = { language: 'en' as const, samples: Array.from({ length: 24 }, (_, index) => ({ number: index + 1,
+      text: `Source ${index + 1}: ` + 'An author is considering a backup system. '.repeat(35) })) };
+    let calls = 0; let sent: number[] = [];
+    const result = await summarizeExploreEvidence(input,
+      readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://research-model.example.test/v1', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MAX_INPUT_CHARS: '4000' }),
+      async (_url, init) => {
+        const body = JSON.parse(String(init?.body)), packet = JSON.parse(body.messages[1].content); calls++;
+        if (calls === 1) sent = packet.samples.map((sample: { number: number }) => sample.number);
+        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(calls === 1
+          ? { points: [{ kind: 'view', text: 'An author is considering backup power.', sources: [sent[0]] }] } : { supported: [0] }) } }] }));
+      });
+    assert.equal(calls, 2); assert.ok(sent.length > 0 && sent.length < 24); assert.deepEqual(result?.sampledNumbers, sent);
+    assert.equal(input.samples.length, 24, 'cached source selection is not mutated');
+    assert.ok(result?.points.every((point) => point.sources.every((number) => sent.includes(number))));
+  });
   it('reviews executive citations beyond the first page with their complete source context', async () => {
     const evidence = Array.from({ length: 40 }, (_, index) => ({ id: `E-${index + 1}`, scopeId: 'S1', excerpt: `Source ${index + 1}: complete context` }));
     let calls = 0;
@@ -60,6 +117,8 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(validateAndGroundNarrative({ summary: '本次未做重复度评估。' }, constraints).ok, false);
     assert.equal(validateAndGroundNarrative({ summary: '零检出仅说明当前语料未出现此类表达，不能证明用户不做品牌比较。' }, constraints).ok, false);
     assert.equal(validateAndGroundNarrative({ summary: '样本中未见更多同类反馈。' }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '替代与变通语境未见。' }, constraints).ok, false);
+    assert.ok(validateAndGroundNarrative({ summary: '本次方法未检出替代与变通语境。', findings: [] }, constraints).ok);
     assert.equal(validateAndGroundNarrative({ summary: '品牌声量有差异；未出现同句显式竞品对比。' }, constraints).ok, false);
     assert.ok(validateAndGroundNarrative({ summary: '本次方法未抽取到直接比较，不能证明样本中不存在比较表达。', findings: [] }, constraints).ok);
     const result = validateAndGroundNarrative({ summary: '{{fact:M_PEAK}}；{{fact:M_PEAK_DAY}}，仅供样本内参考。',
@@ -85,7 +144,8 @@ describe("reports security, grounding, HTML export & query parser", () => {
     let calls = 0;
     const requests: any[] = [];
     const result = await synthesizeSectionNarrative({ template: 'commerce', topic: 'power station', question: '', focus: '', language: 'zh',
-      scopes: [{ id: 'S1', sourceLabel: 'Reddit', analyzedCount: 12, analyzedUnit: '篇', range: { from: '2026-10-23', to: '2026-10-25', activeDays: 3 } } as any], section, evidence: [],
+      scopes: [{ id: 'S1', sourceLabel: 'Reddit', analyzedCount: 12, analyzedUnit: '篇', range: { from: '2026-10-23', to: '2026-10-25', activeDays: 3 },
+        requestedWindow: { from: '2026-10-23T00:00:00Z', to: '2026-10-26T00:00:00Z' } } as any], section, evidence: [],
       config: readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://research-model.example.test/v1', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MODEL: 'fixture' }),
       fetcher: async (_url, init) => { requests.push(JSON.parse(String(init?.body))); calls++; return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ summary: '讨论分散在少数活跃日期，呈间歇性分布。', findings: [] }) } }] })); } });
     assert.equal(calls, 2, 'one generation and one bounded repair; no semantic reviewer can override measured coverage');
@@ -98,6 +158,16 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(validateAndGroundNarrative({ summary: '有实际内容的日期并非连续覆盖。' }, constraints).ok, false);
     assert.equal(validateAndGroundNarrative({ summary: '讨论分散在少数活跃日期。' }, { ...constraints, fullyObservedDailyScopeIds: new Set() }).ok, true,
       'unknown or sparse coverage must not be asserted to be complete');
+    const broadRequests: any[] = [];
+    const broader = await synthesizeSectionNarrative({ template: 'commerce', topic: 'power station', question: '', focus: '', language: 'zh', section, evidence: [],
+      scopes: [{ id: 'S1', sourceLabel: 'Reddit', analyzedCount: 12, analyzedUnit: '篇', range: { from: '2026-10-23', to: '2026-10-25', activeDays: 3 },
+        requestedWindow: { from: '2026-10-01T00:00:00Z', to: '2026-11-01T00:00:00Z' } } as any],
+      config: readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://research-model.example.test/v1', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MODEL: 'fixture' }),
+      fetcher: async (_url, init) => { const request = JSON.parse(String(init?.body)); broadRequests.push(request);
+        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(broadRequests.length === 1
+          ? { summary: '讨论仅出现在少数活跃日期。', findings: [] } : { summarySupported: true, headingSupported: true, supportedFindings: [], supportedLimitations: [] }) } }] })); } });
+    assert.equal(broadRequests.length, 2); assert.equal(broader.call.status, 'ok');
+    assert.ok(broadRequests[1].messages[0].content.includes('strict research claim reviewer'), 'a short content span within a longer research window is not treated as full-window coverage');
   });
   it('does not request an unselected business-actions chapter', async () => {
     let calls = 0;
@@ -111,7 +181,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
           : { summarySupported: true, headingSupported: false, supportedFindings: [], supportedLimitations: [], supportedTopicLabels: [] }) } }] }));
       } });
     assert.equal(calls, 2, 'only summary generation and its semantic review are sent');
-    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.6-measured-facts-7'));
+    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.6-measured-facts-11'));
   });
   it('checkpoints a finished synthesis before its sibling and resumes without sending that chapter again', async () => {
     let releaseActions!: () => void;
@@ -132,7 +202,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
       scopes: [], verifiedSections: [], evidence: [], config, fetcher };
     const first = synthesizeExecutiveSummary({ ...params, onNarrative: async (narrative, call) => {
       checkpoints[narrative.sectionId] = narrative;
-      assert.equal(call.promptVersion, 'v3.6-measured-facts-7');
+      assert.equal(call.promptVersion, 'v3.6-measured-facts-11');
       if (narrative.sectionId === 'executive_summary') summarySaved();
     } });
     await saved;
@@ -180,6 +250,14 @@ describe("reports security, grounding, HTML export & query parser", () => {
     const result = await adaptExploreAnalysis(study, { userId: 'test', email: '', role: 'viewer', clientKind: 'browser', sessionId: 'test', scopes: [], allowedSourceIds: [] }, undefined);
     const top = result.sectionsById.get('brand_attribute_matrix')!.metrics.find((row) => row.id === 'M_TOP_NEG_ATTR')!;
     assert.equal(top.value, 1); assert.match(top.label, /精度/); assert.equal(top.denominator, 'n=2');
+  });
+  it('distinguishes archive retrieval census share from semantic core sample share', async () => {
+    const study = Value.Create(ExploreAnalyzeResponse), panel = Value.Create(ExplorePanelResult), metric = Value.Create(ExploreMetricResult);
+    study.sourceProfile.analyzedDocuments = 36; panel.panel_id = 'P01'; metric.metric_id = 'SL02'; metric.state = 'ready';
+    metric.data = { numerator: 39, denominator: 3003261, rate: 39 / 3003261 }; panel.metrics = [metric]; study.panels = [panel];
+    const result = await adaptExploreAnalysis(study, { userId: 'test', email: '', role: 'viewer', clientKind: 'browser', sessionId: 'test', scopes: [], allowedSourceIds: [] }, undefined);
+    const share = result.sectionsById.get('discussion_trend')!.metrics.find((row) => row.id === 'M_SL02_SHARE')!;
+    assert.equal(share.value, 39 / 3003261); assert.match(share.label, /检索命中/); assert.match(share.note!, /命中 39 条.*不能替代核心/);
   });
   it('reports actual price observations and distinct targets even when purchase stages are unavailable', async () => {
     const study = Value.Create(ExploreAnalyzeResponse), panel = Value.Create(ExplorePanelResult);
@@ -332,7 +410,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ points }) } }] }));
     };
     assert.deepEqual(await summarizeExploreEvidence(input, config, model),
-      [{ kind: "workaround", text: "Moving the headset lower relieved pressure.", sources: [4] }]);
+      { points: [{ kind: "workaround", text: "Moving the headset lower relieved pressure.", sources: [4] }], sampledNumbers: samples.map((sample) => sample.number) });
     assert.equal(await summarizeExploreEvidence(input, config, model), null);
     assert.equal(calls, 3);
   });
@@ -351,7 +429,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
         { kind: "difference", text: "Users disagree about ChatGPT's value for sales emails.", sources: [1, 2] },
       ] }) : '{"supported":[0]}' } }] }));
     };
-    assert.equal((await summarizeExploreEvidence(input, config, model))?.length, 1);
+    assert.equal((await summarizeExploreEvidence(input, config, model))?.points.length, 1);
     let checks = 0;
     calls = 0;
     assert.equal(await summarizeExploreEvidence(input, { ...config, beforeRequest: async () => {

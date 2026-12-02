@@ -26,7 +26,7 @@ def _metric(mid, title, family, method, unit, fields, output, support=1):
 
 SELECTED = {c.id: c for c in (
     _metric("SL01", "声量、增长与变化", "overview", "count_delta_growth", "documents", "created_utc", "days weeks months"),
-    _metric("SL02", "全库归档声量比", "archive", "matched_admitted_threads_over_admitted_threads", "threads", "retrieval_census archive_ledger", "numerator denominator rate per_million population days"),
+    _metric("SL02", "归档检索命中率", "archive", "matched_admitted_threads_over_admitted_threads", "threads", "retrieval_census archive_ledger", "numerator denominator rate per_million population days"),
     _metric("SL03", "作者、线程及有效讨论", "overview", "distinct_and_direct_meaningful_rate", "documents", "thread_id author_key focus", "threads authors meaningful_documents meaningful_rate denominator"),
     _metric("SL26", "语料去重与质量", "quality", "normalized_exact_simhash_hamming", "documents", "text", "before kept exact near groups"),
     _metric("SR01", "分组语料对比", "compare", "group_count_and_dynamics", "documents", "group", "groups"),
@@ -57,7 +57,7 @@ SELECTED = {c.id: c for c in (
     _metric("MI28", "购买决策阶段", "price", "descriptive_grounded_multilabel_purchase_stage", "documents", "focus", "stages denominator overlap_possible"),
     # Phase 2 Commercial Intelligence Metrics (S2-02: 5 bridged + S2-03: 6 decision-grade + S2-06: MI13)
     _metric("PR01", "品类讨论规模", "commercial", "category_scale_with_kind_split", "documents", "focus kind", "documents posts comments threads authors days"),
-    _metric("MI03", "每百万归档关注度", "commercial", "archive_population_per_million", "threads/M", "retrieval_census archive_ledger", "threads_per_million numerator denominator rate days"),
+    _metric("MI03", "每百万归档检索命中数", "commercial", "archive_population_per_million", "threads/M", "retrieval_census archive_ledger", "threads_per_million numerator denominator rate days"),
     _metric("MI05", "品牌声量排行", "commercial", "normalized_brand_alias_voice", "documents", "focus", "brands discovered_candidates total_brand_mentions denominator"),
     _metric("MI06", "样本品牌声量份额", "commercial", "additive_brand_share_of_voice", "ratio", "focus", "brands total_brand_mentions sum_sov_share unbranded_documents unbranded_rate"),
     _metric("MI07", "品牌提及覆盖率", "commercial", "brand_mention_coverage_rate", "ratio", "focus", "covered_documents unmatched_documents denominator coverage_rate unmatched_rate"),

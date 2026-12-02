@@ -8,6 +8,7 @@ export function buildReportFactBindings(scopes: ReportScopeSummary[], sections: 
   for (const scope of scopes) {
     facts[`scope:${scope.id}:sample`] = `${scope.sourceLabel}：${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}`;
     facts[`scope:${scope.id}:window`] = `${scope.sourceLabel}实际内容日期：${scope.range.from ?? '起点未知'} 至 ${scope.range.to ?? '终点未知'}，${scope.range.activeDays} 个活跃日（不代表连续观测）`;
+    if (scope.requestedWindow) facts[`scope:${scope.id}:research_window`] = `${scope.sourceLabel}研究窗口（UTC，截止不含）：${scope.requestedWindow.from ?? '起点未限定'} 至 ${scope.requestedWindow.to ?? '终点未限定'}`;
   }
   for (const section of sections) for (const metric of section.metrics) {
     const scopeId = section.scopeBreakdown?.find((group) => group.metricIds.includes(metric.id))?.scopeId ?? section.scopeId;

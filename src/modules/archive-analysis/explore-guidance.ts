@@ -34,7 +34,7 @@ export const EXPLORE_SCENARIOS: Array<{
   {
     id: "pulse",
     title: "市场热度与讨论全局",
-    description: "评估声量趋势、全库声量占比、讨论活跃度、声量异常波动与语料质量。",
+    description: "评估声量趋势、归档检索命中率、讨论活跃度、声量异常波动与语料质量。",
     panels: ["P01", "P07", "P08", "P02"],
   },
   {
@@ -101,7 +101,7 @@ export function buildSourceImpactNotes(
     notes.push(
       "数据来源于系统已入库的资讯信息流（Web/RSS），侧重媒体与官方资讯口径；原生评论线程与社媒互动字段通常缺失，相关互动/线程指标会按规则降级或折叠。",
     );
-    notes.push("全库归档声量比（SL02）仅对具备完整归档分母账本的 R4 归档有效，信息流数据源将诚实标记为不适用。");
+    notes.push("归档检索命中率（SL02）仅对具备完整归档分母账本的 R4 归档有效，信息流数据源将诚实标记为不适用。");
   } else if (sourceMode === "reddit_api" || sourceMode === "x_api" || sourceMode === "live_content") {
     notes.push(
       "数据来源于系统 PostgreSQL 中当前账号有权访问的已入库实时/增量采集内容，反映已配置来源的观测结果，而非对应平台全网普查。",
@@ -120,7 +120,7 @@ export function buildSourceImpactNotes(
       sourceMode === "reddit_pool"
         ? `归档按日选样，站内按近期发表读取。合并两边实际读到的资料后，${opts.analyzedDocuments.toLocaleString()} 条有效样本进入明细分析。`
         : sourceMode === "archive"
-        ? `当前全库命中总量超过单次探索明细样本上限（${opts.sampleCap.toLocaleString()} 条），全库日声量比（SL02）基于真实全量命中计数计算，其余明细面板基于按日分层等比抽样的 ${opts.analyzedDocuments.toLocaleString()} 条有效去重样本计算；建议通过时间区间或更精确关键词收窄范围以获得全量明细精度。`
+        ? `当前全库命中总量超过单次探索明细样本上限（${opts.sampleCap.toLocaleString()} 条），全归档日检索命中率（SL02）基于真实全量命中计数计算，其余明细面板基于按日分层等比抽样的 ${opts.analyzedDocuments.toLocaleString()} 条有效去重样本计算；建议通过时间区间或更精确关键词收窄范围以获得全量明细精度。`
         : `当前匹配总量超过单次探索计算上限（${opts.sampleCap.toLocaleString()} 条），本次基于按时间最新的 ${opts.analyzedDocuments.toLocaleString()} 条有效去重样本计算；建议通过时间区间或更精确关键词收窄范围以获得全量精度。`,
     );
   }

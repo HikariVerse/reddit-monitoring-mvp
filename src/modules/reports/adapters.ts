@@ -736,7 +736,7 @@ export async function adaptExploreAnalysis(
     id: "discussion_trend",
     moduleId: "discussion_trend",
     title: "讨论规模与时间趋势",
-    description: "按日讨论声量走势与全库声量占比（适用时）",
+    description: "按日讨论声量走势与归档检索命中率（适用时）",
     scopeId,
     state: p01State,
     stateMessage: friendlyStateMessage(p01State, sl01?.reason ?? ""),
@@ -750,8 +750,9 @@ export async function adaptExploreAnalysis(
       { id: "M_P01_PEAK_DAY", label: "峰值日期（UTC，可能并列）", value: peakDays.length ? peakDays.join('、') : null,
         formatted: peakDays.length ? peakDays.join('、') : '暂无观测', unit: '' },
       ...(sl02?.state === "ready" && typeof archiveShare === "number"
-        ? [{ id: "M_SL02_SHARE", label: "全归档声量占比", value: archiveShare, formatted: `${(archiveShare * 10000).toFixed(2)}‱`,
-          unit: "万分比", denominator: `同范围归档讨论串（n=${fmtInt(asNum(sl02.data.denominator))}）` }]
+        ? [{ id: "M_SL02_SHARE", label: "全归档检索命中率", value: archiveShare, formatted: `${(archiveShare * 10000).toFixed(2)}‱`,
+          unit: "万分比", denominator: `同范围归档讨论串（n=${fmtInt(asNum(sl02.data.denominator))}）`,
+          note: `分子为归档检索台账命中 ${fmtInt(asNum(sl02.data.numerator))} 条，未经过本研究逐篇语义核心准入；不能替代核心有效样本占比或市场份额` }]
         : []),
     ],
     charts: dayPoints.length

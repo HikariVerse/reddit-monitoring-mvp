@@ -210,8 +210,8 @@ export function ExplorePanelCard({
             perMillion: typeof d.relative_attention === 'number' ? (d.relative_attention * 1e6).toFixed(2) : '—',
           })),
           summary: sl02?.state === 'ready'
-            ? `全库归档声量比（SL02）：命中 ${num.toLocaleString()} / 同期全库 ${den.toLocaleString()} 条归档主帖，折合 ${perM} 条 / 百万归档线程。`
-            : sl02?.reason || '全库归档声量比仅对具备全库准入分母账本的 R4 离线归档可用。',
+            ? `归档检索命中率（SL02）：命中 ${num.toLocaleString()} / 同期全库 ${den.toLocaleString()} 条归档主帖，折合 ${perM} 条 / 百万归档线程；这是检索台账口径，尚未经过本研究逐篇语义核心准入，不等于核心有效样本占比。`
+            : sl02?.reason || '归档检索命中率仅对具备全库准入分母账本的 R4 离线归档可用。',
           primaryEvidenceId: extractEvidenceId(sl02?.data),
           rowEvidenceIds: days.map((d) => d.evidence_ref?.id),
         };
@@ -240,7 +240,7 @@ export function ExplorePanelCard({
       const threads = sl03?.data?.threads;
       const authors = sl03?.data?.authors;
       const sl02Note = sl02?.state === 'ready' && typeof sl02.data?.per_million === 'number'
-        ? `；全库归档声量比 ${(sl02.data.per_million as number).toFixed(1)} / 百万线程`
+        ? `；归档检索命中率 ${(sl02.data.per_million as number).toFixed(1)} / 百万线程`
         : '';
       const summary = `共分析 ${sourceProfile.analyzedDocuments.toLocaleString()} 条去重文档（覆盖 ${seriesRows.length} 个${p01Grain === 'days' ? '日期' : p01Grain === 'weeks' ? '周' : '月'}分桶），有效讨论率 ${meaningfulRate}${threads ? `，独立线程 ${Number(threads).toLocaleString()}` : ''}${authors ? `，独立作者 ${Number(authors).toLocaleString()}` : ''}${sl02Note}。`;
 
@@ -1233,7 +1233,7 @@ export function ExplorePanelCard({
           <ToggleGroupItem value="days">{t('Daily', '按日')}</ToggleGroupItem>
           <ToggleGroupItem value="weeks">{t('Weekly', '按周')}</ToggleGroupItem>
           <ToggleGroupItem value="months">{t('Monthly', '按月')}</ToggleGroupItem>
-          {hasSl02 && <ToggleGroupItem value="sl02">{t('Archive Share (SL02)', '全库声量比')}</ToggleGroupItem>}
+          {hasSl02 && <ToggleGroupItem value="sl02">{t('Archive Query Hit Rate (SL02)', '归档检索命中率')}</ToggleGroupItem>}
         </ToggleGroup>
       );
     }

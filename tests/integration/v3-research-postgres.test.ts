@@ -363,7 +363,8 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const unavailableSummary = await summaryRequest(viewerStudy.studyId, viewerEvidenceId);
   assert.equal(unavailableSummary.statusCode, 200, unavailableSummary.body);
   assert.equal(unavailableSummary.json().state, "unavailable");
-  assert.equal(unavailableSummary.json().sampled, 1);
+  assert.equal(unavailableSummary.json().sampled, 0, 'an unconfigured model has not summarized any source records');
+  assert.deepEqual(unavailableSummary.json().sources, []);
   assert.deepEqual(unavailableSummary.json().points, []);
   assert.equal(unavailableSummary.json().context, undefined);
 
