@@ -60,6 +60,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(validateAndGroundNarrative({ summary: '本次未做重复度评估。' }, constraints).ok, false);
     assert.equal(validateAndGroundNarrative({ summary: '零检出仅说明当前语料未出现此类表达，不能证明用户不做品牌比较。' }, constraints).ok, false);
     assert.equal(validateAndGroundNarrative({ summary: '样本中未见更多同类反馈。' }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '品牌声量有差异；未出现同句显式竞品对比。' }, constraints).ok, false);
     assert.ok(validateAndGroundNarrative({ summary: '本次方法未抽取到直接比较，不能证明样本中不存在比较表达。', findings: [] }, constraints).ok);
     const result = validateAndGroundNarrative({ summary: '{{fact:M_PEAK}}；{{fact:M_PEAK_DAY}}，仅供样本内参考。',
       findings: [{ title: '原文中的使用观点', text: '部分发帖者介绍了工具用法。', evidenceIds: ['E1'] }],
@@ -147,6 +148,16 @@ describe("reports security, grounding, HTML export & query parser", () => {
     const rows = section.charts.find((chart) => chart.id === 'C_P11_CONTEXT')!.table!.rows;
     assert.equal(rows[0][2], '12'); assert.equal(rows[1][2], '110');
     assert.match(section.metrics.find((metric) => metric.id === 'M_NEED_CONTEXT_1')!.denominator!, /需求\/痛点.*n=12/);
+  });
+  it('selects the actual maximum negative rate instead of the first attribute by document count', async () => {
+    const study = Value.Create(ExploreAnalyzeResponse), panel = Value.Create(ExplorePanelResult), metric = Value.Create(ExploreMetricResult);
+    panel.panel_id = 'P14'; metric.metric_id = 'PR07'; metric.state = 'exploratory';
+    metric.data = { attributes: [{ attribute: '充电与补能', negative_rate: .4, opinion_denominator: 5 },
+      { attribute: '价格', negative_rate: 1, opinion_denominator: 1 }, { attribute: '精度', negative_rate: 1, opinion_denominator: 2 }] };
+    panel.metrics = [metric]; study.panels = [panel];
+    const result = await adaptExploreAnalysis(study, { userId: 'test', email: '', role: 'viewer', clientKind: 'browser', sessionId: 'test', scopes: [], allowedSourceIds: [] }, undefined);
+    const top = result.sectionsById.get('brand_attribute_matrix')!.metrics.find((row) => row.id === 'M_TOP_NEG_ATTR')!;
+    assert.equal(top.value, 1); assert.match(top.label, /精度/); assert.equal(top.denominator, 'n=2');
   });
   it('reports actual price observations and distinct targets even when purchase stages are unavailable', async () => {
     const study = Value.Create(ExploreAnalyzeResponse), panel = Value.Create(ExplorePanelResult);

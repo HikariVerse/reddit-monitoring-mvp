@@ -281,7 +281,7 @@ function unsupportedProxyInference(text: string): boolean {
   const zeroNeed = /(?:需求.{0,20}(?:0\s*条|为零)|零需求|zero demand)/i.test(asserted);
   const inferredCause = /(?:更可能|更像|说明|意味着|表明).{0,25}(?:采集|覆盖不足|口径问题)|(?:caused by|due to).{0,15}(?:sampling|coverage)/i.test(asserted);
   const selectionAsDedup = /去重后(?:得到|获得|剩余|保留)|after deduplication.{0,16}(?:remain|obtain)/i.test(asserted);
-  const detectionAsAbsence = /零检出.{0,16}(?:说明|表明).{0,16}(?:未出现|不存在)|(?:样本|语料).{0,12}(?:未见|未出现|未发现|不存在).{0,12}(?:表达|反馈|需求|比较|对比)|未发现同句.{0,8}(?:比较|对比)/u.test(asserted);
+  const detectionAsAbsence = /零检出.{0,16}(?:说明|表明).{0,16}(?:未出现|不存在)|(?:样本|语料).{0,12}(?:未见|未出现|未发现|不存在).{0,12}(?:表达|反馈|需求|比较|对比)|(?:未发现|未出现|未见)同句.{0,8}(?:比较|对比)/u.test(asserted);
   const unmeasuredEffect = /(?:削弱|增强|提升|降低).{0,8}(?:品牌忠诚|转化率|获客效率)|(?:成为|成了|已是).{0,8}(?:常态|默认使用方式|代称级入口)|(?:说明|证明|表明).{0,8}(?:教程|教学).{0,8}(?:有效|获客)|(?:教程|教学).{0,8}(?:构成|证明|代表).{0,8}主动需求/i.test(asserted);
   const unmeasuredCause = text.split(/[。；;，,\n]/u).some((clause) =>
     /导致|源于|使得|更容易|原因是|可能反映|可能只是|更可能|更多是|caused by|due to|more likely because/i.test(clause)

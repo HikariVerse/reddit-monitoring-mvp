@@ -1355,6 +1355,8 @@ export async function adaptExploreAnalysis(
   const mi19 = findMetric(p14, "MI19");
   const attrRows = asArray(pr07?.data.attributes).slice(0, 10);
   const ratedAttrs = attrRows.filter((a) => typeof a.negative_rate === "number");
+  const topNegativeAttribute = [...ratedAttrs].sort((a, b) => asNum(b.negative_rate) - asNum(a.negative_rate)
+    || asNum(b.opinion_denominator) - asNum(a.opinion_denominator))[0];
   const hmBrands = asArray<string>(mi19?.data.brands).slice(0, 7);
   const hmAttrs = asArray<string>(mi19?.data.attributes).slice(0, 7);
   const hmCells = asArray(mi19?.data.cells);
@@ -1385,8 +1387,8 @@ export async function adaptExploreAnalysis(
       ...(netSent !== null
         ? [{ id: "M_OVERALL_NSI", label: "样本净情感指数 (SL08)", value: netSent, formatted: netSent >= 0 ? `+${netSent.toFixed(2)}` : netSent.toFixed(2), unit: "", denominator: polarityDenominator }]
         : []),
-      ...(ratedAttrs[0]
-        ? [{ id: "M_TOP_NEG_ATTR", label: `最高负面率属性 (${String(ratedAttrs[0].attribute)})`, value: asNum(ratedAttrs[0].negative_rate), formatted: fmtPct(asNum(ratedAttrs[0].negative_rate)), unit: "", denominator: `n=${asNum(ratedAttrs[0].opinion_denominator)}` }]
+      ...(topNegativeAttribute
+        ? [{ id: "M_TOP_NEG_ATTR", label: `最高负面率属性 (${String(topNegativeAttribute.attribute)})`, value: asNum(topNegativeAttribute.negative_rate), formatted: fmtPct(asNum(topNegativeAttribute.negative_rate)), unit: "", denominator: `n=${asNum(topNegativeAttribute.opinion_denominator)}`, note: '在当前展示属性中按负面率比较，比例相同取明确评价较多者；小分母仅作探索性线索' }]
         : []),
       { id: "M_MATRIX_CELLS", label: "有效品牌×属性格", value: hmValues.length, formatted: fmtInt(hmValues.length), unit: "格" },
     ],
