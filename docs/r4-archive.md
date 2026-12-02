@@ -23,3 +23,16 @@ R4 通过外置 DuckDB 只读访问分月 Parquet 与 SQLite FTS，并运行可�
 对归档服务的已鉴权 `GET /health` 返回 `status` 和 `analytics`，含 `available`、`balancedReady`、面板与 `v2Runtime` 信息。探测结果、单次实际推理和历史样本性能分别记录。归档版本变化、来源无权限、召回超限或资源不足按返回状态处理，详情见[契约](contracts.md)。
 
 旧推流使用独立授权。通过运维入口选择 `inspect`、`query`、`push`，先 dry-run，再使用限定该来源的 `ingest` Machine Key。推流批次和离线归档引用可依各自生命周期管理。
+
+
+## 打包当前代码并复用已验证运行库
+
+归档、模型、在线数据库与采集文件使用独立持久化挂载，随最新服务继续使用，不写入应用镜像。R4 镜像本身须包含当前 `analytics_core` / `zst_archive` 源码，避免镜像标签较旧但实际依赖宿主代码覆盖。
+
+完整重建仍按原 Dockerfile 默认安装依赖。仅当本机已有已验证的分析/GPU运行镜像时，可显式复用其运行库，再复制当前源码；构建会校验 DuckDB/NumPy/ONNX、可选spaCy模型与CUDA执行器，不静默省略依赖：
+
+```powershell
+docker build -f plugins/zst-archive/Dockerfile --build-arg R4_RUNTIME_BASE=siftline-v3-archive:latest --build-arg REUSE_ANALYTICS_RUNTIME=true --build-arg INSTALL_ANALYTICS=true --build-arg INSTALL_BALANCED=true --build-arg INSTALL_GPU=true -t siftline-v3-archive:next plugins/zst-archive
+```
+
+首次复用的基础镜像按本机实际库存指定。切换前检查原环境、数据/模型挂载与空闲任务；切换后核对源码哈希、协议1/2/3、归档版本及实际GPU/CPU。清理历史镜像不清理资料目录；验证数据库先归档、逐表核对及恢复验证后再退役。
