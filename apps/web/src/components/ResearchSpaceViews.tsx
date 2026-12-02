@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { liveFetch } from '../api/client';
 import type { ExploreCapabilitiesResponse } from '../../../../packages/contracts/src/explore';
+import { formatProjectStudySamples } from '../../../../packages/contracts/src/projects';
 import {
   Activity,
   ArrowRight,
@@ -127,8 +128,8 @@ export function ProjectContextHeader({
             {project.research_goal || project.description || t('Research workspace consolidating data materials, deep analysis, tracking, and reports.', '集中管理该主题的研究资料、深度分析、持续追踪与交付报告。')}
             {' · '}
             {project.study_snapshot ? t(
-              `${project.study_snapshot.analyzedCount.toLocaleString()} analyzed in saved study`,
-              `已保存分析 · ${project.study_snapshot.analyzedCount.toLocaleString()} 条资料`,
+              `Saved study · ${formatProjectStudySamples(project.study_snapshot, 'en')}`,
+              `已保存分析 · ${formatProjectStudySamples(project.study_snapshot, 'zh')}`,
             ) : project.dataset_mode === 'batch'
               ? t(`${batchCount} active datasets · ${sampleCount.toLocaleString()} items`, `${batchCount} 份启用资料 · ${sampleCount.toLocaleString()} 条样本`)
               : t(`${project.source_ids.length} bound sources`, `${project.source_ids.length} 个绑定来源`)}
@@ -284,10 +285,14 @@ export function ProjectSummaryView({
         <div className="ds-card" style={{ padding: '14px 16px' }}>
           <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('Research Samples', '已纳入样本数')}</div>
           <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, fontFamily: 'var(--font-mono)' }}>
-            {(project.study_snapshot?.analyzedCount ?? ds?.item_count ?? 0).toLocaleString()}
+            {project.study_snapshot && project.study_snapshot.platforms.length > 1
+              ? t('By platform', '分平台统计')
+              : (project.study_snapshot?.analyzedCount ?? ds?.item_count ?? 0).toLocaleString()}
           </div>
           <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 2 }}>
-            {t(`${project.enabled_batch_count ?? 0} active datasets`, `${project.enabled_batch_count ?? 0} 份启用资料`)}
+            {project.study_snapshot && project.study_snapshot.platforms.length > 1
+              ? t(formatProjectStudySamples(project.study_snapshot, 'en'), formatProjectStudySamples(project.study_snapshot, 'zh'))
+              : t(`${project.enabled_batch_count ?? 0} active datasets`, `${project.enabled_batch_count ?? 0} 份启用资料`)}
           </div>
         </div>
         <div className="ds-card" style={{ padding: '14px 16px' }}>

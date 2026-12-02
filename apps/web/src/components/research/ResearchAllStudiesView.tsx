@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useReportsListQuery, useReportSchedulesQuery } from '../../api/reports';
 import type { IntelMonitorDto, Project } from '../../contracts/api';
+import { formatProjectStudySamples } from '../../../../../packages/contracts/src/projects';
 import { useI18n } from '../../i18n/translations';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -157,7 +158,7 @@ export function ResearchAllStudiesView({
           ? t('Schedule · Active', '周期计划 · 运行中')
           : t('Schedule · Paused', '周期计划 · 已暂停');
       } else if (p.study_snapshot) {
-        materialLabel = t(`Saved study · ${sampleCount.toLocaleString()} analyzed`, `已保存分析 · ${sampleCount.toLocaleString()} 条资料`);
+        materialLabel = t(`Saved study · ${formatProjectStudySamples(p.study_snapshot, 'en')}`, `已保存分析 · ${formatProjectStudySamples(p.study_snapshot, 'zh')}`);
       } else if (sampleCount > 0) {
         materialLabel = t(`${sampleCount.toLocaleString()} project items`, `站内批次 · ${sampleCount.toLocaleString()} 条`);
       } else if (reportAnalyzed > 0) {

@@ -12,8 +12,16 @@ import { summarizeReportScopes } from '../../packages/contracts/src/reports';
 import { resolveReportFactText } from '../../src/modules/reports/grounded-facts';
 import { diverseEvidence } from '../../src/modules/archive-analysis/explore-summary';
 import { contextualEvidenceText } from '../../src/shared/text/research-evidence';
+import { formatProjectStudySamples } from '../../packages/contracts/src/projects';
 
 describe("reports security, grounding, HTML export & query parser", () => {
+  it('shows independent platform quantities for saved projects instead of a legacy mixed total', () => {
+    const multi = { studyId: 'multi', generatedAt: '', analyzedCount: 89,
+      platforms: [{ platform: 'web', count: 2 }, { platform: 'reddit', count: 62 }, { platform: 'x', count: 25 }] };
+    assert.equal(formatProjectStudySamples(multi, 'zh'), '分平台：资讯 2 篇 / Reddit 62 条 / X 25 条');
+    assert.doesNotMatch(formatProjectStudySamples(multi, 'en'), /89/);
+    assert.equal(formatProjectStudySamples({ ...multi, analyzedCount: 62, platforms: [multi.platforms[1]] }, 'zh'), '62 条资料');
+  });
   it('does not accept a truncated semantic review even when its JSON parses, and preserves known usage without retry', async () => {
     const config = readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://api.deepseek.com', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MODEL: 'deepseek-flash' });
     const section: ReportSectionData = { id: 'scope_overview', moduleId: 'scope_overview', title: '研究范围', description: '', scopeId: 'S1',

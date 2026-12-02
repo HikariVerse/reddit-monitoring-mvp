@@ -9,6 +9,16 @@ export interface ProjectStudySummary {
   platforms: Array<{ platform: string; count: number }>;
 }
 
+/** Legacy analyzedCount may pool unlike platform records; display the individual scopes instead. */
+export function formatProjectStudySamples(study: ProjectStudySummary, language: 'zh' | 'en'): string {
+  if (study.platforms.length > 1) {
+    const labels: Record<string, string> = language === 'zh' ? { web: '资讯', reddit: 'Reddit', x: 'X' } : { web: 'News', reddit: 'Reddit', x: 'X' };
+    return `${language === 'zh' ? '分平台' : 'By platform'}：${study.platforms.map(({ platform, count }) =>
+      `${labels[platform] ?? platform} ${count.toLocaleString()}${language === 'zh' ? (platform === 'web' ? ' 篇' : ' 条') : ''}`).join(' / ')}`;
+  }
+  return language === 'zh' ? `${study.analyzedCount.toLocaleString()} 条资料` : `${study.analyzedCount.toLocaleString()} analyzed`;
+}
+
 export const ProjectDatasetMode = Type.Union([
   Type.Literal("source_filter"),
   Type.Literal("batch"),
