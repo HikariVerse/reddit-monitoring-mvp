@@ -118,7 +118,7 @@ export function readReportLlmConfig(
 ): ReportLlmConfig {
   const timeoutMs = Math.max(5_000, Math.min(180_000, Number(env.REPORT_LLM_TIMEOUT_MS) || 60_000));
   const maxConcurrency = Math.max(1, Math.min(8, Number(env.REPORT_LLM_MAX_CONCURRENCY) || 4));
-  const maxInputChars = Math.max(4_000, Math.min(32_000, Number(env.REPORT_LLM_MAX_INPUT_CHARS) || 16_000));
+  const maxInputChars = Math.max(4_000, Math.min(32_000, Number(env.REPORT_LLM_MAX_INPUT_CHARS) || 32_000));
   const maxOutputTokens = Math.max(1_000, Math.min(8_192, Number(env.REPORT_LLM_MAX_OUTPUT_TOKENS) || 6_144));
   const maxDailyTokens = Math.max(10_000, Number(env.REPORT_LLM_MAX_DAILY_TOKENS) || 800_000);
   const budgets = { timeoutMs, maxConcurrency, maxInputChars, maxOutputTokens, maxDailyTokens };
@@ -281,11 +281,12 @@ function unsupportedProxyInference(text: string): boolean {
   const zeroNeed = /(?:需求.{0,20}(?:0\s*条|为零)|零需求|zero demand)/i.test(asserted);
   const inferredCause = /(?:更可能|更像|说明|意味着|表明).{0,25}(?:采集|覆盖不足|口径问题)|(?:caused by|due to).{0,15}(?:sampling|coverage)/i.test(asserted);
   const selectionAsDedup = /去重后(?:得到|获得|剩余|保留)|after deduplication.{0,16}(?:remain|obtain)/i.test(asserted);
+  const detectionAsAbsence = /零检出.{0,16}(?:说明|表明).{0,16}(?:未出现|不存在)|(?:样本|语料).{0,12}(?:未见|未出现|未发现|不存在).{0,12}(?:表达|反馈|需求|比较|对比)|未发现同句.{0,8}(?:比较|对比)/u.test(asserted);
   const unmeasuredEffect = /(?:削弱|增强|提升|降低).{0,8}(?:品牌忠诚|转化率|获客效率)|(?:成为|成了|已是).{0,8}(?:常态|默认使用方式|代称级入口)|(?:说明|证明|表明).{0,8}(?:教程|教学).{0,8}(?:有效|获客)|(?:教程|教学).{0,8}(?:构成|证明|代表).{0,8}主动需求/i.test(asserted);
   const unmeasuredCause = text.split(/[。；;，,\n]/u).some((clause) =>
     /导致|源于|使得|更容易|原因是|可能反映|可能只是|更可能|更多是|caused by|due to|more likely because/i.test(clause)
     && !/不能|不应|无法|不等于|不可|尚不足以|does not|cannot|发帖者(?:称|认为|表示)|作者(?:称|认为|表示)|用户自述|according to|author (?:says|reports)/i.test(clause));
-  return duplication && authenticity || absenceOfAds || zeroNeed && inferredCause || selectionAsDedup || unmeasuredEffect || unmeasuredCause;
+  return duplication && authenticity || absenceOfAds || zeroNeed && inferredCause || selectionAsDedup || detectionAsAbsence || unmeasuredEffect || unmeasuredCause;
 }
 
 export function validateAndGroundNarrative(
@@ -776,7 +777,7 @@ export async function summarizeExploreEvidence(
   }
 }
 
-export const REPORT_NARRATIVE_PROMPT_VERSION = 'v3.6-measured-facts-5';
+export const REPORT_NARRATIVE_PROMPT_VERSION = 'v3.6-measured-facts-6';
 
 export async function synthesizeSectionNarrative(params: Parameters<typeof synthesizeSectionNarrativeImpl>[0]) {
   const result = await synthesizeSectionNarrativeImpl(params);

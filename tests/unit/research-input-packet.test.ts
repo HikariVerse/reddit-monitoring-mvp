@@ -22,4 +22,6 @@ test('model input remains valid JSON within budget and preserves measures, sourc
   assert.equal(boundedResearchPacket({ narrative: { summary: 'x'.repeat(5000) } }, 4000), null);
   assert.equal(boundedResearchPacket(input, 4000, { preserveRecords: true }), null,
     'review cannot silently remove a cited source or measured row to fit the budget');
+  assert.equal(boundedResearchPacket({ charts: [{ data: 'x'.repeat(5000) }] }, 4000, { preserveRecords: true }), null,
+    'rankings may depend on chart values; semantic review cannot silently discard them either');
 });

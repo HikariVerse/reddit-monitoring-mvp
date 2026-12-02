@@ -11,6 +11,7 @@ import { adaptExploreAnalysis } from '../../src/modules/reports/adapters';
 import { summarizeReportScopes } from '../../packages/contracts/src/reports';
 import { resolveReportFactText } from '../../src/modules/reports/grounded-facts';
 import { diverseEvidence } from '../../src/modules/archive-analysis/explore-summary';
+import { contextualEvidenceText } from '../../src/shared/text/research-evidence';
 
 describe("reports security, grounding, HTML export & query parser", () => {
   it('reviews executive citations beyond the first page with their complete source context', async () => {
@@ -42,7 +43,14 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(selected.length, 2);
     assert.match(selected.find((item) => item.number === 3)!.text, /gift a grinder to my partner/);
     assert.match(selected.find((item) => item.number === 60)!.text, /next Tuesday.*plan to/);
-    assert.ok(selected.every((item) => item.text.includes('[Matched passage]') && item.text.length <= 900));
+    assert.ok(selected.every((item) => item.text.includes('[Opening context]') && item.text.length <= 1600));
+    const work = 'I run deliveries where power access is unreliable. Running a laptop and printer off the car while parked sounds useful, but I have not tried it. Right now I use a portable power station that I have to remember to charge separately.';
+    assert.ok(contextualEvidenceText({ title: 'V2L for work?', text: work, focus: 'Right now I use a portable power station.' }).includes(work),
+      'a short complete post preserves the hypothetical car setup instead of cutting off its qualifier');
+    const long = contextualEvidenceText({ title: 'Long question', text: 'This is an opening question. '+ 'A very long sentence with an eventual condition '.repeat(60), focus: 'I am only considering this.' });
+    assert.match(long, /\[…\]/); assert.ok(long.length <= 1600);
+    assert.match(contextualEvidenceText({ title: 'Bounded source', text: 'Opening returned by source.', focus: 'A matched passage beyond that opening.' }), /matched passage beyond that opening/,
+      'a pre-bounded source body must not hide a separate actual match');
   });
   it('renders quantitative claims from complete measured bindings and rejects free dates, amounts and unknown references', () => {
     const constraints = { sectionId: 'trend', fallbackHeading: '讨论趋势', allowedScopeIds: new Set(['S1']), allowedMetricIds: new Set(['M_PEAK']),
@@ -50,6 +58,9 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(validateAndGroundNarrative({ summary: '峰值19条发生在11月24日。' }, constraints).ok, false);
     assert.equal(validateAndGroundNarrative({ summary: '{{fact:missing}}' }, constraints).ok, false);
     assert.equal(validateAndGroundNarrative({ summary: '本次未做重复度评估。' }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '零检出仅说明当前语料未出现此类表达，不能证明用户不做品牌比较。' }, constraints).ok, false);
+    assert.equal(validateAndGroundNarrative({ summary: '样本中未见更多同类反馈。' }, constraints).ok, false);
+    assert.ok(validateAndGroundNarrative({ summary: '本次方法未抽取到直接比较，不能证明样本中不存在比较表达。', findings: [] }, constraints).ok);
     const result = validateAndGroundNarrative({ summary: '{{fact:M_PEAK}}；{{fact:M_PEAK_DAY}}，仅供样本内参考。',
       findings: [{ title: '原文中的使用观点', text: '部分发帖者介绍了工具用法。', evidenceIds: ['E1'] }],
       limitations: ['本次未做任何重复度评估。'] }, constraints);
@@ -77,7 +88,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
           : { summarySupported: true, headingSupported: false, supportedFindings: [], supportedLimitations: [], supportedTopicLabels: [] }) } }] }));
       } });
     assert.equal(calls, 2, 'only summary generation and its semantic review are sent');
-    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.6-measured-facts-5'));
+    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.6-measured-facts-6'));
   });
   it('checkpoints a finished synthesis before its sibling and resumes without sending that chapter again', async () => {
     let releaseActions!: () => void;
@@ -98,7 +109,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
       scopes: [], verifiedSections: [], evidence: [], config, fetcher };
     const first = synthesizeExecutiveSummary({ ...params, onNarrative: async (narrative, call) => {
       checkpoints[narrative.sectionId] = narrative;
-      assert.equal(call.promptVersion, 'v3.6-measured-facts-5');
+      assert.equal(call.promptVersion, 'v3.6-measured-facts-6');
       if (narrative.sectionId === 'executive_summary') summarySaved();
     } });
     await saved;

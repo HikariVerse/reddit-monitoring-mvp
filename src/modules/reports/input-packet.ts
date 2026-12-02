@@ -21,7 +21,7 @@ export function boundedResearchPacket<T>(input: T, maxChars: number, options?: {
   };
   root.packetTruncated = true;
   // Charts are redundant with measured metrics; removing whole charts preserves axis/value alignment.
-  visit(value, (object, key) => { if (key === 'charts') delete object[key]; });
+  if (!options?.preserveRecords) visit(value, (object, key) => { if (key === 'charts') delete object[key]; });
   json = JSON.stringify(value);
   if (json.length <= maxChars) return { value, json };
   for (const limit of [600, 360, 220, 120]) {
