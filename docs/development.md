@@ -50,6 +50,16 @@ npm --prefix apps/web run dev
 
 ## 轻量部署与运维
 
+### 本机 V3 单应用组与数据恢复
+
+2026-12-02 整理后，本机只保留 `siftline-v2` 这一套最新 SIFTLINE 应用组：API、Caddy、R4 和 PostgreSQL 四个服务。项目名沿用原值以保持端口、网络和数据卷；API/前端产品代码为 `13082b9`，R4 打包代码为 `dde01e6`。镜像的提交标签和 `latest` 指向同一份内容。OpenWebUI 及其他项目的数据卷独立保留。
+
+在线业务数据库为 `monitoring`，继续使用原 PostgreSQL 容器和卷。历史验证/恢复库先按来源完整归档至同库的私有 `siftline_history` schema，再逐表核对行数及内容 SHA-256；汇总备份在隔离 PostgreSQL 实际恢复，并复核原 35 份报告与归档内容后才退役旧库。历史测试账号、样本和报告保留来源，不合入业务 `public` 表。该私有归档不属于普通业务查询或用户可见资料池，也不授予 PUBLIC 访问权限。
+
+本机维护证据由 `output/validation/v3-takeover/docker-cleanup-current.json` 定位，包含来源清单、各源 dump、汇总 dump、恢复验证及清理回执。数据库 dump 和 globals 包含私有数据，保持本地受限保存，不提交 Git。原资料、Parquet 归档、模型、历史报告与交付文件保持原位，通过持久化挂载供最新服务使用，不写入镜像。
+
+当前四服务完整配置另以 DPAPI CurrentUser 加密保存。相同 Windows 用户、原卷/网络仍存在时，可在仓库根目录运行 `node output/validation/v3-takeover/latest-stack.cjs check` 校验恢复配置；确需重新建立服务时使用其 `up` 模式，固定当前镜像 ID、原环境和挂载。此次仅校验配置，未为测试而重建原业务容器。跨主机恢复需要另行安全迁移凭据和加密材料，并先验证数据库恢复。不要直接重放旧 `output/docker-v2/docker-compose.yml` 或历史清理脚本。
+
 本机 V3 已保留原业务环境升级至 `13082b9`，接续状态见[接管主线](plans/v3-takeover.md)。历史 `output/docker-v2` Compose 的镜像引用和环境项不足以代表当前运行配置。再次切换前核对实际镜像、会话密钥及凭据加密材料，并沿用已验证的完整环境与镜像替换流程；原 PG 容器和数据卷继续保留。首次隔离启动曾因随机替换会话加密材料而无法读取原凭据，保留原材料后验证通过。
 
 基础 [Compose](../docker-compose.yml)描述在线 PostgreSQL、API 和 Caddy。资源受限时另叠加 [lightweight overlay](../deploy/lightweight.compose.yml)，通过 `DB_MEMORY_LIMIT`、`APP_MEMORY_LIMIT` 和 `PROXY_MEMORY_LIMIT` 调整。选用历史限额的环境使用该 overlay 继续部署。轻量栈保留原有 PostgreSQL 调参、代理内网和日志轮转。独立 R4 的部署和资源由[归档手册](r4-archive.md)管理。
