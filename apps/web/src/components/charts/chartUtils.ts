@@ -33,37 +33,37 @@ export function createHatchPattern(bgHex = '#f6f7f1', stripeHex = '#dce0d2'): HT
 export function useChartColors() {
   const { palette, syncWorkbench } = useTheme();
   return useMemo(() => {
-    if (!syncWorkbench) {
-      return {
-        ink: '#1b221a',
-        purple: '#7659bd',
-        wisteria: '#b7a5ed',
-        teal: '#258c89',
-        apricot: '#e08f52',
-        citron: '#dbf477',
-        opal: '#a8d3cc',
-        muted: '#8b9388',
-        gridLine: '#eef0e9',
-        reddit: '#7659bd',
-        x: '#1b221a',
-        bluesky: '#258c89',
-        web: '#f5ae78',
-      };
-    }
+    const chart1 = syncWorkbench ? (palette.chart1 || palette.accentDeep) : '#1f7471';
+    const chart2 = syncWorkbench
+      ? (palette.chart2 || (palette.accent2.toLowerCase() === chart1.toLowerCase() ? '#527bc5' : palette.accent2))
+      : '#527bc5';
+    const series = [chart1, chart2, '#d68245', '#7667b0', '#788838', '#b45d8e'] as const;
+
     return {
-      ink: palette.ink,
-      purple: palette.chart1 || palette.accentDeep,
-      wisteria: palette.accent,
-      teal: palette.chart2 || palette.accent2,
-      apricot: '#e08f52',
+      ink: syncWorkbench ? palette.ink : '#20271f',
+      purple: chart1,
+      wisteria: syncWorkbench ? palette.accent : '#dbf477',
+      teal: chart1,
+      apricot: '#d68245',
       citron: '#dbf477',
-      opal: palette.cardTint,
-      muted: '#8b9388',
-      gridLine: '#eef0e9',
-      reddit: palette.chart1 || palette.accentDeep,
-      x: palette.ink,
-      bluesky: palette.chart2 || palette.accent2,
-      web: palette.accent.toLowerCase() === (palette.chart1 || palette.accentDeep).toLowerCase() ? '#e08f52' : '#f5ae78',
+      opal: syncWorkbench ? palette.cardTint : '#d8ebe7',
+      muted: '#66716a',
+      gridLine: '#dce2dd',
+      // Shared semantic polarity & state colors (DESIGN.md V3.1)
+      positive: '#176b50',
+      negative: '#a43837',
+      coral: '#a43837',
+      warning: '#9a5b10',
+      amber: '#9a5b10',
+      neutral: '#527bc5',
+      objective: '#87928a',
+      unknown: '#dce2dd',
+      series,
+      // Fixed platform colors across all charts
+      reddit: '#d68245',
+      x: syncWorkbench ? palette.ink : '#20271f',
+      bluesky: '#527bc5',
+      web: chart1,
     };
   }, [palette, syncWorkbench]);
 }

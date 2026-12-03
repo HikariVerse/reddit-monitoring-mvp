@@ -1001,9 +1001,25 @@ export async function executeReportRun(
       }
       await saveWritingCheckpoint();
     } else {
-      // Pure-data report mode
+      // Pure-data report mode: synthesize substantive cross-section executive summary & actions
       for (const sec of orderedSections) {
         sec.narrative = buildPureDataNarrative(sec, lang);
+      }
+      const pureSynth = await synthesizeExecutiveSummary({
+        includeBusinessActions: orderedSections.some((section) => section.id === "business_actions"),
+        template: plan.template,
+        topic: plan.topic,
+        question: plan.question || plan.topic,
+        focus: options?.focusOverride || plan.focus || "",
+        language: lang,
+        scopes,
+        verifiedSections: orderedSections,
+        evidence,
+        config: { ...llmCfg, enabled: false },
+      });
+      for (const sec of orderedSections) {
+        if (sec.id === "executive_summary") sec.narrative = pureSynth.summaryNarrative;
+        if (sec.id === "business_actions") sec.narrative = pureSynth.actionsNarrative;
       }
     }
 

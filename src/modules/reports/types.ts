@@ -39,6 +39,7 @@ export interface ReportEvidenceItem {
   author?: string | null;
   publishedAt: string | null;
   url: string | null;
+  urlReason?: string;
   documentId: string;
   threadId?: string | null;
   engagement?: Record<string, number>;
@@ -53,6 +54,7 @@ export interface ReportMetricDatum {
   unit: string;
   denominator?: string;
   note?: string;
+  evidenceIds?: string[];
 }
 
 export interface ReportChartSpec {

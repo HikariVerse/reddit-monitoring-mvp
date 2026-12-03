@@ -42,6 +42,7 @@ function buildAdapterBlock(
   sourceProfile: ExploreSourceProfile,
   summaryText: string,
   glossaryNotes: readonly string[],
+  generatedAt?: string,
 ): AnalysisBlock<unknown> {
   const primary = panel.metrics[0];
   return {
@@ -52,7 +53,7 @@ function buildAdapterBlock(
     sampleCount: primary?.selected_documents ?? sourceProfile.analyzedDocuments,
     methodVersion: panel.schema_version,
     dataVersion: primary?.data_version ?? sourceProfile.engine,
-    generatedAt: new Date().toISOString(),
+    generatedAt: generatedAt ?? '',
     scope: {
       projectId: 'explore',
       selectedBatchIds: [],
@@ -108,6 +109,7 @@ export function ExplorePanelCard({
   panel,
   query,
   sourceProfile,
+  generatedAt,
   headerExtras,
   onOpenEvidence,
   onRefineQuery,
@@ -118,6 +120,7 @@ export function ExplorePanelCard({
   panel: ExplorePanelResult;
   query: string;
   sourceProfile: ExploreSourceProfile;
+  generatedAt?: string;
   headerExtras?: React.ReactNode;
   onOpenEvidence: (evidenceId: string, title: string) => void;
   onRefineQuery?: (term: string) => void;
@@ -131,8 +134,14 @@ export function ExplorePanelCard({
     () => ({
       primary: rawColors.purple,
       teal: rawColors.teal,
-      amber: rawColors.apricot,
-      coral: rawColors.reddit,
+      amber: rawColors.amber,
+      coral: rawColors.coral,
+      positive: rawColors.positive,
+      negative: rawColors.negative,
+      warning: rawColors.warning,
+      neutral: rawColors.neutral,
+      objective: rawColors.objective,
+      unknown: rawColors.unknown,
       muted: rawColors.muted,
       grid: rawColors.gridLine,
     }),
@@ -770,7 +779,17 @@ export function ExplorePanelCard({
           unknown: t('Unclassified', '未判极性'),
         } as Record<string, string>)[lbl] ?? lbl;
       const labelColor = (lbl: string) =>
-        lbl === 'positive' ? colors.teal : lbl === 'negative' ? colors.coral : lbl === 'mixed' ? colors.amber : colors.muted;
+        lbl === 'positive'
+          ? colors.positive
+          : lbl === 'negative'
+            ? colors.negative
+            : lbl === 'mixed'
+              ? colors.warning
+              : lbl === 'neutral'
+                ? colors.neutral
+                : lbl === 'non_opinion'
+                  ? colors.objective
+                  : colors.unknown;
       const option: EChartOption | null = labels.length > 0 ? {
         tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
         legend: { bottom: 0, textStyle: { fontSize: 11, color: colors.muted } },
@@ -792,6 +811,9 @@ export function ExplorePanelCard({
       const posRate = pctStr(sl09?.data?.positive_rate);
       const negRate = pctStr(sl09?.data?.negative_rate);
       const den = asNum(sl09?.data?.denominator);
+      const totalDocs = labels.reduce((s, l) => s + asNum(l.documents), 0);
+      const negDocs = labels.find((l) => l.label === 'negative')?.documents ?? 0;
+      const negFullShare = totalDocs > 0 ? pctStr(negDocs / totalDocs) : '—';
       return {
         option,
         columns: [
@@ -802,8 +824,8 @@ export function ExplorePanelCard({
         rows: labels.map((l) => ({ label: sentName(l.label), documents: l.documents, share: pctStr(l.share) })),
         summary: den > 0
           ? t(
-              `Among ${den.toLocaleString()} explicit opinion docs, ${posRate} are positive and ${negRate} are negative${typeof sl08?.data?.net_sentiment === 'number' ? ` (net sentiment ${sl08.data.net_sentiment.toFixed(2)})` : ''}. Click any slice to inspect original evidence.`,
-              `在 ${den.toLocaleString()} 条明确正负评价文档中，正面占 ${posRate}，负面占 ${negRate}${typeof sl08?.data?.net_sentiment === 'number' ? `，净情感指数 ${sl08.data.net_sentiment.toFixed(2)}` : ''}。图中构成按全部核心样本计算；点击扇区可回查对应极性原文。`,
+              `Of ${totalDocs.toLocaleString()} total docs, ${negDocs.toLocaleString()} are negative (${negFullShare}). Among ${den.toLocaleString()} explicit opinion docs, ${posRate} are positive and ${negRate} are negative${typeof sl08?.data?.net_sentiment === 'number' ? ` (net sentiment ${sl08.data.net_sentiment.toFixed(2)})` : ''}.`,
+              `全部 ${totalDocs.toLocaleString()} 条核心样本中，负面 ${negDocs.toLocaleString()} 条（占总样本 ${negFullShare}）。在 ${den.toLocaleString()} 条明确正负评价中，正面占 ${posRate}，负面占 ${negRate}${typeof sl08?.data?.net_sentiment === 'number' ? `，净情感指数 ${sl08.data.net_sentiment.toFixed(2)}` : ''}。点击扇区可回查对应极性原文。`,
             )
           : t('Most samples are objective statements without strong positive or negative polarity.', '当前样本以客观陈述为主，未识别出足够明确的正负观点。'),
         primaryEvidenceId: labels.find((l) => l.label === 'negative')?.evidence_ref?.id ?? labels[0]?.evidence_ref?.id,
@@ -1167,7 +1189,7 @@ export function ExplorePanelCard({
           ],
           rows: cases.map((c) => ({
             category: c.category,
-            status: c.resolution_status === 'resolved' ? '已验证有效' : '绕行使用中',
+            status: c.resolution_status === 'resolved' ? '用户自述有效（待验证）' : '绕行使用中（未确认效果）',
             excerpt: c.excerpt.slice(0, 160),
           })),
           summary: cases.length > 0
@@ -1244,8 +1266,8 @@ export function ExplorePanelCard({
   }, [panel, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, colors, sourceProfile, t, lang]);
 
   const block = useMemo(
-    () => buildAdapterBlock(panel, sourceProfile, built.summary, glossaryNotes),
-    [panel, sourceProfile, built.summary, glossaryNotes],
+    () => buildAdapterBlock(panel, sourceProfile, built.summary, glossaryNotes, generatedAt),
+    [panel, sourceProfile, built.summary, glossaryNotes, generatedAt],
   );
 
   const controls = useMemo(() => {

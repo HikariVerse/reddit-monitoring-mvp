@@ -1,8 +1,20 @@
 import type { ComponentProps } from 'react';
 import { useI18n } from '@/i18n/translations';
+import { cn } from '@/lib/utils';
 import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/exploreSources';
+import { Checkbox } from '../ui/checkbox';
+import { Field } from '../ui/field';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
+
+function matchesQuickDays(fromDate: string, toDate: string, days: number | null): boolean {
+  if (days === null) return !fromDate && !toDate;
+  if (!fromDate || !toDate) return false;
+  const end = new Date();
+  const expectedTo = end.toISOString().slice(0, 10);
+  const expectedFrom = new Date(end.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  return fromDate === expectedFrom && toDate === expectedTo;
+}
 
 export function ResearchKeywordsInput(props: ComponentProps<typeof Input>) {
   const { t } = useI18n();
@@ -22,74 +34,116 @@ export function ResearchScopeFields({
 }) {
   const { t } = useI18n();
   return (
-    <div className="grid gap-3 text-sm">
-      <label className="grid gap-1">
-        <span>{t('Research purpose', '研究目的')}</span>
-        <Input value={purpose} onChange={(event) => onPurposeChange(event.target.value)} maxLength={600}
-          placeholder={t('e.g. Compare recurring customer complaints', '例如：比较不同产品反复出现的消费者痛点')} disabled={disabled} />
-      </label>
+    <div className="grid gap-4 text-sm">
+      <Field label={t('Research purpose', '研究目的')}>
+        <Input
+          value={purpose}
+          onChange={(event) => onPurposeChange(event.target.value)}
+          maxLength={600}
+          placeholder={t('e.g. Compare recurring customer complaints', '例如：比较不同产品反复出现的消费者痛点')}
+          disabled={disabled}
+        />
+      </Field>
       {platforms && onTogglePlatform && (
-        <fieldset className="min-w-0" disabled={disabled}>
-          <legend>{t('Platforms to research', '本次研究平台')}</legend>
-          <div className="mt-1 flex flex-wrap gap-2">
-            {(Object.keys(EXPLORE_PLATFORMS) as ExploreResearchPlatform[]).map((platform) => (
-              <label key={platform} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border px-3 has-[:checked]:border-primary has-[:checked]:bg-primary/10">
-                <input type="checkbox" checked={platforms.includes(platform)} onChange={() => onTogglePlatform(platform)} />
-                {t(EXPLORE_PLATFORMS[platform][0], EXPLORE_PLATFORMS[platform][1])}
-              </label>
-            ))}
+        <fieldset className="min-w-0 space-y-1.5" disabled={disabled}>
+          <legend className="text-[13px] font-medium leading-[1.4] text-foreground">
+            {t('Platforms to research', '本次研究平台')}
+          </legend>
+          <div className="flex flex-wrap gap-2">
+            {(Object.keys(EXPLORE_PLATFORMS) as ExploreResearchPlatform[]).map((platform) => {
+              const checked = platforms.includes(platform);
+              return (
+                <label
+                  key={platform}
+                  className={cn(
+                    'inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border px-3 text-[13px] font-medium transition-colors duration-140',
+                    checked
+                      ? 'border-signal bg-selected text-signal-strong'
+                      : 'border-control-border bg-card text-foreground hover:bg-muted/60',
+                    disabled && 'cursor-not-allowed opacity-60',
+                  )}
+                >
+                  <Checkbox
+                    checked={checked}
+                    disabled={disabled}
+                    onCheckedChange={() => onTogglePlatform(platform)}
+                  />
+                  <span>{t(EXPLORE_PLATFORMS[platform][0], EXPLORE_PLATFORMS[platform][1])}</span>
+                </label>
+              );
+            })}
           </div>
         </fieldset>
       )}
-      <div className="grid gap-2">
+      <div className="grid gap-3">
         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground">{t('Quick range:', '快捷时间：')}</span>
+          <span className="text-text-secondary">{t('Quick range:', '快捷时间：')}</span>
           {([
             { label: t('Last 7d', '近7天'), days: 7 },
             { label: t('Last 30d', '近30天'), days: 30 },
             { label: t('Last 90d', '近90天'), days: 90 },
             { label: t('All available', '全部可用'), days: null },
-          ] as const).map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              disabled={disabled}
-              className="rounded-md border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground transition hover:border-primary/60 hover:text-foreground disabled:opacity-50"
-              onClick={() => {
-                if (preset.days === null) {
-                  onFromDateChange('');
-                  onToDateChange('');
-                  return;
-                }
-                const end = new Date();
-                const start = new Date(end.getTime() - preset.days * 86_400_000);
-                onFromDateChange(start.toISOString().slice(0, 10));
-                onToDateChange(end.toISOString().slice(0, 10));
-              }}
-            >
-              {preset.label}
-            </button>
-          ))}
+          ] as const).map((preset) => {
+            const active = matchesQuickDays(fromDate, toDate, preset.days);
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                disabled={disabled}
+                aria-pressed={active}
+                className={cn(
+                  'h-7 rounded-md border px-2.5 text-xs font-medium transition-colors duration-140 disabled:opacity-50',
+                  active
+                    ? 'border-signal bg-selected text-signal-strong'
+                    : 'border-border bg-card text-text-secondary hover:border-control-border hover:text-foreground',
+                )}
+                onClick={() => {
+                  if (preset.days === null) {
+                    onFromDateChange('');
+                    onToDateChange('');
+                    return;
+                  }
+                  const end = new Date();
+                  const start = new Date(end.getTime() - preset.days * 86_400_000);
+                  onFromDateChange(start.toISOString().slice(0, 10));
+                  onToDateChange(end.toISOString().slice(0, 10));
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
-          <label className="grid min-w-0 gap-1">
-            <span>{t('Start date (UTC)', '开始日期（UTC）')}</span>
-            <Input type="date" value={fromDate} max={toDate || undefined} disabled={disabled}
-              onChange={(event) => onFromDateChange(event.target.value)} />
-          </label>
-          <label className="grid min-w-0 gap-1">
-            <span>{t('End date (UTC)', '结束日期（UTC）')}</span>
-            <Input type="date" value={toDate} min={fromDate || undefined} disabled={disabled}
-              onChange={(event) => onToDateChange(event.target.value)} />
-          </label>
-          <label className="grid min-w-0 gap-1">
-            <span>{t('Analysis depth', '分析深度')}</span>
-            <Select value={profile === 'fast' ? 'fast' : 'deep'} disabled={disabled}
-              onChange={(event) => onProfileChange(event.target.value === 'fast' ? 'fast' : 'deep')}>
+          <Field label={t('Start date (UTC)', '开始日期（UTC）')}>
+            <Input
+              type="date"
+              value={fromDate}
+              max={toDate || undefined}
+              disabled={disabled}
+              onChange={(event) => onFromDateChange(event.target.value)}
+            />
+          </Field>
+          <Field label={t('End date (UTC)', '结束日期（UTC）')}>
+            <Input
+              type="date"
+              value={toDate}
+              min={fromDate || undefined}
+              disabled={disabled}
+              onChange={(event) => onToDateChange(event.target.value)}
+            />
+          </Field>
+          <Field label={t('Analysis depth', '分析深度')}>
+            <Select
+              value={profile === 'fast' ? 'fast' : 'deep'}
+              disabled={disabled}
+              onChange={(event) => onProfileChange(event.target.value === 'fast' ? 'fast' : 'deep')}
+              className="w-full"
+            >
               <option value="fast">{t('Quick', '快速')}</option>
               <option value="deep">{t('Deep', '深度')}</option>
             </Select>
-          </label>
+          </Field>
         </div>
       </div>
     </div>

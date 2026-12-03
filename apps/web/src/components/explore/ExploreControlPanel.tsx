@@ -22,6 +22,7 @@ import { useI18n } from '@/i18n/translations';
 import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
 import { Card, CardContent } from '../ui/card';
+import { Checkbox } from '../ui/checkbox';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
 import { ResearchKeywordsInput, ResearchScopeFields } from '../research/ResearchScopeFields';
@@ -147,67 +148,81 @@ export function ExploreControlPanel({
 
           {/* Search Toolbar */}
           <form
-            className="explore-search-row"
+            className="mx-4 mt-3 mb-2 grid gap-4"
             onSubmit={(e) => {
               e.preventDefault();
               if (canSubmit) onSubmit();
             }}
           >
-            <div className="explore-search-box">
-              <Search size={16} className="explore-search-icon" aria-hidden="true" />
-              <ResearchKeywordsInput
-                type="text"
-                value={queryText}
-                onChange={(e) => onQueryChange(e.target.value)}
-                placeholder={t(
-                  'e.g. wireless earbuds, noise cancelling, DuckDB…',
-                  '例如：wireless earbuds、noise cancelling、替代品',
+            <div className="explore-search-row !m-0 !p-0">
+              <div className="explore-search-box">
+                <Search size={16} className="explore-search-icon" aria-hidden="true" />
+                <ResearchKeywordsInput
+                  type="text"
+                  value={queryText}
+                  onChange={(e) => onQueryChange(e.target.value)}
+                  placeholder={t(
+                    'e.g. open-ear headphones, portable power station, ChatGPT…',
+                    '例如：开放式耳机、便携储能、ChatGPT、机械键盘…',
+                  )}
+                  className="explore-search-input"
+                />
+                {queryText && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => onQueryChange('')}
+                    aria-label={t('Clear search', '清空关键词')}
+                    className="h-6 w-6 p-0 text-muted-foreground"
+                  >
+                    <X size={14} />
+                  </Button>
                 )}
-                className="explore-search-input"
-              />
-              {queryText && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => onQueryChange('')}
-                  aria-label={t('Clear search', '清空关键词')}
-                  className="h-6 w-6 p-0 text-muted-foreground"
-                >
-                  <X size={14} />
-                </Button>
-              )}
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onToggleAdvanced}
+                className={`explore-action-btn explore-action-btn--outline ${showAdvanced ? 'is-active' : ''}`}
+              >
+                <SlidersHorizontal size={14} />
+                <span>{t('Advanced Filters', '高级设置')}</span>
+              </Button>
             </div>
 
-            <Button type="submit" disabled={!canSubmit} className="explore-action-btn explore-action-btn--primary">
-              <Sparkles size={14} />
-              <span>{isAnalyzing ? t('Analyzing…', '分析中…') : t('Start Explore', '开始探索')}</span>
-            </Button>
+            <ResearchScopeFields
+              purpose={purpose}
+              onPurposeChange={onPurposeChange}
+              platforms={sourceMode === 'platforms' ? platforms : undefined}
+              onTogglePlatform={onTogglePlatform}
+              fromDate={fromDate}
+              onFromDateChange={onFromDateChange}
+              toDate={toDate}
+              onToDateChange={onToDateChange}
+              profile={profile}
+              onProfileChange={onProfileChange}
+              disabled={isAnalyzing}
+            />
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onToggleAdvanced}
-              className={`explore-action-btn explore-action-btn--outline ${showAdvanced ? 'is-active' : ''}`}
-            >
-              <SlidersHorizontal size={14} />
-              <span>{t('Advanced Filters', '高级筛选')}</span>
-            </Button>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
+              {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') ? (
+                <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-text-secondary">
+                  <Checkbox
+                    checked={useModelTerms}
+                    disabled={retrievalWidth === 'exact' || isAnalyzing}
+                    onCheckedChange={(checked) => onUseModelTermsChange(Boolean(checked))}
+                  />
+                  <span>{t('Use configured AI model to expand search terms', '使用已配置 AI 模型扩展检索词')}</span>
+                </label>
+              ) : <span />}
+
+              <Button type="submit" variant="brand" disabled={!canSubmit} loading={isAnalyzing}>
+                <Sparkles size={14} />
+                <span>{isAnalyzing ? t('Analyzing…', '分析中…') : t('Start Explore', '开始探索')}</span>
+              </Button>
+            </div>
           </form>
-
-          <div className="mx-4 mb-3 grid gap-2 text-sm">
-            <ResearchScopeFields purpose={purpose} onPurposeChange={onPurposeChange}
-              platforms={sourceMode === 'platforms' ? platforms : undefined} onTogglePlatform={onTogglePlatform}
-              fromDate={fromDate} onFromDateChange={onFromDateChange} toDate={toDate} onToDateChange={onToDateChange}
-              profile={profile} onProfileChange={onProfileChange} disabled={isAnalyzing} />
-            {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
-              <label className="inline-flex items-center gap-2 py-1 text-muted-foreground">
-                <input type="checkbox" checked={useModelTerms} disabled={retrievalWidth === 'exact' || isAnalyzing}
-                  onChange={(event) => onUseModelTermsChange(event.target.checked)} />
-                {t('Send keywords and purpose to the configured AI model for expansion', '将关键词和研究目的发送给已配置的 AI 模型以扩展检索词')}
-              </label>
-            )}
-          </div>
 
           {/* Quick Prompts + Full Panorama */}
           <div className="explore-prompts-row">

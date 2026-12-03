@@ -566,12 +566,16 @@ export function computeThemeVariables(
   };
 
   if (syncWorkbench) {
-    vars['--chart-1'] = palette.chart1 || palette.accentDeep;
-    vars['--chart-2'] =
+    const primaryChart = palette.chart1 || palette.accentDeep;
+    const secondaryChart =
       palette.chart2 ||
-      (palette.accent2.toLowerCase() === (palette.chart1 || palette.accentDeep).toLowerCase()
-        ? '#527bc5'
-        : palette.accent2);
+      (palette.accent2.toLowerCase() === primaryChart.toLowerCase() ? '#527bc5' : palette.accent2);
+    vars['--chart-1'] = primaryChart;
+    vars['--chart-2'] = secondaryChart;
+    vars['--chart-3'] = '#d68245';
+    vars['--chart-4'] = '#7667b0';
+    vars['--chart-5'] = '#788838';
+    vars['--chart-6'] = '#b45d8e';
     vars['--wb-active'] = mixHex(palette.accentDeep, '#ffffff', 0.89);
     vars['--wb-accent'] = palette.accent;
     vars['--wb-accent-end'] = endAccent;
@@ -585,24 +589,40 @@ export function computeThemeVariables(
     vars['--wb-dark-bg'] = palette.hasGradient
       ? `linear-gradient(155deg, ${palette.ink} 0%, ${darkEnd} 100%)`
       : palette.ink;
-    vars['--wb-canvas'] = mixHex(palette.mcpSurface, palette.heroTop, 0.22);
-    vars['--wb-side'] = mixHex(palette.mcpSurface, '#ffffff', 0.68);
+    vars['--wb-canvas'] = mixHex(palette.mcpSurface, '#f4f6f4', 0.55);
+    vars['--wb-bg'] = vars['--wb-canvas'];
+    vars['--wb-side'] = mixHex(palette.mcpSurface, '#ffffff', 0.72);
+    vars['--ds-signal'] = palette.accentDeep;
+    vars['--ds-signal-strong'] = vars['--wb-purple-deep'];
+    vars['--ds-brand-accent'] = palette.accent;
+    vars['--ds-on-brand-accent'] = contrast.text;
+    vars['--ds-selected'] = vars['--wb-active'];
   } else {
-    vars['--chart-1'] = '#7659bd';
-    vars['--chart-2'] = '#258c89';
-    vars['--wb-active'] = '#efeafc';
-    vars['--wb-accent'] = '#b7a5ed';
-    vars['--wb-accent-end'] = '#9a85dc';
-    vars['--wb-on-accent'] = '#1b221a';
-    vars['--wb-purple'] = '#7659bd';
-    vars['--wb-purple-deep'] = '#5c4299';
+    vars['--chart-1'] = '#1f7471';
+    vars['--chart-2'] = '#527bc5';
+    vars['--chart-3'] = '#d68245';
+    vars['--chart-4'] = '#7667b0';
+    vars['--chart-5'] = '#788838';
+    vars['--chart-6'] = '#b45d8e';
+    vars['--wb-active'] = '#e6f3f2';
+    vars['--wb-accent'] = '#dbf477';
+    vars['--wb-accent-end'] = '#cbe86b';
+    vars['--wb-on-accent'] = '#20271f';
+    vars['--wb-purple'] = '#1f7471';
+    vars['--wb-purple-deep'] = '#175754';
     vars['--wb-teal'] = '#258c89';
     vars['--wb-teal-deep'] = '#1a6f6d';
-    vars['--wb-tint'] = '#efeafc';
-    vars['--wb-teal-tint'] = '#eef6f3';
+    vars['--wb-tint'] = '#e6f3f2';
+    vars['--wb-teal-tint'] = '#e1f3f2';
     vars['--wb-dark-bg'] = '#151b14';
-    vars['--wb-canvas'] = '#f3f5ee';
-    vars['--wb-side'] = '#fbfcf7';
+    vars['--wb-canvas'] = '#f4f6f4';
+    vars['--wb-bg'] = '#f4f6f4';
+    vars['--wb-side'] = '#f8f9f7';
+    vars['--ds-signal'] = '#1f7471';
+    vars['--ds-signal-strong'] = '#175754';
+    vars['--ds-brand-accent'] = '#dbf477';
+    vars['--ds-on-brand-accent'] = '#20271f';
+    vars['--ds-selected'] = '#e6f3f2';
   }
 
   return vars;

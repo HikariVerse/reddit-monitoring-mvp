@@ -9,6 +9,8 @@ import { safeHttpUrl } from '@/lib/sourceLabels';
 import { Alert } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
+import { Input } from '../ui/input';
+import { Select } from '../ui/select';
 import { Skeleton } from '../ui/skeleton';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 
@@ -253,14 +255,14 @@ export function ExploreEvidenceModal({
               <h2 className="m-0 break-words text-sm font-semibold text-foreground">{title}</h2>
             </div>
             {query.data && (
-              <p className="m-0 mt-0.5 text-[11px] text-muted-foreground">
+              <p className="m-0 mt-0.5 text-xs text-text-secondary">
                 {t(
                   `Showing ${query.data.items.length ? offset + 1 : 0}–${offset + query.data.items.length} of ${query.data.total} matched evidence records`,
                   `当前显示第 ${query.data.items.length ? offset + 1 : 0}–${offset + query.data.items.length} 条，共 ${query.data.total} 条精确命中证据`,
                 )}
               </p>
             )}
-            {sampleCount != null && <p className="m-0 text-[11px] text-muted-foreground">
+            {sampleCount != null && <p className="m-0 text-xs text-text-muted">
               {t('Platform analysis samples', '本平台分析样本')} {sampleCount.toLocaleString()}
             </p>}
           </div>
@@ -298,32 +300,72 @@ export function ExploreEvidenceModal({
                   setIntersections((previous) => previous.slice(0, index + 1)); setOffset(0); summary.reset(); setPreviewSource(null);
                 }}>{allFilters.find((filter) => filter.id === id)?.label ?? t(`Filter ${index + 1}`, `筛选 ${index + 1}`)}</Button>)}
               </div>
-              {Boolean(groupedFilters.length) && intersections.length < 8 && <div className="flex flex-wrap items-center gap-2">
-                {totalRawFilters > 20 && (
-                  <input
-                    type="search"
-                    className="ds-input w-36 min-w-0"
-                    placeholder={t('Filter dimensions…', '搜索维度…')}
-                    aria-label={t('Filter dimensions', '搜索细分维度')}
-                    value={filterSearch}
-                    onChange={(event) => setFilterSearch(event.target.value)}
-                  />
-                )}
-                <select className="ds-input min-w-0 max-w-full flex-1" aria-label={t('Refine within this snapshot', '在本次快照内继续细分')} value={chosen} onChange={(event) => setChosen(event.target.value)}>
-                  <option value="">{t('Choose brand, attribute, scenario or topic…', '选择品牌、属性、场景或话题…')}</option>
-                  {visibleGroups.map((group) => (
-                    <optgroup key={group.group} label={group.group}>
-                      {group.items.map((filter) => <option key={filter.id} value={filter.id}>{filter.label} ({filter.count})</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-                <Button size="xs" variant="outline" disabled={!chosen} onClick={() => {
-                  setIntersections((previous) => [...previous, chosen]); setChosen(''); setFilterSearch(''); setOffset(0); summary.reset(); setPreviewSource(null); setDrawerTab('evidence');
-                }}>{t('Add filter', '追加筛选')}</Button>
-                {Boolean(intersections.length) && <Button size="xs" variant="ghost" onClick={() => {
-                  setIntersections((previous) => previous.slice(0, -1)); setOffset(0); summary.reset(); setPreviewSource(null);
-                }}>{t('Back one step', '返回上一级')}</Button>}
-              </div>}
+              {Boolean(visibleGroups.length) && intersections.length < 8 && (
+                <div className="space-y-2.5 rounded-md border border-border bg-card p-3">
+                  <div className="text-xs font-medium text-foreground">
+                    {t('Recommended intersection dimensions in current subset', '当前集合内可交叉维度')}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleGroups.flatMap((g) => g.items.slice(0, 3)).slice(0, 8).map((item) => (
+                      <Button
+                        key={item.id}
+                        size="xs"
+                        variant="outline"
+                        onClick={() => {
+                          setIntersections((previous) => [...previous, item.id]);
+                          setChosen('');
+                          setFilterSearch('');
+                          setOffset(0);
+                          summary.reset();
+                          setPreviewSource(null);
+                          setDrawerTab('evidence');
+                        }}
+                      >
+                        <span>{item.label}</span>
+                        <span className="text-text-muted">({item.count})</span>
+                      </Button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {totalRawFilters > 20 && (
+                      <Input
+                        type="search"
+                        controlSize="sm"
+                        className="w-40 min-w-0"
+                        placeholder={t('Filter dimensions…', '搜索维度…')}
+                        aria-label={t('Filter dimensions', '搜索细分维度')}
+                        value={filterSearch}
+                        onChange={(event) => setFilterSearch(event.target.value)}
+                      />
+                    )}
+                    <Select
+                      controlSize="sm"
+                      className="min-w-0 max-w-full flex-1"
+                      aria-label={t('Refine within this snapshot', '在本次快照内继续细分')}
+                      value={chosen}
+                      onChange={(event) => setChosen(event.target.value)}
+                    >
+                      <option value="">{t('Choose brand, attribute, scenario or topic…', '选择品牌、属性、场景或话题…')}</option>
+                      {visibleGroups.map((group) => (
+                        <optgroup key={group.group} label={group.group}>
+                          {group.items.map((filter) => <option key={filter.id} value={filter.id}>{filter.label} ({filter.count})</option>)}
+                        </optgroup>
+                      ))}
+                    </Select>
+                    <Button size="sm" variant="outline" disabled={!chosen} onClick={() => {
+                      setIntersections((previous) => [...previous, chosen]); setChosen(''); setFilterSearch(''); setOffset(0); summary.reset(); setPreviewSource(null); setDrawerTab('evidence');
+                    }}>{t('Add filter', '追加筛选')}</Button>
+                    {Boolean(intersections.length) && <Button size="sm" variant="ghost" onClick={() => {
+                      setIntersections((previous) => previous.slice(0, -1)); setOffset(0); summary.reset(); setPreviewSource(null);
+                    }}>{t('Back one step', '返回上一级')}</Button>}
+                  </div>
+                </div>
+              )}
+              {!visibleGroups.length && (
+                <p className="m-0 rounded-md border border-border bg-muted/40 p-3 text-xs text-text-secondary">
+                  {t('No further sub-dimensions available in this evidence subset.', '当前证据子集内暂无更多可交叉细分的维度。')}
+                </p>
+              )}
               <p className="m-0 text-muted-foreground">{t('Filters intersect exact metric memberships in this snapshot. The original denominator stays unchanged.', '筛选取当前快照内指标成员的交集；原研究分母不变。')}</p>
               <ResearchAssetButton key={intersections.join(':')} input={{ kind: 'finding', studyId, evidenceId, intersectEvidenceIds: intersections, projectId }} />
             </section>

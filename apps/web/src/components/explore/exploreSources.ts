@@ -105,7 +105,7 @@ export const EXPLORE_SOURCE_OPTIONS: readonly ExploreSourceMeta[] = [
 export const EXPLORE_PLATFORMS = { web: ['News', '资讯信息流'], reddit: ['Reddit', 'Reddit'], x: ['X', 'X'] } as const;
 export type ExploreResearchPlatform = keyof typeof EXPLORE_PLATFORMS;
 
-export const EXPLORE_QUICK_PROMPTS = ['DuckDB', 'pricing', 'alternative', 'LocalLLaMA', 'coding agent'] as const;
+export const EXPLORE_QUICK_PROMPTS = ['open-ear headphones', 'portable power station', 'robot vacuum', 'ChatGPT', 'mechanical keyboard'] as const;
 
 export function resolveSourceAvailability(
   mode: ExploreSourceMode,

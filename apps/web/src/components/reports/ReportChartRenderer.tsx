@@ -4,7 +4,7 @@ import { ResearchChartViewport } from '../charts/ResearchChartViewport';
 import type { ReportChartSpec } from '../../api/reports';
 import { useI18n } from '../../i18n/translations';
 
-const PALETTE = ['#0f766e', '#2563eb', '#d97706', '#7c3aed', '#dc2626', '#059669'];
+const PALETTE = ['#1f7471', '#527bc5', '#d68245', '#7667b0', '#788838', '#b45d8e'];
 
 export function ReportChartRenderer({
   chart,
@@ -61,8 +61,8 @@ export function ReportChartRenderer({
           itemWidth: 10,
           textStyle: { fontSize: 10, color: '#64748b' },
           inRange: hasNeg
-            ? { color: ['#dc2626', '#fca5a5', '#f8fafc', '#6ee7b7', '#0f766e'] }
-            : { color: ['#f8fafc', '#99f6e4', '#0f766e'] },
+            ? { color: ['#a43837', '#e79e9d', '#f8f9f7', '#7bc4b4', '#176b50'] }
+            : { color: ['#f8f9f7', '#9ad4c9', '#1f7471'] },
         },
         series: [{
           name: chart.title,

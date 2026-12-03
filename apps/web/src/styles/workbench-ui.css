@@ -1,10 +1,8 @@
 @layer theme, base, components, utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "../components/ui";
-@source "../components/research";
-@source "../components/explore";
-@source "../pages/ContentExplorerPage.tsx";
+@source "../components";
+@source "../pages";
 
 @custom-variant data-active (&[data-active]);
 @custom-variant data-pressed (&[data-pressed]);
@@ -57,11 +55,27 @@
   --color-secondary: var(--wb-tint);
   --color-secondary-foreground: var(--ink);
   --color-muted: var(--wb-border-soft);
-  --color-muted-foreground: var(--muted);
+  --color-muted-foreground: var(--ds-text-muted, var(--muted));
   --color-accent: var(--wb-active);
   --color-accent-foreground: var(--wb-purple-deep);
-  --color-destructive: #a8462f;
+  --color-destructive: var(--sem-red);
   --color-border: var(--wb-border);
-  --color-input: var(--line-2);
+  --color-input: var(--wb-control-border, var(--line-2));
   --color-ring: var(--wb-purple);
+  --color-signal: var(--ds-signal, var(--wb-purple));
+  --color-signal-strong: var(--ds-signal-strong, var(--wb-purple-deep));
+  --color-brand-accent: var(--ds-brand-accent, var(--wb-accent));
+  --color-on-brand-accent: var(--ds-on-brand-accent, var(--wb-on-accent));
+  --color-text-secondary: var(--ds-text-secondary, var(--muted));
+  --color-text-muted: var(--ds-text-muted, var(--faint));
+  --color-control-border: var(--ds-control-border, var(--line-2));
+  --color-selected: var(--ds-selected, var(--wb-active));
+  --color-success: var(--sem-green);
+  --color-success-surface: var(--sem-green-bg);
+  --color-warning: var(--sem-amber);
+  --color-warning-surface: var(--sem-amber-bg);
+  --color-danger: var(--sem-red);
+  --color-danger-surface: var(--sem-red-bg);
+  --color-info: var(--sem-blue);
+  --color-info-surface: var(--sem-blue-bg);
 }

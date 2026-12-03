@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from calendar import monthrange
 from datetime import date, timedelta
 from itertools import combinations
+import re
 
 import numpy as np
 from scipy.sparse import csr_matrix
@@ -255,10 +256,27 @@ def _lexicon(study):
     return study._artifact("lexical_index", build)
 
 
+def _seed_stop_tokens(study) -> set[str]:
+    tokens: set[str] = set()
+    for raw in getattr(study.config, "seeds", ()) or ():
+        low = str(raw).strip().strip('"\'() ').lower()
+        if not low:
+            continue
+        tokens.add(low)
+        for part in re.split(r"[\s\-_/]+", low):
+            if len(part) >= 2:
+                tokens.add(part)
+        # Split common compound query terms like "chatgpt" -> "chat", "gpt"
+        if "gpt" in low and len(low) > 3:
+            tokens.update({"chat", "gpt", "chatgpt"})
+    return tokens
+
+
 def topic_terms(study, ids, labels):
     index, names, matrix, _, _ = _lexicon(study)
     if not matrix.shape[1]:
         return {}
+    seed_tokens = _seed_stop_tokens(study)
     mask = np.asarray([term.startswith(("1:", "2:", "NP:")) for term in names])
     bins = defaultdict(list)
     for i, label in zip(ids, labels, strict=True):
@@ -275,12 +293,24 @@ def topic_terms(study, ids, labels):
         scores = counts[row] * weights / max(1, totals[row])
         ranked = np.argsort(-scores, kind="stable")
         chosen = {}
+        fallback = {}
         for j in ranked:
             if scores[j] <= 0:
                 break
-            chosen.setdefault(str(terms[j]).split(":", 1)[1], float(scores[j]))
+            token = str(terms[j]).split(":", 1)[1]
+            low_tok = token.lower()
+            is_seed = low_tok in seed_tokens or all(p in seed_tokens for p in low_tok.split())
+            if is_seed:
+                fallback.setdefault(token, float(scores[j]) * 0.05)
+                continue
+            chosen.setdefault(token, float(scores[j]))
             if len(chosen) >= 8:
                 break
+        if len(chosen) < 3:
+            for token, sc in fallback.items():
+                chosen.setdefault(token, sc)
+                if len(chosen) >= 8:
+                    break
         result[label] = [{"term": term, "weight": score} for term, score in chosen.items()]
     return result
 

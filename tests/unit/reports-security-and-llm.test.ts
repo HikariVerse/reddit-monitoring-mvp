@@ -256,7 +256,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
     assert.equal(rows[0][2], '12'); assert.equal(rows[1][2], '110');
     assert.match(section.metrics.find((metric) => metric.id === 'M_NEED_CONTEXT_1')!.denominator!, /需求\/痛点.*n=12/);
   });
-  it('selects the actual maximum negative rate instead of the first attribute by document count', async () => {
+  it('prioritizes supported attributes over tiny-denominator 100% outliers (C07) and breaks ties by support', async () => {
     const study = Value.Create(ExploreAnalyzeResponse), panel = Value.Create(ExplorePanelResult), metric = Value.Create(ExploreMetricResult);
     panel.panel_id = 'P14'; metric.metric_id = 'PR07'; metric.state = 'exploratory';
     metric.data = { attributes: [{ attribute: '充电与补能', negative_rate: .4, opinion_denominator: 5 },
@@ -264,7 +264,22 @@ describe("reports security, grounding, HTML export & query parser", () => {
     panel.metrics = [metric]; study.panels = [panel];
     const result = await adaptExploreAnalysis(study, { userId: 'test', email: '', role: 'viewer', clientKind: 'browser', sessionId: 'test', scopes: [], allowedSourceIds: [] }, undefined);
     const top = result.sectionsById.get('brand_attribute_matrix')!.metrics.find((row) => row.id === 'M_TOP_NEG_ATTR')!;
-    assert.equal(top.value, 1); assert.match(top.label, /精度/); assert.equal(top.denominator, 'n=2');
+    assert.equal(top.value, 0.4); assert.match(top.label, /充电与补能/); assert.equal(top.denominator, 'n=5');
+  });
+  it('sorts painClusters descending by document count instead of taking index 0 (C06)', async () => {
+    const study = Value.Create(ExploreAnalyzeResponse), panel = Value.Create(ExplorePanelResult), od06 = Value.Create(ExploreMetricResult);
+    panel.panel_id = 'P11'; od06.metric_id = 'OD06'; od06.state = 'ready';
+    od06.data = { clusters: [
+      { label: '次要问题', documents: 1 },
+      { label: '核心故障A', documents: 15 },
+      { label: '核心故障B', documents: 15 },
+    ] };
+    panel.metrics = [od06]; study.panels = [panel];
+    const result = await adaptExploreAnalysis(study, { userId: 'test', email: '', role: 'viewer', clientKind: 'browser', sessionId: 'test', scopes: [], allowedSourceIds: [] }, undefined);
+    const topPain = result.sectionsById.get('pain_points')!.metrics.find((row) => row.id === 'M_TOP_PAIN')!;
+    assert.equal(topPain.value, 15);
+    assert.match(topPain.label, /并列/);
+    assert.match(topPain.note!, /核心故障A.*核心故障B/);
   });
   it('distinguishes archive retrieval census share from semantic core sample share', async () => {
     const study = Value.Create(ExploreAnalyzeResponse), panel = Value.Create(ExplorePanelResult), metric = Value.Create(ExploreMetricResult);

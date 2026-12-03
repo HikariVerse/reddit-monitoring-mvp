@@ -143,6 +143,31 @@ _COMPILED_BRANDS: list[tuple[str, str | None, list[tuple[str, re.Pattern[str]]]]
 ]
 
 
+_HARDWARE_ATTRS = {
+    "佩戴与舒适度", "音质表现", "降噪与通透", "漏音与隔音", "续航与电池",
+    "充电与补能", "连接与蓝牙", "防水与耐用", "做工与质量", "清洁与避障", "手感与输入",
+}
+_DEVICE_CONTEXT_ATTRS = {
+    "佩戴与舒适度", "音质表现", "降噪与通透", "漏音与隔音", "续航与电池",
+    "充电与补能", "连接与蓝牙", "防水与耐用", "做工与质量",
+}
+_AI_DOMAIN_SEED_RE = re.compile(
+    r"\b(?:ai|llm|gpt|chatgpt|openai|claude|anthropic|gemini|deepseek|perplexity|grok|copilot|cursor|windsurf|qwen|kimi|ollama|mistral|llama|saas|software|api|chatbot)\b|人工智能|大模型",
+    re.I,
+)
+_BILLING_CHARGE_RE = re.compile(
+    r"\b(?:charg(?:e|ed|ing|es)\s+(?:me|us|you|users?|customers?|for|\$?\d+|monthly|annually|extra|more|per)|overcharg\w*|subscription\s+charge)\b",
+    re.I,
+)
+
+
+def _infer_study_domain(study) -> str:
+    seeds = " ".join(str(s) for s in (getattr(study.config, "seeds", ()) or ()))
+    if _AI_DOMAIN_SEED_RE.search(seeds):
+        return "ai"
+    return "general"
+
+
 # 18 Universal + Category-Rich Business Attributes (EN + ZH)
 ATTRIBUTE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("价格与性价比", re.compile(r"\b(?:price|pricing|cost|expensive|overpriced|cheap(?:er)?|budget|value for money|worth (?:it|the money)|afford\w*|subscription|deal|discount)\b|价格|性价比|太贵|便宜|预算|划算|订阅", re.I)),
@@ -151,13 +176,13 @@ ATTRIBUTE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("降噪与通透", re.compile(r"\b(?:anc|noise cancel\w*|transparency mode|ambient mode|passthrough|isolation|cabin pressure|ear pressure)\b|降噪|通透模式|耳压|隔音", re.I)),
     ("漏音与隔音", re.compile(r"\b(?:sound leakage|leakage|audio leak|leaking sound|people nearby hear)\b|漏音", re.I)),
     ("续航与电池", re.compile(r"\b(?:battery|battery life|runtime|playtime|lifepo4|watt[- ]?hour|capacity|power drain|dies? fast|standby|lasted \d+)\b|续航|电池|掉电|电量", re.I)),
-    ("充电与补能", re.compile(r"\b(?:charg\w*|solar panel|solar input|fast charg\w*|usb-?c|pass[- ]?through|inverter|ac output|12v|anderson)\b|充电|太阳能|快充|逆变", re.I)),
-    ("连接与蓝牙", re.compile(r"\b(?:bluetooth|multipoint|pairing|connect\w*|disconnect\w*(?!\s+switch)|dropout\w*|ldac|aptx|wireless|2\.4ghz|dongle|signal)\b|蓝牙|断连|配对|三模|无线|连接", re.I)),
+    ("充电与补能", re.compile(r"\b(?:charging(?:\s+(?:case|port|cable|pad|dock|speed|time))?|charger|solar panel|solar input|fast charg\w*|usb-?c|pass[- ]?through|inverter|ac output|12v|anderson)\b|充电|太阳能|快充|逆变", re.I)),
+    ("连接与蓝牙", re.compile(r"\b(?:bluetooth|multipoint|pairing|disconnect\w*(?!\s+switch)|dropout\w*|ldac|aptx|wireless|2\.4ghz|dongle)\b|蓝牙|断连|配对|三模", re.I)),
     ("防水与耐用", re.compile(r"\b(?:sweatproof|waterproof|water resistant|ipx\d|ip\d\d|rain|weatherproof|durab\w*|rugged)\b|防水|防汗|耐用", re.I)),
     ("做工与质量", re.compile(r"\b(?:build quality|flimsy|sturdy|aluminum|plastic|hinge|creak\w*|snapped|cracked|fragile|material\w*|solid build|quality control|qc)\b|做工|材质|铝坨坨|开裂|脆弱|质量|品控", re.I)),
     ("软件与App", re.compile(r"\b(?:app|software|firmware|driver|companion app|eq|equalizer|update|via|qmk|keymap|ui|ux|buggy|crash\w*)\b|软件|固件|驱动|闪退|崩溃|App", re.I)),
-    ("麦克风与通话", re.compile(r"\b(?:mic|microphone|call quality|voice call|meetings?|wind noise|sound underwater)\b|麦克风|通话|收音|开会", re.I)),
-    ("售后与保修", re.compile(r"\b(?:warranty|customer (?:service|support)|support|rma|refund|return\w*|replacement|service)\b|售后|客服|保修|退货|退款|换新", re.I)),
+    ("麦克风与通话", re.compile(r"\b(?:mic|microphone|call quality|voice call|wind noise|sound underwater)\b|麦克风|通话|收音", re.I)),
+    ("售后与保修", re.compile(r"\b(?:warranty|customer (?:service|support)|tech support|support ticket|rma|refund\w*|return\s+(?:policy|window|item)|replacement)\b|售后|客服|保修|退货|退款|换新", re.I)),
     ("噪音与静音", re.compile(r"\b(?:noise|noisy|loud|quiet|silent|fan noise|static|hiss|crackle|whine|rattle\w*|thock\w*|acoustics)\b|噪音|底噪|安静|静音|钢丝音|嗡嗡", re.I)),
     ("清洁与避障", re.compile(r"\b(?:suction|mop\w*|obstacle avoidance|mapping|lidar|tangle\w*|pet hair|carpet|hardwood|auto[- ]?empty|base station|dock|water tank|leak\w*)\b|吸力|拖地|避障|建图|基站|毛发|漏水|集尘", re.I)),
     ("手感与输入", re.compile(r"\b(?:typing feel|switches?|tactile|linear|clicky|keycaps?|stabilizer\w*|gasket|chatter|double[- ]?typing|actuation|layout|75%|65%|hotswap)\b|手感|轴体|大键|连击|键帽|配列|热插拔", re.I)),
@@ -298,9 +323,13 @@ def _extract_brands_in_text(text: str, seed_set: set[str]) -> list[tuple[str, in
     return hits
 
 
-def _extract_attributes_in_text(text: str) -> list[tuple[str, int, int]]:
+def _extract_attributes_in_text(text: str, study_domain: str = "general") -> list[tuple[str, int, int]]:
     out: list[tuple[str, int, int]] = []
     for attr, rx in ATTRIBUTE_PATTERNS:
+        if study_domain == "ai" and attr in _HARDWARE_ATTRS:
+            continue
+        if attr == "充电与补能" and _BILLING_CHARGE_RE.search(text):
+            continue
         m = rx.search(text)
         if m:
             out.append((attr, m.start(), m.end()))
@@ -316,6 +345,7 @@ def _commercial_signals(study) -> dict[str, Any]:
     def build():
         sig = semantic._signals(study)
         seed_set = {s.lower().strip('"\'() ') for s in (getattr(study.config, "seeds", ()) or ())}
+        study_domain = _infer_study_domain(study)
 
         doc_brands: dict[int, list[str]] = {}
         doc_brand_aliases: dict[int, dict[str, set[str]]] = {}
@@ -352,7 +382,7 @@ def _commercial_signals(study) -> dict[str, Any]:
                 if len(cand) >= 3 and low not in _CANDIDATE_STOP and low not in known_brand_lowers:
                     candidate_docs[cand].add(i)
 
-            attrs = _extract_attributes_in_text(text)
+            attrs = _extract_attributes_in_text(text, study_domain)
             if attrs:
                 doc_attrs[i] = [a for a, _, _ in attrs]
 
@@ -369,6 +399,12 @@ def _commercial_signals(study) -> dict[str, Any]:
                 # 1. Direct brand comparison (MI14)
                 s_brands = _extract_brands_in_text(sent_trim, seed_set)
                 s_unique_brands = list(dict.fromkeys(b for b, _, _, _ in s_brands))
+                if study_domain == "ai":
+                    # Avoid treating host hardware ("use ChatGPT on MacBook/iPhone") as an AI competitor
+                    s_unique_brands = [
+                        b for b in s_unique_brands
+                        if BRAND_CATALOG.get(b, {}).get("domain") == "ai" or b.lower() in seed_set
+                    ]
                 if len(s_unique_brands) >= 2:
                     for rel_type, direction, rx in _DIRECT_COMPARE_PATTERNS:
                         if rx.search(sent_trim):
@@ -391,7 +427,7 @@ def _commercial_signals(study) -> dict[str, Any]:
                     clauses = [sent_trim]
 
                 for clause in clauses:
-                    c_attrs = _extract_attributes_in_text(clause)
+                    c_attrs = _extract_attributes_in_text(clause, study_domain)
                     if not c_attrs:
                         continue
                     pol = _clause_sentiment(clause, doc_sent)

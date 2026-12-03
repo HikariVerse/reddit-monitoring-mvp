@@ -331,7 +331,7 @@ export function buildExplorePanelRules(
       titleZh: meta.titleZh,
       priority: meta.priority,
       defaultSpan: meta.defaultSpan,
-      compactCapable: false,
+      compactCapable: meta.defaultSpan === 'half' || pid === 'P02' || pid === 'P09' || pid === 'P10',
       dependencies: [pid],
       evaluate: (panelMap, t) => {
         const panel = panelMap[pid];
@@ -342,11 +342,31 @@ export function buildExplorePanelRules(
           };
         }
         const evaluated = summarizeReason(panel.metrics, t);
+        let preferredSpan = meta.defaultSpan;
+        if (pid === 'P01') {
+          const sl01 = panel.metrics.find((m) => m.metric_id === 'SL01');
+          const days = Array.isArray(sl01?.data?.days) ? sl01.data.days : [];
+          if (days.length > 0 && days.length <= 3) preferredSpan = 'half';
+        }
+        if (pid === 'P13' && evaluated.state === 'full') {
+          const mi05 = panel.metrics.find((m) => m.metric_id === 'MI05');
+          const mi14 = panel.metrics.find((m) => m.metric_id === 'MI14');
+          const brands = Array.isArray(mi05?.data?.brands) ? mi05.data.brands : [];
+          const pairs = Array.isArray(mi14?.data?.pairs) ? mi14.data.pairs : [];
+          if (brands.length <= 1 && pairs.length === 0) {
+            return {
+              autoState: 'collapsed',
+              autoReason: t('Only one brand detected with no direct comparison pairs.', '当前样本仅识别出单一品牌且无直接竞品对比，已精简折叠。'),
+              recoveryHint: t('Expand anytime to inspect single-brand mention counts.', '可随时在底部「其他分析」中手动展开查看单品牌统计。'),
+              preferredSpan: 'half',
+            };
+          }
+        }
         return {
           autoState: evaluated.state,
           autoReason: evaluated.reason,
           recoveryHint: evaluated.recoveryHint,
-          preferredSpan: meta.defaultSpan,
+          preferredSpan,
         };
       },
     };

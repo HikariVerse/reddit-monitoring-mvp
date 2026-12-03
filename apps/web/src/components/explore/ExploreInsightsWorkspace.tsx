@@ -820,7 +820,48 @@ export function ExploreInsightsWorkspace({
           </Card>
 
           {result.sourceProfile.analyzedDocuments > 0 && (
-            <ExploreResearchSummary key={`summary:${result.studyId}`} studyId={result.studyId} title={t('Core research findings', '本次研究的核心发现')} />
+            <ExploreResearchSummary
+              key={`summary:${result.studyId}`}
+              studyId={result.studyId}
+              title={t('Core research findings', '本次研究的核心发现')}
+              deterministicFindings={(() => {
+                const items: string[] = [];
+                const total = result.sourceProfile.analyzedDocuments;
+                const sl09 = panelMap['P09']?.metrics.find((m) => m.metric_id === 'SL09');
+                const sl07 = panelMap['P09']?.metrics.find((m) => m.metric_id === 'SL07');
+                const negRow = Array.isArray(sl07?.data?.labels)
+                  ? (sl07.data.labels as Array<{ label?: string; documents?: number }>).find((l) => l.label === 'negative')
+                  : undefined;
+                if (typeof sl09?.data?.negative_rate === 'number' && typeof sl09?.data?.denominator === 'number' && sl09.data.denominator > 0) {
+                  const negCount = negRow?.documents ?? Math.round(sl09.data.negative_rate * sl09.data.denominator);
+                  const fullShare = total > 0 ? ((negCount / total) * 100).toFixed(1) : '—';
+                  items.push(
+                    `情感口碑：全部 ${total.toLocaleString()} 条核心样本中负面 ${negCount.toLocaleString()} 条（占总样本 ${fullShare}%）；在 ${sl09.data.denominator.toLocaleString()} 条明确正负评价中负面占 ${(sl09.data.negative_rate * 100).toFixed(1)}%。`,
+                  );
+                }
+                const sr08 = panelMap['P05']?.metrics.find((m) => m.metric_id === 'SR08');
+                const topTopic = Array.isArray(sr08?.data?.topics) ? (sr08.data.topics[0] as { name?: string; documents?: number } | undefined) : undefined;
+                if (topTopic?.name && typeof topTopic.documents === 'number') {
+                  items.push(`核心讨论话题：${topTopic.name}（${topTopic.documents.toLocaleString()} 条，占 ${total > 0 ? ((topTopic.documents / total) * 100).toFixed(1) : '—'}%）。`);
+                }
+                const od06 = panelMap['P11']?.metrics.find((m) => m.metric_id === 'OD06');
+                const pains = Array.isArray(od06?.data?.clusters)
+                  ? [...(od06.data.clusters as Array<{ label?: string; name?: string; documents?: number; size?: number; count?: number }>)].sort(
+                      (a, b) => Number(b.documents ?? b.size ?? b.count ?? 0) - Number(a.documents ?? a.size ?? a.count ?? 0),
+                    )
+                  : [];
+                if (pains[0]) {
+                  const pDocs = Number(pains[0].documents ?? pains[0].size ?? pains[0].count ?? 0);
+                  items.push(`首要产品痛点：${String(pains[0].label ?? pains[0].name ?? '未命名痛点')}（${pDocs.toLocaleString()} 条）。`);
+                }
+                const mi05 = panelMap['P13']?.metrics.find((m) => m.metric_id === 'MI05');
+                const topBrand = Array.isArray(mi05?.data?.brands) ? (mi05.data.brands[0] as { brand?: string; documents?: number; sov_share?: number } | undefined) : undefined;
+                if (topBrand?.brand && typeof topBrand.documents === 'number') {
+                  items.push(`品牌声量领先：${topBrand.brand}（${topBrand.documents.toLocaleString()} 篇，品牌内份额 ${typeof topBrand.sov_share === 'number' ? `${(topBrand.sov_share * 100).toFixed(1)}%` : '—'}）。`);
+                }
+                return items;
+              })()}
+            />
           )}
           {/* Dynamic Guided Next Steps (filtered against stale tab names) */}
           {result.sourceProfile.analyzedDocuments > 0 && result.guidedNextSteps.length > 0 && (
@@ -891,6 +932,7 @@ export function ExploreInsightsWorkspace({
               title={t('Topic summary', '专题总结')} />}
             {(activeScenario === 'needs' || activeScenario === 'opportunities') && Boolean(result.semanticContext?.opportunityMetrics?.length) && (['P10', 'P14'] as const).map((pid) => panelMap[pid] && <ExplorePanelCard
               key={`${result.studyId}:related:${pid}`} topic="related" query={result.query}
+              generatedAt={result.generatedAt}
               panel={{ ...panelMap[pid], metrics: result.semanticContext!.opportunityMetrics!.filter((metric) =>
                 pid === 'P10' ? ['PR02', 'PR03', 'OD03', 'OD04'].includes(metric.metric_id) : ['PR13', 'OD16'].includes(metric.metric_id)) }}
               sourceProfile={{ ...result.sourceProfile, analyzedDocuments: result.semanticContext!.opportunityDocuments ?? 0,
@@ -913,6 +955,7 @@ export function ExploreInsightsWorkspace({
                     topic={activeScenario}
                     query={result.query}
                     sourceProfile={result.sourceProfile}
+                    generatedAt={result.generatedAt}
                     studyId={result.studyId}
                     projectId={initialProjectId}
                     headerExtras={headerExtras}

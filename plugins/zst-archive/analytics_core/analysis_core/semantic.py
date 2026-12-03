@@ -439,7 +439,10 @@ def price(study, mid, ids, filters):
     cohorts = defaultdict(list)
     omitted = []
     for i, fact in facts:
-        if fact["currency"].startswith("unknown") or fact["kind"] == "未分类":
+        fact_kind = fact["kind"]
+        if fact_kind == "未分类" and fact.get("period") in ("month", "year", "week", "day"):
+            fact_kind = "订阅"
+        if fact["currency"].startswith("unknown") or fact_kind == "未分类":
             omitted.append((i, fact))
             continue
         target_id = fact.get("target_id")
@@ -447,7 +450,10 @@ def price(study, mid, ids, filters):
         if study.config.admission_version >= 3 and not target_id:
             clause_ctx = str(fact.get("context") or "")
             low_ctx = clause_ctx.lower()
-            has_category_seed = bool(seed_tokens) and any(tok in low_ctx for tok in seed_tokens)
+            doc_ctx = str(study.rows[i].get("focus") or "").lower()
+            has_category_seed = bool(seed_tokens) and (
+                any(tok in low_ctx for tok in seed_tokens) or any(tok in doc_ctx for tok in seed_tokens)
+            )
             if not has_category_seed or _PRICE_UNRELATED_FEE_RE.search(clause_ctx):
                 omitted.append((i, fact))
                 continue
@@ -458,7 +464,7 @@ def price(study, mid, ids, filters):
         else:
             roles = [("low", fact["value"]), ("high", fact["upper"])]
         for role, amount in roles:
-            key = (fact["currency"], fact["period"], target_id or "category_reference", fact["kind"], role)
+            key = (fact["currency"], fact["period"], target_id or "category_reference", fact_kind, role)
             enriched_fact = fact if fact.get("target_label") else {**fact, "target_label": target_label or "品类级参考价"}
             cohorts[key].append((i, enriched_fact, amount))
     output = []

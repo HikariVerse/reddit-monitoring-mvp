@@ -59,27 +59,28 @@
   --chart-1: #1f7471;
   --chart-2: #527bc5;
   --chart-3: #d68245;
-  --chart-4: #527bc5;
-  --chart-5: #8b9c3d;
-  --chart-6: #c3679a;
+  --chart-4: #7667b0;
+  --chart-5: #788838;
+  --chart-6: #b45d8e;
 
-  /* Workbench Operational Neutrals & Semantics */
+  /* Workbench Operational Neutrals & Semantics (DESIGN.md V3.1) */
   --paper-2: #f0f2ea;
   --paper-3: #e9ece4;
   --ink-2: #2b332a;
   --ink-3: #485247;
-  --faint: #8b9388;
-  --line: #e3e6dc;
-  --line-2: #d3d8cc;
+  --faint: #66716a;
+  --line: #dce2dd;
+  --line-2: #87928a;
 
-  --wb-bg: #f3f5ee;
-  --wb-canvas: #f3f5ee;
-  --wb-side: #fbfcf7;
+  --wb-bg: #f4f6f4;
+  --wb-canvas: #f4f6f4;
+  --wb-side: #f8f9f7;
   --wb-rail: #ffffff;
   --wb-card: #ffffff;
-  --wb-border: #e3e6dc;
-  --wb-border-soft: #f1f3ec;
-  --wb-hover: #fafbf6;
+  --wb-border: #dce2dd;
+  --wb-border-soft: #eef1ed;
+  --wb-control-border: #87928a;
+  --wb-hover: #f8f9f7;
   --wb-active: #e6f3f2;
   --wb-accent: #dbf477;
   --wb-accent-end: #cbe86b;
@@ -88,30 +89,48 @@
   --wb-purple-deep: #175754;
   --wb-teal: #258c89;
   --wb-teal-deep: #1a6f6d;
-  --wb-tint: #eef6f3;
+  --wb-tint: #e6f3f2;
   --wb-teal-tint: #e1f3f2;
   --wb-dark-bg: #151b14;
+
+  /* DESIGN.md Semantic Aliases */
+  --ds-primary: var(--ink);
+  --ds-on-primary: var(--white);
+  --ds-signal: var(--wb-purple);
+  --ds-signal-strong: var(--wb-purple-deep);
+  --ds-brand-accent: var(--wb-accent);
+  --ds-on-brand-accent: var(--wb-on-accent);
+  --ds-canvas: var(--wb-canvas);
+  --ds-surface: var(--wb-card);
+  --ds-surface-subtle: var(--wb-side);
+  --ds-selected: var(--wb-active);
+  --ds-text: var(--ink);
+  --ds-text-secondary: #59645c;
+  --ds-text-muted: #66716a;
+  --ds-border: var(--wb-border);
+  --ds-control-border: var(--wb-control-border);
+  --ds-focus: var(--wb-purple);
 
   /* Motion (DeepSeek-preserved timings & easings) */
   --e-out: cubic-bezier(0.22, 0.68, 0, 1);
   --e-inout: cubic-bezier(0.65, 0, 0.35, 1);
-  --t-fast: 0.16s;
-  --t: 0.28s;
+  --t-fast: 0.14s;
+  --t: 0.2s;
   --t-slow: 0.55s;
 
-  --sem-green: #16986d;
+  --sem-green: #176b50;
   --sem-green-bg: #e3f5ee;
-  --sem-amber: #d4821c;
+  --sem-amber: #9a5b10;
   --sem-amber-bg: #fdf3e1;
-  --sem-red: #d93848;
+  --sem-red: #a43837;
   --sem-red-bg: #fdebec;
-  --sem-blue: #3b6fd8;
+  --sem-blue: #2859a0;
   --sem-blue-bg: #ebf1fc;
 
   /* Typography */
-  --font-display: 'Inter Tight', 'Inter', 'Noto Sans SC', Arial, sans-serif;
-  --font-sans: 'Inter', 'Noto Sans SC', Arial, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: 'Inter Tight', 'Inter', 'Noto Sans SC', 'Microsoft YaHei', Arial, sans-serif;
+  --font-sans: 'Inter', 'Noto Sans SC', 'Microsoft YaHei', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
 
   /* Radii & Shadows (Semrush measured geometry) */
   --radius-card: 5px;

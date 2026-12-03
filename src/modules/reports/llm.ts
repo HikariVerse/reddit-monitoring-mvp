@@ -505,14 +505,19 @@ export function buildPureDataNarrative(section: ReportSectionData, lang: "zh" | 
         : `${section.title} computed from authorized data. ${metricSummary}.`
       : section.stateMessage;
 
-  const findings: ReportFinding[] = attributed.map(({ name, metric: m, scope }) => ({
-    title: name,
-    text: `${name}为 ${m.formatted}${m.unit ? ` ${m.unit}` : ""}${m.denominator ? `（口径：${m.denominator}）` : ""}${m.note ? `。${m.note}` : ""}`,
-    kind: "observation",
-    scopeIds: [scope?.scopeId ?? section.scopeId],
-    metricIds: [m.id],
-    evidenceIds: (scope?.evidenceIds ?? section.evidenceIds).slice(0, 2),
-  }));
+  const findings: ReportFinding[] = attributed.map(({ name, metric: m, scope }) => {
+    const resolvedEvidenceIds = m.evidenceIds !== undefined
+      ? m.evidenceIds.slice(0, 3)
+      : (scope?.evidenceIds ?? section.evidenceIds).slice(0, 2);
+    return {
+      title: name,
+      text: `${name}为 ${m.formatted}${m.unit ? ` ${m.unit}` : ""}${m.denominator ? `（口径：${m.denominator}）` : ""}${m.note ? `。${m.note}` : ""}`,
+      kind: "observation",
+      scopeIds: [scope?.scopeId ?? section.scopeId],
+      metricIds: [m.id],
+      evidenceIds: resolvedEvidenceIds,
+    };
+  });
 
   return {
     sectionId: section.id,
@@ -1108,17 +1113,45 @@ async function synthesizeExecutiveSummaryImpl(params: {
       })),
   };
 
+  const substantiveIds = new Set([
+    "sentiment_reputation",
+    "pain_points",
+    "topic_clusters",
+    "active_demand",
+    "brand_competition",
+    "brand_attribute_matrix",
+    "price_purchase",
+    "scenario_workaround",
+    "discussion_trend",
+  ]);
+  const rankedFindings: ReportFinding[] = [];
+  for (const sec of params.verifiedSections) {
+    if (!substantiveIds.has(sec.id)) continue;
+    if (sec.state !== "ready" && sec.state !== "exploratory") continue;
+    const first = sec.narrative?.findings?.[0];
+    if (first) rankedFindings.push(first);
+    if (rankedFindings.length >= 5) break;
+  }
+  const topFindings = rankedFindings.length
+    ? rankedFindings
+    : params.verifiedSections
+        .filter((s) => !["executive_summary", "business_actions", "sources_appendix"].includes(s.id))
+        .flatMap((s) => s.narrative?.findings ?? [])
+        .slice(0, 5);
+  const headlinePoints = topFindings.slice(0, 3).map((f) => f.text).join(" ");
   const dataChapterCount = params.verifiedSections.filter((section) => !['executive_summary', 'business_actions', 'sources_appendix'].includes(section.id)).length;
   const scopeSamples = params.scopes.map((scope) => `${scope.sourceLabel} ${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}`).join('；');
   const fallbackSummary: ReportNarrative = {
     sectionId: "executive_summary",
     heading: params.language === "zh" ? "核心研究摘要" : "Executive Summary",
     summary: params.language === "zh"
-      ? `本次围绕「${params.topic}」完成 ${dataChapterCount} 个数据章节。各来源独立样本：${scopeSamples}。报告包含 ${params.evidence.length} 条可回查证据引用。`
-      : `Completed ${dataChapterCount} data chapters on "${params.topic}". Separate source samples: ${scopeSamples}. The report includes ${params.evidence.length} traceable evidence citations.`,
-    findings: params.verifiedSections
-      .flatMap((s) => s.narrative?.findings ?? [])
-      .slice(0, 5),
+      ? (headlinePoints
+          ? `围绕「${params.topic}」的核心发现：${headlinePoints}（覆盖 ${scopeSamples}，共 ${dataChapterCount} 个分析章节、${params.evidence.length} 条可回查原文）。`
+          : `本次围绕「${params.topic}」完成 ${dataChapterCount} 个数据章节（${scopeSamples}，${params.evidence.length} 条可回查原文）。`)
+      : (headlinePoints
+          ? `Key findings for "${params.topic}": ${headlinePoints} (${scopeSamples}; ${dataChapterCount} chapters, ${params.evidence.length} evidence items).`
+          : `Completed ${dataChapterCount} data chapters on "${params.topic}" (${scopeSamples}; ${params.evidence.length} evidence items).`),
+    findings: topFindings,
     limitations: params.scopes.map((s) => `${s.sourceLabel}：${s.samplingNote}`).filter(Boolean).slice(0, 4),
     verified: true,
   };

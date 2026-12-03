@@ -398,11 +398,11 @@ export function AnalysisChartCard({
           <span>{block?.coverage.label ?? t('Stored samples', '已存样本')}</span>
           <span>·</span>
           <span>{formatScopeTimeLabel(block)}</span>
-          {block && (
+          {block && block.generatedAt && (
             <>
               <span>·</span>
               <span>
-                {t('Generated', '更新')}: {block.generatedAt.slice(11, 19)} UTC
+                {t('Analysis snapshot', '分析快照')}: {block.generatedAt.slice(11, 19)} UTC
               </span>
             </>
           )}
