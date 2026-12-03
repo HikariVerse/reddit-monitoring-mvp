@@ -257,19 +257,22 @@ const KIND_LABELS: Record<string, string> = {
   recommendation: "业务建议",
 };
 
-export function renderStandaloneReportHtml(doc: {
-  id: string;
-  title: string;
-  subtitle: string;
-  template: string;
-  mode: string;
-  createdAt: string;
-  summary: string;
-  scopes: ReportScopeSummary[];
-  sections: ReportSectionData[];
-  evidence: ReportEvidenceItem[];
-  provenance: Record<string, unknown>;
-}): string {
+export function renderStandaloneReportHtml(
+  doc: {
+    id: string;
+    title: string;
+    subtitle: string;
+    template: string;
+    mode: string;
+    createdAt: string;
+    summary: string;
+    scopes: ReportScopeSummary[];
+    sections: ReportSectionData[];
+    evidence: ReportEvidenceItem[];
+    provenance: Record<string, unknown>;
+  },
+  options?: { scriptNonce?: string },
+): string {
   const evidenceById = new Map(doc.evidence.map((e) => [e.id, e]));
   const templateLabels: Record<string, string> = {
     industry: "行业情报简报",
@@ -318,7 +321,7 @@ export function renderStandaloneReportHtml(doc: {
         : "";
 
       const resolveChartLabels = (ch: ReportChartSpec): ReportChartSpec => {
-        if (ch.id !== "C_P05_TOPICS" || !sec.narrative?.topicLabels?.length || !ch.xLabels?.length) return ch;
+        if ((ch.id !== "C_P05_TOPICS" && !ch.id.endsWith("-C_P05_TOPICS")) || !sec.narrative?.topicLabels?.length || !ch.xLabels?.length) return ch;
         const byGroup = new Map(sec.narrative.topicLabels.map((tl) => [tl.groupId, tl.label]));
         const nextLabels = ch.xLabels.map((raw, i) => {
           if (raw.startsWith("其他零散讨论")) return raw;
@@ -399,7 +402,11 @@ export function renderStandaloneReportHtml(doc: {
           </details>`
         : "";
 
-      const limitations = [...(sec.narrative?.limitations ?? []), ...sec.warnings].slice(0, 4);
+      // AUD-P1-03: Avoid repeating the full generic sample-scope disclaimer on every middle chapter
+      const showFullLimitations = ["executive_summary", "scope_overview", "sources_appendix", "business_actions"].includes(sec.id);
+      const limitations = showFullLimitations
+        ? [...new Set([...(sec.narrative?.limitations ?? []), ...sec.warnings])].slice(0, 4)
+        : [...new Set(sec.warnings)].slice(0, 2);
       const limHtml = limitations.length
         ? `<div class="lim-box"><b>口径与局限：</b>${limitations.map((l) => esc(l)).join("；")}</div>`
         : "";
@@ -706,7 +713,7 @@ export function renderStandaloneReportHtml(doc: {
 
 <script type="application/json" id="siftline-evidence-data">${safeEvidencePayload}</script>
 <script type="application/json" id="siftline-summary-text">${plainExecSummary}</script>
-<script>
+<script${options?.scriptNonce ? ` nonce="${esc(options.scriptNonce)}"` : ""}>
 (function(){
   const evidenceList = JSON.parse(document.getElementById('siftline-evidence-data').textContent || '[]');
   const summaryText = JSON.parse(document.getElementById('siftline-summary-text').textContent || '""');

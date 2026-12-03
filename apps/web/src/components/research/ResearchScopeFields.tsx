@@ -41,25 +41,56 @@ export function ResearchScopeFields({
           </div>
         </fieldset>
       )}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label className="grid min-w-0 gap-1">
-          <span>{t('Start date (UTC)', '开始日期（UTC）')}</span>
-          <Input type="date" value={fromDate} max={toDate || undefined} disabled={disabled}
-            onChange={(event) => onFromDateChange(event.target.value)} />
-        </label>
-        <label className="grid min-w-0 gap-1">
-          <span>{t('End date (UTC)', '结束日期（UTC）')}</span>
-          <Input type="date" value={toDate} min={fromDate || undefined} disabled={disabled}
-            onChange={(event) => onToDateChange(event.target.value)} />
-        </label>
-        <label className="grid min-w-0 gap-1">
-          <span>{t('Analysis depth', '分析深度')}</span>
-          <Select value={profile === 'fast' ? 'fast' : 'deep'} disabled={disabled}
-            onChange={(event) => onProfileChange(event.target.value === 'fast' ? 'fast' : 'deep')}>
-            <option value="fast">{t('Quick', '快速')}</option>
-            <option value="deep">{t('Deep', '深度')}</option>
-          </Select>
-        </label>
+      <div className="grid gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">{t('Quick range:', '快捷时间：')}</span>
+          {([
+            { label: t('Last 7d', '近7天'), days: 7 },
+            { label: t('Last 30d', '近30天'), days: 30 },
+            { label: t('Last 90d', '近90天'), days: 90 },
+            { label: t('All available', '全部可用'), days: null },
+          ] as const).map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              disabled={disabled}
+              className="rounded-md border border-border bg-background px-2 py-0.5 text-[11px] text-muted-foreground transition hover:border-primary/60 hover:text-foreground disabled:opacity-50"
+              onClick={() => {
+                if (preset.days === null) {
+                  onFromDateChange('');
+                  onToDateChange('');
+                  return;
+                }
+                const end = new Date();
+                const start = new Date(end.getTime() - preset.days * 86_400_000);
+                onFromDateChange(start.toISOString().slice(0, 10));
+                onToDateChange(end.toISOString().slice(0, 10));
+              }}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="grid min-w-0 gap-1">
+            <span>{t('Start date (UTC)', '开始日期（UTC）')}</span>
+            <Input type="date" value={fromDate} max={toDate || undefined} disabled={disabled}
+              onChange={(event) => onFromDateChange(event.target.value)} />
+          </label>
+          <label className="grid min-w-0 gap-1">
+            <span>{t('End date (UTC)', '结束日期（UTC）')}</span>
+            <Input type="date" value={toDate} min={fromDate || undefined} disabled={disabled}
+              onChange={(event) => onToDateChange(event.target.value)} />
+          </label>
+          <label className="grid min-w-0 gap-1">
+            <span>{t('Analysis depth', '分析深度')}</span>
+            <Select value={profile === 'fast' ? 'fast' : 'deep'} disabled={disabled}
+              onChange={(event) => onProfileChange(event.target.value === 'fast' ? 'fast' : 'deep')}>
+              <option value="fast">{t('Quick', '快速')}</option>
+              <option value="deep">{t('Deep', '深度')}</option>
+            </Select>
+          </label>
+        </div>
       </div>
     </div>
   );

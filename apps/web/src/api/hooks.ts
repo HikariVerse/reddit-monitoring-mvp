@@ -300,10 +300,21 @@ export function useUpdateProjectMutation() {
 export function useDeleteProjectMutation() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, revision }: { id: string; revision: number }) =>
-      apiClient.deleteProject(id, revision),
+    mutationFn: ({
+      id,
+      revision,
+      keepReports,
+      keepAssets,
+    }: {
+      id: string;
+      revision: number;
+      keepReports?: boolean;
+      keepAssets?: boolean;
+    }) => apiClient.deleteProject(id, revision, { keepReports, keepAssets }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['projects'] });
+      qc.invalidateQueries({ queryKey: ['reports'] });
+      qc.invalidateQueries({ queryKey: ['research-assets'] });
       qc.invalidateQueries({ queryKey: ['overview'] });
       qc.invalidateQueries({ queryKey: ['content'] });
       qc.invalidateQueries({ queryKey: ['researchScope'] });
@@ -1289,9 +1300,28 @@ export function isMfaRequiredError(err: unknown): boolean {
 
 export function formatApiError(err: unknown): string {
   if (err instanceof ApiError) {
-    const retry = err.retryAfterSeconds ? ` (Retry after ${err.retryAfterSeconds}s)` : '';
-    return `[${err.status} · ${err.code}] ${err.message}${retry}`;
+    const msg = err.message || '';
+    const retry = err.retryAfterSeconds ? `（请 ${err.retryAfterSeconds} 秒后重试）` : '';
+    const exactMap: Record<string, string> = {
+      'Invalid email or password': '邮箱或密码不正确，请检查后重试',
+      'Authentication required': '登录会话已过期或未登录，请重新登录',
+      'Administrator access required': '此操作需要管理员权限',
+      'Same-origin request required': '请求来源校验未通过，请刷新页面重试',
+      'forbidden': '当前账户无权执行此操作',
+      'schedule_collection_admin_required': '普通研究用户暂不支持创建自动采集计划，请联系管理员配置',
+      'schedule_interval_too_short': '自定义周期最短间隔为 60 分钟',
+      'study_not_found': '该研究快照已过期或不存在，请重新发起分析',
+      'archive_busy': '分析服务当前正忙，请稍候片刻重试',
+      'query_timeout': '本次检索范围较大导致超时，建议缩小时间窗口或补充关键词',
+    };
+    const key = Object.keys(exactMap).find((k) => msg.toLowerCase() === k.toLowerCase() || msg.includes(k));
+    if (key) return `${exactMap[key]}${retry}`;
+    if (err.status === 401) return `登录已失效，请重新登录${retry}`;
+    if (err.status === 403) return `权限不足：${msg || '无法访问该资源'}${retry}`;
+    if (err.status === 429) return `请求过于频繁，请稍后再试${retry}`;
+    if (err.status >= 500) return `服务端暂时繁忙（${err.status}），请稍后重试${retry}`;
+    return `${msg || '请求未完成'}${retry}`;
   }
   if (err instanceof Error) return err.message;
-  return 'Unexpected error';
+  return '发生未知错误，请稍后重试';
 }

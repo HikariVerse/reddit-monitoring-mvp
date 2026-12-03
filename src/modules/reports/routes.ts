@@ -157,12 +157,13 @@ export async function registerReportsRoutes(
       const actor = request.actor!;
       await assertBrowserExportAllowed(pool, actor);
       const report = await getReportForActor(pool, actor, request.params.id, archiveRuntime);
-      const html = renderStandaloneReportHtml(report);
+      const nonce = (await import("node:crypto")).randomBytes(16).toString("base64");
+      const html = renderStandaloneReportHtml(report, { scriptNonce: nonce });
       const safeName = report.title.replace(/[^\p{L}\p{N}_-]+/gu, "_").slice(0, 60) || "siftline_report";
       reply
         .header("Content-Type", "text/html; charset=utf-8")
         .header("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}.html`)
-        .header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+        .header("Content-Security-Policy", `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src data:`)
         .send(html);
     },
   );

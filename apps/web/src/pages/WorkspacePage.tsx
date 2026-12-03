@@ -1,11 +1,14 @@
 import { Card } from '../components/ui/card';
 import { useState } from 'react';
-import { ArrowUpRight, Bookmark, ChevronRight, Heart, Play, Plus, Star, Trash2, Users } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowUpRight, Bookmark, ChevronRight, Heart, Play, Plus, Star, Trash2 } from 'lucide-react';
+import { liveFetch } from '../api/client';
 import {
   useAnnotationsListQuery,
   useDeleteSavedQueryMutation,
   useSavedQueriesQuery,
 } from '../api/hooks';
+import type { ResearchAsset } from '../../../../packages/contracts/src/workspace';
 import { useI18n } from '../i18n/translations';
 import { ResearchAssetList } from '../components/research/ResearchAssetList';
 
@@ -24,14 +27,22 @@ export function WorkspacePage({
   const [querySearch, setQuerySearch] = useState('');
   const queriesQuery = useSavedQueriesQuery(true);
   const annotationsQuery = useAnnotationsListQuery(true);
+  const assetsQuery = useQuery({
+    queryKey: ['research-assets', '', 'all', 0],
+    queryFn: ({ signal }) =>
+      liveFetch<{ assets: ResearchAsset[]; unavailable: number; hasMore: boolean }>('/workspace/assets?q=&offset=0&limit=50', { signal }),
+  });
   const deleteQueryMut = useDeleteSavedQueryMutation();
 
   const queries = queriesQuery.data?.queries || [];
   const matchingQueries = queries.filter((sq) => `${sq.name} ${sq.query.query ?? ''} ${sq.query.kind === 'research' ? sq.query.purpose : ''}`.toLowerCase().includes(querySearch.toLowerCase()));
   const annotations = annotationsQuery.data?.annotations || [];
+  const assets = assetsQuery.data?.assets || [];
+  const findingAssetCount = assets.filter((a) => a.kind === 'finding').length;
+  const evidenceAssetCount = assets.filter((a) => a.kind === 'evidence').length;
 
   const sp = new URLSearchParams(initialQueryString);
-  const urlTab = sp.get('tab') === 'assets' ? 'assets' : sp.get('tab') === 'annotations' ? 'annotations' : 'queries';
+  const urlTab = sp.get('tab') === 'queries' ? 'queries' : sp.get('tab') === 'annotations' ? 'annotations' : 'assets';
   const [tabOverride, setTabOverride] = useState<{ key: string; val: 'queries' | 'annotations' | 'assets' } | null>(null);
   const tab = tabOverride?.key === urlTab ? tabOverride.val : urlTab;
   const setTab = (val: 'queries' | 'annotations' | 'assets') => setTabOverride({ key: urlTab, val });
@@ -59,13 +70,13 @@ export function WorkspacePage({
           {t('Research Workspace', '研究工作区')}
         </button>
         <span>/</span>
-        <b>{t('My Research', '我的研究')}</b>
+        <b>{t('Bookmarks & Queries', '收藏与查询')}</b>
       </div>
 
       <div className="page-head">
         <div>
           <div className="page-title-row">
-            <h1 className="page-title">{t('My Research', '我的研究')}</h1>
+            <h1 className="page-title">{t('Bookmarks & Queries', '收藏与查询')}</h1>
             <span className="tag tag--lilac">{t('Personal Space', '个人研究空间')}</span>
           </div>
           <p className="page-desc">
@@ -80,16 +91,23 @@ export function WorkspacePage({
           <button
             type="button"
             className="ds-btn"
-            onClick={() => (onNavigate ? onNavigate('/content') : onRunSavedQuery(''))}
+            onClick={() => (onNavigate ? onNavigate('/explore') : onRunSavedQuery(''))}
           >
             <ArrowUpRight size={13} />
-            <span>{t('Go to Explorer', '去内容检索')}</span>
+            <span>{t('Go to Explore', '前往智能探索')}</span>
           </button>
         </div>
       </div>
 
-      {/* DeepSeek 4-Cell Summary Strip */}
+      {/* 4-Cell Summary Strip (aggregating researchAssets + savedQueries + annotations) */}
       <div className="ws-summary">
+        <div className="ws-cell">
+          <span className="wc-ico"><Star size={14} /></span>
+          <div>
+            <b>{assets.length}</b>
+            <span>{t('Saved Findings & Evidence', '收藏发现与原文')}</span>
+          </div>
+        </div>
         <div className="ws-cell">
           <span className="wc-ico"><Bookmark size={14} /></span>
           <div>
@@ -98,31 +116,26 @@ export function WorkspacePage({
           </div>
         </div>
         <div className="ws-cell">
-          <span className="wc-ico"><Heart size={14} /></span>
-          <div>
-            <b>{annotations.length}</b>
-            <span>{t('Notes & Favorites', '批注与收藏')}</span>
-          </div>
-        </div>
-        <div className="ws-cell">
           <span className="wc-ico"><Play size={14} /></span>
           <div>
-            <b>{queries.filter((q) => q.query.kind === 'research').length}</b>
-            <span>{t('Platform Research Queries', '平台研究查询')}</span>
+            <b>{findingAssetCount}</b>
+            <span>{t('Bookmarked Findings', '研究发现')}</span>
           </div>
         </div>
         <div className="ws-cell">
-          <span className="wc-ico"><Users size={14} /></span>
+          <span className="wc-ico"><Heart size={14} /></span>
           <div>
-            <b>{annotations.filter((a) => a.favorite).length}</b>
-            <span>{t('Starred Evidence', '标星关键证据')}</span>
+            <b>{evidenceAssetCount + annotations.filter((a) => a.favorite).length}</b>
+            <span>{t('Starred Evidence', '收藏原文证据')}</span>
           </div>
         </div>
       </div>
 
       <div style={{ borderBottom: '1px solid var(--line)', marginBottom: 16 }}>
         <div className="tabs">
-          <button type="button" aria-selected={tab === 'assets'} onClick={() => setTab('assets')}>{t('Findings & Evidence', '研究发现与原文')}</button>
+          <button type="button" aria-selected={tab === 'assets'} onClick={() => setTab('assets')}>
+            {t('Findings & Evidence', '研究发现与原文')} <span className="tag" style={{ height: 17, fontSize: 9, marginLeft: 4 }}>{assets.length}</span>
+          </button>
           <button type="button" aria-selected={tab === 'queries'} onClick={() => setTab('queries')}>
             {t('Saved Queries', '保存的查询')} <span className="tag" style={{ height: 17, fontSize: 9, marginLeft: 4 }}>{queries.length}</span>
           </button>
@@ -195,7 +208,7 @@ export function WorkspacePage({
           <button
             type="button"
             className="query-card"
-            onClick={() => (onNavigate ? onNavigate('/content') : onRunSavedQuery(''))}
+            onClick={() => (onNavigate ? onNavigate('/explore') : onRunSavedQuery(''))}
             style={{
               display: 'flex',
               flexDirection: 'column',
@@ -209,8 +222,8 @@ export function WorkspacePage({
             }}
           >
             <Plus size={20} />
-            <span style={{ fontSize: 12, fontWeight: 600 }}>{t('Save New Query in Explorer', '前往检索页保存新查询')}</span>
-            <span style={{ fontSize: 10 }}>{t('Preserves filter fingerprint cleanly', '保存后将直接关联在此展示')}</span>
+            <span style={{ fontSize: 12, fontWeight: 600 }}>{t('Start & Save Query in Explore', '前往智能探索保存新查询')}</span>
+            <span style={{ fontSize: 10 }}>{t('Preserves research scope cleanly', '保存后将直接关联在此展示')}</span>
           </button>
         </div>
       ) : (

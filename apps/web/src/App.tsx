@@ -202,6 +202,30 @@ export function App() {
     [],
   );
 
+  // AUD-P1-16: Surface clear session-expired modal when an active browser session hits 401
+  const wasAuthenticatedRef = useRef(false);
+  useEffect(() => {
+    const onExpired = () => {
+      if (!wasAuthenticatedRef.current) return;
+      wasAuthenticatedRef.current = false;
+      setAuthModal((prev) =>
+        prev.open
+          ? prev
+          : {
+              open: true,
+              tab: 'login',
+              reason: t(
+                'Your session expired. Sign in again to continue without losing your current page.',
+                '当前登录会话已过期，请重新登录以继续操作（当前页面路径将被保留）。',
+              ),
+              pendingTarget: `${window.location.pathname}${window.location.search}`,
+            },
+      );
+    };
+    window.addEventListener('siftline:session-expired', onExpired);
+    return () => window.removeEventListener('siftline:session-expired', onExpired);
+  }, [t]);
+
   const queryClient = useQueryClient();
   const prevUserIdRef = useRef<string | null>(null);
   const sessionQuery = useSessionQuery();
@@ -217,6 +241,9 @@ export function App() {
   }, [actor?.userId, queryClient]);
 
   useViewerSourcesRedirect(actor, loc.rawPathname, loc.search, navigate);
+  useEffect(() => {
+    if (actor) wasAuthenticatedRef.current = true;
+  }, [actor]);
   const publicRead = sessionQuery.data?.publicRead ?? false;
   const publicRegistration = sessionQuery.data?.publicRegistration ?? false;
   const turnstileSiteKey = sessionQuery.data?.turnstileSiteKey;
@@ -411,7 +438,7 @@ function isPublicSitePath(pathname: string): boolean {
   return PUBLIC_SITE_ROUTES.has(pathname);
 }
 
-  if (isPublicSitePath(loc.pathname)) {
+  if (isPublicSitePath(loc.pathname) && !(actor && loc.pathname === '/ai')) {
     return (
       <LangContext.Provider value={{ lang, setLang, t }}>
         <ThemeProvider>
@@ -522,6 +549,12 @@ function isPublicSitePath(pathname: string): boolean {
                   onOpenContentDetail={openContentDetail}
                   onOpenAuth={(tab, reason) => openAuth(tab, reason, currentFullPath)}
                 />
+              )}
+
+              {workbenchRoute === '/ai' && (
+                <Suspense fallback={<PageFallback label={t('Loading AI Release Intelligence...', '正在加载 AI 资讯中心…')} />}>
+                  <AiNewsPage actor={actor} search={loc.search} onNavigate={navigate} onOpenAuth={openAuth} />
+                </Suspense>
               )}
 
               {workbenchRoute === '/content' && (

@@ -142,14 +142,18 @@ def quality(study, mid, ids, filters):
                     "methods": dict(Counter(method for _, method in items)),
                     "evidence_ref": study.evidence([root, *(i for i, _ in items)], role="dedupe_group",
                                                   retained_id=study.rows[root]["document_id"])})
-    return "ready", "", {"before": len(ids) + exact + near, "kept": len(ids), "exact": exact, "near": near, "groups": out,
+    before = len(ids) if study.config.identity_only else len(ids) + exact + near
+    kept_unique = max(0, len(ids) - exact - near) if study.config.identity_only else len(ids)
+    duplicate_rate = round((exact + near) / before, 4) if before else 0.0
+    return "ready", "", {"before": before, "kept": kept_unique, "exact": exact, "near": near,
+                         "duplicate_rate": duplicate_rate, "groups": out,
                          "evidence_ref": study.evidence(ids, role="retained_documents")}
 
 
 def compare(study, mid, ids, filters):
     groups = groups_for(study.rows, ids, "group")
     rows = []
-    for key, members in sorted(groups.items()):
+    for key, members in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
         row = {"group": key, **support(study, members), "share": len(members) / len(ids),
                "evidence_ref": study.evidence(members, group=key)}
         row["days"] = series(study, calendar(study, members, filters), group=key)

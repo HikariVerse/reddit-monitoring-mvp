@@ -21,12 +21,14 @@ const ALL_PANELS: readonly { id: ExplorePanelId; shortZh: string; shortEn: strin
   { id: 'P10', shortZh: '主动需求', shortEn: 'Demand' },
   { id: 'P11', shortZh: '痛点聚类', shortEn: 'Pain' },
   { id: 'P12', shortZh: '价格决策', shortEn: 'Pricing' },
+  { id: 'P13', shortZh: '品牌格局', shortEn: 'Brands' },
+  { id: 'P14', shortZh: '属性机会', shortEn: 'Opportunities' },
 ];
 
 const STAGES: readonly { key: string; labelZh: string; labelEn: string }[] = [
   { key: 'retrieving', labelZh: '1. 召回数据', labelEn: '1. Retrieve' },
   { key: 'ingesting', labelZh: '2. 清洗去重', labelEn: '2. Dedupe' },
-  { key: 'computing_panels', labelZh: '3. 计算 12 项分析', labelEn: '3. Compute Panels' },
+  { key: 'computing_panels', labelZh: '3. 计算 14 项分析', labelEn: '3. Compute 14 Panels' },
   { key: 'finalizing', labelZh: '4. 生成洞察引导', labelEn: '4. Finalize' },
 ];
 

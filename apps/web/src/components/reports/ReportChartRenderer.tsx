@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { EChartOption } from '../charts/EChartBox';
 import { ResearchChartViewport } from '../charts/ResearchChartViewport';
 import type { ReportChartSpec } from '../../api/reports';
+import { useI18n } from '../../i18n/translations';
 
 const PALETTE = ['#0f766e', '#2563eb', '#d97706', '#7c3aed', '#dc2626', '#059669'];
 
@@ -14,6 +15,7 @@ export function ReportChartRenderer({
   onSelectEvidence?: (evidenceIds: string[], title: string) => void;
   onSelectPoint?: (point: NonNullable<NonNullable<ReportChartSpec['pointEvidence']>[number]>) => void;
 }) {
+  const { t } = useI18n();
   const option = useMemo<EChartOption | null>(() => {
     if (chart.kind === 'table') return null;
 
@@ -83,6 +85,70 @@ export function ReportChartRenderer({
 
     if (!chart.xLabels?.length || !chart.series?.length) return null;
 
+    const kindStr = String(chart.kind);
+    if (kindStr === 'pie' || kindStr === 'donut') {
+      const s = chart.series[0];
+      return {
+        tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+        legend: { bottom: 0, textStyle: { fontSize: 11, color: '#475569' } },
+        series: [{
+          name: s.name,
+          type: 'pie',
+          radius: ['44%', '72%'],
+          center: ['50%', '45%'],
+          avoidLabelOverlap: true,
+          label: { show: true, formatter: '{b} {d}%', fontSize: 11, color: '#334155' },
+          data: chart.xLabels.map((lbl, i) => ({
+            name: lbl,
+            value: s.data[i] ?? 0,
+            itemStyle: { color: PALETTE[i % PALETTE.length], borderRadius: 4, borderColor: '#fff', borderWidth: 1.5 },
+          })),
+        }],
+      };
+    }
+
+    if (kindStr === 'treemap') {
+      const s = chart.series[0];
+      return {
+        tooltip: { trigger: 'item', formatter: '{b}: {c}' },
+        series: [{
+          type: 'treemap',
+          roam: false,
+          nodeClick: false,
+          breadcrumb: { show: false },
+          label: { show: true, formatter: '{b}\n{c}', fontSize: 11 },
+          data: chart.xLabels.map((lbl, i) => ({
+            name: lbl,
+            value: s.data[i] ?? 0,
+            itemStyle: { color: PALETTE[i % PALETTE.length], borderRadius: 4, borderColor: '#fff', borderWidth: 2 },
+          })),
+        }],
+      };
+    }
+
+    if (kindStr === 'scatter') {
+      const s = chart.series[0];
+      const s2 = chart.series[1];
+      return {
+        tooltip: { trigger: 'item' },
+        grid: { left: 56, right: 24, top: 24, bottom: 40 },
+        xAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef2f6' } } },
+        yAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef2f6' } } },
+        series: [{
+          name: s.name,
+          type: 'scatter',
+          label: { show: true, position: 'top', formatter: '{b}', fontSize: 10, color: '#475569' },
+          labelLayout: { hideOverlap: true },
+          data: chart.xLabels.map((lbl, i) => ({
+            name: lbl,
+            value: [s.data[i] ?? 0, s2?.data[i] ?? 0],
+            symbolSize: 16,
+            itemStyle: { color: PALETTE[i % PALETTE.length], opacity: 0.85 },
+          })),
+        }],
+      };
+    }
+
     if (chart.kind === 'horizontal_bar') {
       const labels = [...chart.xLabels].reverse();
       return {
@@ -147,7 +213,7 @@ export function ReportChartRenderer({
         <div>
           <strong style={{ fontSize: 13 }}>{chart.title}</strong>
           <span style={{ fontSize: 11.5, color: 'var(--muted)', marginLeft: 8 }}>
-            {chart.subtitle || (chart.denominator ? `口径：${chart.denominator}` : `单位：${chart.unit}`)}
+            {chart.subtitle || (chart.denominator ? `${t('Scope:', '口径：')}${chart.denominator}` : `${t('Unit:', '单位：')}${chart.unit}`)}
           </span>
         </div>
         {chart.evidenceIds && chart.evidenceIds.length > 0 && onSelectEvidence && (
@@ -157,7 +223,7 @@ export function ReportChartRenderer({
             style={{ fontSize: 11.5, padding: '2px 8px' }}
             onClick={() => onSelectEvidence(chart.evidenceIds!, chart.title)}
           >
-            本图已保存代表证据（{chart.evidenceIds.length}）
+            {t(`Saved representative evidence (${chart.evidenceIds.length})`, `本图已保存代表证据（${chart.evidenceIds.length}）`)}
           </button>
         )}
       </div>
@@ -196,7 +262,11 @@ export function ReportChartRenderer({
             ariaLabel={chart.title}
             onEvents={onSelectPoint && chart.pointEvidence?.length ? { click: (params) => {
               const event = params as { componentType?: string; dataIndex?: number };
-              const point = event.componentType === 'series' ? chart.pointEvidence?.[event.dataIndex ?? -1] : null;
+              if (event.componentType !== 'series' || typeof event.dataIndex !== 'number') return;
+              const rawIdx = chart.kind === 'horizontal_bar' && chart.xLabels?.length
+                ? chart.xLabels.length - 1 - event.dataIndex
+                : event.dataIndex;
+              const point = chart.pointEvidence?.[rawIdx];
               if (point) onSelectPoint(point);
             } } : undefined}
             height={

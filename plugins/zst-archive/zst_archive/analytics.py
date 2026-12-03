@@ -209,7 +209,7 @@ def _run_panels(study: Any, panel_ids: tuple[str, ...] = PANEL_IDS, run_id: str 
         _update_progress(
             run_id,
             stage="computing_panels",
-            stageLabel=f"正在计算 {pid} · {PANEL_TITLES.get(pid, pid)}（{idx + 1}/{total}）",
+            stageLabel=f"正在分析「{PANEL_TITLES.get(pid, pid)}」（{idx + 1}/{total}）",
             percent=pct,
             currentPanel=pid,
             completedPanels=list(completed),
@@ -485,7 +485,6 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     raw_docs = payload.get("documents")
     if not isinstance(raw_docs, list):
         raise ValueError("documents must be a list")
-    _update_progress(run_id, stage="ingesting", stageLabel=f"已载入 {len(raw_docs)} 条授权文档，正在清洗与去重", percent=20, rawDocuments=len(raw_docs))
     data_version = str(payload.get("dataVersion") or "explore-v1")
     seeds = tuple(str(s).strip() for s in (payload.get("seeds") or []) if str(s).strip())
     profile = payload.get("profile") if payload.get("profile") in ("fast", "balanced", "standard", "deep") else "fast"
@@ -495,16 +494,54 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     coverage_days = payload.get("coverageDays") if isinstance(payload.get("coverageDays"), dict) else None
     requested_panels = payload.get("panels")
     panel_ids = tuple(p for p in requested_panels if p in PANEL_IDS) if isinstance(requested_panels, list) and requested_panels else PANEL_IDS
-
     reddit_pool = payload.get("researchPool") == "reddit"
+    admission_ver = payload["admissionVersion"] if payload.get("admissionVersion") in (2, 3) else 1
+    identity_only = reddit_pool or bool(payload.get("identityOnly"))
+
+    # AUD-P1-08: LRU cache for document-payload analysis so multi-platform / PG / X / news repeats hit < 50ms
+    doc_sig_hasher = sha256()
+    for item in raw_docs:
+        if isinstance(item, dict):
+            doc_sig_hasher.update(str(item.get("document_id") or item.get("source_document_id") or "").encode("utf-8", "ignore"))
+            doc_sig_hasher.update(b"\x1f")
+            doc_sig_hasher.update(str(item.get("text") or "")[:256].encode("utf-8", "ignore"))
+            doc_sig_hasher.update(b"\x1e")
+    doc_cache_key = json.dumps(
+        [
+            "docs_v1",
+            data_version,
+            list(seeds),
+            profile,
+            accel_mode,
+            use_v2_sent,
+            group_by,
+            list(panel_ids),
+            admission_ver,
+            identity_only,
+            reddit_pool,
+            len(raw_docs),
+            doc_sig_hasher.hexdigest(),
+            payload.get("researchContext") or None,
+        ],
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    with _RESULT_LOCK:
+        cached_doc = _RESULT_CACHE.get(doc_cache_key)
+        if cached_doc is not None and _load_cached_study(cached_doc["studyId"]) is not None:
+            _RESULT_CACHE.move_to_end(doc_cache_key)
+            _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, analyzedDocuments=cached_doc["analyzedDocuments"])
+            return {**cached_doc, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
+
+    _update_progress(run_id, stage="ingesting", stageLabel=f"已载入 {len(raw_docs)} 条授权文档，正在清洗与去重", percent=20, rawDocuments=len(raw_docs))
     docs = _parse_input_documents(raw_docs, reddit_only=reddit_pool)
     candidate_count = len(docs)
     if reddit_pool:
         docs = _merge_reddit_documents([], docs)
 
     config = Config(seeds=seeds, profile=profile, group_by=group_by, accel_mode=accel_mode, use_v2_sentiment=use_v2_sent,
-                    admission_version=payload['admissionVersion'] if payload.get('admissionVersion') in (2, 3) else 1,
-                    identity_only=reddit_pool or bool(payload.get("identityOnly")))
+                    admission_version=admission_ver,
+                    identity_only=identity_only)
     study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days, encoder=_get_encoder(),
                          admission_context=payload.get('researchContext'))
     _update_progress(run_id, stage="computing_panels", stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始计算分析面板", percent=30, rawDocuments=len(docs), analyzedDocuments=len(study.core))
@@ -513,7 +550,7 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     _cache_study(study)
     _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
 
-    return {
+    result = {
         "studyId": study.id,
         "dataVersion": study.data_version,
         "engine": "python_potion_worker",
@@ -528,6 +565,12 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "panels": panels,
         "semanticContext": semantic_context,
     }
+    with _RESULT_LOCK:
+        _RESULT_CACHE[doc_cache_key] = result
+        _RESULT_CACHE.move_to_end(doc_cache_key)
+        while len(_RESULT_CACHE) > MAX_RESULT_CACHE:
+            _RESULT_CACHE.popitem(last=False)
+    return result
 
 
 def _build_archive_ledger_meta(
@@ -677,8 +720,10 @@ def analyze_archive_scope(
             _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, analyzedDocuments=cached["analyzedDocuments"])
             return {**cached, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
 
-    _update_progress(run_id, stage="retrieving", stageLabel=f"正在通过 DuckDB + FTS5 检索 {len(packages)} 个月归档并执行按日分层抽样", percent=10)
+    _update_progress(run_id, stage="retrieving", stageLabel=f"正在检索 {len(packages)} 个月历史讨论归档并执行按日分层抽样", percent=10)
     capped_limit = max(25, min(limit, MAX_ARCHIVE_ANALYSIS_DOCS))
+    # AUD-P1-07: Make fast profile genuinely lighter (fewer comments per post & skip slow secondary pass when primary recall is already ample)
+    fast_mode = profile == "fast"
     secondary_budget = min(60, capped_limit // 4, MAX_ARCHIVE_ANALYSIS_DOCS - capped_limit) if secondary_recall and research_context and capped_limit >= 50 else 0
     spec = QuerySpec(
             query=query,
@@ -687,15 +732,22 @@ def analyze_archive_scope(
             to_iso=to_iso,
             limit=capped_limit,
             include_comments=include_comments,
-            max_comments_per_post=5,
+            max_comments_per_post=2 if fast_mode else 5,
             allow_unscoped=True,
     )
     selection = select_archive_for_analysis(packages, spec, config=duckdb_config)
     total_matched = int(selection.stats.get("totalMatched") or len(selection.posts))
     retrieval_by_day = selection.stats.get("retrievalByDay") or []
     is_sampled = total_matched > len(selection.posts)
+    _update_progress(
+        run_id,
+        stage="retrieving",
+        stageLabel=f"主检索完成（全库命中 {total_matched:,} 篇，抽取 {len(selection.posts)} 篇），正在检查关联召回",
+        percent=18,
+        rawDocuments=total_matched,
+    )
     secondary_pass = None
-    if secondary_budget:
+    if secondary_budget and not (fast_mode and len(selection.posts) >= min(120, capped_limit // 2)):
         terms = _archive_related_terms(selection.posts, research_context)
         if terms:
             secondary_query = " OR ".join(f'"{term.replace(chr(34), "")}"' for term in terms)
@@ -789,7 +841,7 @@ def analyze_archive_scope(
                 if online_documents is not None else f"{comment['month']}:{comment['post_doc_id']}",
                 parent_id=str(comment.get("parent_key") or ""),
                 author_key=str(comment.get("author_key") or ""),
-                group="",
+                group=str(comment.get("community") or ""),
                 kind="comment",
                 created_utc=int(created) if isinstance(created, (int, float)) else None,
                 text=body,

@@ -144,22 +144,73 @@ export function ExploreEvidenceModal({
   const [offset, setOffset] = useState(initialOffset ?? 0);
   const [intersections, setIntersections] = useState<string[]>(initialIntersections ?? []);
   const [chosen, setChosen] = useState('');
+  const [filterSearch, setFilterSearch] = useState('');
   const [previewSource, setPreviewSource] = useState<number | null>(null);
-  const filters = useMemo(() => {
-    const found = new Map<string, { id: string; label: string; count: number }>();
-    function visit(value: unknown, title: string) {
+  const [drawerTab, setDrawerTab] = useState<'evidence' | 'refine' | 'methodology'>('evidence');
+  const { allFilters, groupedFilters, totalRawFilters } = useMemo(() => {
+    const found = new Map<string, { id: string; label: string; count: number; group: string; priority: number }>();
+    function classify(panelId: string, predicate?: Record<string, unknown>): { group: string; priority: number; skip: boolean } {
+      if (predicate?.kind === 'matched_threads' || predicate?.kind === 'admitted_threads') return { group: '', priority: 99, skip: true };
+      // Exclude granular per-day/calendar/hour buckets from the flat intersection dropdown to prevent 4,000+ DOM options.
+      if (predicate?.date || predicate?.day || predicate?.weekday !== undefined || predicate?.hour !== undefined) return { group: '', priority: 99, skip: true };
+      if (panelId === 'P13') return { group: t('Brands & Competitors', '品牌与竞品'), priority: 1, skip: false };
+      if (panelId === 'P14') return { group: t('Attributes & Scenarios', '属性与场景'), priority: 2, skip: false };
+      if (panelId === 'P09') return { group: t('Sentiment', '情感态度'), priority: 3, skip: false };
+      if (panelId === 'P10' || panelId === 'P11') return { group: t('Needs & Pain Points', '需求与痛点'), priority: 4, skip: false };
+      if (panelId === 'P05') return { group: t('Topics', '核心话题'), priority: 5, skip: false };
+      if (panelId === 'P12') return { group: t('Price & Purchase Stage', '价格与购买阶段'), priority: 6, skip: false };
+      if (panelId === 'P03') return { group: t('Communities', '社区分组'), priority: 7, skip: false };
+      return { group: t('Other Dimensions', '其他维度'), priority: 8, skip: true };
+    }
+    let rawCount = 0;
+    function visit(value: unknown, title: string, panelId: string) {
       if (!value || typeof value !== 'object') return;
       const obj = value as Record<string, unknown>;
-      const label = [obj.brand, obj.attribute, obj.scenario, obj.stage, obj.period, obj.label, obj.name].filter((v) => typeof v === 'string').join(' · ') || title;
+      const label = [obj.brand, obj.attribute, obj.scenario, obj.stage, obj.label, obj.name, obj.group].filter((v) => typeof v === 'string' && v.trim()).join(' · ') || title;
       if (typeof obj.id === 'string' && typeof obj.member_count === 'number' && obj.member_count > 0) {
+        rawCount += 1;
         const predicate = obj.predicate as Record<string, unknown> | undefined;
-        const census = predicate?.kind === 'matched_threads' || predicate?.kind === 'admitted_threads';
-        if (obj.id !== evidenceId && !census) found.set(obj.id, { id: obj.id, label, count: obj.member_count });
-      } else for (const child of Object.values(obj)) visit(child, label);
+        const meta = classify(panelId, predicate);
+        const keepActive = intersections.includes(obj.id);
+        if (obj.id !== evidenceId && (!meta.skip || keepActive)) {
+          const prev = found.get(obj.id);
+          if (!prev || obj.member_count > prev.count) {
+            found.set(obj.id, { id: obj.id, label, count: obj.member_count, group: meta.group || t('Selected', '已选筛选'), priority: meta.priority });
+          }
+        }
+      } else {
+        for (const child of Object.values(obj)) visit(child, label, panelId);
+      }
     }
-    panels?.forEach((panel) => panel.metrics.forEach((metric) => visit(metric.data, metric.title)));
-    return [...found.values()];
-  }, [evidenceId, panels]);
+    panels?.forEach((panel) => panel.metrics.forEach((metric) => visit(metric.data, metric.title, panel.panel_id)));
+    const byGroup = new Map<string, { priority: number; items: Array<{ id: string; label: string; count: number; group: string }> }>();
+    for (const item of found.values()) {
+      const bucket = byGroup.get(item.group) ?? { priority: item.priority, items: [] };
+      bucket.items.push(item);
+      byGroup.set(item.group, bucket);
+    }
+    const grouped = [...byGroup.entries()]
+      .sort((a, b) => a[1].priority - b[1].priority)
+      .map(([group, data]) => ({
+        group,
+        items: data.items.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, 12),
+      }));
+    const capped = grouped.flatMap((g) => g.items).slice(0, 60);
+    const cappedIds = new Set(capped.map((i) => i.id));
+    const trimmedGroups = grouped
+      .map((g) => ({ group: g.group, items: g.items.filter((i) => cappedIds.has(i.id)) }))
+      .filter((g) => g.items.length > 0);
+    return { allFilters: [...found.values()], groupedFilters: trimmedGroups, totalRawFilters: rawCount };
+  }, [evidenceId, intersections, panels, t]);
+  const visibleGroups = useMemo(() => {
+    const q = filterSearch.trim().toLowerCase();
+    return groupedFilters
+      .map((g) => ({
+        group: g.group,
+        items: g.items.filter((item) => !intersections.includes(item.id) && (!q || item.label.toLowerCase().includes(q) || g.group.toLowerCase().includes(q))),
+      }))
+      .filter((g) => g.items.length > 0);
+  }, [filterSearch, groupedFilters, intersections]);
   const itemPrefix = useId();
   const evidenceJump = useRef<number | null>(null);
   const limit = 15;
@@ -218,30 +269,88 @@ export function ExploreEvidenceModal({
           </Button>
         </header>
 
+        <div className="flex items-center gap-1 border-b border-border px-5 py-2 text-xs" role="tablist" aria-label={t('Evidence drawer tabs', '证据抽屉标签')}>
+          {([
+            ['evidence', t('Evidence & AI Summary', '证据与AI归纳')],
+            ['refine', t('Further Analysis', '进一步分析') + (intersections.length ? ` (${intersections.length})` : '')],
+            ['methodology', t('Methodology & Scope', '统计口径')],
+          ] as const).map(([key, label]) => (
+            <Button
+              key={key}
+              type="button"
+              role="tab"
+              size="xs"
+              aria-selected={drawerTab === key}
+              variant={drawerTab === key ? 'default' : 'ghost'}
+              onClick={() => setDrawerTab(key)}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+
         <div className="flex-1 space-y-3 overflow-y-auto p-4">
-          <section className="space-y-2 text-xs" aria-label={t('Drilldown path', '下钻路径')}>
-            <div className="flex flex-wrap items-center gap-1">
-              <Button size="xs" variant="ghost" onClick={() => { setIntersections([]); setOffset(0); summary.reset(); setPreviewSource(null); }}>{t('Original selection', '原始选择')}</Button>
-              {intersections.map((id, index) => <Button key={id} size="xs" variant="outline" onClick={() => {
-                setIntersections((previous) => previous.slice(0, index + 1)); setOffset(0); summary.reset(); setPreviewSource(null);
-              }}>{filters.find((filter) => filter.id === id)?.label ?? t(`Filter ${index + 1}`, `筛选 ${index + 1}`)}</Button>)}
+          {drawerTab === 'refine' && (
+            <section className="space-y-2 text-xs" aria-label={t('Drilldown path', '下钻路径')}>
+              <div className="flex flex-wrap items-center gap-1">
+                <Button size="xs" variant="ghost" onClick={() => { setIntersections([]); setOffset(0); summary.reset(); setPreviewSource(null); }}>{t('Original selection', '原始选择')}</Button>
+                {intersections.map((id, index) => <Button key={id} size="xs" variant="outline" onClick={() => {
+                  setIntersections((previous) => previous.slice(0, index + 1)); setOffset(0); summary.reset(); setPreviewSource(null);
+                }}>{allFilters.find((filter) => filter.id === id)?.label ?? t(`Filter ${index + 1}`, `筛选 ${index + 1}`)}</Button>)}
+              </div>
+              {Boolean(groupedFilters.length) && intersections.length < 8 && <div className="flex flex-wrap items-center gap-2">
+                {totalRawFilters > 20 && (
+                  <input
+                    type="search"
+                    className="ds-input w-36 min-w-0"
+                    placeholder={t('Filter dimensions…', '搜索维度…')}
+                    aria-label={t('Filter dimensions', '搜索细分维度')}
+                    value={filterSearch}
+                    onChange={(event) => setFilterSearch(event.target.value)}
+                  />
+                )}
+                <select className="ds-input min-w-0 max-w-full flex-1" aria-label={t('Refine within this snapshot', '在本次快照内继续细分')} value={chosen} onChange={(event) => setChosen(event.target.value)}>
+                  <option value="">{t('Choose brand, attribute, scenario or topic…', '选择品牌、属性、场景或话题…')}</option>
+                  {visibleGroups.map((group) => (
+                    <optgroup key={group.group} label={group.group}>
+                      {group.items.map((filter) => <option key={filter.id} value={filter.id}>{filter.label} ({filter.count})</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+                <Button size="xs" variant="outline" disabled={!chosen} onClick={() => {
+                  setIntersections((previous) => [...previous, chosen]); setChosen(''); setFilterSearch(''); setOffset(0); summary.reset(); setPreviewSource(null); setDrawerTab('evidence');
+                }}>{t('Add filter', '追加筛选')}</Button>
+                {Boolean(intersections.length) && <Button size="xs" variant="ghost" onClick={() => {
+                  setIntersections((previous) => previous.slice(0, -1)); setOffset(0); summary.reset(); setPreviewSource(null);
+                }}>{t('Back one step', '返回上一级')}</Button>}
+              </div>}
+              <p className="m-0 text-muted-foreground">{t('Filters intersect exact metric memberships in this snapshot. The original denominator stays unchanged.', '筛选取当前快照内指标成员的交集；原研究分母不变。')}</p>
+              <ResearchAssetButton key={intersections.join(':')} input={{ kind: 'finding', studyId, evidenceId, intersectEvidenceIds: intersections, projectId }} />
+            </section>
+          )}
+          {drawerTab === 'methodology' && (
+            <section className="space-y-2 rounded-lg border border-border bg-card p-3.5 text-xs">
+              <h3 className="m-0 font-semibold text-foreground">{t('Statistical Scope & Traceability', '统计口径与可溯源说明')}</h3>
+              <dl className="m-0 grid gap-1.5 text-muted-foreground">
+                <div><dt className="inline font-medium text-foreground">{t('Matched records: ', '当前命中记录：')}</dt><dd className="inline">{query.data?.total?.toLocaleString() ?? '—'}</dd></div>
+                {sampleCount != null && <div><dt className="inline font-medium text-foreground">{t('Platform core sample denominator: ', '本平台核心有效样本分母：')}</dt><dd className="inline">{sampleCount.toLocaleString()}</dd></div>}
+                <div><dt className="inline font-medium text-foreground">{t('Active snapshot intersections: ', '已叠加快照筛选维度：')}</dt><dd className="inline">{intersections.length ? intersections.map((id) => allFilters.find((f) => f.id === id)?.label ?? id).join(' × ') : t('None (direct metric membership)', '无（直接指标成员）')}</dd></div>
+                <div><dt className="inline font-medium text-foreground">{t('Integrity note: ', '口径保护说明：')}</dt><dd className="inline">{t('All displayed excerpts come from exact authorized documents inside this frozen snapshot; intersection filters never alter the overall denominator.', '所有展示原文均来自本次冻结快照中的精确授权文档，细分筛选仅取集合交集，不改变全局研究分母。')}</dd></div>
+              </dl>
+            </section>
+          )}
+          {drawerTab === 'evidence' && Boolean(intersections.length) && (
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-muted-foreground">{t('Active filters:', '当前细分：')}</span>
+              {intersections.map((id, index) => (
+                <Button key={id} size="xs" variant="outline" onClick={() => {
+                  setIntersections((previous) => previous.slice(0, index)); setOffset(0); summary.reset(); setPreviewSource(null);
+                }}>{allFilters.find((f) => f.id === id)?.label ?? id} ×</Button>
+              ))}
+              <ResearchAssetButton key={intersections.join(':')} input={{ kind: 'finding', studyId, evidenceId, intersectEvidenceIds: intersections, projectId }} />
             </div>
-            {Boolean(filters.length) && intersections.length < 8 && <div className="flex flex-wrap items-center gap-2">
-              <select className="ds-input min-w-0 max-w-full" aria-label={t('Refine within this snapshot', '在本次快照内继续细分')} value={chosen} onChange={(event) => setChosen(event.target.value)}>
-                <option value="">{t('Choose brand, attribute, scenario or time…', '选择品牌、属性、场景或时间…')}</option>
-                {filters.filter((filter) => !intersections.includes(filter.id)).map((filter) => <option key={filter.id} value={filter.id}>{filter.label} ({filter.count})</option>)}
-              </select>
-              <Button size="xs" variant="outline" disabled={!chosen} onClick={() => {
-                setIntersections((previous) => [...previous, chosen]); setChosen(''); setOffset(0); summary.reset(); setPreviewSource(null);
-              }}>{t('Add filter', '追加筛选')}</Button>
-              {Boolean(intersections.length) && <Button size="xs" variant="ghost" onClick={() => {
-                setIntersections((previous) => previous.slice(0, -1)); setOffset(0); summary.reset(); setPreviewSource(null);
-              }}>{t('Back one step', '返回上一级')}</Button>}
-            </div>}
-            <p className="m-0 text-muted-foreground">{t('Filters intersect exact metric memberships in this snapshot. The original denominator stays unchanged.', '筛选取当前快照内指标成员的交集；原研究分母不变。')}</p>
-            <ResearchAssetButton key={intersections.join(':')} input={{ kind: 'finding', studyId, evidenceId, intersectEvidenceIds: intersections, projectId }} />
-          </section>
-          {Boolean(query.data?.total) && (
+          )}
+          {drawerTab === 'evidence' && Boolean(query.data?.total) && (
             <section className="space-y-2 rounded-lg border border-border bg-card p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -281,28 +390,28 @@ export function ExploreEvidenceModal({
               )}
             </section>
           )}
-          {previewSource !== null && summary.data?.sources?.find(({ number }) => number === previewSource) && (
+          {drawerTab === 'evidence' && previewSource !== null && summary.data?.sources?.find(({ number }) => number === previewSource) && (
             <EvidenceCard item={summary.data.sources.find(({ number }) => number === previewSource)!.item}
               id={`${itemPrefix}-source-preview`} studyId={studyId} evidenceId={evidenceId} intersections={intersections} projectId={projectId} />
           )}
-          {query.isPending && (
+          {drawerTab === 'evidence' && query.isPending && (
             <div className="space-y-3">
               <Skeleton className="h-24 w-full rounded-lg" />
               <Skeleton className="h-24 w-full rounded-lg" />
               <Skeleton className="h-24 w-full rounded-lg" />
             </div>
           )}
-          {query.error && (
+          {drawerTab === 'evidence' && query.error && (
             <Alert variant="destructive">
               {query.error instanceof Error ? query.error.message : String(query.error)}
             </Alert>
           )}
-          {query.data && query.data.items.length === 0 && (
+          {drawerTab === 'evidence' && query.data && query.data.items.length === 0 && (
             <p className="py-8 text-center text-xs text-muted-foreground">
               {query.data.reason || t('No evidence records available for this selection.', '该维度下暂无可展开的原文证据。')}
             </p>
           )}
-          {query.data?.items.map((item, index) => (
+          {drawerTab === 'evidence' && query.data?.items.map((item, index) => (
             <EvidenceCard key={`${item.document_id}:${item.source_id}`} item={item} id={`${itemPrefix}-${offset + index + 1}`}
               studyId={studyId} evidenceId={evidenceId} intersections={intersections} projectId={projectId} />
           ))}

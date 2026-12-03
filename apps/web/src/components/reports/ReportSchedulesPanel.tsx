@@ -9,10 +9,10 @@ import {
   type ReportTemplateType,
 } from '../../api/reports';
 import { formatApiError } from '../../api/hooks';
+import { useI18n } from '../../i18n/translations';
 import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/exploreSources';
 
-const planLabels = { report: '周期报告', analysis: '定期分析', collection: '持续采集' } as const;
-type PlanKind = keyof typeof planLabels;
+type PlanKind = 'report' | 'analysis' | 'collection';
 
 export function ReportSchedulesPanel({
   projectId,
@@ -27,6 +27,12 @@ export function ReportSchedulesPanel({
   projectPlatforms?: readonly ExploreResearchPlatform[];
   onNavigate: (path: string) => void;
 }) {
+  const { t } = useI18n();
+  const planLabels: Record<PlanKind, string> = {
+    report: t('Scheduled Report', '周期报告'),
+    analysis: t('Scheduled Analysis', '定期分析'),
+    collection: t('Continuous Collection', '持续采集'),
+  };
   const schedQuery = useReportSchedulesQuery(projectId, true);
   const createMut = useCreateReportScheduleMutation();
   const updateMut = useUpdateReportScheduleMutation();
@@ -34,7 +40,7 @@ export function ReportSchedulesPanel({
   const triggerMut = useTriggerReportScheduleMutation();
 
   const [openForm, setOpenForm] = useState(false);
-  const [name, setName] = useState(projectName ? `${projectName} · 定期研究报告` : '每日行业情报简报');
+  const [name, setName] = useState(projectName ? `${projectName} · ${t('Periodic Report', '定期研究报告')}` : t('Daily Industry Briefing', '每日行业情报简报'));
   const [template, setTemplate] = useState<ReportTemplateType>(projectId ? 'social' : 'industry');
   const [cadence, setCadence] = useState<'daily' | 'weekly' | 'monthly'>('daily');
   const [windowHours, setWindowHours] = useState(24);
@@ -48,6 +54,7 @@ export function ReportSchedulesPanel({
   );
   const [collectionLimit, setCollectionLimit] = useState(20);
   const [confirmCollection, setConfirmCollection] = useState(false);
+  const [waitForCollectionMaxSeconds, setWaitForCollectionMaxSeconds] = useState(0);
   const [err, setErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -81,6 +88,9 @@ export function ReportSchedulesPanel({
           windowMode,
           primarySource: platformScope ? 'platforms' : template === 'industry' && kind === 'report' ? 'stories' : projectId ? 'project' : 'stories',
           ...(platformScope ? { platforms: researchPlatforms } : {}),
+          ...(kind !== 'collection' && projectId && waitForCollectionMaxSeconds > 0
+            ? { waitForCollectionMaxSeconds }
+            : {}),
           ...(kind === 'collection' ? {
             platforms: [platform],
             collectionAction: { enabled: true, confirmed: confirmCollection, platform, targetType: 'keyword',
@@ -183,10 +193,24 @@ export function ReportSchedulesPanel({
               </select>
             </div>
             <div className="wb-field">
-              <label htmlFor="research-schedule-timezone">时区</label>
+              <label htmlFor="research-schedule-timezone">{t('Timezone', '时区')}</label>
               <input id="research-schedule-timezone" className="wb-input" required value={timezone}
                 onChange={(e) => { setTimeZone(e.target.value); setConfirmCollection(false); }} />
             </div>
+            {kind !== 'collection' && projectId && (
+              <div className="wb-field">
+                <label htmlFor="research-schedule-wait">{t('Max wait for in-flight collection (sec)', '等待在途采集上限（秒）')}</label>
+                <input
+                  id="research-schedule-wait"
+                  type="number"
+                  className="wb-input"
+                  min={0}
+                  max={600}
+                  value={waitForCollectionMaxSeconds}
+                  onChange={(e) => setWaitForCollectionMaxSeconds(Math.max(0, Math.min(600, Number(e.target.value) || 0)))}
+                />
+              </div>
+            )}
           </div>
           {platformScope && <fieldset className="wb-field">
             <legend>周期研究平台</legend>

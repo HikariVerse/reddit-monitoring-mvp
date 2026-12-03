@@ -325,3 +325,19 @@ export function parseResearchQuery(input: {
     translationSource,
   };
 }
+
+/**
+ * Matches a research term against text safely:
+ * - Pure ASCII/Latin terms require alphanumeric word boundaries so short tokens
+ *   like "AI" do not match inside "AirPods", "daily", "retail", or "said".
+ * - CJK / non-ASCII terms use case-insensitive substring matching.
+ */
+export function matchesResearchTerm(haystack: string, term: string): boolean {
+  const needle = term.trim();
+  if (!needle || !haystack) return false;
+  if (/^[\x20-\x7E]+$/.test(needle) && /[A-Za-z0-9]/.test(needle)) {
+    const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])`, "i").test(haystack);
+  }
+  return haystack.toLowerCase().includes(needle.toLowerCase());
+}

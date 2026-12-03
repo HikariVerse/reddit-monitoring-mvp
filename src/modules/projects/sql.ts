@@ -425,13 +425,26 @@ export async function forkProject(
   });
 }
 
-export async function deleteProject(pool: Pool, actor: Actor, id: string, revision: number) {
+export async function deleteProject(
+  pool: Pool,
+  actor: Actor,
+  id: string,
+  revision: number,
+  options?: {
+    keepReports?: boolean;
+    keepAssets?: boolean;
+    onDeleted?: (client: PoolClient, actor: Actor, projectId: string, opts: { keepReports: boolean; keepAssets: boolean }) => Promise<void>;
+  },
+) {
+  const keepReports = options?.keepReports !== false;
+  const keepAssets = options?.keepAssets !== false;
   return transaction(pool, async (client) => {
     await client.query("SELECT id FROM monitor_project WHERE id=$1 FOR UPDATE", [id]);
     await assertProjectWritable(client, actor, id);
+    await options?.onDeleted?.(client, actor, id, { keepReports, keepAssets });
     const result = await client.query("DELETE FROM monitor_project WHERE id=$1 AND revision=$2", [id, revision]);
     if (!result.rowCount) fail(409, "Project changed; reload before deleting");
-    return { deleted: true };
+    return { deleted: true, keepReports, keepAssets };
   });
 }
 

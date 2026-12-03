@@ -7,7 +7,7 @@ import { contentVisibility } from "../collection/index";
 import { computeStoryInsights, readStoryWindow } from "../content/index";
 import { getMonitorOverview, listMonitorPosts, listResearchTasks, runL2ResearchComparison } from "../intelligence/index";
 import { runL1ResearchOverview } from "../projects/index";
-import { parseResearchQuery } from '../../shared/text/research-query';
+import { matchesResearchTerm, parseResearchQuery } from '../../shared/text/research-query';
 import { contextualEvidenceText } from '../../shared/text/research-evidence';
 import { priceCohortLabel, pricePeriodLabel, priceAmountRoleLabel } from '../../../packages/contracts/src/price-presentation';
 import type {
@@ -93,19 +93,22 @@ export async function adaptStoriesAnalysis(
   const matchedList =
     topicWords.length > 0
       ? list.filter((s) => {
-          const hay = `${s.representative.title} ${s.excerpt ?? ""}`.toLowerCase();
-          return topicWords.some((w) => hay.includes(w));
+          const hay = `${s.representative.title} ${s.excerpt ?? ""}`;
+          return topicWords.some((w) => matchesResearchTerm(hay, w));
         })
       : list;
-  const exclusions = req.retrievalPlan?.exclusions.map((term) => term.toLowerCase()) ?? [];
-  const effectiveStories = matchedList.filter((story) => !exclusions.some((term) => `${story.representative.title} ${story.excerpt ?? ''}`.toLowerCase().includes(term)));
+  const exclusions = req.retrievalPlan?.exclusions ?? [];
+  const effectiveStories = matchedList.filter((story) => {
+    const hay = `${story.representative.title} ${story.excerpt ?? ""}`;
+    return !exclusions.some((term) => matchesResearchTerm(hay, term));
+  });
   const matchedIds = new Set(effectiveStories.map((story) => story.storyKey));
   const matchedWindow = { ...win, latest: win.latest.filter((story) => matchedIds.has(story.storyKey)),
     hottest: win.hottest.filter((story) => matchedIds.has(story.storyKey)) };
   const { insights } = computeStoryInsights(matchedWindow, { view, sourceGroup: req.sourceGroup, lang: req.language ?? "zh" }, Date.now());
 
-  // Query published AI release events in window (if any)
-  const aiEventsRes = await pool
+  // Query published AI release events in window (if any) from ai_release_event
+  const aiEventsRaw = await pool
     .query<{
       id: string;
       title: string;
@@ -115,16 +118,35 @@ export async function adaptStoriesAnalysis(
       summary_zh: string | null;
       primary_url: string | null;
     }>(
-      `SELECT id, title, vendor_slug, event_type, published_date::text, summary_zh, primary_url
-       FROM ai_event
-       WHERE status = 'published'
-         AND published_date::timestamptz >= $1 AND published_date::timestamptz < $2
-         AND (cardinality($3::text[]) = 0 OR EXISTS (SELECT 1 FROM unnest($3::text[]) term
-           WHERE strpos(lower(concat_ws(' ', title, summary_zh)), term) > 0))
-       ORDER BY published_date DESC NULLS LAST, updated_at DESC
-       LIMIT 8`, [win.from, win.to, topicWords],
+      `SELECT e.id, e.title, v.slug AS vendor_slug, e.event_type,
+              e.event_date::text AS published_date, e.summary_zh, ref.url AS primary_url
+       FROM ai_release_event e
+       JOIN ai_vendor v ON v.id = e.vendor_id
+       LEFT JOIN LATERAL (
+         SELECT r.url FROM ai_event_reference r
+         WHERE r.event_id = e.id
+         ORDER BY r.is_primary DESC, r.created_at ASC
+         LIMIT 1
+       ) ref ON true
+       WHERE e.publication_status = 'published'
+         AND e.event_date >= $1::date AND e.event_date < $2::date
+       ORDER BY e.event_date DESC NULLS LAST, e.updated_at DESC
+       LIMIT 40`, [win.from, win.to],
     )
-    .catch(() => ({ rows: [] }));
+    .catch((err: unknown) => {
+      if ((err as { code?: string })?.code === "42P01") return { rows: [] };
+      console.warn("[reports/adapters] ai_release_event query failed:", err);
+      return { rows: [] };
+    });
+  const aiEventsRes = {
+    rows: (topicWords.length > 0
+      ? aiEventsRaw.rows.filter((ev) => {
+          const hay = `${ev.title} ${ev.vendor_slug} ${ev.summary_zh ?? ""}`;
+          return topicWords.some((w) => matchesResearchTerm(hay, w)) || topicWords.some((w) => /^ai$/i.test(w));
+        })
+      : aiEventsRaw.rows
+    ).slice(0, 8),
+  };
 
   const scopeId = "S1";
   const scope: ReportScopeSummary = {
@@ -606,7 +628,8 @@ export async function adaptExploreAnalysis(
   }
   // P07 anomalies
   for (const row of asArray(findMetric(p07, "SL15")?.data.events).slice(0, 2)) {
-    queueRef("anomaly_events", row, `异常波动窗口代表讨论`, String(row.date ?? row.start_day ?? ""), 2);
+    const windowLabel = String(row.date ?? row.start_day ?? (row.start && row.end && row.end !== row.start ? `${String(row.start)} ~ ${String(row.end)}` : row.start ?? ""));
+    queueRef("anomaly_events", row, `异常波动窗口代表讨论`, windowLabel, 2);
   }
   // P09 sentiment
   for (const row of asArray(findMetric(p09, "SL07")?.data.labels ?? findMetric(p09, "SL07")?.data.distribution).slice(0, 3)) {
@@ -614,16 +637,21 @@ export async function adaptExploreAnalysis(
     const label = sentLabelZh[rawKey] ?? rawKey;
     queueRef("sentiment_reputation", row, `情感态度代表讨论（${label}）`, label, 2);
   }
-  // P10 active demand
-  for (const row of asArray(findMetric(p10, "OD03")?.data.states ?? findMetric(p10, "OD04")?.data.states).slice(0, 3)) {
-    queueRef("active_demand", row, `主动需求诉求代表原文（${String(row.state ?? row.label ?? "")}）`, String(row.state ?? ""), 2);
+  // P10 active demand (cover all PR02 demand states, falling back to OD03/OD04)
+  const p10DemandStates = asArray(
+    findMetric(p10, "PR02")?.data.states ?? findMetric(p10, "OD03")?.data.states ?? findMetric(p10, "OD04")?.data.states,
+  );
+  for (const row of p10DemandStates.slice(0, 7)) {
+    const stateLabel = String(row.state ?? row.label ?? "");
+    queueRef("active_demand", row, `主动需求诉求代表原文（${stateLabel}）`, stateLabel, 2);
   }
   // P11 pain points
   for (const row of asArray(findMetric(p11, "OD06")?.data.clusters).slice(0, 3)) {
-    queueRef("pain_points", row, `产品痛点/未满足需求代表原文（${String(row.label ?? "")}）`, String(row.label ?? ""), 2);
+    const clusterLabel = String(row.name ?? row.label ?? "");
+    queueRef("pain_points", row, `产品痛点/未满足需求代表原文（${clusterLabel}）`, clusterLabel, 2);
   }
   for (const row of asArray(findMetric(p11, 'OD05')?.data.clusters).slice(0, 3)) {
-    queueRef('pain_points', row, '需求语义簇代表原文', String(row.label ?? row.name ?? ''), 2);
+    queueRef('pain_points', row, '需求语义簇代表原文', String(row.name ?? row.label ?? ''), 2);
   }
   for (const row of asArray(findMetric(p11, 'OD30')?.data.contexts)) {
     queueRef('pain_points', row, '需求与痛点文档中的语境原文；同篇共现并非因果', String(row.context ?? ''), 1);
@@ -637,8 +665,11 @@ export async function adaptExploreAnalysis(
   for (const row of asArray(findMetric(p12, "MI28")?.data.stages).slice(0, 2)) {
     queueRef("price_purchase", row, `购买决策阶段代表原文（${String(row.stage ?? "")}）`, String(row.stage ?? ""), 2);
   }
-  // P03 top group fallback evidence
-  for (const row of asArray(findMetric(p03, "SR01")?.data.groups).slice(0, 2)) {
+  // P03 top group fallback evidence (sorted descending by volume)
+  const sortedP03Groups = [...asArray(findMetric(p03, "SR01")?.data.groups)].sort(
+    (a, b) => asNum(b.documents ?? b.count) - asNum(a.documents ?? a.count),
+  );
+  for (const row of sortedP03Groups.slice(0, 2)) {
     queueRef("community_audience", row, `高频社区代表讨论（${String(row.group ?? "")}）`, String(row.group ?? ""), 2);
   }
   // P13 brand competition evidence (MI05/MI14)
@@ -682,7 +713,15 @@ export async function adaptExploreAnalysis(
   const sl26 = findMetric(p02, "SL26");
   const distinctAuthors = asNum(sl03?.data.distinct_authors ?? sl03?.data.authors);
   const distinctThreads = asNum(sl03?.data.distinct_threads ?? sl03?.data.threads);
-  const dupRatio = asNum(sl26?.data.duplicate_rate ?? sl26?.data.template_rate);
+  const sl26Before = asNum(sl26?.data.before);
+  const sl26DupCount = asNum(sl26?.data.exact) + asNum(sl26?.data.near);
+  const dupRatio = typeof sl26?.data.duplicate_rate === "number"
+    ? sl26.data.duplicate_rate
+    : typeof sl26?.data.template_rate === "number"
+      ? sl26.data.template_rate
+      : sl26Before > 0
+        ? sl26DupCount / sl26Before
+        : 0;
   const categoryScale = findMetric(p14, 'PR01');
 
   sectionsById.set("scope_overview", {
@@ -774,7 +813,9 @@ export async function adaptExploreAnalysis(
 
   // P03 Community & Audience
   const sr01 = findMetric(p03, "SR01");
-  const groups = asArray(sr01?.data.groups).slice(0, 12);
+  const groups = [...asArray(sr01?.data.groups)]
+    .sort((a, b) => asNum(b.documents ?? b.count) - asNum(a.documents ?? a.count))
+    .slice(0, 12);
   const p03State = mapMetricState(sr01?.state);
   sectionsById.set("community_audience", {
     id: "community_audience",
@@ -814,7 +855,15 @@ export async function adaptExploreAnalysis(
   const sr04 = findMetric(p04, "SR04");
   const sr06 = findMetric(p04, "SR06");
   const terms = asArray(sr04?.data.terms ?? sr04?.data.top_terms).slice(0, 12);
-  const phrases = asArray(sr06?.data.phrases ?? sr06?.data.ngrams).slice(0, 10);
+  const rawPhrases = asArray(sr06?.data.phrases ?? sr06?.data.ngrams);
+  const phrases = (rawPhrases.length
+    ? rawPhrases
+    : [
+        ...asArray(sr06?.data.bigrams),
+        ...asArray(sr06?.data.trigrams),
+        ...asArray(sr06?.data.noun_phrases),
+      ].sort((a, b) => asNum(b.documents ?? b.count) - asNum(a.documents ?? a.count))
+  ).slice(0, 10);
   const p04State = mapMetricState(sr04?.state);
   sectionsById.set("lexical_features", {
     id: "lexical_features",
@@ -856,7 +905,7 @@ export async function adaptExploreAnalysis(
               series: [],
               table: {
                 columns: ["高频短语", "出现次数"],
-                rows: phrases.map((ph) => [String(ph.phrase ?? ph.ngram ?? ""), fmtInt(asNum(ph.count ?? ph.documents))]),
+                rows: phrases.map((ph) => [String(ph.phrase ?? ph.ngram ?? ph.term ?? ph.text ?? ""), fmtInt(asNum(ph.count ?? ph.documents))]),
               },
             },
           ]
@@ -924,6 +973,16 @@ export async function adaptExploreAnalysis(
   const sr25 = findMetric(p06, "SR25");
   const cells = asArray(sr25?.data.cells ?? sr25?.data.matrix);
   const p06State = mapMetricState(sr25?.state);
+  const weekdayLabels = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  const hourLabels = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
+  const rhythmValues: Array<[number, number, number]> = cells
+    .map((c) => {
+      const wd = asNum(c.weekday ?? c.day_of_week);
+      const hr = asNum(c.hour);
+      const cnt = asNum(c.documents ?? c.count);
+      return [hr, wd, cnt] as [number, number, number];
+    })
+    .filter(([hr, wd, cnt]) => hr >= 0 && hr < 24 && wd >= 0 && wd < 7 && cnt > 0);
   sectionsById.set("temporal_rhythm", {
     id: "temporal_rhythm",
     moduleId: "temporal_rhythm",
@@ -937,7 +996,19 @@ export async function adaptExploreAnalysis(
     denominatorLabel: "含发布时间样本",
     sampleCount: sr25?.selected_documents ?? sp.analyzedDocuments,
     metrics: [{ id: "M_RHYTHM_CELLS", label: "活跃时段格", value: cells.length, formatted: fmtInt(cells.length), unit: "格" }],
-    charts: [],
+    charts: rhythmValues.length
+      ? [
+          {
+            id: "C_P06_RHYTHM",
+            title: "星期×小时活跃时段热力图（UTC）",
+            kind: "heatmap",
+            unit: "条",
+            xLabels: hourLabels,
+            series: [],
+            heatmap: { xLabels: hourLabels, yLabels: weekdayLabels, values: rhythmValues },
+          },
+        ]
+      : [],
     evidenceIds: [],
     method: "按发布时间 UTC 星期（0–6）× 小时（0–23）聚合统计。",
     warnings: [],
@@ -973,12 +1044,26 @@ export async function adaptExploreAnalysis(
             series: [],
             table: {
               columns: ["日期/时段", "声量", "异常强度 (Z)", "摘要/关键词"],
-              rows: anomalyEvents.map((ev) => [
-                String(ev.date ?? ev.start_day ?? ev.window ?? "—"),
-                fmtInt(asNum(ev.documents ?? ev.count)),
-                typeof ev.z_score === "number" ? ev.z_score.toFixed(2) : "—",
-                String(ev.summary ?? ev.label ?? (Array.isArray(ev.keywords) ? ev.keywords.join(", ") : "—")).slice(0, 64),
-              ]),
+              rows: anomalyEvents.map((ev) => {
+                const startStr = typeof ev.start === "string" ? ev.start : "";
+                const endStr = typeof ev.end === "string" ? ev.end : "";
+                const dateLabel = String(
+                  ev.date ?? ev.start_day ?? (startStr && endStr && endStr !== startStr ? `${startStr} ~ ${endStr}` : startStr) ?? ev.window ?? "—",
+                ) || "—";
+                const zVal = typeof ev.z_score === "number" ? ev.z_score : typeof ev.peak_abs_z === "number" ? ev.peak_abs_z : null;
+                const termsList = Array.isArray(ev.terms)
+                  ? ev.terms.map((item) => (typeof item === "string" ? item : String((item as Record<string, unknown>)?.term ?? ""))).filter(Boolean)
+                  : Array.isArray(ev.keywords)
+                    ? ev.keywords.map(String)
+                    : [];
+                const summaryLabel = String(ev.summary ?? ev.label ?? (termsList.length ? termsList.join(", ") : "—")).slice(0, 64);
+                return [
+                  dateLabel,
+                  fmtInt(asNum(ev.documents ?? ev.count)),
+                  zVal !== null ? zVal.toFixed(2) : "—",
+                  summaryLabel,
+                ];
+              }),
             },
             evidenceIds: evidenceByModule.get("anomaly_events") ?? [],
           },

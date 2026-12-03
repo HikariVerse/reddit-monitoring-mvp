@@ -18,7 +18,6 @@ import {
   useDeleteProjectMutation,
   useForkProjectMutation,
   useMonitorsQuery,
-  useProjectOverviewQuery,
   useProjectsQuery,
   usePublishProjectMutation,
   useQuotasSummaryQuery,
@@ -530,7 +529,6 @@ export function ProjectsPage({
     },
     [onNavigate],
   );
-  const overviewQuery = useProjectOverviewQuery(selectedProject?.id, selectedProject?.revision);
   const projectStudyQuery = useQuery({
     queryKey: ['project-explore-study', selectedProject?.id],
     queryFn: ({ signal }) => liveFetch<{ study: ExploreAnalyzeResponse | null; request?: import('../../../../packages/contracts/src/explore').ExploreAnalyzeRequest }>(
@@ -540,7 +538,6 @@ export function ProjectsPage({
       || (activeView === 'jobs' && selectedProject.study_snapshot))),
     retry: false,
   });
-  void overviewQuery;
 
   const [windowEnd] = useState(() => Math.floor(Date.now() / 86_400_000) * 86_400_000 + 86_400_000);
   const windowFrom = new Date(windowEnd - 30 * 86_400_000).toISOString();
@@ -551,7 +548,7 @@ export function ProjectsPage({
     limit: 100, sort: 'engagement', threadAware, from: windowFrom, to: windowTo,
     deliveryMode: selectedProject?.dataset_mode === 'source_filter' && !selectedProject.include_push_in_trends
       ? 'pull' : undefined,
-  }, selectedProject?.id, activeView === 'overview' && Boolean(selectedProject?.id));
+  }, selectedProject?.id, legacyAnalysis && activeView === 'overview' && Boolean(selectedProject?.id));
   const rawItems = useMemo(() => {
     const items = contentQuery.data?.items ?? [];
     const engagementOf = (item: PublicContent) => {
@@ -722,20 +719,40 @@ export function ProjectsPage({
     }
   };
 
-  const handleDelete = async (p: Project) => {
+  const [deleteDialogProject, setDeleteDialogProject] = useState<Project | null>(null);
+  const [deleteKeepReports, setDeleteKeepReports] = useState(true);
+  const [deleteKeepAssets, setDeleteKeepAssets] = useState(true);
+
+  useEffect(() => {
+    if (!modalMode && !deleteDialogProject) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setModalMode(null);
+        setDeleteDialogProject(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [modalMode, deleteDialogProject]);
+
+  const handleDelete = (p: Project) => {
     setPageBanner(null);
-    if (
-      !window.confirm(
-        t(
-          `Delete project "${p.name}"? Public stored content is preserved.`,
-          `确定删除项目“${p.name}”？（已抓取的公共内容不会被删除）`,
-        ),
-      )
-    ) {
-      return;
-    }
+    setDeleteKeepReports(true);
+    setDeleteKeepAssets(true);
+    setDeleteDialogProject(p);
+  };
+
+  const confirmDeleteProject = async () => {
+    if (!deleteDialogProject) return;
+    setPageBanner(null);
     try {
-      await deleteMut.mutateAsync({ id: p.id, revision: p.revision });
+      await deleteMut.mutateAsync({
+        id: deleteDialogProject.id,
+        revision: deleteDialogProject.revision,
+        keepReports: deleteKeepReports,
+        keepAssets: deleteKeepAssets,
+      });
+      setDeleteDialogProject(null);
     } catch (err) {
       setPageBanner(formatApiError(err));
     }
@@ -1036,6 +1053,46 @@ export function ProjectsPage({
           {t('Open previous analysis tools', '查看原有分析工具与历史结果')}
         </button>
       </details>}
+      {/* AUD-P2-04: Granular Delete Project Dialog (choose whether to retain reports & bookmarks) */}
+      {deleteDialogProject && (
+        <div className="sr-modal-backdrop" onClick={() => setDeleteDialogProject(null)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="project-delete-heading" className="sr-modal" style={{ width: 'min(480px, 100%)', padding: '22px 24px' }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 id="project-delete-heading" style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 650, margin: 0 }}>
+                {t('Delete Research Project', '删除研究项目')}
+              </h3>
+              <button type="button" className="sr-btn sr-btn--subtle sr-btn--xs" onClick={() => setDeleteDialogProject(null)}>
+                <X size={15} />
+              </button>
+            </div>
+            <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 14 }}>
+              {t(
+                `Delete "${deleteDialogProject.name}"? Shared public data and historical archives are never deleted. Choose what to keep:`,
+                `确定删除「${deleteDialogProject.name}」？公共采集数据与历史归档不会被删除。请选择关联资产处理方式：`,
+              )}
+            </p>
+            <div style={{ display: 'grid', gap: 10, marginBottom: 16 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                <input type="checkbox" checked={deleteKeepReports} onChange={(e) => setDeleteKeepReports(e.target.checked)} />
+                <span>{t('Keep generated reports in My Reports', '保留已生成的正式报告（保留在「我的报告」）')}</span>
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+                <input type="checkbox" checked={deleteKeepAssets} onChange={(e) => setDeleteKeepAssets(e.target.checked)} />
+                <span>{t('Keep bookmarked findings & evidence in Bookmarks', '保留已收藏的研究发现与原文（保留在「收藏与查询」）')}</span>
+              </label>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setDeleteDialogProject(null)}>
+                {t('Cancel', '取消')}
+              </button>
+              <button type="button" className="ds-btn ds-btn--danger" disabled={deleteMut.isPending} onClick={() => void confirmDeleteProject()}>
+                {deleteMut.isPending ? t('Deleting…', '正在删除…') : t('Confirm Delete', '确认删除')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Create / Edit Project Modal (Real API + 409 Conflict Guard) */}
       {modalMode && (
         <div className="sr-modal-backdrop" onClick={() => setModalMode(null)}>

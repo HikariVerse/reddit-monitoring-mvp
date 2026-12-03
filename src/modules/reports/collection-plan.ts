@@ -44,6 +44,15 @@ export async function cancelReportCollectionItems(db: Pool | PoolClient, progres
   if (items.length) summarizeCollectionItems(progress, items);
 }
 
+export function resolveEnabledProviderForPlatform(providers: ContentProvider[], platform: string): ContentProvider | undefined {
+  const preferred = platform === 'x' ? 'twitterapis' : platform === 'reddit' ? 'kaix' : platform === 'bluesky' ? 'bluesky_appview' : null;
+  if (preferred) {
+    const exact = providers.find((provider) => provider.capability.provider === preferred && provider.capability.enabled);
+    if (exact) return exact;
+  }
+  return providers.find((provider) => provider.capability.platform === platform && provider.capability.enabled);
+}
+
 export async function executeCollectionItems(input: {
   pool: Pool; providers: ContentProvider[]; runId: string; items: ReportCollectionPlanItem[];
   createdAt: Date; projectId: string | null; from?: string | null; to?: string | null;
@@ -61,8 +70,7 @@ export async function executeCollectionItems(input: {
   const persist = (db: Pool | PoolClient) => db.query('UPDATE report_run SET step_progress_json=$2,updated_at=NOW() WHERE id=$1', [runId, progress]);
   // Validate every channel before enqueueing any item. Workers enforce permissions and budgets again.
   for (const [index, { action }] of input.items.entries()) {
-    const providerName = action.platform === 'x' ? 'twitterapis' : action.platform === 'reddit' ? 'kaix' : 'bluesky_appview';
-    if (!items[index].jobId && !input.providers.some((provider) => provider.capability.provider === providerName && provider.capability.enabled)) fail(503, 'collection_provider_unavailable');
+    if (!items[index].jobId && !resolveEnabledProviderForPlatform(input.providers, action.platform)) fail(503, 'collection_provider_unavailable');
   }
   await persist(pool);
   const queuedItems = await transaction(pool, async (client) => {

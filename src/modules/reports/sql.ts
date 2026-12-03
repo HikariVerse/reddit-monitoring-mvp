@@ -130,6 +130,20 @@ async function retainStudyTrees(db: Pool | PoolClient, ownerUserId: string, stud
 }
 
 export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
+  const studySummaryCache = new Map<
+    string,
+    { generated_at: string; analyzed_count: number; platform_breakdown: Array<{ platform: string; documents: number }> }
+  >();
+  const cacheSummary = (
+    studyId: string,
+    summary: { generated_at: string; analyzed_count: number; platform_breakdown: Array<{ platform: string; documents: number }> },
+  ) => {
+    if (studySummaryCache.size >= 500) {
+      const oldest = studySummaryCache.keys().next().value;
+      if (oldest) studySummaryCache.delete(oldest);
+    }
+    studySummaryCache.set(studyId, summary);
+  };
   return {
     async retainStudy(actor, studyId) {
       await retainStudyTrees(pool, actor.userId, [studyId]);
@@ -159,6 +173,11 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
         );
         if (!stored) fail(409, "study_identity_conflict");
         if (entry.onlineInput) await saveStudyInput(client, entry.studyId, entry.onlineInput);
+        cacheSummary(entry.studyId, {
+          generated_at: stored.response_json.generatedAt ?? new Date().toISOString(),
+          analyzed_count: stored.response_json.sourceProfile?.analyzedDocuments ?? 0,
+          platform_breakdown: stored.response_json.sourceProfile?.platformBreakdown ?? [],
+        });
         return stored.response_json;
       });
     },
@@ -240,7 +259,125 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
       );
       return rows;
     },
+    async latestProjectStudySummaries(projectIds, ownerUserId) {
+      if (!projectIds.length) return [];
+      // Lightweight metadata-only scan (zero multi-MB response_json TOAST decompression on cache hit)
+      const { rows: metaRows } = await pool.query<{
+        project_id: string;
+        study_id: string;
+        archive_ref_id: string | null;
+        source_mode: string;
+        research_access: ResearchAccess | null;
+        created_at: Date | string;
+      }>(
+        `SELECT DISTINCT ON (project_id)
+           project_id,
+           study_id,
+           archive_ref_id,
+           source_mode,
+           request_json->'researchAccess' AS research_access,
+           created_at
+         FROM report_explore_study
+         WHERE project_id = ANY($1::uuid[]) AND owner_user_id = $2 AND expires_at > NOW()
+         ORDER BY project_id, created_at DESC, study_id`,
+        [projectIds, ownerUserId],
+      );
+      const missingIds = metaRows.map((r) => r.study_id).filter((id) => !studySummaryCache.has(id));
+      if (missingIds.length) {
+        const { rows: summaryRows } = await pool.query<{
+          study_id: string;
+          generated_at: string;
+          analyzed_count: number;
+          platform_breakdown: Array<{ platform: string; documents: number }>;
+        }>(
+          `SELECT study_id,
+                  COALESCE(response_json->>'generatedAt', created_at::text) AS generated_at,
+                  COALESCE((response_json->'sourceProfile'->>'analyzedDocuments')::int, 0) AS analyzed_count,
+                  COALESCE(response_json->'sourceProfile'->'platformBreakdown', '[]'::jsonb) AS platform_breakdown
+           FROM report_explore_study
+           WHERE study_id = ANY($1::text[]) AND owner_user_id = $2`,
+          [missingIds, ownerUserId],
+        );
+        for (const sr of summaryRows) {
+          cacheSummary(sr.study_id, {
+            generated_at: sr.generated_at,
+            analyzed_count: sr.analyzed_count,
+            platform_breakdown: sr.platform_breakdown,
+          });
+        }
+      }
+      return metaRows.map((r) => {
+        const cached = studySummaryCache.get(r.study_id);
+        return {
+          project_id: r.project_id,
+          study_id: r.study_id,
+          archive_ref_id: r.archive_ref_id,
+          source_mode: r.source_mode,
+          research_access: r.research_access,
+          generated_at: cached?.generated_at ?? (typeof r.created_at === "string" ? r.created_at : r.created_at.toISOString()),
+          analyzed_count: cached?.analyzed_count ?? 0,
+          platform_breakdown: cached?.platform_breakdown ?? [],
+        };
+      });
+    },
+    async findCachedStudyByScope(ownerUserId, scopeHash, maxAgeSeconds = 600) {
+      const { rows } = await pool.query<{
+        study_id: string;
+        project_id: string | null;
+        archive_ref_id: string | null;
+        source_mode: string;
+        scope_hash: string;
+        data_version: string;
+        request_json: ExploreAnalyzeRequest & { researchAccess?: ResearchAccess };
+        response_json: ExploreAnalyzeResponse;
+      }>(
+        `SELECT study_id, project_id, archive_ref_id, source_mode, scope_hash, data_version, request_json, response_json
+         FROM report_explore_study
+         WHERE owner_user_id = $1 AND scope_hash = $2 AND expires_at > NOW()
+           AND created_at >= NOW() - ($3::int * INTERVAL '1 second')
+         ORDER BY created_at DESC LIMIT 1`,
+        [ownerUserId, scopeHash, Math.max(30, Math.min(86400, maxAgeSeconds))],
+      );
+      if (!rows[0]) return null;
+      return {
+        studyId: rows[0].study_id,
+        projectId: rows[0].project_id,
+        archiveRefId: rows[0].archive_ref_id,
+        sourceMode: rows[0].source_mode,
+        scopeHash: rows[0].scope_hash,
+        dataVersion: rows[0].data_version,
+        request: rows[0].request_json,
+        response: rows[0].response_json,
+      };
+    },
   };
+}
+
+export async function pruneExpiredExploreStudies(pool: Pool): Promise<number> {
+  const { rowCount } = await pool.query(
+    `DELETE FROM report_explore_study WHERE expires_at < NOW() - INTERVAL '1 hour'`,
+  );
+  return rowCount ?? 0;
+}
+
+export async function cleanupProjectReportsOnDelete(
+  client: PoolClient,
+  actor: Actor,
+  projectId: string,
+  keepReports: boolean,
+): Promise<void> {
+  // Always expire orphaned project-pinned explore snapshots so deleted projects never leave infinite-TTL blobs
+  await client.query(
+    `UPDATE report_explore_study SET expires_at = NOW(), project_id = NULL WHERE project_id = $1`,
+    [projectId],
+  );
+  if (!keepReports) {
+    await client.query(
+      `UPDATE report_document SET deleted_at = NOW(), updated_at = NOW()
+       WHERE project_id = $1 AND deleted_at IS NULL AND ($2::boolean OR owner_user_id = $3::uuid)`,
+      [projectId, actor.role !== "viewer", actor.userId],
+    );
+  }
 }
 
 // ---------------- Drafts ----------------
@@ -325,6 +462,17 @@ export function formatDraft(row: ReportDraftRow) {
 
 // ---------------- Runs ----------------
 
+interface ScopeAccessMemo {
+  archiveStatus?: Promise<Awaited<ReturnType<ArchiveRuntimeFacade["checkStatus"]>>>;
+  projects: Map<string, Promise<void>>;
+  batches: Map<string, Promise<boolean>>;
+  researchAccess: Map<string, Promise<void>>;
+}
+
+function createScopeAccessMemo(): ScopeAccessMemo {
+  return { projects: new Map(), batches: new Map(), researchAccess: new Map() };
+}
+
 export async function listRuns(pool: Pool, actor: Actor, opts?: { projectId?: string; limit?: number }, archiveRuntime?: ArchiveRuntimeFacade) {
   const { rows } = await pool.query<ReportRunRow>(
     `SELECT * FROM report_run
@@ -334,7 +482,8 @@ export async function listRuns(pool: Pool, actor: Actor, opts?: { projectId?: st
      LIMIT $3`,
     [actor.userId, opts?.projectId ?? null, opts?.limit ?? 30],
   );
-  return Promise.all(rows.map((row) => formatRunForActor(pool, actor, row, archiveRuntime)));
+  const memo = createScopeAccessMemo();
+  return Promise.all(rows.map((row) => formatRunForActor(pool, actor, row, archiveRuntime, memo)));
 }
 
 export async function getRunForActor(pool: Pool, actor: Actor, runId: string, archiveRuntime?: ArchiveRuntimeFacade) {
@@ -346,15 +495,21 @@ export async function getRunForActor(pool: Pool, actor: Actor, runId: string, ar
   return formatRunForActor(pool, actor, rows[0], archiveRuntime);
 }
 
-export async function assertRunAccessReverified(pool: Pool, actor: Actor, row: ReportRunRow, archiveRuntime?: ArchiveRuntimeFacade) {
+export async function assertRunAccessReverified(
+  pool: Pool,
+  actor: Actor,
+  row: ReportRunRow,
+  archiveRuntime?: ArchiveRuntimeFacade,
+  memo?: ScopeAccessMemo,
+) {
   if (row.owner_user_id !== actor.userId) fail(403, 'run_forbidden');
   const plan = row.plan_json as unknown as ReportRunCreateInputType;
   const scopes = (row.snapshot_json as { scopes?: ReportScopeSummary[] } | null)?.scopes ?? [];
   if (row.report_id) {
     const report = (await pool.query<ReportDocumentRow>('SELECT * FROM report_document WHERE id=$1', [row.report_id])).rows[0];
-    if (report) await assertReportAccessReverified(pool, actor, report, archiveRuntime);
-    else if (scopes.length) await assertScopeAccessReverified(pool, actor, scopes, archiveRuntime);
-  } else if (scopes.length) await assertScopeAccessReverified(pool, actor, scopes, archiveRuntime);
+    if (report) await assertReportAccessReverified(pool, actor, report, archiveRuntime, memo);
+    else if (scopes.length) await assertScopeAccessReverified(pool, actor, scopes, archiveRuntime, memo);
+  } else if (scopes.length) await assertScopeAccessReverified(pool, actor, scopes, archiveRuntime, memo);
   const studyId = plan.reuseStudyId ?? (typeof row.step_progress_json?.studyId === 'string' ? row.step_progress_json.studyId : undefined);
   if (!row.report_id && studyId) {
     if (!archiveRuntime) fail(503, 'analysis_runtime_unavailable');
@@ -368,9 +523,15 @@ export async function assertRunAccessReverified(pool: Pool, actor: Actor, row: R
   if (row.project_id) await projectSources(pool, actor, row.project_id);
 }
 
-export async function formatRunForActor(pool: Pool, actor: Actor, row: ReportRunRow, archiveRuntime?: ArchiveRuntimeFacade) {
+export async function formatRunForActor(
+  pool: Pool,
+  actor: Actor,
+  row: ReportRunRow,
+  archiveRuntime?: ArchiveRuntimeFacade,
+  memo?: ScopeAccessMemo,
+) {
   try {
-    await assertRunAccessReverified(pool, actor, row, archiveRuntime);
+    await assertRunAccessReverified(pool, actor, row, archiveRuntime, memo);
     return { ...formatRun(row), dataAccess: 'available' as const };
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
@@ -413,45 +574,76 @@ export async function assertReportAccessReverified(
   actor: Actor,
   row: ReportDocumentRow,
   archiveRuntime?: ArchiveRuntimeFacade,
+  memo?: ScopeAccessMemo,
 ): Promise<void> {
   // Default private: only owner can read/export personal reports (Admin/Owner do not bypass personal report privacy)
   if (row.owner_user_id !== actor.userId) {
     fail(403, "report_forbidden");
   }
-  await assertScopeAccessReverified(pool, actor, row.scope_json?.scopes ?? [], archiveRuntime);
+  await assertScopeAccessReverified(pool, actor, row.scope_json?.scopes ?? [], archiveRuntime, memo);
 }
 
-async function assertScopeAccessReverified(pool: Pool, actor: Actor, scopes: ReportScopeSummary[], archiveRuntime?: ArchiveRuntimeFacade) {
+async function assertScopeAccessReverified(
+  pool: Pool,
+  actor: Actor,
+  scopes: ReportScopeSummary[],
+  archiveRuntime?: ArchiveRuntimeFacade,
+  memo?: ScopeAccessMemo,
+) {
   for (const scope of scopes) {
     if (scope.researchAccess) {
       if (!archiveRuntime) fail(503, "analysis_runtime_unavailable");
-      await archiveRuntime.reverifyResearchAccess(actor, scope.researchAccess);
+      const key = JSON.stringify([scope.researchAccess.archiveSourceId ?? "", scope.researchAccess.onlineDocumentIds]);
+      let check = memo?.researchAccess.get(key);
+      if (!check) {
+        check = archiveRuntime.reverifyResearchAccess(actor, scope.researchAccess);
+        memo?.researchAccess.set(key, check);
+      }
+      await check;
     }
     if (actor.allowedSourceIds !== null && scope.sourceIds?.some((id) => !actor.allowedSourceIds?.includes(id))) {
       fail(403, "report_source_revoked");
     }
     if (scope.sourceKind === "archive" && archiveRuntime) {
-      const st = await archiveRuntime.checkStatus(actor);
+      let statusPromise = memo?.archiveStatus;
+      if (!statusPromise) {
+        statusPromise = archiveRuntime.checkStatus(actor);
+        if (memo) memo.archiveStatus = statusPromise;
+      }
+      const st = await statusPromise;
       if (st.state === "archive_forbidden") {
         fail(403, "report_source_revoked");
       }
     }
     if (scope.batchIds?.length) {
-      const authBatches = await loadAuthorizedBatches(pool, actor, scope.batchIds);
-      if (authBatches.length < scope.batchIds.length) {
+      const key = [...scope.batchIds].sort().join(",");
+      let batchCheck = memo?.batches.get(key);
+      if (!batchCheck) {
+        batchCheck = loadAuthorizedBatches(pool, actor, scope.batchIds).then((auth) => auth.length >= scope.batchIds!.length);
+        memo?.batches.set(key, batchCheck);
+      }
+      if (!(await batchCheck)) {
         fail(403, "report_source_revoked");
       }
     }
     if (scope.projectId) {
-      try {
-        await projectSources(pool, actor, scope.projectId);
-      } catch {
-        // If project was deleted, check if row.project_id is NULL (ON DELETE SET NULL); if project still exists but access was revoked -> 403!
-        const exists = await pool.query("SELECT 1 FROM monitor_project WHERE id = $1", [scope.projectId]);
-        if (exists.rowCount) {
-          fail(403, "report_source_revoked");
-        }
+      const pid = scope.projectId;
+      let projCheck = memo?.projects.get(pid);
+      if (!projCheck) {
+        projCheck = (async () => {
+          try {
+            await projectSources(pool, actor, pid);
+          } catch {
+            // If project was deleted, check if row.project_id is NULL (ON DELETE SET NULL); if project still exists but access was revoked -> 403!
+            const exists = await pool.query("SELECT 1 FROM monitor_project WHERE id = $1", [pid]);
+            if (exists.rowCount) {
+              fail(403, "report_source_revoked");
+            }
+          }
+        })();
+        memo?.projects.set(pid, projCheck);
       }
+      await projCheck;
     }
   }
 }
@@ -469,9 +661,10 @@ export async function listReports(pool: Pool, actor: Actor, query: Static<typeof
      LIMIT $5`,
     [actor.userId, query.template ?? null, query.projectId ?? null, searchPattern, query.limit ?? 50],
   );
+  const memo = createScopeAccessMemo();
   const summaries = await Promise.all(rows.map(async (row) => {
     try {
-      await assertReportAccessReverified(pool, actor, row, archiveRuntime);
+      await assertReportAccessReverified(pool, actor, row, archiveRuntime, memo);
       return formatReportSummary(row);
     } catch (error) {
       if (error instanceof AppError && error.statusCode === 403) return null;
@@ -612,8 +805,28 @@ export async function listSchedules(pool: Pool, actor: Actor, projectId?: string
   return rows.map(formatSchedule);
 }
 
+function assertScheduleGuardrails(
+  actor: Actor,
+  cadence: "daily" | "weekly" | "monthly" | "custom_interval",
+  intervalMinutes: number | null | undefined,
+  kind: "report" | "analysis" | "collection",
+) {
+  if (kind === "collection" && actor.role === "viewer") {
+    fail(403, "schedule_collection_admin_required");
+  }
+  const allowShortInterval =
+    actor.role !== "viewer" &&
+    (process.env.NODE_ENV === "test" ||
+      process.env.ALLOW_SHORT_SCHEDULE_INTERVAL === "true" ||
+      Boolean(process.env.TEST_SOURCE_DATABASE_URL));
+  if (cadence === "custom_interval" && (intervalMinutes ?? 5) < 60 && !allowShortInterval) {
+    fail(422, "schedule_interval_too_short");
+  }
+}
+
 export async function createSchedule(pool: Pool | PoolClient, actor: Actor, input: ReportScheduleCreateInputType, scheduleId: string = randomUUID()) {
   const { kind } = validateScheduleConfig(input.config, input.projectId);
+  assertScheduleGuardrails(actor, input.cadence, input.intervalMinutes, kind);
   if (input.projectId) {
     const project = await projectSources(pool, actor, input.projectId);
     if (kind !== "report" && !project.can_edit) fail(403, "project_not_writable");
@@ -660,12 +873,13 @@ export async function updateSchedule(pool: Pool, actor: Actor, id: string, patch
   const cur = existing.rows[0];
   if (cur.last_status === "project_removed" && patch.enabled) fail(409, "research_schedule_project_removed");
   const config = patch.config ?? cur.config_json;
-  if (patch.config || patch.enabled) {
-    const { kind } = validateScheduleConfig(config, cur.project_id);
-    if (kind !== "report" && cur.project_id && !(await projectSources(pool, actor, cur.project_id)).can_edit) fail(403, "project_not_writable");
-  }
+  const { kind } = validateScheduleConfig(config, cur.project_id);
   const nextCadence = patch.cadence ?? cur.cadence;
   const nextInterval = patch.intervalMinutes !== undefined ? patch.intervalMinutes : cur.interval_minutes;
+  if (patch.config || patch.enabled || patch.cadence || patch.intervalMinutes !== undefined) {
+    assertScheduleGuardrails(actor, nextCadence, nextInterval, kind);
+    if (kind !== "report" && cur.project_id && !(await projectSources(pool, actor, cur.project_id)).can_edit) fail(403, "project_not_writable");
+  }
   const timezone = patch.timezone ?? cur.timezone;
   const nextRun = patch.cadence || patch.intervalMinutes !== undefined || patch.timezone !== undefined || (patch.enabled && !cur.enabled)
     ? await computeNextRunAt(pool, nextCadence, nextInterval, timezone)

@@ -67,7 +67,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
     });
     assert.equal(requests.length, 2); assert.equal(requests[0].thinking.type, 'disabled');
     assert.equal(requests[1].thinking.type, 'enabled'); assert.equal(requests[1].reasoning_effort, 'low');
-    assert.equal(requests[1].max_tokens, 8192); assert.equal(result?.points.length, 1);
+    assert.equal(requests[1].max_tokens, 2048); assert.equal(result?.points.length, 1);
     assert.ok(!JSON.stringify(result).includes('Provider reasoning'));
   });
   it('reports the actual source numbers sent after input compaction, not the offered sample count', async () => {

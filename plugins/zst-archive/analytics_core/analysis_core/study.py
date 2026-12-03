@@ -186,7 +186,8 @@ class Study:
         if config.admission_version >= 2 and config.seeds:
             from .admission import prepare
             pairs, core_aliases = prepare([admission_documents[row['document_id']] for row in rows], config.seeds,
-                                          (admission_context or {}).get('candidateTerms', []))
+                                          (admission_context or {}).get('candidateTerms', []),
+                                          (admission_context or {}).get('exclusions', ()))
             batches = [pairs]
         else:
             batches = ordered_map(relevance.admit_batch if args else _plain_admission, texts, *args, label="selected_relevance")
@@ -203,13 +204,12 @@ class Study:
                        focus_coordinates=admitted.get("focus_coordinates", ()))
             if row["focus"] and len(norm) >= config.min_chars:
                 candidates.append({"doc_id": row["document_id"], "norm": norm, "text": row["text"]})
+        with operator("selected_dedupe"):
+            kept, dedupe = features.dedupe(pd.DataFrame(candidates, columns=["doc_id", "norm", "text"]),
+                                           near=config.near_duplicates)
         if config.identity_only:
             keep = {item["doc_id"] for item in candidates}
-            dedupe = {"raw": len(candidates), "exact_dup": 0, "near_dup": 0, "kept": len(keep), "pairs": []}
         else:
-            with operator("selected_dedupe"):
-                kept, dedupe = features.dedupe(pd.DataFrame(candidates, columns=["doc_id", "norm", "text"]),
-                                               near=config.near_duplicates)
             keep = set(kept.doc_id)
         result = cls(rows, (i for i, row in enumerate(rows) if row["document_id"] in keep), config=config,
                      data_version=data_version, study_id=study_id, dedupe=dedupe, coverage_days=coverage_days, encoder=encoder)

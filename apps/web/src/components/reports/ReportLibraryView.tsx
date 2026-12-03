@@ -1,25 +1,14 @@
 import { useState } from 'react';
-import { Download, ExternalLink, FileBarChart, Plus, Search, Trash2 } from 'lucide-react';
+import { Download, ExternalLink, FileBarChart, FileClock, Plus, Search, Trash2 } from 'lucide-react';
 import {
   reportsApi,
   useDeleteReportMutation,
+  useReportDraftsQuery,
   useReportsListQuery,
   type ReportTemplateType,
 } from '../../api/reports';
 import { formatApiError } from '../../api/hooks';
-
-const TEMPLATE_LABELS: Record<ReportTemplateType, string> = {
-  industry: '行业情报简报',
-  commerce: '电商市场研究',
-  social: '社媒舆情洞察',
-  custom: '自定义研究报告',
-};
-
-const MODE_LABELS: Record<string, string> = {
-  llm_verified: 'AI 归纳已校验',
-  partial_llm: '部分 AI 归纳',
-  pure_data: '纯数据统计版',
-};
+import { useI18n } from '../../i18n/translations';
 
 export function ReportLibraryView({
   projectId,
@@ -28,6 +17,18 @@ export function ReportLibraryView({
   projectId?: string;
   onNavigate: (path: string) => void;
 }) {
+  const { t } = useI18n();
+  const TEMPLATE_LABELS: Record<ReportTemplateType, string> = {
+    industry: t('Industry Briefing', '行业情报简报'),
+    commerce: t('Commerce Market Research', '电商市场研究'),
+    social: t('Social Listening Insights', '社媒舆情洞察'),
+    custom: t('Custom Research Report', '自定义研究报告'),
+  };
+  const MODE_LABELS: Record<string, string> = {
+    llm_verified: t('AI Verified', 'AI 归纳已校验'),
+    partial_llm: t('Partial AI', '部分 AI 归纳'),
+    pure_data: t('Pure Data', '纯数据统计版'),
+  };
   const [template, setTemplate] = useState<'' | ReportTemplateType>('');
   const [search, setSearch] = useState('');
   const [banner, setBanner] = useState<string | null>(null);
@@ -40,26 +41,71 @@ export function ReportLibraryView({
     },
     true,
   );
+  const draftsQuery = useReportDraftsQuery(!projectId);
   const deleteMut = useDeleteReportMutation();
   const reports = listQuery.data?.reports ?? [];
+  const drafts = draftsQuery.data?.drafts ?? [];
 
   const createHref = projectId ? `/reports/new?from=project&projectId=${encodeURIComponent(projectId)}` : '/reports/new';
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
+      {!projectId && drafts.length > 0 && (
+        <div className="ds-card" style={{ padding: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: 700, marginBottom: 8 }}>
+            <FileClock size={14} color="var(--wb-purple)" />
+            <span>{t(`Saved Drafts (${drafts.length})`, `未完成报告草稿（${drafts.length}）`)}</span>
+          </div>
+          <div style={{ display: 'grid', gap: 6 }}>
+            {drafts.slice(0, 5).map((d) => (
+              <div
+                key={d.id}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '8px 10px',
+                  borderRadius: 6,
+                  border: '1px solid var(--line)',
+                  background: '#fbfcf7',
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 600 }}>{d.title || t('Untitled draft', '未命名草稿')}</div>
+                  <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                    {TEMPLATE_LABELS[d.template]} · {d.updatedAt.slice(0, 16).replace('T', ' ')} UTC
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="ds-btn ds-btn--ghost"
+                  style={{ height: 28, fontSize: 11.5 }}
+                  onClick={() => onNavigate(`/reports/new?draftId=${encodeURIComponent(d.id)}`)}
+                >
+                  {t('Continue Editing', '继续编辑')}
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       <div className="ds-card" style={{ padding: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
           <div>
             <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>
-              {projectId ? '本项目研究报告' : '我的研究报告'}
+              {projectId ? t('Project Reports', '本项目研究报告') : t('My Research Reports', '我的研究报告')}
             </h2>
             <p style={{ fontSize: 12, color: 'var(--muted)', margin: '3px 0 0' }}>
-              每份报告保存生成当时的数据快照与可溯源证据，项目后续更新不会覆盖历史结论。
+              {t(
+                'Each report preserves its generation-time data snapshot and traceable evidence.',
+                '每份报告保存生成当时的数据快照与可溯源证据，项目后续更新不会覆盖历史结论。',
+              )}
             </p>
           </div>
           <button type="button" className="ds-btn" onClick={() => onNavigate(createHref)}>
             <Plus size={14} />
-            <span>生成报告</span>
+            <span>{t('Create Report', '生成报告')}</span>
           </button>
         </div>
 
@@ -70,7 +116,7 @@ export function ReportLibraryView({
               type="text"
               className="wb-input"
               style={{ paddingLeft: 30, width: '100%' }}
-              placeholder="按报告标题或摘要关键词筛选…"
+              placeholder={t('Filter by report title or summary…', '按报告标题或摘要关键词筛选…')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -81,11 +127,11 @@ export function ReportLibraryView({
             value={template}
             onChange={(e) => setTemplate(e.target.value as '' | ReportTemplateType)}
           >
-            <option value="">全部报告类型</option>
-            <option value="industry">行业情报简报</option>
-            <option value="commerce">电商市场研究</option>
-            <option value="social">社媒舆情洞察</option>
-            <option value="custom">自定义研究报告</option>
+            <option value="">{t('All report types', '全部报告类型')}</option>
+            <option value="industry">{TEMPLATE_LABELS.industry}</option>
+            <option value="commerce">{TEMPLATE_LABELS.commerce}</option>
+            <option value="social">{TEMPLATE_LABELS.social}</option>
+            <option value="custom">{TEMPLATE_LABELS.custom}</option>
           </select>
         </div>
 
@@ -96,13 +142,13 @@ export function ReportLibraryView({
         )}
 
         {listQuery.isPending ? (
-          <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>正在加载研究报告…</div>
+          <div style={{ padding: 24, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>{t('Loading reports…', '正在加载研究报告…')}</div>
         ) : listQuery.isError ? (
           <div className="wb-alert wb-alert--error">{formatApiError(listQuery.error)}</div>
         ) : reports.length === 0 ? (
           <div style={{ padding: 28, textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
             <FileBarChart size={28} style={{ margin: '0 auto 8px', opacity: 0.5 }} />
-            <div>{projectId ? '当前项目尚未生成研究报告。' : '尚未保存任何研究报告。'}</div>
+            <div>{projectId ? t('No reports generated for this project yet.', '当前项目尚未生成研究报告。') : t('No saved research reports yet.', '尚未保存任何研究报告。')}</div>
             <button type="button" className="ds-btn" style={{ marginTop: 12 }} onClick={() => onNavigate(createHref)}>
               立即创建第一份报告
             </button>

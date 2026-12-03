@@ -23,7 +23,6 @@ import { useI18n } from '../../i18n/translations';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card } from '../ui/card';
-import { Checkbox } from '../ui/checkbox';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -76,7 +75,7 @@ export function ResearchAllStudiesView({
   onOpenAnalysis,
   onEdit,
   onDelete,
-  onCreate,
+  onCreate: _onCreate,
   onNavigate,
 }: {
   projects: Project[];
@@ -99,7 +98,7 @@ export function ResearchAllStudiesView({
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [pageSize, setPageSize] = useState<number>(8);
   const [page, setPage] = useState<number>(1);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  void _onCreate;
 
   const reportsQuery = useReportsListQuery({ limit: 100 }, true);
   const schedulesQuery = useReportSchedulesQuery(undefined, true);
@@ -250,21 +249,6 @@ export function ResearchAllStudiesView({
   const showingFrom = filtered.length === 0 ? 0 : startIdx + 1;
   const showingTo = Math.min(filtered.length, startIdx + pageSize);
 
-  const pageIds = pageItems.map((x) => x.project.id);
-  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
-
-  const toggleSelectAllPage = (checked: boolean) => {
-    if (checked) {
-      setSelectedIds((prev) => Array.from(new Set([...prev, ...pageIds])));
-    } else {
-      setSelectedIds((prev) => prev.filter((id) => !pageIds.includes(id)));
-    }
-  };
-
-  const toggleSelectOne = (id: string, checked: boolean) => {
-    setSelectedIds((prev) => (checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((x) => x !== id)));
-  };
-
   const renderTypeIcon = (kind: StudyMeta['kind']) => {
     if (kind === 'quick_research') return <Zap size={14} />;
     if (kind === 'tracking') return <Activity size={14} />;
@@ -359,7 +343,6 @@ export function ResearchAllStudiesView({
     { key: 'quick_research', label: t('Quick Research', '快速研究') },
     { key: 'manual', label: t('Topic Research', '专题研究') },
     { key: 'tracking', label: t('Continuous Tracking', '持续跟踪') },
-    { key: 'archived', label: t('Archived', '已归档') },
   ];
 
   return (
@@ -395,7 +378,7 @@ export function ResearchAllStudiesView({
             size="lg"
             className="rs-head-btn rs-head-btn--primary"
             disabled={atLimit}
-            onClick={onCreate}
+            onClick={() => onNavigate('/explore')}
           >
             <Plus size={14} />
             <span>{atLimit ? t('Limit Reached', '已达研究上限') : t('New Study', '新建研究')}</span>
@@ -520,82 +503,59 @@ export function ResearchAllStudiesView({
           </div>
         </div>
 
-        {/* Selection Bar when checked */}
-        {selectedIds.length > 0 && (
-          <div className="rs-selection-bar">
-            <span>{t(`${selectedIds.length} studies selected`, `已选择 ${selectedIds.length} 项研究`)}</span>
-            <Button type="button" variant="ghost" size="xs" onClick={() => setSelectedIds([])}>
-              {t('Clear selection', '取消选择')}
-            </Button>
-          </div>
-        )}
-
         {/* Main Content: Clean Table (Default) or Spacious Grid */}
         {pageItems.length === 0 ? (
           <div className="rs-empty">
             <p className="rs-empty-title">
-              {category === 'archived'
-                ? t('No archived studies yet.', '当前没有已归档的研究记录。')
-                : search.trim() || statusFilter !== 'all'
-                  ? t('No studies match the current filters.', '没有符合当前筛选条件的研究记录。')
-                  : t('No research studies yet.', '还没有研究记录。')}
+              {search.trim() || statusFilter !== 'all'
+                ? t('No studies match the current filters.', '没有符合当前筛选条件的研究记录。')
+                : t('No research studies yet.', '还没有研究记录。')}
             </p>
             <p className="rs-empty-sub">
-              {t('Start by generating a report directly or creating a new topic study.', '你可以点击右上角「直接生成报告」（系统自动沉淀为研究）或「新建研究」。')}
+              {t('Start exploring topics in Explore and save results as a study, or create a report directly.', '你可以前往「智能探索」分析主题并保存为研究，或点击右上角「直接生成报告」。')}
             </p>
-            {(search.trim() || statusFilter !== 'all' || category !== 'all') && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setCategory('all');
-                  setSearch('');
-                  setStatusFilter('all');
-                  setPage(1);
-                }}
-              >
-                {t('Reset Filters', '重置筛选')}
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8 }}>
+              <Button type="button" size="sm" onClick={() => onNavigate('/explore')}>
+                {t('Start in Explore', '前往智能探索')}
               </Button>
-            )}
+              {(search.trim() || statusFilter !== 'all' || category !== 'all') && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setCategory('all');
+                    setSearch('');
+                    setStatusFilter('all');
+                    setPage(1);
+                  }}
+                >
+                  {t('Reset Filters', '重置筛选')}
+                </Button>
+              )}
+            </div>
           </div>
         ) : viewMode === 'list' ? (
           <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
-          <Table className="rs-table">
+          <Table className="rs-table" style={{ tableLayout: 'fixed', width: '100%' }}>
             <TableHeader>
               <TableRow className="rs-table-head-row">
-                <TableHead className="rs-col-check">
-                  <Checkbox
-                    checked={allPageSelected}
-                    onCheckedChange={(val) => toggleSelectAllPage(Boolean(val))}
-                    aria-label={t('Select all on page', '全选当前页')}
-                  />
-                </TableHead>
-                <TableHead>{t('Study Name', '研究名称')}</TableHead>
-                <TableHead className="rs-col-type">{t('Type', '研究类型')}</TableHead>
-                <TableHead className="rs-col-mat">{t('Materials / Status', '研究资料 / 状态')}</TableHead>
-                <TableHead className="rs-col-rep">{t('Reports', '报告')}</TableHead>
-                <TableHead className="rs-col-date">{t('Updated', '最近更新')}</TableHead>
-                <TableHead className="rs-col-act" aria-label={t('Actions', '操作')} />
+                <TableHead style={{ width: '32%' }}>{t('Study Name', '研究名称')}</TableHead>
+                <TableHead style={{ width: '12%' }} className="rs-col-type">{t('Type', '研究类型')}</TableHead>
+                <TableHead style={{ width: '24%' }} className="rs-col-mat">{t('Materials / Status', '研究资料 / 状态')}</TableHead>
+                <TableHead style={{ width: '9%' }} className="rs-col-rep">{t('Reports', '报告')}</TableHead>
+                <TableHead style={{ width: '11%' }} className="rs-col-date">{t('Updated', '最近更新')}</TableHead>
+                <TableHead style={{ width: '12%' }} className="rs-col-act" aria-label={t('Actions', '操作')} />
               </TableRow>
             </TableHeader>
             <TableBody>
               {pageItems.map(({ project: p, meta }) => {
-                const isSelected = selectedIds.includes(p.id);
                 const isCurrent = p.id === activeProjectId;
                 return (
                   <TableRow
                     key={p.id}
-                    data-state={isSelected ? 'selected' : undefined}
                     className={`rs-table-row ${isCurrent ? 'is-current' : ''}`}
                   >
-                    <TableCell className="rs-col-check">
-                      <Checkbox
-                        checked={isSelected}
-                        onCheckedChange={(val) => toggleSelectOne(p.id, Boolean(val))}
-                        aria-label={t(`Select ${p.name}`, `选择 ${p.name}`)}
-                      />
-                    </TableCell>
                     <TableCell>
                       <div className="rs-name-cell">
                         <span className={`rs-row-icon rs-row-icon--${meta.kind}`} aria-hidden="true">
@@ -604,6 +564,8 @@ export function ResearchAllStudiesView({
                         <button
                           type="button"
                           className="rs-name-link"
+                          style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}
+                          title={p.name}
                           onClick={() => onOpenSummary(p)}
                         >
                           {p.name}

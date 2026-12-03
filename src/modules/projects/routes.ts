@@ -38,9 +38,23 @@ import {
 import { attachBatchToProject, listProjectBatches, moveBatchBetweenProjects, updateProjectBatchStatus } from "./batches";
 
 const Revision = Type.Object({ revision: Type.Integer({ minimum: 1 }) }, { additionalProperties: false });
+const DeleteProjectQuery = Type.Object(
+  {
+    revision: Type.Integer({ minimum: 1 }),
+    keepReports: Type.Optional(Type.Boolean()),
+    keepAssets: Type.Optional(Type.Boolean()),
+  },
+  { additionalProperties: false },
+);
 
 export async function projectRoutes(app: FastifyInstance, pool: Pool, providers: ContentProvider[],
   projectStudySummaries?: (actor: Actor, ids: string[]) => Promise<Map<string, ProjectStudySummary>>,
+  onProjectDeleted?: (
+    client: import("pg").PoolClient,
+    actor: Actor,
+    projectId: string,
+    opts: { keepReports: boolean; keepAssets: boolean },
+  ) => Promise<void>,
 ) {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   const readAuth = { auth: { access: "authenticated" as const, machineScope: "read" as const } };
@@ -74,8 +88,13 @@ export async function projectRoutes(app: FastifyInstance, pool: Pool, providers:
   );
   api.delete(
     "/v1/projects/:id",
-    { config: writeAuth, schema: { params: ParamsId, querystring: Revision } },
-    (request) => deleteProject(pool, request.actor!, request.params.id, request.query.revision),
+    { config: writeAuth, schema: { params: ParamsId, querystring: DeleteProjectQuery } },
+    (request) =>
+      deleteProject(pool, request.actor!, request.params.id, request.query.revision, {
+        keepReports: request.query.keepReports,
+        keepAssets: request.query.keepAssets,
+        onDeleted: onProjectDeleted,
+      }),
   );
   api.post(
     "/v1/projects/:id/hydrate",

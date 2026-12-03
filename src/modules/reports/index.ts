@@ -18,5 +18,9 @@ export {
 export { parseResearchQuery } from "../../shared/text/research-query";
 export { expandResearchTerms } from "./llm";
 export { registerReportsRoutes as registerReportsModule } from "./routes";
-export { createPgExploreStudyStore } from "./sql";
+export {
+  cleanupProjectReportsOnDelete,
+  createPgExploreStudyStore,
+  pruneExpiredExploreStudies,
+} from "./sql";
 export { defaultSectionsForTemplate, REPORT_MODULE_CATALOG } from "./types";

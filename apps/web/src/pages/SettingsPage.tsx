@@ -22,6 +22,8 @@ import {
   formatApiError,
   isMfaRequiredError,
   useAccessAuditQuery,
+  useBudgetsQuery,
+  useCapabilitiesQuery,
   useCreateMachineKeyMutation,
   useLogoutMutation,
   useMachineKeysQuery,
@@ -79,19 +81,19 @@ function ActiveAccountColumn({
         <div className="ds-card-hd">
           <div>
             <div className="ds-card-title"><User size={14} /><span>{t('Active Session', '当前会话身份')}</span></div>
-            <div className="ds-card-sub">{t('Same-origin Cookie · clientKind:', '同源会话 · 客户端类型：')} {actor.clientKind}</div>
+            <div className="ds-card-sub">{t('Authenticated workspace session', '当前已登录工作台账户')}</div>
           </div>
         </div>
         <div className="ds-card-bd">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-            <span className="u-avatar" style={{ width: 44, height: 44, fontSize: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+            <span className="u-avatar" style={{ width: 44, height: 44, fontSize: 14, flexShrink: 0 }}>
               {actor.email.slice(0, 2).toUpperCase()}
             </span>
-            <div>
-              <div style={{ fontSize: 15, fontWeight: 650 }}>{actor.email}</div>
-              <div style={{ fontSize: 11, color: 'var(--faint)', fontFamily: 'var(--font-mono)' }}>{actor.userId}</div>
+            <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+              <div style={{ fontSize: 15, fontWeight: 650, overflowWrap: 'anywhere' }}>{actor.email}</div>
+              <div style={{ fontSize: 11, color: 'var(--faint)', fontFamily: 'var(--font-mono)', overflowWrap: 'anywhere' }}>{actor.userId}</div>
             </div>
-            <span className="tag tag--lilac" style={{ marginLeft: 'auto' }}>{actor.role}</span>
+            <span className="tag tag--lilac" style={{ marginLeft: 'auto', flexShrink: 0 }}>{actor.role}</span>
           </div>
 
           <div style={{ display: 'grid', gap: 2 }}>
@@ -381,7 +383,9 @@ export function SettingsPage({
   const tabLabel = getSettingsTabLabel(tab, t);
 
   const keysQuery = useMachineKeysQuery(canManage && tab === 'keys');
-  const sourcesQuery = useSourcesQuery(canManage && tab === 'keys');
+  const sourcesQuery = useSourcesQuery(canManage && (tab === 'keys' || tab === 'quota'));
+  const budgetsQuery = useBudgetsQuery(canManage && tab === 'quota');
+  const capsQuery = useCapabilitiesQuery(canManage && tab === 'quota');
   const usersQuery = useUsersQuery(canManage && tab === 'members');
   const auditQuery = useAccessAuditQuery(canManage && tab === 'members');
   const updateUserMut = useUpdateUserAccessMutation();
@@ -532,13 +536,14 @@ export function SettingsPage({
       {tab === 'quota' && (
         <QuotasManagementView
           actor={actor}
-          budgets={[]}
-          budgetError={null}
-          budgetsPending={false}
-          providers={[]}
-          sources={[]}
-          onEditBudget={() => {}}
+          budgets={budgetsQuery.data?.budgets ?? []}
+          budgetError={budgetsQuery.error instanceof Error ? budgetsQuery.error : null}
+          budgetsPending={canManage && budgetsQuery.isPending}
+          providers={capsQuery.data?.providers ?? []}
+          sources={sources}
+          onEditBudget={() => onNavigate?.('/sources?tab=budgets')}
           forcePersonalView={!canManage}
+          onNavigate={onNavigate}
         />
       )}
 

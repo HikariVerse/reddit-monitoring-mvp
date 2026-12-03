@@ -330,14 +330,19 @@ export function ProjectJobsView({
           </button>
         </div>
         <div className="ds-card-bd" style={{ display: 'grid', gap: 14 }}>
-          {actor && (
-            <MonitorSchedulePanel
-              actor={actor}
-              project={project}
-              quota={quota}
-              monitors={monitors}
-              onOpenAnalytics={onOpenAnalytics}
-            />
+          {actor && monitors.some((m) => m.projectId === project.id || project.linked_monitor_id === m.id) && (
+            <details className="collection-disclosure">
+              <summary>{t('Legacy Monitor Compatibility (Read / Manage existing monitors)', '历史监测兼容（仅在已有旧版监测器时展开）')}</summary>
+              <div style={{ marginTop: 10 }}>
+                <MonitorSchedulePanel
+                  actor={actor}
+                  project={project}
+                  quota={quota}
+                  monitors={monitors}
+                  onOpenAnalytics={onOpenAnalytics}
+                />
+              </div>
+            </details>
           )}
           <div style={{ borderTop: '1px solid var(--line)', paddingTop: 12, display: 'grid', gap: 8 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--ink-2)' }}>

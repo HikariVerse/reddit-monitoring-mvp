@@ -539,6 +539,34 @@ export function SourcesPage({
               <a className="ds-btn ds-btn--ghost" href="/sources?tab=budgets">{t('Provider budgets', '渠道预算')}</a>
             </div>
           </section>}
+          {canWrite && !domainView && (
+            <section className="ds-card" style={{ padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 650 }}>
+                  {t('Shared Pool Suggestions: Turn Research Gaps into Shared Collection', '共享资料积累建议 · 将热点缺口转为共享采集')}
+                </div>
+                <p style={{ fontSize: 12, color: 'var(--muted)', margin: '3px 0 0' }}>
+                  {t(
+                    'Promote frequently researched topics or recent-window gaps into scheduled shared sources so all team researchers reuse stored data.',
+                    '当团队近期频繁研究某跨境品类或发现近期窗口资料偏少时，可一键新增为共享定时采集来源，供全体成员复用并降低重复额度消耗。',
+                  )}
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="ds-btn ds-btn--ghost"
+                  onClick={() => { setCreateChannel(undefined); setCreatePreset(undefined); setSourceEditor('create'); }}
+                >
+                  <Plus size={13} />
+                  <span>{t('Add Shared Collection Target', '新增共享采集目标')}</span>
+                </button>
+                <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate('/reports?view=list')}>
+                  <span>{t('Review Team Reports & Gaps', '查看近期报告与缺口')}</span>
+                </button>
+              </div>
+            </section>
+          )}
           <div className="ds-grid collection-source-grid">
           {/* Left Source List (c5) */}
           <div className="c5">

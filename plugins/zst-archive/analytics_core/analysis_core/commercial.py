@@ -221,6 +221,17 @@ _WORKAROUND_OUTCOME_RE = re.compile(
     r"\b(?:worked|works? (?:great|well|fine|now|perfectly)|solved|fixed|much better|saved|quiet now|no more|lasts?|comfortable now)\b|有效|解决了|好用多了|省了|没再出现",
     re.I,
 )
+_WORKAROUND_EXCLUDE_RE = re.compile(
+    r"\b(?:third[- ]?party\s+(?:models?|providers?|apis?|developers?|cookies?|apps?|integrations?|vendors?|services?|tools?|plugins?|libraries|clients?|extensions?|sellers?)|"
+    r"privacy policy|terms of service|press release|we are pleased to announce|official support|enterprise plan)\b|"
+    r"第三方模型|第三方服务商|第三方平台|隐私政策|服务条款|官方宣布",
+    re.I,
+)
+_WORKAROUND_USER_RE = re.compile(
+    r"\b(?:i|i'm|i've|we|we've|my|our|you can|worked for me|fixed it|solved it|ended up|switched to|using a|built my own|3d print\w*|solder\w*|modded|jury[- ]?rig\w*|as a workaround|my workaround|hack)\b|"
+    r"我自己|我用|亲测|变通方案|临时方案|自制|魔改|解决办法",
+    re.I,
+)
 
 # Clause splitter for accurate Brand × Attribute target binding (MI19)
 _CLAUSE_SPLIT_RE = re.compile(
@@ -403,23 +414,23 @@ def _commercial_signals(study) -> dict[str, Any]:
                                 "sentence": clause[:220],
                             })
 
-                # 3. User Workaround & DIY Detection (OD16)
-                for w_cat, wrx in _WORKAROUND_PATTERNS:
-                    if wrx.search(sent_trim):
-                        # Distinguish genuine workaround from casual mention: require problem/outcome or explicit workaround cue
-                        has_explicit = bool(re.search(r"\b(?:workaround|stopgap|jury[- ]?rig|diy|built my own|3d print|fixed it by|solved it by|third[- ]?party|aftermarket)\b|变通|自制|魔改|临时方案|第三方配件", sent_trim, re.I))
-                        has_prob = bool(_WORKAROUND_PROBLEM_RE.search(sent_trim))
-                        has_out = bool(_WORKAROUND_OUTCOME_RE.search(sent_trim))
-                        if has_explicit or (has_prob and has_out):
-                            workarounds.append({
-                                "doc_idx": i,
-                                "category": w_cat,
-                                "sentence": sent_trim[:280],
-                                "has_problem_cue": has_prob,
-                                "has_outcome_cue": has_out,
-                                "resolution_status": "resolved" if has_out else "workaround_active",
-                            })
-                            break
+                # 3. User Workaround & DIY Detection (OD16 — AUD-P1-06: require user action & exclude vendor/PR text)
+                if not _WORKAROUND_EXCLUDE_RE.search(sent_trim) and _WORKAROUND_USER_RE.search(sent_trim):
+                    for w_cat, wrx in _WORKAROUND_PATTERNS:
+                        if wrx.search(sent_trim):
+                            has_explicit = bool(re.search(r"\b(?:workaround|stopgap|jury[- ]?rig|diy|built my own|3d print|fixed it by|solved it by|aftermarket)\b|变通|自制|魔改|临时方案|第三方配件", sent_trim, re.I))
+                            has_prob = bool(_WORKAROUND_PROBLEM_RE.search(sent_trim))
+                            has_out = bool(_WORKAROUND_OUTCOME_RE.search(sent_trim))
+                            if has_explicit or (has_prob and has_out):
+                                workarounds.append({
+                                    "doc_idx": i,
+                                    "category": w_cat,
+                                    "sentence": sent_trim[:280],
+                                    "has_problem_cue": has_prob,
+                                    "has_outcome_cue": has_out,
+                                    "resolution_status": "resolved" if has_out else "workaround_active",
+                                })
+                                break
 
         return {
             "doc_brands": doc_brands,

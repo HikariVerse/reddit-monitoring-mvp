@@ -143,6 +143,13 @@ export async function liveFetch<T>(
     } catch {
       // non-JSON response
     }
+    if (res.status === 401 && !path.startsWith('/auth/')) {
+      try {
+        window.dispatchEvent(new CustomEvent('siftline:session-expired', { detail: { path } }));
+      } catch {
+        // ignore non-browser env
+      }
+    }
     throw new ApiError(res.status, envelope, Number.isFinite(retryAfter) ? retryAfter : undefined);
   }
 
@@ -275,8 +282,15 @@ export const apiClient = {
     });
   },
 
-  async deleteProject(id: string, revision: number): Promise<{ deleted: boolean }> {
-    return liveFetch(`/projects/${id}?revision=${encodeURIComponent(revision)}`, {
+  async deleteProject(
+    id: string,
+    revision: number,
+    options?: { keepReports?: boolean; keepAssets?: boolean },
+  ): Promise<{ deleted: boolean }> {
+    const qs = new URLSearchParams({ revision: String(revision) });
+    if (options?.keepReports !== undefined) qs.set('keepReports', String(options.keepReports));
+    if (options?.keepAssets !== undefined) qs.set('keepAssets', String(options.keepAssets));
+    return liveFetch(`/projects/${id}?${qs.toString()}`, {
       method: 'DELETE',
     });
   },

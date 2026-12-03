@@ -12,8 +12,31 @@ COFFEE = re.compile(r'coffee|espresso|pourover|pour.over|aeropress|咖啡|手冲
 HAND_GRINDER = re.compile(r'\b(?:(?:hand|manual|travel|portable)\s*(?:coffee\s*)?grinders?|handgrinders?)\b|手摇磨豆机|手动磨豆机', re.I)
 FIXED_STORAGE = re.compile(r'\b(?:solarbank|balcony|grid.tied|home battery|home storage|homewizard|transfer switch|rv\s*5|5000ac)\b|屋顶|阳台储能', re.I)
 PORTABLE_STATION = re.compile(r'\b(?:portable|power station|delta\s*\d|river\s*\d|explorer\s*\d|ac(?:70|180|200)|elite\s*100|camping|cpap)\b|便携|户外电源', re.I)
-CURSOR_CARET = re.compile(r'\b(?:mouse|caret|pointer|trackpad|touchpad|text box|insertion|[23]d\s+cursor|cursor\s+(?:right|after|before|position|placement|toward|directly|on|at|over|location|blink|beam|block|shape|speed|size|moves?|jumps?|lands?)|(?:move|keep|place)\s+(?:the\s+)?cursor)\b', re.I)
-CURSOR_PRODUCT = re.compile(r'\bcursor\s+(?:ai|ide|editor|pro|ultra|subscription|billing)|\bcursor\.(?:com|sh)|\b(?:using|use|with|in|from|supports?)\s+cursor\b', re.I)
+CURSOR_CARET = re.compile(r'\b(?:mouse|caret|pointer|pointer-events|css|hover(?:ing)?|trackpad|touchpad|text box|insertion|[23]d\s+cursor|cursor\s*:\s*(?:pointer|default|grab|none|text|wait)|cursor\s+(?:right|after|before|position|placement|toward|directly|on|at|over|location|blink|beam|block|shape|speed|size|moves?|jumps?|lands?)|(?:move|keep|place)\s+(?:the\s+)?cursor)\b', re.I)
+CURSOR_PRODUCT = re.compile(r'\bcursor\s+(?:ai|ide|editor|pro|ultra|subscription|billing|composer|tab)|\bcursor\.(?:com|sh)|\b(?:using|use|with|in|from|supports?)\s+cursor\b', re.I)
+CURSOR_NOISE_SUBS = {'web_design', 'css', 'frontend', 'html', 'photoshop', 'blender', 'gaming', 'pcgaming'}
+RING_NOISE_RE = re.compile(
+    r'\b(?:elden\s+ring|lord\s+of\s+the\s+rings?|ring\s+of\s+power|wedding\s+ring|engagement\s+ring|diamond\s+ring|ring\s+finger|boxing\s+ring|wrestling\s+ring|phone\s+ring(?:ing|s)?|ringtone|ring\s+light|key\s*ring|o-?ring|piston\s+ring|napkin\s+ring|onion\s+rings?)\b',
+    re.I,
+)
+RING_PRODUCT_CTX_RE = re.compile(
+    r'\b(?:oura|ultrahuman|ringconn|smart\s*ring|doorbell|camera|alarm|chime|motion\s+detect|protect\s+plan|subscription|sleep\s+track|hrv|battery)\b|智能戒指|门铃|摄像头',
+    re.I,
+)
+
+
+def _compile_exclusion_re(terms) -> re.Pattern[str] | None:
+    parts = []
+    for raw in terms or ():
+        t = str(raw or '').strip()
+        if not t:
+            continue
+        esc = re.escape(t)
+        if any('\u4e00' <= ch <= '\u9fff' for ch in t):
+            parts.append(esc)
+        else:
+            parts.append(rf'(?<![a-z0-9]){esc}(?![a-z0-9])')
+    return re.compile('|'.join(parts), re.I) if parts else None
 
 
 def normalize(text):
@@ -23,7 +46,7 @@ def normalize(text):
     return features.normalize_for_analysis(preserved)
 
 
-def prepare(documents, seeds, candidate_terms=()):
+def prepare(documents, seeds, candidate_terms=(), exclusions=()):
     """Return normalized text, bounded relevance and a transparent alias receipt."""
     normalized = [normalize((document.title + '\n\n' if document.title and document.title not in document.text else '') + document.text)
                   for document in documents]
@@ -32,6 +55,8 @@ def prepare(documents, seeds, candidate_terms=()):
     power_scope = bool(re.search(r'portable.*power|power.*station|便携.*电源', seed_text, re.I))
     cursor_scope = bool(re.search(r'\bcursor\b', seed_text, re.I))
     open_audio_scope = bool(re.search(r'open[ -]ear|开放式耳机|不入耳', seed_text, re.I))
+    ring_scope = bool(re.search(r'(?<![a-z0-9])ring(?![a-z0-9])', seed_text, re.I)) and not RING_NOISE_RE.search(seed_text)
+    exclusion_re = _compile_exclusion_re(exclusions)
     aliases = list(seeds)
     qualified_power_aliases = []
     if power_scope:
@@ -89,28 +114,38 @@ def prepare(documents, seeds, candidate_terms=()):
         elif power_scope and result['focus'] and qualified_power_aliases and not relevance.pattern(seeds).search(text) and not (
                 PORTABLE_STATION.search(text) or portable_models.search(text)):
             reason = 'unconfirmed_power_model'
+        if exclusion_re and result['focus'] and exclusion_re.search(text):
+            reason = 'excluded_by_plan'
+        if not reason and ring_scope and result['focus']:
+            if RING_NOISE_RE.search(text) and not RING_PRODUCT_CTX_RE.search(text):
+                reason = 'ring_offtopic_polysemy'
+            elif document.group.lower() in {'eldenring', 'lotr', 'tolkienfans', 'engagementrings', 'jewelry', 'boxing', 'ufc', 'wrestling', 'philippines', 'tagalog'} and not RING_PRODUCT_CTX_RE.search(text):
+                reason = 'ring_offtopic_community'
         other_anchors = [term for term in aliases if not re.search(r'\bcursor\b', term, re.I)] if cursor_scope else []
-        if cursor_scope and not (other_anchors and relevance.pattern(other_anchors).search(text)):
-            valid = []
-            for start, end, sentence in semantics.sentences(text):
-                if re.search(r'\bcursor\b', sentence, re.I) and (
-                    CURSOR_PRODUCT.search(sentence) or not CURSOR_CARET.search(sentence)):
-                    valid.append((start, end, sentence))
-            if result['focus'] and not valid:
-                reason = 'cursor_caret_only'
-            elif not result['focus'] and document.group.lower() in {'cursor', 'cursorai'} and re.search(
-                    r'\b(?:billing|subscription|account|credits?|composer|tokens?|model)\b', text, re.I):
-                result.update(focus=text, method='trusted_product_community', focus_coordinates=[
-                    {'focus': [0, len(text)], 'normalized': [0, len(text)]}])
-            elif valid:
-                # Do not keep another IDE's caret sentence just because a separate
-                # paragraph also mentions Cursor as a product.
-                focus, coordinates, offset = [], [], 0
-                for start, end, sentence in valid:
-                    focus.append(sentence)
-                    coordinates.append({'focus': [offset, offset + len(sentence)], 'normalized': [start, end]})
-                    offset += len(sentence) + 1
-                result.update(focus='\n'.join(focus), focus_coordinates=coordinates)
+        if not reason and cursor_scope and not (other_anchors and relevance.pattern(other_anchors).search(text)):
+            if document.group.lower() in CURSOR_NOISE_SUBS and not CURSOR_PRODUCT.search(text):
+                reason = 'cursor_css_or_ui_community'
+            else:
+                valid = []
+                for start, end, sentence in semantics.sentences(text):
+                    if re.search(r'\bcursor\b', sentence, re.I) and (
+                        CURSOR_PRODUCT.search(sentence) or not CURSOR_CARET.search(sentence)):
+                        valid.append((start, end, sentence))
+                if result['focus'] and not valid:
+                    reason = 'cursor_caret_only'
+                elif not result['focus'] and document.group.lower() in {'cursor', 'cursorai'} and re.search(
+                        r'\b(?:billing|subscription|account|credits?|composer|tokens?|model)\b', text, re.I):
+                    result.update(focus=text, method='trusted_product_community', focus_coordinates=[
+                        {'focus': [0, len(text)], 'normalized': [0, len(text)]}])
+                elif valid:
+                    # Do not keep another IDE's caret sentence just because a separate
+                    # paragraph also mentions Cursor as a product.
+                    focus, coordinates, offset = [], [], 0
+                    for start, end, sentence in valid:
+                        focus.append(sentence)
+                        coordinates.append({'focus': [offset, offset + len(sentence)], 'normalized': [start, end]})
+                        offset += len(sentence) + 1
+                    result.update(focus='\n'.join(focus), focus_coordinates=coordinates)
         if reason:
             result.update(focus='', method='context:' + reason, focus_coordinates=[])
         elif result['focus'] and result['method'] == 'bounded_phrase':

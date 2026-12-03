@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { Filter } from "../../../packages/contracts/src/content";
 import type { SavedResearchQuery } from "../../../packages/contracts/src/explore";
@@ -82,4 +82,23 @@ export async function updateAnnotation(
   );
   if (!result.rowCount) fail(409, "Annotation changed; reload before saving");
   return result.rows[0];
+}
+
+export async function cleanupProjectAssetsOnDelete(
+  client: PoolClient,
+  actor: Actor,
+  projectId: string,
+  keepAssets: boolean,
+): Promise<void> {
+  if (keepAssets) {
+    await client.query(
+      `UPDATE workspace_research_asset SET project_id = NULL WHERE project_id = $1`,
+      [projectId],
+    );
+  } else {
+    await client.query(
+      `DELETE FROM workspace_research_asset WHERE project_id = $1 AND ($2::boolean OR user_id = $3::uuid)`,
+      [projectId, actor.role !== "viewer", actor.userId],
+    );
+  }
 }

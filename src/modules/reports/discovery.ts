@@ -13,7 +13,7 @@ import {
 } from "../content/index";
 import { listMonitors } from "../intelligence/index";
 import { listProjects } from "../projects/index";
-import { appendArchiveAliases, parseResearchQuery, validateArchiveExclusions, type ParsedResearchQuery } from "../../shared/text/research-query";
+import { appendArchiveAliases, matchesResearchTerm, parseResearchQuery, validateArchiveExclusions, type ParsedResearchQuery } from "../../shared/text/research-query";
 
 export interface DiscoveredBatchCandidate {
   batchId: string;
@@ -622,20 +622,23 @@ async function discoverStoriesChannel(
       req.from || req.to ? { from: req.from, to: req.to } : undefined,
     );
 
-    const needles = discoveryTerms(parsed).map((t) => t.toLowerCase());
+    const needles = discoveryTerms(parsed);
     const allItems = win.latest;
     const filtered =
       req.template === "industry" && (!parsed.originalTopic || needles.length === 0)
         ? allItems
         : needles.length > 0
           ? allItems.filter((item) => {
-              const hay = `${item.representative.title} ${item.excerpt ?? ""}`.toLowerCase();
-              return needles.some((n) => hay.includes(n));
+              const hay = `${item.representative.title} ${item.excerpt ?? ""}`;
+              return needles.some((n) => matchesResearchTerm(hay, n));
             })
           : allItems;
 
-    const exclusions = req.retrievalPlan?.exclusions.map((term) => term.toLowerCase()) ?? [];
-    const effective = filtered.filter((item) => !exclusions.some((term) => `${item.representative.title} ${item.excerpt ?? ''}`.toLowerCase().includes(term)));
+    const exclusions = req.retrievalPlan?.exclusions ?? [];
+    const effective = filtered.filter((item) => {
+      const hay = `${item.representative.title} ${item.excerpt ?? ""}`;
+      return !exclusions.some((term) => matchesResearchTerm(hay, term));
+    });
     const sources = new Set<string>();
     const channelCounts = new Map<string, number>();
     for (const s of effective) {
@@ -706,17 +709,24 @@ export async function discoverResearchResources(
     englishQuery: req.englishQuery,
     retrievalPlan: req.retrievalPlan,
   });
+  const needsChineseAutoExpand = parsed.hasChinese && parsed.translationSource === "fallback" && !/[a-z0-9]{2,}/i.test(parsed.englishQuery);
+  const shouldExpandWithModel = !req.retrievalPlan && req.retrievalWidth !== "exact" && req.topic.trim() && !/\b(?:AND|OR|NOT)\b|["()]/i.test(req.topic)
+    && (req.useModelTerms === true || (req.useModelTerms !== false && needsChineseAutoExpand));
   if (req.retrievalWidth === "exact" && !req.retrievalPlan) {
     parsed.aliases = [];
     parsed.coreTerms = req.topic.trim() ? [req.topic.trim()] : [];
     parsed.englishQuery = parsed.englishExactQuery || parsed.englishQuery;
-  } else if (!req.retrievalPlan && req.useModelTerms && req.topic.trim() && !/\b(?:AND|OR|NOT)\b|["()]/i.test(req.topic)) {
+  } else if (shouldExpandWithModel) {
     const expansion = await archiveRuntime?.expandTerms(actor, { keywords: req.topic, purpose: req.question }).catch(() => null);
     if (expansion) {
       parsed.aliases = [...new Set([...parsed.aliases, ...expansion.aliases])].slice(0, 8);
       parsed.expandedTerms = [...new Set([...parsed.expandedTerms, ...expansion.related])].slice(0, 8);
       parsed.englishQuery = appendArchiveAliases(parsed.englishQuery, expansion.aliases);
-    } else parsed.ambiguityWarnings.push("AI 扩词暂不可用，已使用本地检索条件。");
+    } else if (needsChineseAutoExpand) {
+      parsed.ambiguityWarnings.push("该中文词暂未收录在本地双语词典且 AI 扩词未启用，建议补充英文检索词以检索海外归档。");
+    } else {
+      parsed.ambiguityWarnings.push("AI 扩词暂不可用，已使用本地检索条件。");
+    }
   }
 
   const layouts = req.platforms?.length ? req.platforms : req.template === "industry" ? ["web"] : ["web", "reddit", "x"];

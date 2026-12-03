@@ -13,7 +13,7 @@ import {
 } from "../../../src/modules/intelligence/index";
 import { attachBatchToProjectInTx } from "../../../src/modules/projects/index";
 import type { ArchiveRuntimeFacade } from "../../../src/modules/archive-analysis/index";
-import { startReportScheduler } from "../../../src/modules/reports/index";
+import { pruneExpiredExploreStudies, startReportScheduler } from "../../../src/modules/reports/index";
 import { createCredentialVault, startWorker } from "../../../src/modules/collection/index";
 import { BlueskyAppViewContentConnector } from "../../../src/connectors/bluesky/bluesky-appview-content.connector";
 import { createApifyFetch } from "../../../src/connectors/reddit/apify-fetch";
@@ -149,6 +149,9 @@ export async function main() {
       );
       void pruneFeedArtifacts(workerPool).catch(() =>
         app.log.error("Feed seen/event artifact cleanup failed"),
+      );
+      void pruneExpiredExploreStudies(workerPool).catch(() =>
+        app.log.error("Expired explore study cleanup failed"),
       );
     }, 60 * 60 * 1000);
     sessionCleanup.unref();

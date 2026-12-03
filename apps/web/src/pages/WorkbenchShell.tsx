@@ -1,5 +1,7 @@
 import '../styles/workbench-ui.css';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { liveFetch } from '../api/client';
 import {
   AlertTriangle,
   Bell,
@@ -57,7 +59,7 @@ import { type Actor, type CapabilitiesResponse, validateSearchTerm } from '../co
 import { useI18n } from '../i18n/translations';
 import { isResearchSource } from '../lib/collectionLimits';
 
-export type WorkbenchRoute = '/reports' | '/app/feed' | '/explore' | '/projects' | '/content' | '/sources' | '/workspace' | '/assistant' | '/settings' | '/admin/queue';
+export type WorkbenchRoute = '/reports' | '/app/feed' | '/ai' | '/explore' | '/projects' | '/content' | '/sources' | '/workspace' | '/assistant' | '/settings' | '/admin/queue';
 
 interface WorkbenchShellProps {
   actor: Actor | null;
@@ -102,7 +104,7 @@ function resolveShellActiveDomain(route: string, canWrite: boolean): 'reports' |
   if (route === '/explore') return 'explore';
   if (route === '/assistant') return 'assistant';
   if (route === '/settings') return 'settings';
-  if (route === '/app/feed') return 'feed';
+  if (route === '/app/feed' || route === '/ai') return 'feed';
   if (canWrite && (route === '/sources' || route === '/admin/queue')) return 'ops';
   return 'research';
 }
@@ -195,6 +197,12 @@ export function WorkbenchShell({
   const sourcesQuery = useSourcesQuery(canWrite);
   const queriesQuery = useSavedQueriesQuery(isAuthed);
   const annotationsQuery = useAnnotationsListQuery(isAuthed);
+  const assetsQuery = useQuery({
+    queryKey: ['research-assets', '', 'all', 0],
+    queryFn: ({ signal }) => liveFetch<{ assets: unknown[] }>('/workspace/assets?q=&offset=0&limit=50', { signal }),
+    enabled: isAuthed,
+    staleTime: 60_000,
+  });
   const budgetsQuery = useBudgetsQuery(canWrite);
   const quotasSummaryQuery = useQuotasSummaryQuery(isAuthed);
   const viewerJobsQuery = useRecentJobsQuery({ limit: 5 }, isAuthed && !canWrite);
@@ -204,6 +212,7 @@ export function WorkbenchShell({
   const sources = useMemo(() => sourcesQuery.data?.sources ?? [], [sourcesQuery.data?.sources]);
   const savedQueries = queriesQuery.data?.queries || [];
   const annotations = annotationsQuery.data?.annotations || [];
+  const savedAssetCount = assetsQuery.data?.assets?.length ?? 0;
   const budgets = useMemo(() => budgetsQuery.data?.budgets ?? [], [budgetsQuery.data?.budgets]);
   const recentReportRuns = useMemo(() => recentRunsQuery.data?.runs ?? [], [recentRunsQuery.data?.runs]);
   const activeRunCount = useMemo(
@@ -712,7 +721,7 @@ export function WorkbenchShell({
                   type="button"
                   className="ds-btn ds-btn--brand"
                   style={{ width: '100%', justifyContent: 'center', height: 32, fontSize: 12 }}
-                  onClick={() => navigateAndClose('/projects?new=1')}
+                  onClick={() => navigateAndClose('/explore')}
                 >
                   <Plus size={14} aria-hidden="true" />
                   <span>{t('New Research Study', '新建研究')}</span>
@@ -883,8 +892,8 @@ export function WorkbenchShell({
                 >
                   <Bookmark size={17} className="nav-ic" aria-hidden="true" />
                   <span>{t('Bookmarks & Queries', '收藏与查询')}</span>
-                  {annotations.length + savedQueries.length > 0 && (
-                    <em className="ni-count">{annotations.length + savedQueries.length}</em>
+                  {savedAssetCount + annotations.length + savedQueries.length > 0 && (
+                    <em className="ni-count">{savedAssetCount + annotations.length + savedQueries.length}</em>
                   )}
                 </button>
                 <button
@@ -1307,7 +1316,7 @@ export function WorkbenchShell({
                         <span style={{ flex: 1 }}>{t('Create Report', '创建报告')}</span>
                         <span className="kbd">R</span>
                       </button>
-                      <button type="button" className="pop-opt" onClick={() => navigateAndClose('/projects?new=1')}>
+                      <button type="button" className="pop-opt" onClick={() => navigateAndClose('/explore')}>
                         <FolderKanban size={13} />
                         <span style={{ flex: 1 }}>{t('New Study', '新建研究')}</span>
                         <span className="kbd">P</span>

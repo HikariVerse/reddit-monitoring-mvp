@@ -11,7 +11,7 @@ import type { ExportTableColumn } from '@/lib/researchExport';
 import { useChartColors } from '../charts/chartUtils';
 import type { EChartOption } from '../charts/EChartBox';
 import { AnalysisChartCard } from '../research/AnalysisChartCard';
-import { Badge } from '../ui/badge';
+import { ResearchAssetButton } from './ResearchAssetButton';
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 import { EXPLORE_PANEL_META } from './explorePanelMeta';
 
@@ -112,6 +112,8 @@ export function ExplorePanelCard({
   onOpenEvidence,
   onRefineQuery,
   topic,
+  studyId,
+  projectId,
 }: {
   panel: ExplorePanelResult;
   query: string;
@@ -120,6 +122,8 @@ export function ExplorePanelCard({
   onOpenEvidence: (evidenceId: string, title: string) => void;
   onRefineQuery?: (term: string) => void;
   topic?: string;
+  studyId?: string;
+  projectId?: string;
 }) {
   const { t, lang } = useI18n();
   const rawColors = useChartColors();
@@ -351,9 +355,9 @@ export function ExplorePanelCard({
         };
       }
 
-      const groups = asList<{ group: string; documents: number; share: number; authors?: number | null; threads?: number | null; evidence_ref?: { id?: string } }>(
+      const groups = [...asList<{ group: string; documents: number; share: number; authors?: number | null; threads?: number | null; evidence_ref?: { id?: string } }>(
         sr01?.data?.groups,
-      ).slice(0, 12);
+      )].sort((a, b) => asNum(b.documents) - asNum(a.documents) || a.group.localeCompare(b.group)).slice(0, 12);
       const option: EChartOption | null = groups.length > 0 ? {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
         grid: { left: 110, right: 24, top: 16, bottom: 24 },
@@ -756,18 +760,33 @@ export function ExplorePanelCard({
       const sl09 = findMetric(panel, 'SL09');
       const sl08 = findMetric(panel, 'SL08');
       const labels = asList<{ label: string; documents: number; share: number; evidence_ref?: { id?: string } }>(sl07?.data?.labels);
+      const sentName = (lbl: string) =>
+        ({
+          positive: t('Positive', '正面评价'),
+          negative: t('Negative', '负面评价'),
+          neutral: t('Neutral', '中性陈述'),
+          mixed: t('Mixed', '正负混合'),
+          non_opinion: t('Factual / Objective', '客观信息'),
+          unknown: t('Unclassified', '未判极性'),
+        } as Record<string, string>)[lbl] ?? lbl;
       const labelColor = (lbl: string) =>
-        lbl === 'positive' ? colors.teal : lbl === 'negative' ? colors.coral : colors.muted;
+        lbl === 'positive' ? colors.teal : lbl === 'negative' ? colors.coral : lbl === 'mixed' ? colors.amber : colors.muted;
       const option: EChartOption | null = labels.length > 0 ? {
-        tooltip: { trigger: 'item' },
-        grid: { left: 48, right: 20, top: 20, bottom: 28 },
-        xAxis: { type: 'category', data: labels.map((l) => l.label), axisLabel: { fontSize: 11, color: colors.muted } },
-        yAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
+        tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+        legend: { bottom: 0, textStyle: { fontSize: 11, color: colors.muted } },
         series: [{
           name: t('Documents', '文档数'),
-          type: 'bar',
-          barMaxWidth: 44,
-          data: labels.map((l) => ({ value: l.documents, itemStyle: { color: labelColor(l.label), borderRadius: [4, 4, 0, 0] } })),
+          type: 'pie',
+          radius: ['46%', '72%'],
+          center: ['50%', '45%'],
+          avoidLabelOverlap: true,
+          label: { show: true, formatter: '{b} {d}%', fontSize: 11, color: colors.muted },
+          data: labels.map((l) => ({
+            name: sentName(l.label),
+            value: l.documents,
+            evidenceId: l.evidence_ref?.id,
+            itemStyle: { color: labelColor(l.label), borderRadius: 4, borderColor: '#fff', borderWidth: 1.5 },
+          })),
         }],
       } : null;
       const posRate = pctStr(sl09?.data?.positive_rate);
@@ -780,10 +799,13 @@ export function ExplorePanelCard({
           { key: 'documents', label: t('Documents', '文档数') },
           { key: 'share', label: t('Share of Corpus', '占总样本比') },
         ],
-        rows: labels.map((l) => ({ label: l.label, documents: l.documents, share: pctStr(l.share) })),
+        rows: labels.map((l) => ({ label: sentName(l.label), documents: l.documents, share: pctStr(l.share) })),
         summary: den > 0
-          ? `在 ${den.toLocaleString()} 条明确正负评价文档中，正面占 ${posRate}，负面占 ${negRate}${typeof sl08?.data?.net_sentiment === 'number' ? `，净情感指数 ${sl08.data.net_sentiment.toFixed(2)}` : ''}。图中构成按全部核心样本计算；点击条形可回查对应极性原文。`
-          : '当前样本以客观陈述为主，未识别出足够明确的正负观点。',
+          ? t(
+              `Among ${den.toLocaleString()} explicit opinion docs, ${posRate} are positive and ${negRate} are negative${typeof sl08?.data?.net_sentiment === 'number' ? ` (net sentiment ${sl08.data.net_sentiment.toFixed(2)})` : ''}. Click any slice to inspect original evidence.`,
+              `在 ${den.toLocaleString()} 条明确正负评价文档中，正面占 ${posRate}，负面占 ${negRate}${typeof sl08?.data?.net_sentiment === 'number' ? `，净情感指数 ${sl08.data.net_sentiment.toFixed(2)}` : ''}。图中构成按全部核心样本计算；点击扇区可回查对应极性原文。`,
+            )
+          : t('Most samples are objective statements without strong positive or negative polarity.', '当前样本以客观陈述为主，未识别出足够明确的正负观点。'),
         primaryEvidenceId: labels.find((l) => l.label === 'negative')?.evidence_ref?.id ?? labels[0]?.evidence_ref?.id,
         rowEvidenceIds: labels.map((l) => l.evidence_ref?.id),
       };
@@ -1065,6 +1087,7 @@ export function ExplorePanelCard({
           yAxis: { type: 'value', name: t('Negative among explicit opinions', '明确正负评价中的负面率'), min: 0, max: 100, axisLabel: { formatter: '{value}%' }, splitLine: { lineStyle: { color: colors.grid } } },
           series: [{ name: t('Opportunities to validate', '待验证机会'), type: 'scatter',
             label: { show: true, position: 'top', formatter: '{b}', fontSize: 10, color: colors.muted },
+            labelLayout: { hideOverlap: true },
             data: rated.map((a) => ({ name: a.attribute, value: [a.documents, Number(((a.negative_rate ?? 0) * 100).toFixed(1)), a.opinion_denominator],
               evidenceId: a.evidence_ref?.id, symbolSize: Math.min(48, 10 + Math.sqrt(a.opinion_denominator) * 3),
               itemStyle: { color: a.low_support ? colors.muted : colors.coral, opacity: a.low_support ? 0.4 : 0.8 } })),
@@ -1343,12 +1366,17 @@ export function ExplorePanelCard({
   );
 
   const metricStateBadges = (
-    <div className="flex flex-wrap items-center gap-1">
-      {panel.metrics.map((m) => (
-        <Badge key={m.metric_id} variant={m.state === 'ready' ? 'secondary' : 'outline'} className="font-mono text-[10px]">
-          {m.metric_id}
-        </Badge>
-      ))}
+    <div className="flex flex-wrap items-center gap-1.5">
+      {studyId && built.primaryEvidenceId && (
+        <ResearchAssetButton
+          input={{
+            kind: 'finding',
+            studyId,
+            evidenceId: built.primaryEvidenceId,
+            projectId,
+          }}
+        />
+      )}
       {headerExtras}
     </div>
   );

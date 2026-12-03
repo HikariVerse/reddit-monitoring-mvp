@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Shield, Sliders, Users } from 'lucide-react';
+import '../styles/collection.css';
 import {
   formatApiError,
   isMfaRequiredError,
@@ -60,10 +61,18 @@ function ViewerPolicyCard({
         </div>
         {(summary.providerAvailability ?? []).map(provider => {
           const usage = my.byProvider.find(row => row.provider === provider.provider);
+          const friendlyProviderLabel = ({
+            kaix: t('Reddit Live Collection', 'Reddit 实时补充采集'),
+            red_crawler: t('Reddit Backup Collection', 'Reddit 备用补充采集'),
+            twitterapis: t('X (Twitter) Live Collection', 'X (Twitter) 实时采集'),
+            scrapebadger: t('X (Twitter) Backup Collection', 'X (Twitter) 备用采集'),
+            web: t('Web & News Feeds', '网页与行业资讯源'),
+            bluesky: t('Bluesky Public Feed', 'Bluesky 公开讨论流'),
+          } as Record<string, string>)[provider.provider] ?? provider.provider;
           const state = !provider.planAllowed ? t('Outside policy', '策略未开放') : !provider.enabled ? t('Provider unavailable', '渠道未就绪')
             : !provider.budgetEnabled ? t('Budget unavailable', '预算不可用') : t('Ready', '就绪');
           return <div className="collection-account-provider" key={provider.provider}>
-            <strong>{provider.provider}</strong><span className="collection-status">{state}</span>
+            <strong>{friendlyProviderLabel}</strong><span className="collection-status">{state}</span>
             {usage && <small>{t('Reserved / executed', '预留 / 执行')} {number.format(usage.requests_reserved)} / {number.format(usage.requests_executed)} {t('requests', '次')} · {t('Resources', '资源')} {number.format(usage.resources_reserved)} {t('units', '单位')}</small>}
           </div>;
         })}

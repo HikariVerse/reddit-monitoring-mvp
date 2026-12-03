@@ -118,6 +118,54 @@ def _semantic_batch(items, contextual_prices=False):
     return output
 
 
+_CONTRAST_PIVOT_RE = re.compile(
+    r"\b(?:but|however|though|although|yet|so\s+i\s+switched|switched\s+to|now\s+i\s+(?:use|love|prefer|like)|since\s+switching|instead\s+i\s+(?:got|use|bought)|turned\s+out)\b"
+    r"|但是|不过|然而|换了之后|现在用|反而",
+    re.I,
+)
+_PRICE_UNRELATED_FEE_RE = re.compile(
+    r"\b(?:shipping|postage|sales\s+tax|import\s+tax|delivery\s+fee|service\s+fee|customs|tip|eartips?|ear\s+tips?|silicone\s+tips?|carrying\s+case|protective\s+case|replacement\s+cable|usb\s+cable|adapter|strap|dongle)\b"
+    r"|运费|快递费|税费|保护壳|耳套|充电线|转接头",
+    re.I,
+)
+
+
+def _sentiment_target_window(text: str, seeds: tuple[str, ...]) -> str:
+    """Focus V2 sentiment classification on target-relevant and post-contrastive clauses (AUD-P1-04)."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return cleaned
+    sents = [s.strip() for _, _, s in semantics.sentences(cleaned) if s.strip()]
+    if not sents:
+        return cleaned[:512]
+    seed_tokens = [s.strip().lower() for s in (seeds or ()) if len(s.strip()) >= 2]
+    # 1. If a sentence has a strong contrastive pivot ("old buds hurt, but I switched to Shokz and love them"),
+    #    favor the post-pivot verdict clause when it expresses opinion or references the seed.
+    chosen: list[str] = []
+    for idx, sent in enumerate(sents):
+        low = sent.lower()
+        hits_seed = any(tok in low for tok in seed_tokens) if seed_tokens else False
+        pivot = _CONTRAST_PIVOT_RE.search(sent)
+        if pivot and len(sent) - pivot.end() >= 16:
+            tail = sent[pivot.end():].strip(" ,;:-—")
+            if hits_seed or any(tok in tail.lower() for tok in seed_tokens) or len(sents) <= 2:
+                chosen.append(tail)
+                if idx + 1 < len(sents):
+                    chosen.append(sents[idx + 1])
+                continue
+        if hits_seed:
+            chosen.append(sent)
+            if idx + 1 < len(sents) and len(" ".join(chosen)) < 360:
+                chosen.append(sents[idx + 1])
+    if chosen:
+        deduped = list(dict.fromkeys(chosen))
+        return " ".join(deduped)[:512]
+    # Fallback: if no seed match and passage is long, keep first + last sentence where verdict usually sits
+    if len(cleaned) > 420 and len(sents) >= 3:
+        return f"{sents[0]} {sents[-1]}"[:512]
+    return cleaned[:512]
+
+
 def _signals(study):
     def build():
         parsed = linguistics(study)
@@ -126,8 +174,8 @@ def _signals(study):
                              label="shared_semantic_rules", parallel=not parsed)
         result = dict(zip(study.core, chain.from_iterable(chunks), strict=True))
 
-        # S1-07: Upgrade sentiment consistently across all core docs via V2 multilingual ONNX (CPU INT8 / GPU FP16)
-        # No partial random subsampling -> zero silent mixing of lexicon & model labels!
+        # S1-07 + AUD-P1-04: Upgrade sentiment consistently across all core docs via V2 multilingual ONNX
+        # using target-centered / post-contrastive clause windows to prevent old-product complaints inverting polarity.
         accel_override = getattr(study.config, "accel_mode", None)
         use_v2_model = getattr(study.config, "use_v2_sentiment", True)
         v2_meta = {"available": False, "device": "rule_fallback", "fallbackReason": "disabled"}
@@ -135,7 +183,8 @@ def _signals(study):
             try:
                 import v2_runtime
 
-                texts = [study.rows[i]["focus"] for i in study.core]
+                seeds = tuple(getattr(study.config, "seeds", ()) or ())
+                texts = [_sentiment_target_window(study.rows[i]["focus"], seeds) for i in study.core]
                 sent_preds, v2_meta = v2_runtime.classify_sentiment_batch_v2(texts, accel_override=accel_override)
                 if sent_preds and len(sent_preds) == len(study.core):
                     for idx, pred in zip(study.core, sent_preds, strict=True):
@@ -178,7 +227,7 @@ def replay_claim(study, index, predicate):
         for fact in signals["prices"]:
             if any(fact[key] != predicate[key] for key in ("currency", "period", "kind")):
                 continue
-            if (fact["target_id"] or "unresolved_target") != predicate["target"] or (fact["upper"] is None) != (role == "point"):
+            if (fact["target_id"] or "category_reference") != predicate["target"] or (fact["upper"] is None) != (role == "point"):
                 continue
             matching.append({**fact, "amount": fact["upper"] if role == "high" else fact["value"]})
         return {"amount_role": role, "facts": matching}
@@ -386,20 +435,32 @@ def price(study, mid, ids, filters):
         return "exploratory", "", {**value, "facts": len(facts), "roles": [
             {"role": role, "mentions": len(records), **_coverage(study, (i for i, _ in records), len(ids), records, price_role=role)}
             for role, records in sorted(by_role.items())], "denominator_evidence": study.evidence(ids, role="price_population")}
+    seed_tokens = [s.strip().lower() for s in (getattr(study.config, "seeds", ()) or ()) if len(s.strip()) >= 2]
     cohorts = defaultdict(list)
     omitted = []
     for i, fact in facts:
-        if (fact["currency"].startswith("unknown") or fact["kind"] == "未分类"
-                or (study.config.admission_version >= 3 and not fact['target_id'])):
+        if fact["currency"].startswith("unknown") or fact["kind"] == "未分类":
             omitted.append((i, fact))
             continue
+        target_id = fact.get("target_id")
+        target_label = fact.get("target_label") or target_id
+        if study.config.admission_version >= 3 and not target_id:
+            clause_ctx = str(fact.get("context") or "")
+            low_ctx = clause_ctx.lower()
+            has_category_seed = bool(seed_tokens) and any(tok in low_ctx for tok in seed_tokens)
+            if not has_category_seed or _PRICE_UNRELATED_FEE_RE.search(clause_ctx):
+                omitted.append((i, fact))
+                continue
+            target_id = "category_reference"
+            target_label = "品类级参考价"
         if fact["upper"] is None:
             roles = [("point", fact["value"])]
         else:
             roles = [("low", fact["value"]), ("high", fact["upper"])]
         for role, amount in roles:
-            key = (fact["currency"], fact["period"], fact["target_id"] or "unresolved_target", fact["kind"], role)
-            cohorts[key].append((i, fact, amount))
+            key = (fact["currency"], fact["period"], target_id or "category_reference", fact["kind"], role)
+            enriched_fact = fact if fact.get("target_label") else {**fact, "target_label": target_label or "品类级参考价"}
+            cohorts[key].append((i, enriched_fact, amount))
     output = []
     for key, observations in sorted(cohorts.items()):
         members, records, values = zip(*observations, strict=True)

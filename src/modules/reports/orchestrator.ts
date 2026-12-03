@@ -31,7 +31,7 @@ import {
   type ReportLlmCredentialResolver,
 } from "./llm";
 import { parseResearchQuery } from "../../shared/text/research-query";
-import { cancelReportCollectionItems, executeCollectionItems, summarizeCollectionItems, validateReportCollectionItems, type CollectionItemProgress } from './collection-plan';
+import { cancelReportCollectionItems, executeCollectionItems, resolveEnabledProviderForPlatform, summarizeCollectionItems, validateReportCollectionItems, type CollectionItemProgress } from './collection-plan';
 import {
   computeNextRunAt,
   createSchedule,
@@ -543,14 +543,13 @@ export async function executeReportRun(
         try {
           const ca = collection;
           let jobId = typeof progress.collectionJobId === "string" ? progress.collectionJobId : undefined;
-          const providerName = ca.platform === "x" ? "twitterapis" : ca.platform === "reddit" ? "kaix" : "bluesky_appview";
-          const provider = (providers ?? []).find((p) => p.capability.provider === providerName);
-          if (!jobId && !provider?.capability.enabled) {
+          const provider = resolveEnabledProviderForPlatform(providers ?? [], ca.platform);
+          if (!jobId && !provider) {
             await updateRunState(pool, runId, {
               state: "needs_action",
               stageLabel: "补充采集渠道暂不可用",
               errorCode: "collection_provider_unavailable",
-              errorMessage: `渠道 ${providerName} 当前未启用或未配置有效凭证，可改用已有资料继续生成报告。`,
+              errorMessage: `平台 ${ca.platform.toUpperCase()} 当前无已启用且配置有效凭证的采集渠道，可改用已有资料继续生成报告。`,
             });
             return;
           }
@@ -923,6 +922,7 @@ export async function executeReportRun(
               question: plan.question || plan.topic,
               focus: options?.focusOverride || plan.focus || "",
               language: lang,
+              detailLevel: plan.detailLevel === "compact" ? "compact" : "full",
               scopes,
               section: sec,
               evidence,
@@ -1354,6 +1354,54 @@ export async function triggerReportScheduleOnce(
   const slot = slotOverride ?? `${schedule.id}:${windowTo}`;
   const cfg = schedule.config_json ?? {};
   const { kind, collectionAction } = validateScheduleConfig(cfg, schedule.project_id);
+  // AUD-P2-05: Optional bounded wait for in-flight collection jobs on the same project before periodic report/analysis
+  const waitMaxSec = typeof cfg.waitForCollectionMaxSeconds === "number" && Number.isFinite(cfg.waitForCollectionMaxSeconds)
+    ? Math.max(0, Math.min(600, Math.trunc(cfg.waitForCollectionMaxSeconds)))
+    : 0;
+  if (kind !== "collection" && schedule.project_id && waitMaxSec > 0) {
+    const deadline = Date.now() + waitMaxSec * 1000;
+    while (Date.now() < deadline) {
+      const { rows: [inflight] } = await pool.query<{ n: number }>(
+        `SELECT COUNT(*)::int AS n FROM source_collection_job
+         WHERE project_id = $1 AND status IN ('queued', 'running', 'dispatching')`,
+        [schedule.project_id],
+      );
+      if (!inflight?.n) break;
+      await new Promise((r) => setTimeout(r, Math.min(5000, Math.max(250, deadline - Date.now()))));
+    }
+  }
+  if (kind === "report" && cfg.skipLlm !== true && schedule.max_daily_tokens > 0) {
+    const { rows: [usageRow] } = await pool.query<{ used: number }>(
+      `SELECT COALESCE(SUM(
+         CASE WHEN (llm_usage_json->>'totalTokens') ~ '^[0-9]+$'
+              THEN (llm_usage_json->>'totalTokens')::int ELSE 0 END
+       ), 0)::int AS used
+       FROM report_run
+       WHERE schedule_id = $1
+         AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
+      [schedule.id],
+    );
+    if ((usageRow?.used ?? 0) >= schedule.max_daily_tokens) {
+      if (!slotOverride) {
+        const nextRunAt = await computeNextRunAt(pool, schedule.cadence, schedule.interval_minutes, schedule.timezone, now);
+        await pool.query(
+          `UPDATE report_schedule
+           SET last_status = 'token_budget_exceeded', last_error = 'Daily token budget reached',
+               next_run_at = $2, updated_at = NOW()
+           WHERE id = $1 AND enabled AND next_run_at = $3`,
+          [schedule.id, nextRunAt.toISOString(), dueSlot],
+        );
+      } else {
+        await pool.query(
+          `UPDATE report_schedule
+           SET last_status = 'token_budget_exceeded', last_error = 'Daily token budget reached', updated_at = NOW()
+           WHERE id = $1`,
+          [schedule.id],
+        );
+      }
+      return { runId: null, status: "skipped", skippedReason: "daily_token_budget_exceeded" };
+    }
+  }
   let windowStart = new Date(end.getTime() - schedule.window_hours * 3_600_000);
   if (cfg.windowMode === "cumulative") {
     const start = typeof cfg.windowStart === "string" ? Date.parse(cfg.windowStart) : schedule.created_at.getTime();

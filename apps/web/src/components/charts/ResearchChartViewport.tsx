@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
 import { useI18n } from '@/i18n/translations';
 import { EChartBox, type EChartBoxProps, type EChartInstance } from './EChartBox';
 import { Button } from '../ui/button';
@@ -15,6 +16,7 @@ export function ResearchChartViewport({ option, onChartReady, ...props }: EChart
   const { t } = useI18n();
   const chart = useRef<EChartInstance | null>(null);
   const form = useRef<HTMLFormElement | null>(null);
+  const [showAxisControls, setShowAxisControls] = useState(false);
   const { axis, zoomable, valueAxis, needsViewport, applied } = useMemo(() => {
     const axis = { x: first(option.xAxis as ChartAxis | ChartAxis[]), y: first(option.yAxis as ChartAxis | ChartAxis[]) };
     const zoomable = (['x', 'y'] as const).filter((key) => axis[key]?.type === 'time'
@@ -53,39 +55,80 @@ export function ResearchChartViewport({ option, onChartReady, ...props }: EChart
         onChartReady?.(instance);
       }} />
       {needsViewport && (
-        <form ref={form} className="flex flex-wrap items-end gap-2 text-xs" onSubmit={(event) => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          const minText = String(data.get('axisMin') ?? '');
-          const maxText = String(data.get('axisMax') ?? '');
-          const minInput = event.currentTarget.elements.namedItem('axisMin') as HTMLInputElement | null;
-          const min = minText ? Number(minText) : undefined;
-          const max = maxText ? Number(maxText) : undefined;
-          if (min !== undefined && max !== undefined && min >= max) {
-            minInput?.setCustomValidity(t('Minimum must be below maximum', '最小值必须小于最大值'));
-            minInput?.reportValidity();
-            return;
-          }
-          setValueBounds(min, max);
-        }} onReset={(event) => {
-          (event.currentTarget.elements.namedItem('axisMin') as HTMLInputElement | null)?.setCustomValidity('');
-          setValueBounds();
-          if (zoomable.length) {
-            chart.current?.dispatchAction({ type: 'dataZoom', batch: zoomable.map((_, index) => ({ dataZoomIndex: index, start: 0, end: 100 })) });
-          }
-        }}>
-          {valueAxis && <>
-            <label className="grid gap-1">{t('Axis minimum', '坐标轴最小值')}
-              <Input className="h-8 w-24" name="axisMin" type="number" step="any" onChange={(event) => event.target.setCustomValidity('')} />
-            </label>
-            <label className="grid gap-1">{t('Axis maximum', '坐标轴最大值')}
-              <Input className="h-8 w-24" name="axisMax" type="number" step="any"
-                onChange={(event) => (event.currentTarget.form?.elements.namedItem('axisMin') as HTMLInputElement | null)?.setCustomValidity('')} />
-            </label>
-            <Button type="submit" size="xs" variant="outline">{t('Apply axis range', '应用显示范围')}</Button>
-          </>}
-          <Button type="reset" size="xs" variant="ghost">{t('Reset chart view', '恢复图表视图')}</Button>
-        </form>
+        <div className="mt-1.5 space-y-1.5 text-xs">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {valueAxis && (
+              <Button type="button" size="xs" variant="ghost" onClick={() => setShowAxisControls((v) => !v)}>
+                <SlidersHorizontal size={12} />
+                <span>{showAxisControls ? t('Hide axis controls', '收起坐标范围') : t('Adjust axis range', '调整坐标范围')}</span>
+              </Button>
+            )}
+            {zoomable.length > 0 && (
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  setValueBounds();
+                  chart.current?.dispatchAction({
+                    type: 'dataZoom',
+                    batch: zoomable.map((_, index) => ({ dataZoomIndex: index, start: 0, end: 100 })),
+                  });
+                }}
+              >
+                {t('Reset view', '恢复视图')}
+              </Button>
+            )}
+          </div>
+          {showAxisControls && valueAxis && (
+            <form
+              ref={form}
+              className="flex flex-wrap items-end gap-2 rounded-md border border-border/70 bg-muted/20 p-2 text-xs"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const data = new FormData(event.currentTarget);
+                const minText = String(data.get('axisMin') ?? '');
+                const maxText = String(data.get('axisMax') ?? '');
+                const minInput = event.currentTarget.elements.namedItem('axisMin') as HTMLInputElement | null;
+                const min = minText ? Number(minText) : undefined;
+                const max = maxText ? Number(maxText) : undefined;
+                if (min !== undefined && max !== undefined && min >= max) {
+                  minInput?.setCustomValidity(t('Minimum must be below maximum', '最小值必须小于最大值'));
+                  minInput?.reportValidity();
+                  return;
+                }
+                setValueBounds(min, max);
+              }}
+              onReset={(event) => {
+                (event.currentTarget.elements.namedItem('axisMin') as HTMLInputElement | null)?.setCustomValidity('');
+                setValueBounds();
+                if (zoomable.length) {
+                  chart.current?.dispatchAction({
+                    type: 'dataZoom',
+                    batch: zoomable.map((_, index) => ({ dataZoomIndex: index, start: 0, end: 100 })),
+                  });
+                }
+              }}
+            >
+              <label className="grid gap-1">
+                {t('Axis minimum', '坐标轴最小值')}
+                <Input className="h-7 w-24" name="axisMin" type="number" step="any" onChange={(event) => event.target.setCustomValidity('')} />
+              </label>
+              <label className="grid gap-1">
+                {t('Axis maximum', '坐标轴最大值')}
+                <Input
+                  className="h-7 w-24"
+                  name="axisMax"
+                  type="number"
+                  step="any"
+                  onChange={(event) => (event.currentTarget.form?.elements.namedItem('axisMin') as HTMLInputElement | null)?.setCustomValidity('')}
+                />
+              </label>
+              <Button type="submit" size="xs" variant="outline">{t('Apply', '应用')}</Button>
+              <Button type="reset" size="xs" variant="ghost">{t('Reset', '重置')}</Button>
+            </form>
+          )}
+        </div>
       )}
     </div>
   );

@@ -135,7 +135,7 @@ export function ExploreInsightsWorkspace({
   );
   const [platforms, setPlatforms] = useState<ExploreResearchPlatform[]>(() =>
     initialSavedQuery?.platforms ?? savedProjectStudy?.platformStudies?.map(({ platform }) => platform) ?? initialPlatforms ?? ['web', 'reddit', 'x']);
-  const [activePlatform, setActivePlatform] = useState<ExploreResearchPlatform | null>(null);
+  const [activePlatform, setActivePlatform] = useState<ExploreResearchPlatform | 'compare' | null>(null);
   const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const [archiveRefId, setArchiveRefId] = useState(initialArchiveRefId ?? '');
   const [subredditsText, setSubredditsText] = useState(initialRequest?.subreddits?.join(', ') ?? '');
@@ -459,8 +459,28 @@ export function ExploreInsightsWorkspace({
         </div>
       </header>}
 
+      {/* Compact scope summary bar once analysis completes (AUD-P1-10: elevate results into first viewport) */}
+      {result && !editResearch && !analyzeMut.isPending && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-card px-3.5 py-2 text-xs shadow-2xs">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="font-semibold text-foreground">{queryText || result.query || t('Full scope', '全范围')}</span>
+            {fromDate || toDate ? (
+              <span className="text-muted-foreground">{fromDate || t('Start', '起点')} ~ {toDate || t('Now', '至今')}</span>
+            ) : (
+              <span className="text-muted-foreground">{t('All available dates', '全部可用日期')}</span>
+            )}
+            <Badge variant="outline" className="text-[10.5px]">
+              {profile === 'fast' ? t('Quick', '快速') : t('Deep', '深度')}
+            </Badge>
+          </div>
+          <Button type="button" size="xs" variant="outline" onClick={() => setEditResearch(true)}>
+            {t('Edit query & scope', '修改条件')}
+          </Button>
+        </div>
+      )}
+
       {/* Search, quick prompts and data scope */}
-      {(!savedProjectStudy || editResearch) && <ExploreControlPanel
+      {(!result || editResearch) && <ExploreControlPanel
         queryText={queryText}
         onQueryChange={setQueryText}
         purpose={purpose}
@@ -500,7 +520,7 @@ export function ExploreInsightsWorkspace({
         isAnalyzing={analyzeMut.isPending}
         onSubmit={(overrideQuery) => runExplore(overrideQuery !== undefined ? { query: overrideQuery } : undefined)}
       />}
-      {(!savedProjectStudy || editResearch) && resolvedSourceMode === 'platforms' && <>
+      {(!result || editResearch) && resolvedSourceMode === 'platforms' && <>
         <ResearchTermEditor plan={retrievalPlan} disabled={analyzeMut.isPending || previewMutation.isPending}
           proposed={preview?.signature === JSON.stringify(buildResearchRequest()) ? { aliases: preview.value.parsedQuery.aliases,
             related: preview.value.parsedQuery.expandedTerms, archiveQuery: preview.value.parsedQuery.englishExactQuery ?? undefined } : undefined}
@@ -566,12 +586,100 @@ export function ExploreInsightsWorkspace({
           {platformStudies && (
             <div className="flex flex-wrap gap-2" role="group" aria-label={t('Platform results', '分平台查看结果')}>
               {platformStudies.map(({ platform, study }) => (
-                <Button key={platform} type="button" size="sm" variant={platformResult?.platform === platform ? 'default' : 'outline'}
-                  aria-pressed={platformResult?.platform === platform} disabled={!study} onClick={() => setActivePlatform(platform)}>
+                <Button key={platform} type="button" size="sm" variant={activePlatform !== 'compare' && platformResult?.platform === platform ? 'default' : 'outline'}
+                  aria-pressed={activePlatform !== 'compare' && platformResult?.platform === platform} disabled={!study} onClick={() => setActivePlatform(platform)}>
                   {t(EXPLORE_PLATFORMS[platform][0], EXPLORE_PLATFORMS[platform][1])} · {study?.sourceProfile.analyzedDocuments.toLocaleString() ?? t('Unavailable', '暂不可用')}
                 </Button>
               ))}
+              {platformStudies.filter((p) => Boolean(p.study)).length >= 2 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={activePlatform === 'compare' ? 'default' : 'outline'}
+                  aria-pressed={activePlatform === 'compare'}
+                  onClick={() => setActivePlatform('compare')}
+                >
+                  {t('Side-by-side compare', '跨平台对比')}
+                </Button>
+              )}
             </div>
+          )}
+
+          {/* AUD-P2-02: Side-by-side multi-platform comparison keeping strictly independent denominators */}
+          {platformStudies && activePlatform === 'compare' && (
+            <Card className="border-border/80 py-3 shadow-xs">
+              <CardContent className="space-y-3 px-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="m-0 text-sm font-semibold text-foreground">{t('Cross-Platform Comparison (Independent Denominators)', '跨平台并排对比（各平台独立分母，不混算）')}</h3>
+                  <span className="text-[11px] text-muted-foreground">{t('Each column reflects its own authorized sample and time coverage.', '每列按各自授权样本与日期范围独立计算，仅供横向参考。')}</span>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-border text-muted-foreground">
+                        <th className="py-2 pr-3 font-medium">{t('Dimension', '对比维度')}</th>
+                        {platformStudies.map(({ platform }) => (
+                          <th key={platform} className="px-3 py-2 font-semibold text-foreground">
+                            {t(EXPLORE_PLATFORMS[platform][0], EXPLORE_PLATFORMS[platform][1])}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      <tr>
+                        <td className="py-2 pr-3 text-muted-foreground">{t('Core valid sample', '核心有效样本')}</td>
+                        {platformStudies.map(({ platform, study }) => (
+                          <td key={platform} className="px-3 py-2 font-medium">
+                            {study ? `${study.sourceProfile.analyzedDocuments.toLocaleString()} / ${study.sourceProfile.rawDocuments.toLocaleString()}` : '—'}
+                          </td>
+                        ))}
+                      </tr>
+                      <tr>
+                        <td className="py-2 pr-3 text-muted-foreground">{t('Time range (UTC)', '实际内容日期')}</td>
+                        {platformStudies.map(({ platform, study }) => (
+                          <td key={platform} className="px-3 py-2">
+                            {study?.sourceProfile.timeRange.from ? `${study.sourceProfile.timeRange.from} ~ ${study.sourceProfile.timeRange.to} (${study.sourceProfile.timeRange.activeDays}d)` : '—'}
+                          </td>
+                        ))}
+                      </tr>
+                      <tr>
+                        <td className="py-2 pr-3 text-muted-foreground">{t('Top community / source', '首要社区 / 来源')}</td>
+                        {platformStudies.map(({ platform, study }) => {
+                          const sr01 = study?.panels.find((p) => p.panel_id === 'P03')?.metrics.find((m) => m.metric_id === 'SR01');
+                          const groups = Array.isArray(sr01?.data?.groups) ? (sr01.data.groups as Array<{ group?: string; documents?: number }>) : [];
+                          return <td key={platform} className="px-3 py-2">{groups[0]?.group ? `${groups[0].group} (${groups[0].documents ?? 0})` : '—'}</td>;
+                        })}
+                      </tr>
+                      <tr>
+                        <td className="py-2 pr-3 text-muted-foreground">{t('Explicit sentiment (Pos / Neg)', '明确情感口碑（正 / 负）')}</td>
+                        {platformStudies.map(({ platform, study }) => {
+                          const sl09 = study?.panels.find((p) => p.panel_id === 'P09')?.metrics.find((m) => m.metric_id === 'SL09');
+                          const pos = typeof sl09?.data?.positive_rate === 'number' ? `${(sl09.data.positive_rate * 100).toFixed(0)}%` : null;
+                          const neg = typeof sl09?.data?.negative_rate === 'number' ? `${(sl09.data.negative_rate * 100).toFixed(0)}%` : null;
+                          return <td key={platform} className="px-3 py-2">{pos && neg ? `${pos} / ${neg}` : '—'}</td>;
+                        })}
+                      </tr>
+                      <tr>
+                        <td className="py-2 pr-3 text-muted-foreground">{t('Active demand density', '主动需求密度')}</td>
+                        {platformStudies.map(({ platform, study }) => {
+                          const pr02 = study?.panels.find((p) => p.panel_id === 'P10')?.metrics.find((m) => m.metric_id === 'PR02');
+                          const rate = typeof pr02?.data?.rate === 'number' ? `${(pr02.data.rate * 100).toFixed(1)}%` : null;
+                          return <td key={platform} className="px-3 py-2">{rate ?? '—'}</td>;
+                        })}
+                      </tr>
+                      <tr>
+                        <td className="py-2 pr-3 text-muted-foreground">{t('Top mentioned brand', '首要提及品牌')}</td>
+                        {platformStudies.map(({ platform, study }) => {
+                          const mi05 = study?.panels.find((p) => p.panel_id === 'P13')?.metrics.find((m) => m.metric_id === 'MI05');
+                          const brands = Array.isArray(mi05?.data?.brands) ? (mi05.data.brands as Array<{ brand?: string; documents?: number }>) : [];
+                          return <td key={platform} className="px-3 py-2">{brands[0]?.brand ? `${brands[0].brand} (${brands[0].documents ?? 0})` : '—'}</td>;
+                        })}
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
           )}
           {/* Data Source & Impact Transparency Banner */}
           <Card className="border-border/80 bg-muted/15 py-3 shadow-xs">
@@ -591,7 +699,6 @@ export function ExploreInsightsWorkspace({
                       {result.sourceProfile.timeRange.from} ~ {result.sourceProfile.timeRange.to} UTC
                     </span>
                   )}
-                  <span className="text-[11px] text-muted-foreground">· {result.elapsedMs} ms</span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -670,9 +777,37 @@ export function ExploreInsightsWorkspace({
                 </div>
               )}
 
+              {result.sourceProfile.analyzedDocuments === 0 && Boolean(cap?.archiveMonths.length) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300/70 bg-amber-50/70 px-3 py-2 text-xs text-amber-950">
+                  <span>
+                    {t(
+                      `No matching samples in this date window. Local archive covers ${cap!.archiveMonths[0]} to ${cap!.archiveMonths[cap!.archiveMonths.length - 1]}.`,
+                      `当前日期窗口内暂无匹配样本。已挂载历史归档覆盖 ${cap!.archiveMonths[0]} 至 ${cap!.archiveMonths[cap!.archiveMonths.length - 1]}。`,
+                    )}
+                  </span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      const firstMonth = cap!.archiveMonths[0];
+                      const lastMonth = cap!.archiveMonths[cap!.archiveMonths.length - 1];
+                      const [ly, lm] = lastMonth.split('-').map(Number);
+                      const lastDay = new Date(Date.UTC(ly, lm, 0)).toISOString().slice(0, 10);
+                      const nextFrom = `${firstMonth}-01`;
+                      setFromDate(nextFrom);
+                      setToDate(lastDay);
+                      runExplore({ from: nextFrom, to: lastDay });
+                    }}
+                  >
+                    {t('Switch to available archive range', '一键切换到已有归档范围')}
+                  </Button>
+                </div>
+              )}
+
               {showImpactDetails && (
                 <ul className="m-0 list-disc space-y-1 border-t border-border/60 pt-2 pl-4 text-[11.5px] leading-relaxed text-muted-foreground">
-                  <li>{result.sourceProfile.sourceLabel} · {result.sourceProfile.engineLabel}</li>
+                  <li>{result.sourceProfile.sourceLabel} · {t('Analysis time', '本次分析耗时')} {(result.elapsedMs / 1000).toFixed(1)}s</li>
                   {result.retrieval?.archiveQuery && <li>{t('Archive query', '归档检索式')} · {result.retrieval.archiveQuery}</li>}
                   {Boolean(result.retrieval?.onlineTerms.length) && <li>{t('Online terms', '站内检索词')} · {result.retrieval?.onlineTerms.join(' · ')}</li>}
                   {result.retrieval?.warnings.map((warning) => <li key={warning}>{warning}</li>)}
@@ -684,16 +819,18 @@ export function ExploreInsightsWorkspace({
             </CardContent>
           </Card>
 
-          <ExploreResearchSummary key={`summary:${result.studyId}`} studyId={result.studyId} title={t('Core research findings', '本次研究的核心发现')} />
-          {/* Dynamic Guided Next Steps */}
-          {result.guidedNextSteps.length > 0 && (
+          {result.sourceProfile.analyzedDocuments > 0 && (
+            <ExploreResearchSummary key={`summary:${result.studyId}`} studyId={result.studyId} title={t('Core research findings', '本次研究的核心发现')} />
+          )}
+          {/* Dynamic Guided Next Steps (filtered against stale tab names) */}
+          {result.sourceProfile.analyzedDocuments > 0 && result.guidedNextSteps.length > 0 && (
             <section aria-label={t('Guided next steps', '动态探索引导')} className="space-y-2">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                 <Sparkles size={13} className="text-primary" />
                 <span>{t('Guided Next Steps (Tailored to This Analysis)', '基于本次分析结果的下一步挖掘引导')}</span>
               </div>
               <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
-                {result.guidedNextSteps.map((step) => (
+                {result.guidedNextSteps.slice(0, 3).map((step) => (
                   <Card key={step.id} className="gap-2 py-3.5 shadow-2xs transition hover:border-primary/50">
                     <CardContent className="flex h-full flex-col justify-between gap-2 px-3.5">
                       <div className="space-y-1">
@@ -703,11 +840,13 @@ export function ExploreInsightsWorkspace({
                             {step.priority === 'high' ? t('Key Signal', '重点信号') : step.priority === 'medium' ? t('Drill-down', '深入挖掘') : t('Compare', '交叉验证')}
                           </Badge>
                         </div>
-                        <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">{step.description}</p>
+                        <p className="m-0 text-[11px] leading-relaxed text-muted-foreground">
+                          {step.description.replace(/「口碑、需求与商业机会」/g, '「需求与体验」')}
+                        </p>
                       </div>
                       <div className="flex justify-end pt-1">
                         <Button type="button" variant="outline" size="xs" onClick={() => handleGuidedAction(step)}>
-                          <span>{step.actionLabel}</span>
+                          <span>{step.actionLabel.replace(/口碑、需求与商业机会/g, '需求与体验')}</span>
                           <ArrowRight size={11} />
                         </Button>
                       </div>
@@ -747,7 +886,7 @@ export function ExploreInsightsWorkspace({
               })}
             </div>
 
-            {activeScenario !== 'overview' && <ExploreResearchSummary key={`${result.studyId}:${activeScenario}`} studyId={result.studyId}
+            {result.sourceProfile.analyzedDocuments > 0 && activeScenario !== 'overview' && <ExploreResearchSummary key={`${result.studyId}:${activeScenario}`} studyId={result.studyId}
               panelIds={EXPLORE_SCENARIO_LIST.find((scenario) => scenario.id === activeScenario)?.panels}
               title={t('Topic summary', '专题总结')} />}
             {(activeScenario === 'needs' || activeScenario === 'opportunities') && Boolean(result.semanticContext?.opportunityMetrics?.length) && (['P10', 'P14'] as const).map((pid) => panelMap[pid] && <ExplorePanelCard
@@ -774,6 +913,8 @@ export function ExploreInsightsWorkspace({
                     topic={activeScenario}
                     query={result.query}
                     sourceProfile={result.sourceProfile}
+                    studyId={result.studyId}
+                    projectId={initialProjectId}
                     headerExtras={headerExtras}
                     onOpenEvidence={(evidenceId, title) =>
                       setEvidenceState({ studyId: result.studyId, evidenceId, title })

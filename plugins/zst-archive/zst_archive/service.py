@@ -33,18 +33,41 @@ from .analytics import (
 from .packages import discover_packages
 from .query import QuerySpec, discover_archive_fast, select_archive_threads
 
-_CATALOG_CACHE: tuple[float, Path, dict, list] | None = None
+_CATALOG_CACHE: tuple[float, Path, tuple, dict, list] | None = None
 _CATALOG_TTL_SECONDS = 30.0
+
+
+def _catalog_signature(root: Path) -> tuple:
+    if not root.is_dir():
+        return ()
+    entries = []
+    try:
+        for child in sorted(root.iterdir(), key=lambda p: p.name):
+            if not child.is_dir():
+                continue
+            manifest = child / "manifest.json"
+            if manifest.is_file():
+                st = manifest.stat()
+                entries.append((child.name, st.st_mtime_ns, st.st_size))
+    except OSError:
+        return ()
+    return tuple(entries)
 
 
 def _cached_catalog(root: Path):
     global _CATALOG_CACHE
     import time as _time
     now = _time.monotonic()
-    if _CATALOG_CACHE is not None and _CATALOG_CACHE[1] == root and (now - _CATALOG_CACHE[0]) < _CATALOG_TTL_SECONDS:
-        return _CATALOG_CACHE[2], _CATALOG_CACHE[3]
+    sig = _catalog_signature(root)
+    if (
+        _CATALOG_CACHE is not None
+        and _CATALOG_CACHE[1] == root
+        and _CATALOG_CACHE[2] == sig
+        and (now - _CATALOG_CACHE[0]) < _CATALOG_TTL_SECONDS
+    ):
+        return _CATALOG_CACHE[3], _CATALOG_CACHE[4]
     result = _catalog(root)
-    _CATALOG_CACHE = (now, root, result[0], result[1])
+    _CATALOG_CACHE = (now, root, sig, result[0], result[1])
     return result
 
 ARCHIVE_ID = "reddit-local-corpus"
@@ -275,6 +298,7 @@ class ArchiveServer(ThreadingHTTPServer):
         self.timeout = timeout
         self.slots = BoundedSemaphore(concurrency)
         self.config = config
+        self._catalog_http_cache: tuple[float, tuple, dict] | None = None
         super().__init__(address, Handler)
 
     def run_query(self, operation, data):
@@ -343,7 +367,17 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._respond(200, progress)
         elif self.path == "/archives":
-            self._respond(*self.server.run_query("archives", None))
+            import time as _time
+            now = _time.monotonic()
+            sig = _catalog_signature(self.server.root)
+            cached = self.server._catalog_http_cache
+            if cached is not None and cached[1] == sig and (now - cached[0]) < 300.0:
+                self._respond(200, cached[2])
+                return
+            status, payload = self.server.run_query("archives", None)
+            if status == 200 and isinstance(payload, dict):
+                self.server._catalog_http_cache = (now, sig, payload)
+            self._respond(status, payload)
         else:
             self._respond(404, {"code": "unknown_operation"})
 
@@ -439,15 +473,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(data, dict):
             self._respond(400, {"code": "invalid_request"})
             return
-        if not self.server.slots.acquire(blocking=False):
-            self._respond(503, {"code": "archive_busy"})
-            return
-        try:
-            if operation == "analyze/documents":
-                result = analyze_documents_payload(data)
-                self._respond(200, result)
-                return
-            if operation == "analyze/evidence":
+        if operation == "analyze/evidence":
+            try:
                 study_id = str(data.get("studyId") or "")
                 evidence_id = str(data.get("evidenceId") or "")
                 offset = int(data.get("offset") or 0)
@@ -457,6 +484,25 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Invalid evidence intersections")
                 result = resolve_study_evidence(study_id, evidence_id, offset=offset, limit=limit,
                                                 intersect_evidence_ids=intersections, representative_limit=int(data.get("representativeLimit") or 0))
+                self._respond(200, result)
+            except ServiceError as error:
+                self._respond(error.status, {"code": error.code})
+            except KeyError:
+                self._respond(404, {"code": "evidence_not_found"})
+            except ValueError:
+                self._respond(400, {"code": "invalid_query"})
+            except BrokenPipeError:
+                logging.warning("Explore evidence client disconnected before response completed")
+            except Exception as error:
+                logging.warning("Explore evidence failed: %s", error)
+                self._respond(503, {"code": "analytics_unavailable"})
+            return
+        if not self.server.slots.acquire(blocking=False):
+            self._respond(503, {"code": "archive_busy"})
+            return
+        try:
+            if operation == "analyze/documents":
+                result = analyze_documents_payload(data)
                 self._respond(200, result)
                 return
             # analyze/archive

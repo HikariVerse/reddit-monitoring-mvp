@@ -29,9 +29,13 @@ export function resolveReportFactText(text: string, bindings: ReportFactBindings
   if (/(?:本次|本节|系统|数据|报告).{0,12}(?:未做|未披露|未提供|未单独统计)|(?:未做|未披露).{0,20}(?:评估|条数|口径|去重)/u.test(withoutSlots)) {
     return { ok: false, reason: 'Execution-method availability must come from measured context' };
   }
-  // Product names may contain digits; standalone counts, dates and amounts must use a binding.
-  const withoutModelNames = withoutSlots.replace(/\b[A-Za-z][A-Za-z0-9]*[-_]?\d+(?:\.\d+)*[A-Za-z0-9-]*\b/g,
-    (name) => /^(?:USD|EUR|GBP|CNY|JPY|AUD|CAD|HKD|NZD|RMB|N)\d/i.test(name) ? name : '');
+  // Product names and physical/technical specs (12V, 2.4GHz, 24小时, IPX7, 1000Wh) may contain digits;
+  // standalone counts, dates, percentages and currency amounts must use a supplied fact binding.
+  const withoutModelNames = withoutSlots
+    .replace(/\b[A-Za-z][A-Za-z0-9]*[-_]?\d+(?:\.\d+)*[A-Za-z0-9-]*\b/g,
+      (name) => /^(?:USD|EUR|GBP|CNY|JPY|AUD|CAD|HKD|NZD|RMB|N)\d/i.test(name) ? name : '')
+    .replace(/\b\d+(?:\.\d+)?\s*(?:v|mv|kv|w|kw|wh|kwh|mah|ah|hz|khz|mhz|ghz|mm|cm|m|inch|in|oz|g|kg|lb|lbs|db|ms|fps|gb|tb|mb|kb|nm|dpi)\b/gi, '')
+    .replace(/\d+(?:\.\d+)?\s*(?:小时|分钟|秒|瓦|千瓦|瓦时|伏|毫安|毫米|厘米|克|千克|分贝|赫兹)/gu, '');
   if (/\d|[零一二三四五六七八九十百千万两]+(?:条|篇|个活跃|个样本|天|倍|万元|美元|英镑)/u.test(withoutModelNames)) {
     return { ok: false, reason: 'Quantities and dates must use supplied fact references' };
   }

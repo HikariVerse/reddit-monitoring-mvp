@@ -1354,8 +1354,10 @@ export function ReportWizardView({
                   <button type="button" className="ds-btn ds-btn--quiet" disabled={!recommendedSections.length}
                     onClick={() => setSelectedSections(recommendedSections)}>恢复推荐章节</button>
                 </div>
-                <div style={{ display: 'grid', gap: 6, maxHeight: 340, overflowY: 'auto' }}>
-                  {orderedModules.map((mod) => {
+                <div style={{ display: 'grid', gap: 6 }}>
+                  {orderedModules
+                    .filter((mod) => template === 'custom' || mod.pinned || mod.defaultForTemplates.includes(template) || selectedSections.includes(mod.id))
+                    .map((mod) => {
                     const checked = selectedSections.includes(mod.id);
                     const idx = selectedSections.indexOf(mod.id);
                     return (

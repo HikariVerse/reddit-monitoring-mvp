@@ -15,11 +15,12 @@ import type { ExploreAnalyzeRequest, ExploreAnalyzeResponse, ExploreEvidenceRequ
 import { fail, AppError } from "../../shared/errors";
 import { transaction } from "../../storage/db";
 import { loadEffectivePolicyForUser } from "../collection/index";
-import { assertProjectWritable, projectSources } from "../projects/index";
+import { assertProjectWritable, projectSources, resolveProjectScope } from "../projects/index";
 import {
   assertResearchAccess,
   executeExploreAnalysis,
   executeExploreEvidence,
+  filterAuthorizedOnlineDocIds,
   loadAuthorizedStudy,
   intersectArchiveRefScope,
   registerExploreRoutes,
@@ -413,6 +414,9 @@ export async function registerArchiveAnalysisModule(
     return callArchive<ArchiveThread>(config, "evidence", { ...request.body, ...selectionOf(ref), reference: ref.id });
   });
 
+  let cachedCatalog: { value: ArchiveCatalog; expiresAt: number } | undefined;
+  const CATALOG_CACHE_TTL_MS = 30_000;
+
   const bridge: ExploreArchiveBridge = {
     enabled: config.enabled,
     url: config.url,
@@ -426,10 +430,17 @@ export async function registerArchiveAnalysisModule(
     checkArchiveStatus: async (db, actor) => {
       try {
         const source = await requireSource(db, actor);
-        checkingCatalog ??= callArchive<ArchiveCatalog>(config, "archives").finally(() => {
-          checkingCatalog = undefined;
-        });
-        const catalog = await checkingCatalog;
+        const now = Date.now();
+        let catalog: ArchiveCatalog;
+        if (cachedCatalog && cachedCatalog.expiresAt > now) {
+          catalog = cachedCatalog.value;
+        } else {
+          checkingCatalog ??= callArchive<ArchiveCatalog>(config, "archives").finally(() => {
+            checkingCatalog = undefined;
+          });
+          catalog = await checkingCatalog;
+          cachedCatalog = { value: catalog, expiresAt: Date.now() + CATALOG_CACHE_TTL_MS };
+        }
         return {
           available: true,
           state: "available",
@@ -473,20 +484,66 @@ export async function registerArchiveAnalysisModule(
     async projectStudySummaries(actor, projectIds) {
       const summaries = new Map<string, import("../../../packages/contracts/src/projects").ProjectStudySummary>();
       if (!projectIds.length || !bridge.studyStore) return summaries;
-      const latest = await bridge.studyStore.latestProjectStudyIds(projectIds, actor.userId);
-      for (const entry of latest) {
-        try {
-          const { response } = await loadAuthorizedStudy(pool, bridge, actor, entry.study_id);
-          summaries.set(entry.project_id, {
-            studyId: response.studyId,
-            generatedAt: response.generatedAt,
-            analyzedCount: response.sourceProfile.analyzedDocuments,
-            platforms: response.sourceProfile.platformBreakdown.map(({ platform, documents }) => ({ platform, count: documents })),
-          });
-        } catch (error) {
-          if (!(error instanceof AppError) || ![403, 404].includes(error.statusCode)) throw error;
+      if (!bridge.studyStore.latestProjectStudySummaries) {
+        const latest = await bridge.studyStore.latestProjectStudyIds(projectIds, actor.userId);
+        for (const entry of latest) {
+          try {
+            const { response } = await loadAuthorizedStudy(pool, bridge, actor, entry.study_id);
+            summaries.set(entry.project_id, {
+              studyId: response.studyId,
+              generatedAt: response.generatedAt,
+              analyzedCount: response.sourceProfile.analyzedDocuments,
+              platforms: response.sourceProfile.platformBreakdown.map(({ platform, documents }) => ({ platform, count: documents })),
+            });
+          } catch (error) {
+            if (!(error instanceof AppError) || ![403, 404].includes(error.statusCode)) throw error;
+          }
         }
+        return summaries;
       }
+
+      const rows = await bridge.studyStore.latestProjectStudySummaries(projectIds, actor.userId);
+      if (!rows.length) return summaries;
+
+      // Batch-resolve shared archive authorization & online document visibility once across all projects.
+      const needsArchiveAuth = rows.some((r) => Boolean(r.research_access?.archiveSourceId));
+      const needsLegacyArchiveCheck = rows.some((r) => !r.research_access && r.source_mode === "archive");
+      const allOnlineIds = rows.flatMap((r) => r.research_access?.onlineDocumentIds ?? []);
+
+      const [authorizedArchiveId, legacyArchiveStatus, authorizedOnlineIds] = await Promise.all([
+        needsArchiveAuth
+          ? bridge.authorizeArchiveSource(pool, actor).catch((error: unknown) => {
+              if (error instanceof AppError) return null;
+              throw error;
+            })
+          : Promise.resolve<string | null>(null),
+        needsLegacyArchiveCheck ? bridge.checkArchiveStatus(pool, actor) : Promise.resolve(null),
+        allOnlineIds.length ? filterAuthorizedOnlineDocIds(pool, actor, allOnlineIds) : Promise.resolve(new Set<string>()),
+      ]);
+
+      await Promise.all(
+        rows.map(async (row) => {
+          try {
+            await resolveProjectScope(pool, actor, row.project_id);
+            if (row.archive_ref_id) await bridge.getProjectArchiveRef(actor, row.project_id, row.archive_ref_id);
+            if (row.research_access) {
+              if (row.research_access.archiveSourceId && authorizedArchiveId !== row.research_access.archiveSourceId) return;
+              if (row.research_access.onlineDocumentIds.some((id) => !authorizedOnlineIds.has(id))) return;
+            } else if (row.source_mode === "archive" && legacyArchiveStatus?.state === "archive_forbidden") {
+              return;
+            }
+            const breakdown = Array.isArray(row.platform_breakdown) ? row.platform_breakdown : [];
+            summaries.set(row.project_id, {
+              studyId: row.study_id,
+              generatedAt: row.generated_at,
+              analyzedCount: row.analyzed_count,
+              platforms: breakdown.map(({ platform, documents }) => ({ platform, count: documents })),
+            });
+          } catch (error) {
+            if (!(error instanceof AppError) || ![403, 404].includes(error.statusCode)) throw error;
+          }
+        }),
+      );
       return summaries;
     },
     async saveStudyToProject(actor, studyId, projectId) {

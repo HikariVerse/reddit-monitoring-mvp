@@ -6,7 +6,7 @@ import Fastify, { type FastifyRequest } from "fastify";
 import rateLimit from "@fastify/rate-limit";
 import swagger from "@fastify/swagger";
 import { registerArchiveAnalysisModule, type ArchiveRuntimeFacade } from "../../../src/modules/archive-analysis/index";
-import { createPgExploreStudyStore, expandResearchTerms, readReportLlmConfig, registerReportsModule, summarizeExploreEvidence } from "../../../src/modules/reports/index";
+import { cleanupProjectReportsOnDelete, createPgExploreStudyStore, expandResearchTerms, readReportLlmConfig, registerReportsModule, summarizeExploreEvidence } from "../../../src/modules/reports/index";
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { ContentProvider } from "../../../src/connectors/shared/content-provider.interface";
@@ -50,7 +50,7 @@ import {
   removeBatchFromAllProjectsInTx,
   resolveProjectScope,
 } from "../../../src/modules/projects/index";
-import { registerWorkspaceModule } from "../../../src/modules/workspace/index";
+import { cleanupProjectAssetsOnDelete, registerWorkspaceModule } from "../../../src/modules/workspace/index";
 import type { DeclarativeRouteAuth } from "../../../src/platform/route-auth";
 import { fail } from "../../../src/shared/errors";
 import { resolveRoutePolicy } from "./route-policy";
@@ -107,7 +107,7 @@ async function authorizeAuthenticatedRequest(
   const actor = request.actor;
   if (!actor || policy.publicRoute) return;
   if (actor.role === "viewer" && !policy.viewerAllowed) fail(403, "Administrator access required");
-  if (actor.role === "viewer" && actor.clientKind === "browser" && /^\/v1\/(?:explore|projects|reports|workspace)(?:\/|$)/.test(request.routeOptions.url ?? "")) {
+  if (actor !== PUBLIC_GUEST_ACTOR && actor.role === "viewer" && actor.clientKind === "browser" && /^\/v1\/(?:explore|projects|reports|workspace|research|archive|content|stories|sources)(?:\/|$)/.test(request.routeOptions.url ?? "")) {
     const { allowedSourceIds } = await loadEffectivePolicyForUser(options.pool, actor.userId);
     if (allowedSourceIds !== null) {
       actor.allowedSourceIds = actor.allowedSourceIds === null ? allowedSourceIds
@@ -337,7 +337,8 @@ export async function buildApp(options: {
   };
   const termCache = new Map<string, { expiresAt: number; result: ReturnType<typeof expandResearchTerms> }>();
   const evidenceSummaryCache = new Map<string, { expiresAt: number; result: ReturnType<typeof summarizeExploreEvidence> }>();
-  let pendingResearchModelCalls = 0;
+  let pendingTermExpansions = 0;
+  let pendingEvidenceSummaries = 0;
   const refreshResearchActor = async (request: import('fastify').FastifyRequest) => {
     const { token, kind } = extractRequestToken(request, sign);
     const actor = kind === "browser" && token ? await findActor(options.pool, token, kind, options.mfa?.required) : null;
@@ -356,13 +357,13 @@ export async function buildApp(options: {
       const key = JSON.stringify([actor.userId, config.model, config.baseUrl, input.keywords, input.purpose]);
       const cached = termCache.get(key);
       if (cached && cached.expiresAt > Date.now()) return cached.result;
-      if (pendingResearchModelCalls >= 2) return null;
+      if (pendingTermExpansions >= 4) return null;
       if (termCache.size >= 100) {
         const oldest = termCache.keys().next().value;
         if (oldest) termCache.delete(oldest);
       }
-      pendingResearchModelCalls++;
-      const result = expandResearchTerms(input, config).finally(() => { pendingResearchModelCalls--; });
+      pendingTermExpansions++;
+      const result = expandResearchTerms(input, config).finally(() => { pendingTermExpansions--; });
       termCache.set(key, { expiresAt: Date.now() + 300_000, result });
       return result;
     },
@@ -370,25 +371,28 @@ export async function buildApp(options: {
       const config = readReportLlmConfig(await resolveReportLlm());
       config.beforeRequest = beforeRequest;
       if (!config.enabled) return null;
-      const key = createHash("sha256").update(JSON.stringify(["evidence-summary-v8-actual-sampled-support", actor.userId, config.model, config.baseUrl, config.apiKey, input])).digest("hex");
+      const key = createHash("sha256").update(JSON.stringify(["evidence-summary-v9-macro-grounded", actor.userId, config.model, config.baseUrl, config.apiKey, input])).digest("hex");
       const cached = evidenceSummaryCache.get(key);
       if (cached && cached.expiresAt > Date.now()) return cached.result;
-      if (pendingResearchModelCalls >= 2) return null;
+      if (pendingEvidenceSummaries >= 2) return null;
       if (evidenceSummaryCache.size >= 100) {
         const oldest = evidenceSummaryCache.keys().next().value;
         if (oldest) evidenceSummaryCache.delete(oldest);
       }
-      pendingResearchModelCalls++;
+      pendingEvidenceSummaries++;
       const result = summarizeExploreEvidence(input, config).then((points) => {
         if (points === null) evidenceSummaryCache.delete(key);
         return points;
-      }).finally(() => { pendingResearchModelCalls--; });
+      }).finally(() => { pendingEvidenceSummaries--; });
       evidenceSummaryCache.set(key, { expiresAt: Date.now() + 300_000, result });
       return result;
     },
   });
   options.onArchiveRuntime?.(archiveRuntime);
-  await registerProjectsModule(app, options.pool, providers, archiveRuntime.projectStudySummaries);
+  await registerProjectsModule(app, options.pool, providers, archiveRuntime.projectStudySummaries, async (client, actor, projectId, opts) => {
+    await cleanupProjectReportsOnDelete(client, actor, projectId, opts.keepReports);
+    await cleanupProjectAssetsOnDelete(client, actor, projectId, opts.keepAssets);
+  });
   await registerWorkspaceModule(app, options.pool, contentVisibility, archiveRuntime, refreshResearchActor);
   await registerFeedModule(app, options.pool, contentVisibility);
   await registerIntelligenceModule(app, options.pool, providers, assertProjectWritable);
