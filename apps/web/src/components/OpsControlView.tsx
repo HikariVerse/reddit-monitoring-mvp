@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Activity, Database, Pause, Play, RefreshCw, Trash2 } from 'lucide-react';
+import { Activity, Database, Pause, Play, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { apiClient } from '../api/client';
 import {
   formatApiError,
   isMfaRequiredError,
@@ -94,7 +95,23 @@ export function OpsControlView({ onNavigate }: { onNavigate: (path: string) => v
               {t('Inspect cross-user monitor schedules, UTC daily usage budgets, pause runaway tasks, or rebuild rollups.', '全局监测全站各成员定时监测器、今日 UTC 日预算消耗、紧急停机及 Rollup 重算。')}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="ds-btn ds-btn--ghost"
+              onClick={async () => {
+                setMsg(null);
+                try {
+                  const [h, r] = await Promise.all([apiClient.healthz(), apiClient.readyz()]);
+                  setMsg({ text: `/healthz: ${JSON.stringify(h)} · /readyz: ${JSON.stringify(r)}` });
+                } catch (err) {
+                  setMsg({ text: formatApiError(err), isError: true });
+                }
+              }}
+            >
+              <ShieldCheck size={13} />
+              <span>{t('Probe Health (/healthz & /readyz)', '系统健康探针')}</span>
+            </button>
             <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate('/sources?tab=budgets')}>
               {t('Edit Global Budget / P80 Toggle', '配置全站总预算与 P80 开关')}
             </button>

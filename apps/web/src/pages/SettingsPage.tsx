@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Activity,
   Check,
   Copy,
   Key,
@@ -479,37 +478,48 @@ export function SettingsPage({
       <div className="page-head">
         <div>
           <div className="page-title-row">
-            <h1 className="page-title">{t('Account, RBAC & Appearance', '账户权限、密钥与品牌皮肤')}</h1>
+            <h1 className="page-title">
+              {tab === 'quota'
+                ? t('My Entitlements & Usage', '我的权益与用量')
+                : tab === 'members'
+                  ? t('Team Members & Access', '团队成员与权限')
+                  : tab === 'keys'
+                    ? t('Machine API Keys', '机器 API 密钥')
+                    : tab === 'brand'
+                      ? t('Brand Mark & Skin Studio', '品牌标志与皮肤外观')
+                      : t('Account & Session Security', '账户与会话安全')}
+            </h1>
             <span className="tag tag--lilac">{actor.role}</span>
           </div>
           <p className="page-desc">
-            {t(
-              'Same-origin session security, 72-char one-time team invites, SHA-256 machine keys, and SIFTLINE brand/skin preferences.',
-              '浏览器同源会话安全、一次性团队邀请码签发、43 位机器 API 密钥及 SIFTLINE 标识/皮肤外观设置。',
-            )}
+            {tab === 'quota'
+              ? t(
+                  'Personal request/resource usage, UTC reset schedule, and active collection entitlements.',
+                  '个人请求与资源用量、UTC 重置时间及当前生效的采集权益。',
+                )
+              : tab === 'members'
+                ? t(
+                    'One-time 72-char invite codes, role assignment (owner/admin/viewer), plan tiers, and user quota links.',
+                    '72 位一次性团队邀请码、角色分配（owner/admin/viewer）、套餐层级与个人配额跳转。',
+                  )
+                : tab === 'keys'
+                  ? t(
+                      '43-char one-time plaintext keys, SHA-256 server storage, scope & source bindings, and 1–90d expiry.',
+                      '43 位一次性明文密钥、服务端 SHA-256 哈希保存、作用域与来源绑定及 1–90 天有效期。',
+                    )
+                  : tab === 'brand'
+                    ? t(
+                        'Customize SIFTLINE logo marks (30 presets) and interface color themes (17 presets).',
+                        '自定义 SIFTLINE 品牌标志（30 款）与界面配色皮肤（17 套预设）。',
+                      )
+                    : t(
+                        'Current browser session, MFA status, role boundaries, and sign-out controls.',
+                        '当前浏览器会话、MFA 多因素状态、角色权限边界与退出登录。',
+                      )}
           </p>
         </div>
-        <div className="page-actions">
-          {canManage && (
-            <button
-              type="button"
-              className="ds-btn ds-btn--ghost"
-              onClick={async () => {
-                try {
-                  const [h, r] = await Promise.all([apiClient.healthz(), apiClient.readyz()]);
-                  setDiagOutput(`/healthz: ${JSON.stringify(h)} · /readyz: ${JSON.stringify(r)}`);
-                } catch (err) {
-                  setDiagOutput(formatApiError(err));
-                }
-              }}
-            >
-              <Activity size={13} />
-              <span>{t('Probe Health', '健康探针')}</span>
-            </button>
-          )}
-          {/* 「退出登录」是会话级破坏性动作，不放在页面头与普通操作并列；
-              已移至「当前会话身份」卡片内的独立区域。 */}
-        </div>
+        {/* 「退出登录」是会话级破坏性动作，不放在页面头与普通操作并列；
+            已移至「当前会话身份」卡片内的独立区域。 */}
       </div>
 
       <DiagBanner msg={diagOutput} />
@@ -569,7 +579,7 @@ export function SettingsPage({
           providers={capsQuery.data?.providers ?? []}
           sources={sources}
           onEditBudget={() => onNavigate?.('/sources?tab=budgets')}
-          forcePersonalView={!canManage}
+          forcePersonalView={true}
           onNavigate={onNavigate}
         />
       )}
