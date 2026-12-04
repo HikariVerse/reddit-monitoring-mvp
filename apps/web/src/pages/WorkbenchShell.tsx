@@ -93,10 +93,10 @@ function computeQuotaStats(
     const pct = Math.min(100, Math.round((used / cap) * 100));
     return { pct, used: fmt(used), cap: fmt(cap), status: pct >= 100 ? 'exhausted' : pct >= 80 ? 'warning' : 'normal' };
   }
-  if (!budgets.length) return { pct: 0, used: '0', cap: '0', status: 'normal' };
+  if (!budgets.length) return { pct: 0, used: '—', cap: '—', status: 'normal' };
   const enabled = budgets.filter((b) => b.enabled);
-  const totalUsed = enabled.reduce((sum, budget) => sum + (budget.requests_today ?? 0), 0);
-  const totalCap = enabled.reduce((sum, budget) => sum + budget.daily_requests, 0);
+  const totalUsed = enabled.reduce((sum, budget) => sum + (Number.isFinite(budget.requests_today) ? (budget.requests_today ?? 0) : 0), 0);
+  const totalCap = enabled.reduce((sum, budget) => sum + (Number.isFinite(budget.daily_requests) ? budget.daily_requests : 0), 0);
   if (totalCap <= 0) return { pct: 0, used: fmt(totalUsed), cap: '0', status: 'exhausted' };
   const pct = Math.min(100, Math.round((totalUsed / totalCap) * 100));
   return { pct, used: fmt(totalUsed), cap: fmt(totalCap), status: pct >= 100 ? 'exhausted' : pct >= 80 ? 'warning' : 'normal' };
@@ -402,6 +402,7 @@ export function WorkbenchShell({
       ...(canWrite
         ? [
             { group: t('Navigate', '页面跳转'), label: t('Sources & Collection Jobs', '来源与采集任务'), kbd: 'G S', run: () => navigateAndClose('/sources') },
+            { group: t('Navigate', '页面跳转'), label: t('Quotas & Plan Governance', '配额与套餐治理'), run: () => navigateAndClose('/sources?tab=budgets') },
             { group: t('Navigate', '页面跳转'), label: t('AI Model Services', 'AI 模型服务'), kbd: 'G L', run: () => navigateAndClose('/sources?tab=models') },
             { group: t('Navigate', '页面跳转'), label: t('Automation & Rollup Ops', '全站监测与水合总控'), kbd: 'G V', run: () => navigateAndClose('/sources?tab=ops') },
           ]

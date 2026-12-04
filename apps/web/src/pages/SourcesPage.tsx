@@ -35,7 +35,7 @@ import { LegacySourcesPanel } from '../components/LegacySourcesPanel';
 import { OpsControlView } from '../components/OpsControlView';
 import { ProviderCredentialsTab } from '../components/ProviderCredentialsTab';
 import { AiModelServicePanel } from '../components/ai/AiModelServicePanel';
-import { QuotasManagementView } from '../components/QuotasManagementView';
+import { QuotasManagementView, type BudgetGovernanceSection } from '../components/QuotasManagementView';
 import { R4ArchivePanel } from '../components/R4ArchivePanel';
 import { SourceJobHistory } from '../components/SourceDomainOverview';
 import { FeedSourceDetail, ResearchSourceDetail } from '../components/SourceManagementDetail';
@@ -512,7 +512,18 @@ export function SourcesPage({
             onNavigate('/sources?tab=sources&domain=' + domain + '&sourceId=' + id);
           }} onInspect={id => { setJobActionError(''); setAckJobCharge(false); setInspectJobId(id); }} />
       ) : tab === 'budgets' ? (
-        <QuotasManagementView actor={actor} budgets={budgets} budgetError={budgetsQuery.error} budgetsPending={budgetsQuery.isPending} providers={capabilities} sources={sources} onEditBudget={setEditBudget} initialUserId={sp.get('userId') || undefined} onNavigate={onNavigate} />
+        <QuotasManagementView
+          actor={actor}
+          budgets={budgets}
+          budgetError={budgetsQuery.error}
+          budgetsPending={budgetsQuery.isPending}
+          providers={capabilities}
+          sources={sources}
+          onEditBudget={setEditBudget}
+          initialUserId={sp.get('userId') || undefined}
+          initialSection={(['all', 'channels', 'global', 'plans', 'users'] as const).includes(requestedSection as BudgetGovernanceSection) ? (requestedSection as BudgetGovernanceSection) : undefined}
+          onNavigate={onNavigate}
+        />
       ) : tab === 'providers' ? (
         <div className="collection-stack">
           {networkOff && <div role="status" className="wb-alert wb-alert--warn collection-panel-notice">

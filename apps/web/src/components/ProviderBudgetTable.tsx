@@ -63,15 +63,19 @@ export function ProviderBudgetTable({ budgets, providers, pending, onEdit }: {
                     </span>
                     <small>{!capability ? t('Readiness unknown', '就绪未知') : capability.enabled ? t('Provider ready', '渠道就绪') : t('Provider unavailable', '渠道未就绪')}</small>
                   </td>
-                  {meters.map(([used, cap], index) => (
-                    <td className="collection-quantity" key={index}>
-                      <div><strong>{used === undefined ? '—' : number.format(used)}</strong> / {number.format(cap ?? 0)}</div>
-                      {cap !== undefined && cap > 0 && used !== undefined && (
-                        <meter min={0} max={cap} value={Math.min(cap, used)} aria-label={t('Used or reserved out of limit', '用量或预留占上限')} />
-                      )}
-                    </td>
-                  ))}
-                  <td className="collection-quantity">{number.format(budget.minimum_interval_ms)}</td>
+                  {meters.map(([used, cap], index) => {
+                    const hasUsed = typeof used === 'number' && Number.isFinite(used);
+                    const hasCap = typeof cap === 'number' && Number.isFinite(cap);
+                    return (
+                      <td className="collection-quantity" key={index}>
+                        <div><strong>{hasUsed ? number.format(used) : '—'}</strong> / {hasCap ? number.format(cap) : '—'}</div>
+                        {hasCap && cap > 0 && hasUsed && (
+                          <meter min={0} max={cap} value={Math.min(cap, used)} aria-label={t('Used or reserved out of limit', '用量或预留占上限')} />
+                        )}
+                      </td>
+                    );
+                  })}
+                  <td className="collection-quantity">{typeof budget.minimum_interval_ms === 'number' && Number.isFinite(budget.minimum_interval_ms) ? number.format(budget.minimum_interval_ms) : '—'}</td>
                   <td><button type="button" className="ds-btn ds-btn--ghost" onClick={() => onEdit(budget)}>{t('Edit budget', '调整配额')}</button></td>
                 </tr>
               );

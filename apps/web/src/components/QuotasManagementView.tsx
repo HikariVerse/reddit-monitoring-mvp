@@ -14,6 +14,90 @@ import { GlobalSocialBudgetCard } from './GlobalSocialBudgetCard';
 import { InlineMfaStepUp } from './InlineMfaStepUp';
 import { ProviderBudgetTable } from './ProviderBudgetTable';
 
+function AdminPersonalQuotaCard({
+  actor,
+  summary,
+  number,
+  onNavigate,
+  t,
+}: {
+  actor: Actor;
+  summary: NonNullable<ReturnType<typeof useQuotasSummaryQuery>['data']>;
+  number: Intl.NumberFormat;
+  onNavigate?: (path: string) => void;
+  t: (en: string, zh: string) => string;
+}) {
+  const my = summary.myUsage;
+  const caps = summary.effectiveCapabilities;
+  const resetText = summary.resetsAtUtc ? summary.resetsAtUtc.slice(0, 16).replace('T', ' ') : '—';
+  const capBadges = [
+    caps?.canManageBudgets && t('Channel & global budgets', '渠道与全站预算'),
+    caps?.canManagePlanPolicies && t('Free/Pro plan rules', 'Free/Pro 套餐规则'),
+    caps?.canManageUserOverrides && t('Viewer overrides', 'Viewer 个人覆盖'),
+    caps?.canManageMembers && t('Member governance', '成员权限管理'),
+    caps?.canManageSources && t('Sources & providers', '来源与采集渠道'),
+  ].filter(Boolean) as string[];
+
+  return (
+    <section className="ds-card collection-panel">
+      <header className="ds-card-hd collection-panel-header">
+        <div>
+          <h2 className="ds-card-title">
+            <Sliders size={16} />
+            {t('My Role Entitlements & Usage', '我的角色权益与个人用量')} · {actor.role.toUpperCase()}
+          </h2>
+          <p className="ds-card-sub">
+            {t('Next reset (UTC)', '下次重置（UTC）')} · <time dateTime={summary.resetsAtUtc}>{resetText}</time>
+            {' · '}
+            {summary.bypassPlanLimits
+              ? t('Bypasses Free/Pro personal caps', '豁免 Free/Pro 个人套餐上限')
+              : t('Subject to plan policy', '受套餐策略约束')}
+          </p>
+        </div>
+        <span className="collection-status collection-status--ok">
+          {t('Bounded by system budgets', '受系统渠道预算与全站上限约束')}
+        </span>
+      </header>
+      <dl className="collection-quota-guide">
+        <div>
+          <dt>{t('My reserved requests today', '我今日已预留请求')}</dt>
+          <dd><strong>{number.format(my?.requestsReserved ?? 0)}</strong> {t('requests', '次')}</dd>
+        </div>
+        <div>
+          <dt>{t('My executed requests today', '我今日已执行请求')}</dt>
+          <dd><strong>{number.format(my?.requestsExecuted ?? 0)}</strong> {t('requests', '次')}</dd>
+        </div>
+        <div>
+          <dt>{t('My reserved resources today', '我今日已预留资源')}</dt>
+          <dd><strong>{number.format(my?.resourcesReserved ?? 0)}</strong> {t('units', '单位')}</dd>
+        </div>
+      </dl>
+      <div className="ds-card-bd collection-form">
+        <p className="collection-hint">
+          {t(
+            'System-wide channel budgets, global daily ceiling, Free/Pro plan policies, and viewer overrides are managed centrally in Operations.',
+            '全站渠道预算、每日社媒总上限、Free/Pro 套餐规则与成员配额覆盖已统一收口至「运维 → 配额与套餐治理」。',
+          )}
+        </p>
+        {capBadges.length > 0 && (
+          <div className="collection-toolbar">
+            {capBadges.map((label) => (
+              <span key={label} className="tag tag--mint">{label}</span>
+            ))}
+          </div>
+        )}
+        {onNavigate && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+            <button type="button" className="ds-btn" onClick={() => onNavigate('/sources?tab=budgets')}>
+              {t('Open Operations Quota Governance', '前往运维治理渠道与套餐配额')}
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function ViewerPolicyCard({
   summary,
   providers,
@@ -31,21 +115,22 @@ function ViewerPolicyCard({
 }) {
   const ep = summary.effectivePolicy;
   const my = summary.myUsage;
+  const resetText = summary.resetsAtUtc ? summary.resetsAtUtc.slice(0, 16).replace('T', ' ') : '—';
   void providers;
   return (
     <section className="ds-card collection-panel">
       <header className="ds-card-hd collection-panel-header">
         <div>
-          <h2 className="ds-card-title"><Sliders size={16} />{t('Effective policy', '当前生效策略')} · {ep.planTier.toUpperCase()}</h2>
-          <p className="ds-card-sub">{t('Next reset (UTC)', '下次重置（UTC）')} · <time dateTime={summary.resetsAtUtc}>{summary.resetsAtUtc.slice(0, 16).replace('T', ' ')}</time>
+          <h2 className="ds-card-title"><Sliders size={16} />{t('Effective policy', '当前生效策略')} · {(ep.planTier ?? 'free').toUpperCase()}</h2>
+          <p className="ds-card-sub">{t('Next reset (UTC)', '下次重置（UTC）')} · <time dateTime={summary.resetsAtUtc}>{resetText}</time>
             {' · '}{ep.hasOverride ? t('Personal override applied', '已应用个人覆盖') : t('Inherited plan policy', '继承套餐策略')}</p>
         </div>
         <span className={'collection-status ' + (ep.manualCollectEnabled ? 'collection-status--ok' : '')}>{ep.manualCollectEnabled ? t('Manual collection enabled', '可手动采集') : t('Manual collection disabled', '手动采集已关闭')}</span>
       </header>
       <dl className="collection-quota-guide">
-        <div><dt>{t('Reserved requests', '已预留请求')}</dt><dd><strong>{number.format(my.requestsReserved)}</strong> / {limitText(ep.dailyRequests, 'requests', '次')}</dd></div>
-        <div><dt>{t('Executed requests', '已执行请求')}</dt><dd><strong>{number.format(my.requestsExecuted)}</strong> {t('requests', '次')}</dd></div>
-        <div><dt>{t('Reserved resources', '已预留资源')}</dt><dd><strong>{number.format(my.resourcesReserved)}</strong> / {limitText(ep.dailyResources, 'units', '单位')}</dd></div>
+        <div><dt>{t('Reserved requests', '已预留请求')}</dt><dd><strong>{number.format(my?.requestsReserved ?? 0)}</strong> / {limitText(ep.dailyRequests, 'requests', '次')}</dd></div>
+        <div><dt>{t('Executed requests', '已执行请求')}</dt><dd><strong>{number.format(my?.requestsExecuted ?? 0)}</strong> {t('requests', '次')}</dd></div>
+        <div><dt>{t('Reserved resources', '已预留资源')}</dt><dd><strong>{number.format(my?.resourcesReserved ?? 0)}</strong> / {limitText(ep.dailyResources, 'units', '单位')}</dd></div>
       </dl>
       <div className="ds-card-bd collection-form">
         <p className="collection-hint">{t('Personal usage uses the amount requested at submission. System provider budgets also apply at execution.', '个人额度按提交时的请求预留。任务执行时还要满足渠道预算。')}</p>
@@ -111,6 +196,8 @@ function PolicyNotice({ notice }: { notice: string }) {
   return <p className="wb-alert wb-alert--success" role="status">{notice}</p>;
 }
 
+export type BudgetGovernanceSection = 'all' | 'channels' | 'global' | 'plans' | 'users';
+
 export function QuotasManagementView({
   actor,
   budgets,
@@ -121,6 +208,7 @@ export function QuotasManagementView({
   onEditBudget,
   forcePersonalView = false,
   initialUserId,
+  initialSection,
   onNavigate,
 }: {
   actor: Actor;
@@ -132,12 +220,17 @@ export function QuotasManagementView({
   onEditBudget: (b: ProviderBudget) => void;
   forcePersonalView?: boolean;
   initialUserId?: string;
+  initialSection?: BudgetGovernanceSection;
   onNavigate?: (path: string) => void;
 }) {
   const { lang, t } = useI18n();
   const number = new Intl.NumberFormat(lang === 'zh' ? 'zh-CN' : 'en');
   const isAdmin = !forcePersonalView && actor.clientKind === 'browser' && actor.role !== 'viewer';
   const isOwner = isAdmin && actor.role === 'owner';
+  const [localSection, setLocalSection] = useState<BudgetGovernanceSection>(
+    initialSection ?? (initialUserId ? 'users' : 'all'),
+  );
+  const activeSection = initialSection ?? (initialUserId && localSection === 'all' ? 'users' : localSection);
   const quotasQuery = useQuotasSummaryQuery(true);
   const updatePlanMut = useUpdatePlanPolicyMutation();
   const updateOverrideMut = useUpdateUserQuotaOverrideMutation();
@@ -260,7 +353,11 @@ export function QuotasManagementView({
   const scopeCount = (ids: string[] | null) => ids === null ? t('All sources', '全部来源')
     : ids.length ? number.format(ids.length) + ' ' + t('selected', '个指定来源') : t('No sources', '无可用来源');
   const limitText = (cap: number | null, en: string, zh: string) =>
-    cap === null ? t('Unlimited', '不限') : number.format(cap) + ' ' + t(en, zh);
+    cap === null
+      ? t('Unlimited', '不限')
+      : typeof cap === 'number' && Number.isFinite(cap)
+        ? number.format(cap) + ' ' + t(en, zh)
+        : '—';
   const overrideText = (override: QuotaOverrideDto | null) => buildOverrideLabels(override, t, limitText, scopeCount);
   const queryError = quotasQuery.error;
   if (queryError || !summary) {
@@ -268,6 +365,17 @@ export function QuotasManagementView({
   }
 
   if (!isAdmin) {
+    if (actor.role !== 'viewer') {
+      return (
+        <AdminPersonalQuotaCard
+          actor={actor}
+          summary={summary}
+          number={number}
+          onNavigate={onNavigate}
+          t={t}
+        />
+      );
+    }
     return (
       <ViewerPolicyCard
         summary={summary}
@@ -280,11 +388,46 @@ export function QuotasManagementView({
     );
   }
 
+  const selectSection = (sec: BudgetGovernanceSection) => {
+    setLocalSection(sec);
+    if (onNavigate) {
+      const qs = new URLSearchParams({ tab: 'budgets' });
+      if (sec !== 'all') qs.set('section', sec);
+      if (initialUserId && (sec === 'users' || sec === 'all')) qs.set('userId', initialUserId);
+      onNavigate(`/sources?${qs.toString()}`);
+    }
+  };
+
+  const showChannels = activeSection === 'all' || activeSection === 'channels';
+  const showGlobal = activeSection === 'all' || activeSection === 'global';
+  const showPlans = activeSection === 'all' || activeSection === 'plans';
+  const showUsers = activeSection === 'all' || activeSection === 'users';
+
   return (
     <div className="collection-stack">
+      <div className="pill-select" role="tablist" aria-label={t('Quota governance layers', '配额治理分层视图')}>
+        {([
+          ['all', t('All Layers', '全部总览')],
+          ['channels', t('Channel Budgets', '渠道预算')],
+          ['global', t('Global Safety Ceiling', '全站安全上限')],
+          ['plans', t('Plan Rules (Free / Pro)', '套餐规则 (Free / Pro)')],
+          ['users', t('Account Usage & Overrides', '账户用量与个人覆盖')],
+        ] as Array<[BudgetGovernanceSection, string]>).map(([sec, label]) => (
+          <button
+            key={sec}
+            type="button"
+            role="tab"
+            aria-selected={activeSection === sec}
+            className={activeSection === sec ? 'on' : ''}
+            onClick={() => selectSection(sec)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       {/* 1. System Provider Budgets */}
-      {budgetError ? <div role="alert" className="wb-alert wb-alert--error">{formatApiError(budgetError)}</div> : <ProviderBudgetTable budgets={budgets} providers={providers} pending={budgetsPending} onEdit={onEditBudget} />}
-      <GlobalSocialBudgetCard isAdmin={isAdmin} />
+      {showChannels && (budgetError ? <div role="alert" className="wb-alert wb-alert--error">{formatApiError(budgetError)}</div> : <ProviderBudgetTable budgets={budgets} providers={providers} pending={budgetsPending} onEdit={onEditBudget} />)}
+      {showGlobal && <GlobalSocialBudgetCard isAdmin={isAdmin} />}
       <PolicyNotice notice={notice} />
       <p className="collection-hint">
         {summary.bypassPlanLimits
@@ -293,6 +436,7 @@ export function QuotasManagementView({
       </p>
 
       {/* 2. Free / Pro Plan Policies */}
+      {showPlans && (
       <div className="ds-card collection-panel">
         <div className="ds-card-hd collection-panel-header">
           <div>
@@ -402,8 +546,10 @@ export function QuotasManagementView({
           </form>
         )}
       </div>
+      )}
 
       {/* 3. User-level Quotas & Today's Usage */}
+      {showUsers && (
       <div className="ds-card collection-panel">
         <div className="ds-card-hd collection-panel-header">
           <div>
@@ -468,6 +614,7 @@ export function QuotasManagementView({
           </form>
         )}
       </div>
+      )}
     </div>
   );
 }

@@ -87,19 +87,27 @@ export function GlobalSocialBudgetCard({ isAdmin }: { isAdmin: boolean }) {
           <dl className="collection-quota-guide">
             <div>
               <dt>{t('Daily Social Item Ceiling', '全站每日总上限')}</dt>
-              <dd><strong>{number.format(data.dailySocialItemCeiling)}</strong> {t('items', '条')}</dd>
+              <dd>
+                <strong>
+                  {typeof data.dailySocialItemCeiling === 'number' && Number.isFinite(data.dailySocialItemCeiling)
+                    ? number.format(data.dailySocialItemCeiling)
+                    : '—'}
+                </strong>{' '}
+                {t('items', '条')}
+                {data.dailySocialItemCeiling === 0 && (
+                  <span className="tag tag--line" style={{ marginLeft: 6 }}>{t('Zero cap', '零上限')}</span>
+                )}
+              </dd>
             </div>
             <div>
               <dt>{t('Reserved Today (UTC)', '今日已预留')}</dt>
               <dd>
                 <strong>
-                  {number.format(
-                    typeof data.socialResourcesToday === 'number' && Number.isFinite(data.socialResourcesToday)
-                      ? data.socialResourcesToday
-                      : Number.isFinite(data.reservedToday)
-                        ? data.reservedToday
-                        : 0,
-                  )}
+                  {typeof data.socialResourcesToday === 'number' && Number.isFinite(data.socialResourcesToday)
+                    ? number.format(data.socialResourcesToday)
+                    : typeof data.reservedToday === 'number' && Number.isFinite(data.reservedToday)
+                      ? number.format(data.reservedToday)
+                      : '—'}
                 </strong>{' '}
                 {t('items', '条')}
               </dd>
