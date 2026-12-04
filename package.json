@@ -12,6 +12,7 @@
     "build": "npm run build:api && npm run build:web",
     "build:api": "node scripts/build-api.mjs",
     "build:web": "npm --prefix apps/web run build",
+    "design-lab": "node apps/web/node_modules/vite/bin/vite.js --config design-lab/vite.config.ts --port 5178",
     "lint": "npm run lint:policy && npm run lint:api && npm run lint:arch && npm run lint:web",
     "lint:policy": "tsx scripts/check-docs.ts",
     "lint:api": "eslint .",
