@@ -541,7 +541,7 @@ export function ExploreInsightsWorkspace({
                 disabled={!queryText.trim() || !platforms.length || previewMutation.isPending || analyzeMut.isPending}
                 onClick={() => previewMutation.mutate()}
               >
-                {previewMutation.isPending ? t('Matching material…', '正在匹配资料…') : t('Preview available material', '预检可用资料与补采建议')}
+                {previewMutation.isPending ? t('Checking available material…', '正在检查可用资料…') : t('Check available material & sample count', '预检可用资料与样本量')}
               </Button>
               {retrievalPlan && <span className="text-text-secondary">{t('Custom search rules active', '已应用自定义检索规则')}</span>}
             </div>
@@ -602,7 +602,14 @@ export function ExploreInsightsWorkspace({
         />
       )}
 
-      {!result && !analyzeMut.isPending && <ExploreCapabilityPreview />}
+      {!result && !analyzeMut.isPending && (
+        <ExploreCapabilityPreview
+          onSelectTemplate={(q, p) => {
+            setQueryText(q);
+            setPurpose(p);
+          }}
+        />
+      )}
 
       {result && research && !analyzeMut.isPending && (
         <>

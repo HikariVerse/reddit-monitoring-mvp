@@ -1221,13 +1221,9 @@ export function WorkbenchShell({
                 setQuickTerm(e.target.value);
                 setQuickErr(null);
               }}
-              placeholder={t('Search original posts or press Ctrl+K…', '搜索原文…')}
+              placeholder={t('Search original posts…', '搜索原文…')}
               aria-label={t('Global search', '全局搜索')}
             />
-            <span className="gs-hint">
-              <span className="kbd">Ctrl</span>
-              <span className="kbd">K</span>
-            </span>
           </form>
 
           {quickErr && (
@@ -1300,8 +1296,8 @@ export function WorkbenchShell({
                 <div style={{ position: 'relative' }}>
                   <button
                     type="button"
-                    className="ds-btn ds-btn--brand"
-                    style={{ height: 33, padding: '0 13px', fontSize: 12 }}
+                    className="ds-btn ds-btn--ghost"
+                    style={{ height: 33, padding: '0 12px', fontSize: 12 }}
                     onClick={() => setOpenPop(openPop === 'create' ? null : 'create')}
                   >
                     <Plus size={14} />

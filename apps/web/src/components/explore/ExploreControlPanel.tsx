@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import {
   Archive,
   Check,
+  ChevronDown,
   ChevronUp,
   FolderKanban,
   Globe,
@@ -126,6 +128,9 @@ export function ExploreControlPanel({
   advancedChildren,
 }: ExploreControlPanelProps) {
   const { t } = useI18n();
+  const [showGranularSources, setShowGranularSources] = useState(
+    () => !['platforms', 'archive', 'live_content', 'project_content'].includes(sourceMode),
+  );
 
   const currentMeta = EXPLORE_SOURCE_OPTIONS.find((s) => s.mode === sourceMode) ?? EXPLORE_SOURCE_OPTIONS[0];
   const currentAvail = resolveSourceAvailability(sourceMode, capabilities, projects.length, t);
@@ -134,23 +139,17 @@ export function ExploreControlPanel({
   const canSubmit = !isAnalyzing && !currentSourceEmpty && !projectMissing && (sourceMode !== 'platforms' || platforms.length > 0)
     && (!fromDate || !toDate || fromDate <= toDate);
 
+  const primarySourceModes = new Set<ExploreSourceMode>(['platforms', 'archive', 'live_content', 'project_content']);
+  const primarySources = EXPLORE_SOURCE_OPTIONS.filter((o) => primarySourceModes.has(o.mode));
+  const granularSources = EXPLORE_SOURCE_OPTIONS.filter((o) => !primarySourceModes.has(o.mode));
+
   return (
     <>
       <Card className="explore-surface-card gap-0 py-0 shadow-xs">
         <CardContent className="p-0">
-          <div className="explore-card-head">
-            <h2 className="explore-card-title">{t('Exploration Target', '探索对象')}</h2>
-            <p className="explore-card-desc">
-              {t(
-                'Enter a brand, product, keyword, or topic and choose the data scope for this analysis.',
-                '输入品牌、产品、关键词或主题，选择本次分析的数据范围。',
-              )}
-            </p>
-          </div>
-
-          {/* Search Toolbar */}
+          {/* Search & Configuration Form */}
           <form
-            className="mx-4 mt-3 mb-2 grid gap-4"
+            className="grid gap-3.5 p-4 pb-3"
             onSubmit={(e) => {
               e.preventDefault();
               if (canSubmit) onSubmit();
@@ -164,8 +163,8 @@ export function ExploreControlPanel({
                   value={queryText}
                   onChange={(e) => onQueryChange(e.target.value)}
                   placeholder={t(
-                    'e.g. open-ear headphones, portable power station, ChatGPT…',
-                    '例如：开放式耳机、便携储能、ChatGPT、机械键盘…',
+                    'Enter a brand, product, or topic (e.g. open-ear headphones, ChatGPT)…',
+                    '输入品牌、产品或主题（例如：开放式耳机、便携储能、ChatGPT）…',
                   )}
                   className="explore-search-input"
                 />
@@ -186,10 +185,12 @@ export function ExploreControlPanel({
                 type="button"
                 variant="outline"
                 onClick={onToggleAdvanced}
+                aria-expanded={showAdvanced}
                 className={`explore-action-btn explore-action-btn--outline ${showAdvanced ? 'is-active' : ''}`}
               >
                 <SlidersHorizontal size={14} />
-                <span>{t('Advanced Filters', '高级设置')}</span>
+                <span>{t('Advanced Settings', '高级设置')}</span>
+                {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
               </Button>
             </div>
 
@@ -207,6 +208,206 @@ export function ExploreControlPanel({
               disabled={isAnalyzing}
             />
 
+            {showAdvanced && (
+              <div className="grid gap-4 rounded-lg border border-border bg-muted/25 p-4">
+                {/* 1. Data Scope */}
+                <div className="grid gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-[13px] font-semibold text-foreground">{t('Data Scope', '数据范围')}</div>
+                      <p className="m-0 text-xs text-text-secondary">
+                        {t('Choose whether to combine platforms, focus on historical archives, or inspect a saved study.', '选择按平台组合检索、深挖历史归档或限定已有研究项目。')}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => setShowGranularSources((v) => !v)}
+                    >
+                      {showGranularSources ? t('Hide single-source modes', '收起细分来源') : t('Single-source modes', '更多细分来源')}
+                    </Button>
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                    {primarySources.map((opt) => {
+                      const active = sourceMode === opt.mode;
+                      const avail = resolveSourceAvailability(opt.mode, capabilities, projects.length, t);
+                      return (
+                        <button
+                          key={opt.mode}
+                          type="button"
+                          disabled={avail.disabled || scopeLocked}
+                          onClick={() => onSourceModeChange(opt.mode)}
+                          className={`explore-source-card ${active ? 'is-active' : ''}`}
+                        >
+                          {active && (
+                            <span className="explore-source-check" aria-hidden="true">
+                              <Check size={10} strokeWidth={3} />
+                            </span>
+                          )}
+                          <div>
+                            <div className="explore-source-title">
+                              <SourceOptionIcon kind={opt.icon} active={active} />
+                              <span>{t(opt.titleEn, opt.titleZh)}</span>
+                            </div>
+                            <div className="explore-source-sub">{t(opt.subEn, opt.subZh)}</div>
+                          </div>
+                          <div className={`explore-source-count ${avail.hasData ? 'explore-source-count--has' : 'explore-source-count--empty'}`}>
+                            <span className={`explore-dot ${avail.hasData ? 'explore-dot--ready' : 'explore-dot--muted'}`} />
+                            <span>{avail.label}</span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {showGranularSources && (
+                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                      {granularSources.map((opt) => {
+                        const active = sourceMode === opt.mode;
+                        const avail = resolveSourceAvailability(opt.mode, capabilities, projects.length, t);
+                        return (
+                          <button
+                            key={opt.mode}
+                            type="button"
+                            disabled={avail.disabled || scopeLocked}
+                            onClick={() => onSourceModeChange(opt.mode)}
+                            className={`explore-source-card ${active ? 'is-active' : ''}`}
+                          >
+                            {active && (
+                              <span className="explore-source-check" aria-hidden="true">
+                                <Check size={10} strokeWidth={3} />
+                              </span>
+                            )}
+                            <div>
+                              <div className="explore-source-title">
+                                <SourceOptionIcon kind={opt.icon} active={active} />
+                                <span>{t(opt.titleEn, opt.titleZh)}</span>
+                              </div>
+                              <div className="explore-source-sub">{t(opt.subEn, opt.subZh)}</div>
+                            </div>
+                            <div className={`explore-source-count ${avail.hasData ? 'explore-source-count--has' : 'explore-source-count--empty'}`}>
+                              <span className={`explore-dot ${avail.hasData ? 'explore-dot--ready' : 'explore-dot--muted'}`} />
+                              <span>{avail.label}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Inline Project Sample Selector */}
+                {sourceMode === 'project_content' && (
+                  <div className="explore-project-bar !mx-0">
+                    <div className="explore-project-bar-info">
+                      <FolderKanban size={16} className="mt-0.5 shrink-0 text-primary" />
+                      <div>
+                        <div className="explore-project-bar-title">{t('Research Project', '研究项目')}</div>
+                        <div className="explore-project-bar-desc">
+                          {t('Scope includes only accessible samples within the selected project.', '分析范围仅包含该项目下可访问的样本。')}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="explore-project-bar-control">
+                      <Select value={projectId} disabled={scopeLocked} onChange={(e) => onProjectIdChange(e.target.value)}>
+                        <option value="">{t('Select a study…', '请选择研究项目…')}</option>
+                        {projects.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                    <span className={`explore-project-bar-status ${projectId ? 'explore-project-bar-status--ok' : 'explore-project-bar-status--pending'}`}>
+                      {projectId ? t('Required · Selected', '必选 · 已选择') : t('Required · Select one', '必选 · 待选择')}
+                    </span>
+                  </div>
+                )}
+
+                {/* 2. Retrieval & Filter Options (uniform top-aligned grid) */}
+                <div className="grid gap-3 border-t border-border/70 pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-semibold text-foreground">{t('Retrieval & Filter Options', '检索与筛选条件')}</span>
+                    <Button type="button" variant="ghost" size="xs" onClick={onResetFilters}>
+                      {t('Reset to defaults', '恢复默认')}
+                    </Button>
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <label className="grid gap-1.5 text-sm">
+                      <span className="text-[13px] font-medium text-foreground">{t('Sample limit (docs)', '分析样本上限（篇）')}</span>
+                      <Input
+                        type="number"
+                        min={25}
+                        max={10000}
+                        step={500}
+                        inputMode="numeric"
+                        value={sampleLimitText}
+                        onChange={(e) => onSampleLimitChange(e.target.value)}
+                        onBlur={onSampleLimitBlur}
+                        disabled={isAnalyzing}
+                        aria-label={t('Sample limit (25 to 10000)', '分析样本上限（25 至 10000）')}
+                      />
+                    </label>
+
+                    <label className="grid gap-1.5 text-sm">
+                      <span className="text-[13px] font-medium text-foreground">{t('Group results by', '结果分组方式')}</span>
+                      <Select value={groupBy} onChange={(e) => onGroupByChange(e.target.value as ExploreGroupBy)}>
+                        <option value="group">{t('Default Group', '默认分组')}</option>
+                        <option value="source">{t('Platform Source', '平台来源')}</option>
+                        <option value="kind">{t('Content Kind', '内容形态')}</option>
+                        <option value="language">{t('Language', '语种')}</option>
+                      </Select>
+                    </label>
+
+                    {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
+                      <label className="grid gap-1.5 text-sm">
+                        <span className="text-[13px] font-medium text-foreground">{t('Keyword matching', '关键词匹配范围')}</span>
+                        <Select value={retrievalWidth} onChange={(event) => onRetrievalWidthChange(event.target.value as typeof retrievalWidth)}>
+                          <option value="exact">{t('Exact query only', '仅精确匹配原词')}</option>
+                          <option value="balanced">{t('Balanced · Aliases & translations', '均衡 · 含别名与中英文译名')}</option>
+                          <option value="broad">{t('Broad · Include related terms', '广泛 · 纳入相关延伸词')}</option>
+                        </Select>
+                      </label>
+                    )}
+
+                    {currentMeta.supportsSubreddits && (
+                      <label className="grid gap-1.5 text-sm sm:col-span-2 lg:col-span-3">
+                        <span className="text-[13px] font-medium text-foreground">
+                          {t('Limit to specific communities / Subreddits (optional, comma-separated)', '限定社区 / Subreddit（可选，多个用逗号分隔）')}
+                        </span>
+                        <Input
+                          value={subredditsText}
+                          onChange={(e) => onSubredditsChange(e.target.value)}
+                          placeholder="LocalLLaMA, programming, duckdb"
+                        />
+                      </label>
+                    )}
+                  </div>
+
+                  {(sourceMode === 'archive' || sourceMode === 'reddit_pool' || (sourceMode === 'platforms' && platforms.includes('reddit'))) && onIncludeCommentsChange && (
+                    <label className="inline-flex cursor-pointer items-center gap-2 pt-0.5 text-[13px] text-foreground">
+                      <Checkbox
+                        checked={includeComments}
+                        onCheckedChange={(checked) => onIncludeCommentsChange(Boolean(checked))}
+                      />
+                      <span>{t('Include historical comments for deeper user feedback and pain points', '包含历史评论（获取更深入的用户原声与痛点）')}</span>
+                    </label>
+                  )}
+                </div>
+
+                {/* 3. Custom Term Rules & Material Precheck */}
+                {advancedChildren && (
+                  <div className="grid gap-3 border-t border-border/70 pt-3">
+                    {advancedChildren}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Submit Row (always at bottom of form) */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
               {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') ? (
                 <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-text-secondary">
@@ -215,21 +416,35 @@ export function ExploreControlPanel({
                     disabled={retrievalWidth === 'exact' || isAnalyzing}
                     onCheckedChange={(checked) => onUseModelTermsChange(Boolean(checked))}
                   />
-                  <span>{t('Use configured AI model to expand search terms', '使用已配置 AI 模型扩展检索词')}</span>
+                  <span>{t('Use AI to expand synonyms & translations', '使用 AI 辅助扩展同义词与译名')}</span>
                 </label>
               ) : <span />}
 
-              <Button type="submit" variant="brand" disabled={!canSubmit} loading={isAnalyzing}>
-                <Sparkles size={14} />
-                <span>{isAnalyzing ? t('Analyzing…', '分析中…') : t('Start Explore', '开始探索')}</span>
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!canSubmit}
+                  title={t('Analyze all available documents in the selected platform and date range without keyword filtering', '不限关键词，直接分析所选平台与时间范围内的全部可用资料')}
+                  onClick={() => {
+                    onQueryChange('');
+                    onSubmit('');
+                  }}
+                >
+                  {t('Analyze all (no keyword)', '分析全部可用（不限词）')}
+                </Button>
+                <Button type="submit" variant="brand" disabled={!canSubmit} loading={isAnalyzing}>
+                  <Sparkles size={14} />
+                  <span>{isAnalyzing ? t('Analyzing…', '分析中…') : t('Start Explore', '开始探索')}</span>
+                </Button>
+              </div>
             </div>
           </form>
 
-          {/* Quick Prompts + Full Panorama */}
-          <div className="explore-prompts-row">
+          {/* Quick Prompts Row */}
+          <div className="explore-prompts-row border-t border-border/60 bg-muted/15 px-4 py-2.5">
             <div className="explore-prompts-list">
-              <span>{t('Examples', '示例研究')}</span>
+              <span>{t('Try an example:', '示例研究：')}</span>
               {EXPLORE_QUICK_PROMPTS.map((term) => (
                 <Button
                   key={term}
@@ -247,207 +462,7 @@ export function ExploreControlPanel({
                 </Button>
               ))}
             </div>
-
-            <Button
-              type="button"
-              variant="link"
-              size="xs"
-              disabled={!canSubmit}
-              title={t('Analyze all available documents in the selected platform and date range without keyword filtering', '不限关键词，直接分析所选平台与时间范围内的全部可用资料')}
-              className="explore-panorama-link"
-              onClick={() => {
-                onQueryChange('');
-                onSubmit('');
-              }}
-            >
-              {t('Analyze full scope (no keyword)', '分析所选范围全景（不限词）')}
-            </Button>
           </div>
-
-          {showAdvanced && <>
-          <div className="explore-section-divider" />
-          {advancedChildren && <div className="mx-4 mb-3 grid gap-3">{advancedChildren}</div>}
-
-          {/* Data Scope Cards */}
-          <div className="explore-source-head">
-            <div className="explore-source-head-left">
-              <span className="explore-source-head-title">{t('Select Data Scope', '选择数据范围')}</span>
-              <span className="explore-source-head-hint">
-                {t('Each platform has its own analysis and evidence', '各平台可分别查看口径和证据')}
-              </span>
-            </div>
-            <label
-              className="explore-limit-inline"
-              title={t(
-                'Set the detail limit for each source. The results show what was read and whether it was sampled.',
-                '分别限制各来源读取的明细数量。实际读取量和抽样口径见结果。',
-              )}
-            >
-              <span className="explore-limit-label">{t('Sample limit', '分析样本上限')}</span>
-              <Input
-                type="number"
-                min={25}
-                max={10000}
-                step={500}
-                inputMode="numeric"
-                value={sampleLimitText}
-                onChange={(e) => onSampleLimitChange(e.target.value)}
-                onBlur={onSampleLimitBlur}
-                disabled={isAnalyzing}
-                aria-label={t('Sample limit (25 to 10000)', '分析样本上限（25 至 10000）')}
-                className="explore-limit-input"
-              />
-              <span className="explore-limit-unit">{t('docs', '篇')}</span>
-            </label>
-          </div>
-
-          <div className="explore-source-grid">
-            {EXPLORE_SOURCE_OPTIONS.map((opt) => {
-              const active = sourceMode === opt.mode;
-              const avail = resolveSourceAvailability(opt.mode, capabilities, projects.length, t);
-              return (
-                <button
-                  key={opt.mode}
-                  type="button"
-                  disabled={avail.disabled || scopeLocked}
-                  onClick={() => onSourceModeChange(opt.mode)}
-                  className={`explore-source-card ${active ? 'is-active' : ''}`}
-                >
-                  {active && (
-                    <span className="explore-source-check" aria-hidden="true">
-                      <Check size={10} strokeWidth={3} />
-                    </span>
-                  )}
-                  <div>
-                    <div className="explore-source-title">
-                      <SourceOptionIcon kind={opt.icon} active={active} />
-                      <span>{t(opt.titleEn, opt.titleZh)}</span>
-                    </div>
-                    <div className="explore-source-sub">{t(opt.subEn, opt.subZh)}</div>
-                  </div>
-                  <div className={`explore-source-count ${avail.hasData ? 'explore-source-count--has' : 'explore-source-count--empty'}`}>
-                    <span className={`explore-dot ${avail.hasData ? 'explore-dot--ready' : 'explore-dot--muted'}`} />
-                    <span>{avail.label}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          </>}
-
-          {/* Inline Project Sample Selector */}
-          {sourceMode === 'project_content' && (
-            <div className="explore-project-bar">
-              <div className="explore-project-bar-info">
-                <FolderKanban size={16} className="mt-0.5 shrink-0 text-primary" />
-                <div>
-                  <div className="explore-project-bar-title">{t('Research Project', '研究项目')}</div>
-                  <div className="explore-project-bar-desc">
-                    {t('Scope includes only accessible samples within the selected project.', '分析范围仅包含该项目下可访问的样本。')}
-                  </div>
-                </div>
-              </div>
-              <div className="explore-project-bar-control">
-                <Select value={projectId} disabled={scopeLocked} onChange={(e) => onProjectIdChange(e.target.value)}>
-                  <option value="">{t('Select a study…', '请选择研究项目…')}</option>
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <span className={`explore-project-bar-status ${projectId ? 'explore-project-bar-status--ok' : 'explore-project-bar-status--pending'}`}>
-                {projectId ? t('Required · Selected', '必选 · 已选择') : t('Required · Select one', '必选 · 待选择')}
-              </span>
-            </div>
-          )}
-
-          {/* Contextual Advanced Filters */}
-          {showAdvanced && (
-            <div className="explore-advanced-wrap">
-              <div className="explore-advanced-head">
-                <span className="explore-advanced-title">
-                  <SlidersHorizontal size={13} />
-                  <span>{t('Advanced Filters', '高级筛选')}</span>
-                </span>
-                <div className="explore-advanced-actions">
-                  <Button type="button" variant="ghost" size="xs" onClick={onResetFilters}>
-                    {t('Reset filters', '重置筛选')}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={onToggleAdvanced}
-                    aria-label={t('Collapse advanced filters', '收起高级筛选')}
-                    className="h-6 w-6 p-0"
-                  >
-                    <ChevronUp size={15} />
-                  </Button>
-                </div>
-              </div>
-
-              <div className="explore-filter-grid">
-                <label className="explore-filter-field">
-                  <span className="explore-filter-label">{t('Group By', '分组维度')}</span>
-                  <Select value={groupBy} onChange={(e) => onGroupByChange(e.target.value as ExploreGroupBy)}>
-                    <option value="group">{t('Default Group', '默认分组')}</option>
-                    <option value="source">{t('Platform Source', '平台来源')}</option>
-                    <option value="kind">{t('Content Kind', '内容形态')}</option>
-                    <option value="language">{t('Language', '语种')}</option>
-                  </Select>
-                </label>
-                {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
-                  <label className="space-y-1 text-sm">
-                    <span>{t('Retrieval breadth', '召回广度')}</span>
-                    <Select value={retrievalWidth} onChange={(event) => onRetrievalWidthChange(event.target.value as typeof retrievalWidth)}>
-                      <option value="exact">{t('Exact query', '精确原词')}</option>
-                      <option value="balanced">{t('Aliases and translations', '均衡 · 别名与译名')}</option>
-                      <option value="broad">{t('Include related terms', '广泛 · 纳入关联词候选')}</option>
-                    </Select>
-                  </label>
-                )}
-                {currentMeta.supportsSubreddits && (
-                  <label className="explore-filter-field explore-filter-field--span2">
-                    <span className="explore-filter-label">
-                      {t('Communities / Subreddits (optional, comma-separated)', '限定社区 / Subreddit（可选，逗号分隔）')}
-                    </span>
-                    <Input
-                      value={subredditsText}
-                      onChange={(e) => onSubredditsChange(e.target.value)}
-                      placeholder="LocalLLaMA, programming, duckdb"
-                    />
-                  </label>
-                )}
-                {(sourceMode === 'archive' || sourceMode === 'reddit_pool' || (sourceMode === 'platforms' && platforms.includes('reddit'))) && onIncludeCommentsChange && (
-                  <label className="explore-filter-field" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', paddingTop: 18 }}>
-                    <input
-                      type="checkbox"
-                      style={{ width: 16, height: 16, flex: '0 0 16px', minHeight: 16, padding: 0 }}
-                      checked={includeComments}
-                      onChange={(e) => onIncludeCommentsChange(e.target.checked)}
-                    />
-                    <span className="explore-filter-label" style={{ margin: 0 }}>
-                      {t('Include historical comments (deeper user voice)', '包含历史评论（更深入的用户原声与痛点）')}
-                    </span>
-                  </label>
-                )}
-              </div>
-
-              <p className={`explore-filter-footnote ${currentSourceEmpty ? 'explore-filter-footnote--warn' : ''}`}>
-                {currentSourceEmpty
-                  ? t(
-                      `${currentMeta.shortEn} source shows applicable filters only; no collected records yet.`,
-                      `${currentMeta.shortZh} 数据源仅展示适用筛选项；当前没有已采集记录。`,
-                    )
-                  : sourceMode === 'project_content'
-                    ? t('Available filters depend on the fields present in the selected project samples.', '可用筛选项由所选项目样本的数据字段决定。')
-                    : t('Filters apply strictly in UTC and preserve source-specific denominators.', '筛选严格按 UTC 口径执行，并保留各数据源独立分母与量纲。')}
-              </p>
-            </div>
-          )}
         </CardContent>
       </Card>
 

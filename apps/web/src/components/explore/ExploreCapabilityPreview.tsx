@@ -56,43 +56,62 @@ const PREVIEW_TILES: readonly {
   titleZh: string;
   descEn: string;
   descZh: string;
+  sampleQuery: string;
+  samplePurposeEn: string;
+  samplePurposeZh: string;
   icon: typeof TrendingUp;
 }[] = [
   {
     id: 'pulse',
-    titleEn: 'Market Pulse & Scale',
-    titleZh: '市场热度与讨论全局',
-    descEn: 'Volume trend · Anomalies · Discussion activity',
-    descZh: '声量趋势 · 异常变化 · 讨论活跃度',
+    titleEn: 'Market Trend & Volume',
+    titleZh: '市场热度与趋势变化',
+    descEn: 'Track discussion spikes, active days, and source distribution',
+    descZh: '查看讨论声量走势、异常波动与平台分布',
+    sampleQuery: 'ChatGPT',
+    samplePurposeEn: 'Track discussion trend and platform share',
+    samplePurposeZh: '追踪近期讨论声量趋势与跨平台分布',
     icon: TrendingUp,
   },
   {
     id: 'audience',
-    titleEn: 'Audience & Language',
-    titleZh: '受众社区与语言特征',
-    descEn: 'Source mix · Communities · Distinctive terms',
-    descZh: '来源分布 · 社区画像 · 高频表达',
+    titleEn: 'Audience & Hot Words',
+    titleZh: '受众社区与高频表达',
+    descEn: 'See which communities talk most and what terms stand out',
+    descZh: '了解核心讨论社区、人群分布与高频关键词',
+    sampleQuery: 'mechanical keyboard',
+    samplePurposeEn: 'Compare community preferences and common terms',
+    samplePurposeZh: '对比不同社区受众分布与高频讨论词汇',
     icon: Users,
   },
   {
     id: 'topics',
-    titleEn: 'Topics & Rhythm',
-    titleZh: '主题聚类与时空节律',
-    descEn: 'Topic clusters · Semantic links · Time rhythm',
-    descZh: '主题归纳 · 语义关联 · 时间分布',
+    titleEn: 'Topics & Viewpoints',
+    titleZh: '核心话题与代表观点',
+    descEn: 'Group discussions into clear themes with representative posts',
+    descZh: '自动归纳核心讨论主题并定位代表性原帖',
+    sampleQuery: 'robot vacuum',
+    samplePurposeEn: 'Summarize main discussion themes and opinions',
+    samplePurposeZh: '归纳主要讨论话题与用户关注焦点',
     icon: Network,
   },
   {
     id: 'voice',
-    titleEn: 'Voice, Demand & Pricing',
-    titleZh: '口碑、需求与商业机会',
-    descEn: 'Sentiment · Pain points · Price attention',
-    descZh: '情绪线索 · 用户痛点 · 价格关注',
+    titleEn: 'Pain Points & Buying Decisions',
+    titleZh: '用户痛点、口碑与价格关注',
+    descEn: 'Discover complaints, unmet needs, and price sensitivity',
+    descZh: '发现产品吐槽痛点、使用场景、价格带与竞品对比',
+    sampleQuery: 'open-ear headphones',
+    samplePurposeEn: 'Compare consumer pain points, pricing, and brand sentiment',
+    samplePurposeZh: '对比消费者痛点、价格敏感度与品牌口碑',
     icon: Target,
   },
 ];
 
-export function ExploreCapabilityPreview() {
+export function ExploreCapabilityPreview({
+  onSelectTemplate,
+}: {
+  onSelectTemplate?: (query: string, purpose: string) => void;
+}) {
   const { t } = useI18n();
   return (
     <Card className="explore-surface-card gap-0 py-0 shadow-xs">
@@ -101,17 +120,17 @@ export function ExploreCapabilityPreview() {
           <div>
             <h2 className="explore-preview-title">
               <Sparkles size={16} className="text-primary" />
-              <span>{t('Start with a Question', '从一个问题开始')}</span>
+              <span>{t('Quick Research Templates', '常见研究方向（点击填入）')}</span>
             </h2>
             <p className="explore-card-desc">
               {t(
-                'Once exploration finishes, results, exact evidence, and next-step guidance will appear based on data availability.',
-                '探索完成后，系统将按数据可用性展示分析结果、证据与后续挖掘方向。',
+                'Pick a research angle below to fill an example topic and goal, or enter your own keyword above.',
+                '点击下方任意研究方向即可快速填入示例关键词与目标，也可直接在上方输入自己的研究主题。',
               )}
             </p>
           </div>
-          <Badge variant="outline" className="rounded-full px-3 py-1 text-[11px] font-medium text-muted-foreground">
-            {t('Capability Preview', '能力预览')}
+          <Badge variant="outline" className="rounded-full px-3 py-1 text-xs font-medium text-muted-foreground">
+            {t('4 Templates', '4 类常见场景')}
           </Badge>
         </div>
 
@@ -119,7 +138,12 @@ export function ExploreCapabilityPreview() {
           {PREVIEW_TILES.map((tile) => {
             const Icon = tile.icon;
             return (
-              <div key={tile.id} className="explore-preview-tile">
+              <button
+                key={tile.id}
+                type="button"
+                onClick={() => onSelectTemplate?.(tile.sampleQuery, t(tile.samplePurposeEn, tile.samplePurposeZh))}
+                className="explore-preview-tile w-full cursor-pointer text-left transition-colors hover:border-signal hover:bg-selected/40"
+              >
                 <div className="explore-preview-tile-left">
                   <div className="explore-preview-icon">
                     <Icon size={17} />
@@ -130,7 +154,7 @@ export function ExploreCapabilityPreview() {
                   </div>
                 </div>
                 <PreviewMiniGraphic id={tile.id} />
-              </div>
+              </button>
             );
           })}
         </div>
