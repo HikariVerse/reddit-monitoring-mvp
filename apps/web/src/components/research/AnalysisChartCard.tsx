@@ -23,7 +23,6 @@ import { useI18n } from '@/i18n/translations';
 import { type EChartInstance, type EChartOption } from '../charts/EChartBox';
 import { ResearchChartViewport } from '../charts/ResearchChartViewport';
 import { Alert } from '../ui/alert';
-import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '../ui/card';
 import {
@@ -178,19 +177,22 @@ export function AnalysisChartCard({
   };
 
   return (
-    <Card className={`gap-3 py-4 shadow-xs ${className}`}>
+    <Card className={`analysis-panel gap-3 py-4 ${className}`}>
       <CardHeader className="gap-1.5 border-b border-border/60 pb-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="text-sm font-semibold text-foreground">{title}</CardTitle>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              {/* 面板标题是长结果页的视觉锚点：读者靠它定位自己读到了哪一节 */}
+              <CardTitle className="text-[17px] font-semibold leading-[1.4] tracking-[-0.01em] text-foreground">
+                {title}
+              </CardTitle>
               {block && (
-                <Badge variant="outline" className="text-xs font-medium text-text-secondary tabular-nums">
+                <span className="text-xs font-medium tabular-nums text-text-muted">
                   {block.sampleCount.toLocaleString()} {t('items', '条')}
-                </Badge>
+                </span>
               )}
             </div>
-            <CardDescription className="mt-0.5 text-xs">{subtitle}</CardDescription>
+            <CardDescription className="mt-1 text-[13px] leading-[1.55]">{subtitle}</CardDescription>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
@@ -372,18 +374,18 @@ export function AnalysisChartCard({
         ) : null}
 
         {!isLoading && !error && effectiveSummary && !isEmpty && (
-          <div className="rounded-lg border border-border/70 bg-muted/35 p-2.5 text-xs leading-relaxed text-foreground">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold text-muted-foreground">
-                {t('Chart Interpretation', '图表解读')}
-              </span>
+          /* 解读用引用块表达：左侧品牌色条建立它与上方图表的归属关系，
+             不再用一块与图表同权重的灰卡片把两者隔开。 */
+          <figure className="analysis-reading">
+            <figcaption className="analysis-reading-cap">
+              <span>{t('Chart Interpretation', '图表解读')}</span>
               <Button type="button" variant="ghost" size="xs" onClick={handleCopySummary}>
                 {copied ? <Check size={11} /> : <Copy size={11} />}
                 <span>{copied ? t('Copied', '已复制') : t('Copy', '复制')}</span>
               </Button>
-            </div>
-            <p className="m-0 text-xs text-foreground/90">{effectiveSummary}</p>
-          </div>
+            </figcaption>
+            <p className="analysis-reading-body">{effectiveSummary}</p>
+          </figure>
         )}
 
         {exportNote && (

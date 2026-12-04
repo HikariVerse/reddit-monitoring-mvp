@@ -5070,3 +5070,43 @@
   font-size: 13px;
   color: var(--ds-text-muted);
 }
+
+
+/* ============================================================================
+   分析结果面板 — 长结果页的分节与阅读
+   14 个面板连续滚动时，读者靠面板标题定位自己读到了哪一节，
+   因此标题是视觉锚点；解读用引用块与上方图表建立归属关系。
+   ========================================================================== */
+.analysis-panel {
+  border-top: 2px solid var(--ds-border);
+  box-shadow: none;
+}
+.analysis-panel:first-child {
+  border-top-color: transparent;
+}
+
+/* 图表解读：引用块而非同权重灰卡片 */
+.analysis-reading {
+  margin: 0;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--ds-signal);
+}
+.analysis-reading-cap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.analysis-reading-cap > span {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ds-signal-strong);
+}
+.analysis-reading-body {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ds-text);
+}
