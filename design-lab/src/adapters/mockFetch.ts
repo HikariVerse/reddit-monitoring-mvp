@@ -17,6 +17,7 @@ import workbenchSnapshot from '../data/snapshots/workbench-snapshot.json';
 import { getLabContentSet, type LabContentSetId } from '../data/labContent';
 
 export type LabRole = 'owner' | 'admin' | 'viewer' | 'guest';
+export type LabQuotaScenario = 'normal' | 'zero_cap' | 'unlimited' | 'disabled' | 'error' | 'empty';
 
 export interface LabSnapshotEntry {
   id: string;
@@ -45,6 +46,142 @@ const memAssets: any[] = Array.isArray(wb.assets?.assets) ? [...wb.assets.assets
 /** 当前内容样本集（真实脱敏样本或明确标识的合成边界样本）。 */
 let activeContentSetId: LabContentSetId = 'real';
 let memContent: any[] = getLabContentSet('real').items;
+let activeQuotaScenario: LabQuotaScenario = 'normal';
+
+export function setLabQuotaScenario(scenario: LabQuotaScenario) {
+  activeQuotaScenario = scenario;
+}
+
+export function getLabQuotaScenario(): LabQuotaScenario {
+  if (typeof window !== 'undefined') {
+    const param = new URLSearchParams(window.location.search).get('labQuota');
+    if (param === 'normal' || param === 'zero_cap' || param === 'unlimited' || param === 'disabled' || param === 'error' || param === 'empty') {
+      return param;
+    }
+  }
+  return activeQuotaScenario;
+}
+
+const memGlobalBudget = {
+  dailySocialItemCeiling: 20000,
+  autoHydrationEnabled: true,
+  revision: 1,
+  updatedAt: '2026-12-04T08:00:00.000Z',
+  socialResourcesToday: 1240,
+};
+
+const memProviderBudgets = [
+  { provider: 'feed', enabled: true, daily_requests: 5000, monthly_requests: 100000, daily_resources: 50000, monthly_resources: 1000000, minimum_interval_ms: 1000, revision: 1, requests_today: 42, requests_month: 618, resources_today: 840, resources_month: 12360 },
+  { provider: 'kaix', enabled: true, daily_requests: 2000, monthly_requests: 40000, daily_resources: 20000, monthly_resources: 400000, minimum_interval_ms: 1500, revision: 1, requests_today: 18, requests_month: 290, resources_today: 360, resources_month: 5800 },
+  { provider: 'red_crawler', enabled: false, daily_requests: 500, monthly_requests: 10000, daily_resources: 5000, monthly_resources: 100000, minimum_interval_ms: 2000, revision: 1, requests_today: 0, requests_month: 0, resources_today: 0, resources_month: 0 },
+  { provider: 'twitterapis', enabled: true, daily_requests: 1000, monthly_requests: 20000, daily_resources: 20000, monthly_resources: 400000, minimum_interval_ms: 1200, revision: 1, requests_today: 9, requests_month: 145, resources_today: 180, resources_month: 2900 },
+  { provider: 'scrapebadger', enabled: true, daily_requests: 400, monthly_requests: 8000, daily_resources: 10000, monthly_resources: 200000, minimum_interval_ms: 2500, revision: 1, requests_today: 2, requests_month: 30, resources_today: 200, resources_month: 3000 },
+  { provider: 'bluesky_appview', enabled: true, daily_requests: 0, monthly_requests: 0, daily_resources: 0, monthly_resources: 0, minimum_interval_ms: 1000, revision: 1, requests_today: 0, requests_month: 0, resources_today: 0, resources_month: 0 },
+  { provider: 'newsnow', enabled: true, daily_requests: 0, monthly_requests: 0, daily_resources: 0, monthly_resources: 0, minimum_interval_ms: 1000, revision: 1, requests_today: 0, requests_month: 0, resources_today: 0, resources_month: 0 },
+];
+
+const memPlanPolicies = [
+  {
+    planTier: 'free',
+    manualCollectEnabled: true,
+    allowedProviders: ['kaix', 'bluesky'],
+    allowedSourceIds: null as string[] | null,
+    dailyRequests: 10,
+    dailyResources: 200,
+    maxBatchLimit: 20,
+    maxCommentsPerPost: 10,
+    maxProjects: 3,
+    maxLookbackDays: 7,
+    allowProviderChoice: false,
+    exportEnabled: true,
+    allowAutoSchedule: false,
+    maxScheduledTasks: 0,
+    minScheduleIntervalHours: 24,
+    revision: 1,
+  },
+  {
+    planTier: 'pro',
+    manualCollectEnabled: true,
+    allowedProviders: ['kaix', 'red_crawler', 'twitterapis', 'scrapebadger', 'web', 'bluesky'],
+    allowedSourceIds: null as string[] | null,
+    dailyRequests: 100,
+    dailyResources: 5000,
+    maxBatchLimit: 200,
+    maxCommentsPerPost: 100,
+    maxProjects: 20,
+    maxLookbackDays: 90,
+    allowProviderChoice: true,
+    exportEnabled: true,
+    allowAutoSchedule: true,
+    maxScheduledTasks: 5,
+    minScheduleIntervalHours: 6,
+    revision: 1,
+  },
+];
+
+const memLabUsers = [
+  {
+    id: 'lab-owner',
+    email: 'owner@siftline.local',
+    role: 'owner',
+    status: 'active',
+    planTier: 'pro',
+    mfaEnabled: true,
+    quotaOverride: null as Record<string, unknown> | null,
+    todayUsage: { requestsReserved: 3, requestsExecuted: 3, resourcesReserved: 120 },
+  },
+  {
+    id: 'lab-admin',
+    email: 'admin@siftline.local',
+    role: 'admin',
+    status: 'active',
+    planTier: 'pro',
+    mfaEnabled: true,
+    quotaOverride: null as Record<string, unknown> | null,
+    todayUsage: { requestsReserved: 1, requestsExecuted: 1, resourcesReserved: 40 },
+  },
+  {
+    id: 'lab-viewer',
+    email: 'viewer@siftline.local',
+    role: 'viewer',
+    status: 'active',
+    planTier: 'free',
+    mfaEnabled: false,
+    quotaOverride: { dailyRequests: 25, maxProjects: 5 } as Record<string, unknown> | null,
+    todayUsage: { requestsReserved: 4, requestsExecuted: 3, resourcesReserved: 80 },
+  },
+  {
+    id: 'lab-viewer-b',
+    email: 'viewer-b@siftline.local',
+    role: 'viewer',
+    status: 'active',
+    planTier: 'free',
+    mfaEnabled: false,
+    quotaOverride: null as Record<string, unknown> | null,
+    todayUsage: { requestsReserved: 0, requestsExecuted: 0, resourcesReserved: 0 },
+  },
+];
+
+const memOpsMonitors = [
+  {
+    id: 'mon-lab-1',
+    name: 'Open-ear Headphones Pain Signals',
+    kind: 'research',
+    sourceCount: 3,
+    enabled: true,
+    pausedReason: null as string | null,
+    ownerUserId: 'lab-owner',
+    ownerEmail: 'owner@siftline.local',
+    ownerRole: 'owner',
+    scheduleIntervalHours: 6,
+    requestsToday: 2,
+    resourcesToday: 40,
+    dailyItemBudget: 500,
+    lastDispatchedAt: '2026-12-04T06:00:00.000Z',
+    nextDueAt: '2026-12-04T12:00:00.000Z',
+    revision: 1,
+  },
+];
 
 export function setLabContentSet(id: string) {
   activeContentSetId = (getLabContentSet(id).id ?? 'real') as LabContentSetId;
@@ -1037,10 +1174,76 @@ export function installLabFetchInterceptor() {
       return json({ sources: memSources.slice(0, 8) });
     }
     if (pathname.startsWith('/v1/sources/budgets/global')) {
-      return json({ dailyLimit: 50000, usedToday: 1240, updatedAt: new Date().toISOString() });
+      const scenario = getLabQuotaScenario();
+      if (scenario === 'error') {
+        return json({ error: { code: 'internal_error', message: 'Lab simulated global budget error' } }, 500);
+      }
+      if (method === 'PUT') {
+        const body = parseBody();
+        if (typeof body.dailySocialItemCeiling === 'number') {
+          memGlobalBudget.dailySocialItemCeiling = body.dailySocialItemCeiling;
+        }
+        if (typeof body.autoHydrationEnabled === 'boolean') {
+          memGlobalBudget.autoHydrationEnabled = body.autoHydrationEnabled;
+        }
+        memGlobalBudget.revision += 1;
+        memGlobalBudget.updatedAt = new Date().toISOString();
+        return json({ ...memGlobalBudget });
+      }
+      if (scenario === 'zero_cap') {
+        return json({ ...memGlobalBudget, dailySocialItemCeiling: 0, socialResourcesToday: 0 });
+      }
+      if (scenario === 'empty') {
+        return json({ ...memGlobalBudget, dailySocialItemCeiling: 0, autoHydrationEnabled: false, socialResourcesToday: undefined });
+      }
+      return json({ ...memGlobalBudget });
+    }
+    if (pathname.startsWith('/v1/sources/budgets/')) {
+      const provider = decodeURIComponent(pathname.split('/')[4] || '');
+      const idx = memProviderBudgets.findIndex((b) => b.provider === provider);
+      if (idx < 0) return json({ error: { code: 'not_found', message: 'Provider budget not found' } }, 404);
+      if (method === 'PUT') {
+        const body = parseBody();
+        const prev = memProviderBudgets[idx];
+        memProviderBudgets[idx] = {
+          ...prev,
+          enabled: typeof body.enabled === 'boolean' ? body.enabled : prev.enabled,
+          daily_requests: typeof body.dailyRequests === 'number' ? body.dailyRequests : prev.daily_requests,
+          monthly_requests: typeof body.monthlyRequests === 'number' ? body.monthlyRequests : prev.monthly_requests,
+          daily_resources: typeof body.dailyResources === 'number' ? body.dailyResources : prev.daily_resources,
+          monthly_resources: typeof body.monthlyResources === 'number' ? body.monthlyResources : prev.monthly_resources,
+          minimum_interval_ms: typeof body.minimumIntervalMs === 'number' ? body.minimumIntervalMs : prev.minimum_interval_ms,
+          revision: prev.revision + 1,
+        };
+        return json({ budget: memProviderBudgets[idx] });
+      }
+      return json({ budget: memProviderBudgets[idx] });
     }
     if (pathname.startsWith('/v1/sources/budgets')) {
-      return json({ providers: [], budgets: [] });
+      const scenario = getLabQuotaScenario();
+      if (scenario === 'error') {
+        return json({ error: { code: 'internal_error', message: 'Lab simulated provider budget failure' } }, 500);
+      }
+      if (scenario === 'empty') {
+        return json({ budgets: [] });
+      }
+      if (scenario === 'zero_cap') {
+        return json({
+          budgets: memProviderBudgets.map((b) => ({
+            ...b,
+            daily_requests: 0,
+            monthly_requests: 0,
+            daily_resources: 0,
+            monthly_resources: 0,
+          })),
+        });
+      }
+      if (scenario === 'disabled') {
+        return json({
+          budgets: memProviderBudgets.map((b) => ({ ...b, enabled: false })),
+        });
+      }
+      return json({ budgets: memProviderBudgets });
     }
     if (pathname.startsWith('/v1/sources/credentials')) {
       return json({
@@ -1146,28 +1349,97 @@ export function installLabFetchInterceptor() {
     }
 
     // Quotas & Access
+    if (pathname.startsWith('/v1/quotas/plans/')) {
+      if (activeRole !== 'owner') return forbidden('PUT /v1/quotas/plans');
+      const tier = decodeURIComponent(pathname.split('/')[4] || '');
+      const idx = memPlanPolicies.findIndex((p) => p.planTier === tier);
+      if (idx < 0) return json({ error: { code: 'not_found', message: 'Plan policy not found' } }, 404);
+      if (method === 'PUT') {
+        const body = parseBody();
+        const prev = memPlanPolicies[idx];
+        memPlanPolicies[idx] = {
+          ...prev,
+          ...body,
+          planTier: prev.planTier,
+          revision: prev.revision + 1,
+        };
+        return json({ planPolicy: memPlanPolicies[idx] });
+      }
+    }
+    if (pathname.startsWith('/v1/quotas/users/')) {
+      const userId = decodeURIComponent(pathname.split('/')[4] || '');
+      const idx = memLabUsers.findIndex((u) => u.id === userId);
+      if (idx < 0) return json({ error: { code: 'not_found', message: 'User not found' } }, 404);
+      if (method === 'PUT') {
+        const body = parseBody();
+        memLabUsers[idx] = {
+          ...memLabUsers[idx],
+          quotaOverride: body === null || Object.keys(body).length === 0 ? null : body,
+        };
+        return json({ user: memLabUsers[idx] });
+      }
+    }
     if (pathname.startsWith('/v1/quotas/summary')) {
+      const scenario = getLabQuotaScenario();
+      if (scenario === 'error') {
+        return json({ error: { code: 'internal_error', message: 'Lab simulated quotas summary error' } }, 500);
+      }
+      const nextMidnight = new Date();
+      nextMidnight.setUTCHours(24, 0, 0, 0);
+      const currentUser = memLabUsers.find((u) => u.id === `lab-${activeRole}`) ?? memLabUsers[0];
+      const basePlan = memPlanPolicies.find((p) => p.planTier === (currentUser?.planTier ?? 'free')) ?? memPlanPolicies[0];
+      const override = currentUser?.quotaOverride ?? null;
+      const mergedPolicy: Record<string, any> = {
+        ...basePlan,
+        ...(override ?? {}),
+        planTier: currentUser?.planTier ?? 'free',
+        hasOverride: Boolean(override && Object.keys(override).length > 0),
+      };
+      if (scenario === 'unlimited') {
+        mergedPolicy.dailyRequests = null;
+        mergedPolicy.dailyResources = null;
+      } else if (scenario === 'zero_cap') {
+        mergedPolicy.dailyRequests = 0;
+        mergedPolicy.dailyResources = 0;
+      } else if (scenario === 'disabled') {
+        mergedPolicy.manualCollectEnabled = false;
+      }
+      const caps = Array.isArray(wb.sources?.capabilities) ? wb.sources.capabilities : [];
+      const providerAvailability = caps.map((c: any) => {
+        const b = memProviderBudgets.find((row) => row.provider === c.provider);
+        return {
+          provider: c.provider,
+          platform: c.platform,
+          enabled: scenario === 'disabled' ? false : Boolean(c.enabled),
+          planAllowed: Array.isArray(mergedPolicy.allowedProviders) ? mergedPolicy.allowedProviders.includes(c.provider) : true,
+          budgetEnabled: scenario === 'disabled' ? false : Boolean(b?.enabled ?? true),
+        };
+      });
       return json({
-        effectivePolicy: {
-          manualCollectEnabled: canWrite(),
-          allowedProviders: ['reddit', 'x', 'rss', 'web'],
-          allowedSourceIds: null,
-          dailyRequests: 100,
-          dailyResources: 20500,
-          maxBatchLimit: 2000,
-          maxCommentsPerPost: 100,
-          maxProjects: 100,
-          maxLookbackDays: 90,
-          allowProviderChoice: true,
+        scope: canWrite() ? 'admin' : 'personal',
+        bypassPlanLimits: canWrite(),
+        effectiveCapabilities: {
+          bypassPlanLimits: canWrite(),
+          canManageSources: canWrite(),
+          canManageBudgets: canWrite(),
+          canManageUserOverrides: canWrite(),
+          canManagePlanPolicies: activeRole === 'owner',
+          canManageMembers: canWrite(),
+          canInviteAdmins: activeRole === 'owner',
+          canChangeUserPlans: activeRole === 'owner',
         },
+        resetsAtUtc: nextMidnight.toISOString(),
+        effectivePolicy: mergedPolicy,
         myUsage: {
-          requestsReserved: 3,
-          requestsExecuted: 3,
-          resourcesReserved: 120,
-          resourcesExecuted: 120,
+          requestsReserved: currentUser?.todayUsage.requestsReserved ?? 0,
+          requestsExecuted: currentUser?.todayUsage.requestsExecuted ?? 0,
+          resourcesReserved: currentUser?.todayUsage.resourcesReserved ?? 0,
+          byProvider: [
+            { provider: 'kaix', requests_reserved: currentUser?.todayUsage.requestsReserved ?? 0, requests_executed: currentUser?.todayUsage.requestsExecuted ?? 0, resources_reserved: currentUser?.todayUsage.resourcesReserved ?? 0 },
+          ],
         },
-        users: [],
-        policies: [],
+        providerAvailability,
+        ...(canWrite() ? { planPolicies: memPlanPolicies, users: memLabUsers } : {}),
       });
     }
     if (pathname.startsWith('/v1/access/keys')) {
@@ -1196,38 +1468,20 @@ export function installLabFetchInterceptor() {
         ],
       });
     }
+    if (pathname.startsWith('/v1/access/users/')) {
+      const userId = decodeURIComponent(pathname.split('/')[4] || '');
+      const idx = memLabUsers.findIndex((u) => u.id === userId);
+      if (idx < 0) return json({ error: { code: 'not_found', message: 'User not found' } }, 404);
+      if (method === 'PATCH') {
+        const body = parseBody();
+        if ((body.role || body.planTier) && activeRole !== 'owner') return forbidden('PATCH /v1/access/users');
+        memLabUsers[idx] = { ...memLabUsers[idx], ...body };
+        return json({ user: memLabUsers[idx] });
+      }
+    }
     if (pathname.startsWith('/v1/access/users')) {
       // 只有 owner/admin 能看到成员列表；viewer 看到自己
-      const all = [
-        {
-          id: 'lab-owner',
-          email: 'owner@siftline.local',
-          role: 'owner',
-          planTier: 'pro',
-          mfaEnabled: true,
-          quotaOverride: null,
-          todayUsage: { requestsReserved: 3, requestsExecuted: 3, resourcesReserved: 120, resourcesExecuted: 120 },
-        },
-        {
-          id: 'lab-admin',
-          email: 'admin@siftline.local',
-          role: 'admin',
-          planTier: 'pro',
-          mfaEnabled: true,
-          quotaOverride: null,
-          todayUsage: { requestsReserved: 1, requestsExecuted: 1, resourcesReserved: 40, resourcesExecuted: 40 },
-        },
-        {
-          id: 'lab-viewer',
-          email: 'viewer@siftline.local',
-          role: 'viewer',
-          planTier: 'free',
-          mfaEnabled: false,
-          quotaOverride: null,
-          todayUsage: { requestsReserved: 0, requestsExecuted: 0, resourcesReserved: 0, resourcesExecuted: 0 },
-        },
-      ];
-      const users = canWrite() ? all : all.filter((u) => u.id === `lab-${activeRole}`);
+      const users = canWrite() ? memLabUsers : memLabUsers.filter((u) => u.id === `lab-${activeRole}`);
       return json({ users });
     }
     if (pathname.startsWith('/v1/access/invites')) return json({ invites: [] });
@@ -1256,6 +1510,59 @@ export function installLabFetchInterceptor() {
     if (pathname.startsWith('/v1/admin/ai/ops/audit')) return json({ items: [] });
     if (pathname.startsWith('/v1/admin/ai/')) return json({ items: [] });
     if (pathname.startsWith('/v1/ai/')) return json({ items: [], configured: false });
+    if (pathname === '/v1/feed/admin/summary') {
+      return json({
+        preferencesUsers: 4,
+        seenTotal: 1280,
+        seenStale14d: 140,
+        affinityRows: 38,
+        eventsLast7d: 96,
+        staleEvents30d: 12,
+        activeFeedLanes: { ai: 3, tech: 4, ecommerce: 2 },
+        eventBreakdown: [
+          { eventType: 'open', count7d: 58 },
+          { eventType: 'bookmark', count7d: 24 },
+          { eventType: 'dismiss', count7d: 14 },
+        ],
+      });
+    }
+    if (pathname === '/v1/feed/admin/prune' && method === 'POST') {
+      return json({ deletedSeen: 140, deletedEvents: 12 });
+    }
+    if (pathname === '/v1/intelligence/admin/ops-summary') {
+      return json({
+        automation: {
+          socialResourcesReservedToday: memGlobalBudget.socialResourcesToday,
+          dailySocialItemCeiling: memGlobalBudget.dailySocialItemCeiling,
+          autoHydrationEnabled: memGlobalBudget.autoHydrationEnabled,
+          hydrateQueuedOrRunning: 1,
+          hydrateSucceededToday: 8,
+          hydrateFailedToday: 0,
+          scheduledJobsToday: 4,
+        },
+        rollups: {
+          totalBuckets: 48,
+          distinctMonitors: memOpsMonitors.length,
+          buckets6h: 32,
+          buckets1d: 16,
+          latestUpdatedAt: new Date().toISOString(),
+        },
+        monitors: memOpsMonitors,
+      });
+    }
+    if (pathname.match(/^\/v1\/intelligence\/admin\/monitors\/[^/]+\/reconcile$/) && method === 'POST') {
+      const id = decodeURIComponent(pathname.split('/')[5] || '');
+      const body = parseBody();
+      const idx = memOpsMonitors.findIndex((m) => m.id === id);
+      if (idx >= 0) {
+        if (body.action === 'pause') {
+          memOpsMonitors[idx] = { ...memOpsMonitors[idx], enabled: false, pausedReason: 'Paused by admin', revision: memOpsMonitors[idx].revision + 1 };
+        } else if (body.action === 'resume') {
+          memOpsMonitors[idx] = { ...memOpsMonitors[idx], enabled: true, pausedReason: null, revision: memOpsMonitors[idx].revision + 1 };
+        }
+      }
+      return json({ updatedBuckets: 12 });
+    }
     if (pathname.startsWith('/v1/intelligence/')) return json({ monitors: [], sources: [] });
 
     // Reports：本轮保护范围，仅保留导航入口与空列表占位
