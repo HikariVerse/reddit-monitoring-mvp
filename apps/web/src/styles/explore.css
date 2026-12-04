@@ -787,3 +787,106 @@
   background: color-mix(in srgb, var(--ex-primary) 5%, var(--ex-surface));
   color: var(--ex-ink);
 }
+
+
+/* ============================================================================
+   探索启动器 — 关键词输入是绝对视觉中心
+   ========================================================================== */
+.explore-launcher {
+  display: grid;
+  gap: 10px;
+}
+
+.explore-launcher .explore-search-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 8px 0 16px;
+  border: 1px solid var(--ds-control-border);
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-surface);
+  box-shadow: 0 1px 2px rgba(var(--ink-rgb), 0.04);
+  transition:
+    border-color var(--motion-fast) var(--ds-ease-standard),
+    box-shadow var(--motion-fast) var(--ds-ease-standard);
+}
+.explore-launcher .explore-search-box:focus-within {
+  border-color: var(--ds-signal);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-signal) 14%, transparent);
+}
+.explore-launcher .explore-search-icon {
+  color: var(--ds-text-muted);
+  flex-shrink: 0;
+}
+.explore-launcher .explore-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  font-size: 17px;
+  color: var(--ds-text);
+  outline: none;
+}
+.explore-launcher .explore-search-input::placeholder {
+  color: var(--ds-text-muted);
+}
+
+.explore-launch-btn {
+  flex-shrink: 0;
+  height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
+.explore-launcher-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* 研究目标与深度：收进可展开区，当前生效值在摘要行可见 */
+.explore-scope-more > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ds-text-secondary);
+}
+.explore-scope-more > summary::-webkit-details-marker {
+  display: none;
+}
+.explore-scope-more > summary::before {
+  content: '+';
+  display: inline-block;
+  width: 12px;
+  font-weight: 600;
+  color: var(--ds-text-muted);
+}
+.explore-scope-more[open] > summary::before {
+  content: '−';
+}
+.explore-scope-more > summary:hover {
+  color: var(--ds-text);
+}
+.explore-scope-more-hint {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ds-text-muted);
+}
+
+/* 启动器元数据行内的复选项 */
+.explore-inline-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+  font-size: 13px;
+  color: var(--ds-text-secondary);
+  cursor: pointer;
+}

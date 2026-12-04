@@ -155,9 +155,11 @@ export function ExploreControlPanel({
               if (canSubmit) onSubmit();
             }}
           >
-            <div className="explore-search-row !m-0 !p-0">
+            {/* 研究启动器：关键词输入是绝对视觉中心，主操作内嵌在输入框右侧。
+                原先主按钮在表单右下角，与其他控件同权重，缺少「启动」感。 */}
+            <div className="explore-launcher">
               <div className="explore-search-box">
-                <Search size={16} className="explore-search-icon" aria-hidden="true" />
+                <Search size={20} className="explore-search-icon" aria-hidden="true" />
                 <ResearchKeywordsInput
                   type="text"
                   value={queryText}
@@ -175,23 +177,53 @@ export function ExploreControlPanel({
                     size="xs"
                     onClick={() => onQueryChange('')}
                     aria-label={t('Clear search', '清空关键词')}
-                    className="h-6 w-6 p-0 text-muted-foreground"
+                    className="h-7 w-7 p-0 text-muted-foreground"
                   >
-                    <X size={14} />
+                    <X size={15} />
                   </Button>
                 )}
+                <Button type="submit" variant="brand" disabled={!canSubmit} loading={isAnalyzing} className="explore-launch-btn">
+                  <Sparkles size={15} />
+                  <span>{isAnalyzing ? t('Analyzing…', '分析中…') : t('Start Explore', '开始探索')}</span>
+                </Button>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onToggleAdvanced}
-                aria-expanded={showAdvanced}
-                className={`explore-action-btn explore-action-btn--outline ${showAdvanced ? 'is-active' : ''}`}
-              >
-                <SlidersHorizontal size={14} />
-                <span>{t('Advanced Settings', '高级设置')}</span>
-                {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-              </Button>
+              <div className="explore-launcher-meta">
+                {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
+                  <label className="explore-inline-check">
+                    <Checkbox
+                      checked={useModelTerms}
+                      disabled={retrievalWidth === 'exact' || isAnalyzing}
+                      onCheckedChange={(checked) => onUseModelTermsChange(Boolean(checked))}
+                    />
+                    <span>{t('Use AI to expand synonyms & translations', 'AI 扩展同义词与译名')}</span>
+                  </label>
+                )}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onToggleAdvanced}
+                  aria-expanded={showAdvanced}
+                  className={`explore-action-btn ${showAdvanced ? 'is-active' : ''}`}
+                >
+                  <SlidersHorizontal size={14} />
+                  <span>{t('Advanced Settings', '高级设置')}</span>
+                  {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={!canSubmit}
+                  title={t('Analyze all available documents in the selected platform and date range without keyword filtering', '不限关键词，直接分析所选平台与时间范围内的全部可用资料')}
+                  onClick={() => {
+                    onQueryChange('');
+                    onSubmit('');
+                  }}
+                >
+                  {t('Analyze all (no keyword)', '分析全部可用（不限词）')}
+                </Button>
+              </div>
             </div>
 
             <ResearchScopeFields
@@ -407,38 +439,6 @@ export function ExploreControlPanel({
               </div>
             )}
 
-            {/* Submit Row (always at bottom of form) */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
-              {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') ? (
-                <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-text-secondary">
-                  <Checkbox
-                    checked={useModelTerms}
-                    disabled={retrievalWidth === 'exact' || isAnalyzing}
-                    onCheckedChange={(checked) => onUseModelTermsChange(Boolean(checked))}
-                  />
-                  <span>{t('Use AI to expand synonyms & translations', '使用 AI 辅助扩展同义词与译名')}</span>
-                </label>
-              ) : <span />}
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={!canSubmit}
-                  title={t('Analyze all available documents in the selected platform and date range without keyword filtering', '不限关键词，直接分析所选平台与时间范围内的全部可用资料')}
-                  onClick={() => {
-                    onQueryChange('');
-                    onSubmit('');
-                  }}
-                >
-                  {t('Analyze all (no keyword)', '分析全部可用（不限词）')}
-                </Button>
-                <Button type="submit" variant="brand" disabled={!canSubmit} loading={isAnalyzing}>
-                  <Sparkles size={14} />
-                  <span>{isAnalyzing ? t('Analyzing…', '分析中…') : t('Start Explore', '开始探索')}</span>
-                </Button>
-              </div>
-            </div>
           </form>
 
           {/* Quick Prompts Row */}

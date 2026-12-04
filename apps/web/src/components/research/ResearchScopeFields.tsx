@@ -37,28 +37,42 @@ export function ResearchScopeFields({
 
   return (
     <div className="grid gap-3 text-sm">
-      <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
-        <Field label={t('Research goal (optional)', '补充研究目标（可选）')}>
-          <Input
-            value={purpose}
-            onChange={(event) => onPurposeChange(event.target.value)}
-            maxLength={600}
-            placeholder={t('e.g. Compare recurring customer complaints', '例如：比较不同产品反复出现的消费者痛点')}
-            disabled={disabled}
-          />
-        </Field>
-        <Field label={t('Analysis depth', '分析深度')}>
-          <Select
-            value={profile === 'fast' ? 'fast' : 'deep'}
-            disabled={disabled}
-            onChange={(event) => onProfileChange(event.target.value === 'fast' ? 'fast' : 'deep')}
-            className="w-full"
-          >
-            <option value="fast">{t('Quick overview', '快速分析')}</option>
-            <option value="deep">{t('Deep analysis', '深度分析')}</option>
-          </Select>
-        </Field>
-      </div>
+      {/* 研究目标与分析深度是补充项，收进可展开区域，
+          让首屏的视觉重心留在关键词输入与平台/时间范围上。 */}
+      <details className="explore-scope-more" open={false}>
+        <summary>
+          <span>{t('Research goal & analysis depth', '补充研究目标与分析深度')}</span>
+          <span className="explore-scope-more-hint">
+            {purpose.trim()
+              ? purpose.trim().slice(0, 26) + (purpose.trim().length > 26 ? '…' : '')
+              : profile === 'fast'
+                ? t('Quick overview', '快速分析')
+                : t('Deep analysis', '深度分析')}
+          </span>
+        </summary>
+        <div className="grid gap-3 pt-3 sm:grid-cols-[1fr_180px]">
+          <Field label={t('Research goal (optional)', '补充研究目标（可选）')}>
+            <Input
+              value={purpose}
+              onChange={(event) => onPurposeChange(event.target.value)}
+              maxLength={600}
+              placeholder={t('e.g. Compare recurring customer complaints', '例如：比较不同产品反复出现的消费者痛点')}
+              disabled={disabled}
+            />
+          </Field>
+          <Field label={t('Analysis depth', '分析深度')}>
+            <Select
+              value={profile === 'fast' ? 'fast' : 'deep'}
+              disabled={disabled}
+              onChange={(event) => onProfileChange(event.target.value === 'fast' ? 'fast' : 'deep')}
+              className="w-full"
+            >
+              <option value="fast">{t('Quick overview', '快速分析')}</option>
+              <option value="deep">{t('Deep analysis', '深度分析')}</option>
+            </Select>
+          </Field>
+        </div>
+      </details>
       {platforms && onTogglePlatform && (
         <fieldset className="min-w-0 space-y-1.5" disabled={disabled}>
           <legend className="text-[13px] font-medium leading-[1.4] text-foreground">
@@ -137,6 +151,8 @@ export function ResearchScopeFields({
           )}
         </div>
         {/* 日期输入保持紧凑宽度：两个日期框各占 180px 即可，不随表单宽度拉伸 */}
+        {/* 日期输入只在选定具体范围时出现。「全部可用」时显示两个空日期框是冗余控件。 */}
+        {!isAllAvailable && (
         <div className="grid gap-3 sm:grid-cols-[180px_180px]">
           <Field label={t('Start date (UTC)', '开始日期（UTC）')}>
             <Input
@@ -157,6 +173,7 @@ export function ResearchScopeFields({
             />
           </Field>
         </div>
+        )}
       </div>
     </div>
   );
