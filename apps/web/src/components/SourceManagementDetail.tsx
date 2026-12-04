@@ -43,18 +43,58 @@ function SourceDiagnostics({ source, section, diagnostics, jobHistory }: Pick<De
 export function ResearchSourceDetail({ source, section, readiness, update, jobHistory, diagnostics, onRun, onJobs }: DetailProps) {
   const { t } = useI18n();
   const { timestamp, status } = useSourceStatus();
+  // 健康状态决定整段的视觉权重：异常来源在打开详情时就应该被看见。
+  const tone = source.health.lastError || (source.health.consecutiveFailures ?? 0) > 0
+    ? 'failed'
+    : source.health.lastStatus === 'succeeded'
+      ? 'ok'
+      : 'idle';
   return <div className="source-detail-stack">
-    <section className="source-detail-section">
+    <section className={`source-detail-section source-health source-health--${tone}`}>
       <div className="source-section-heading">
-        <div>
-          <h3>{t('Latest collection', '最近一次采集')}</h3>
+        <div className="source-health-status">
+          <span className="source-health-dot" aria-hidden="true" />
           <strong>{status(source)}</strong>
-          {source.lastSuccessAt && <p>{t('Last success', '最近成功')} · <time dateTime={source.lastSuccessAt}>{timestamp(source.lastSuccessAt)}</time></p>}
         </div>
         {onRun && <Button type="button" className="intake-primary" onClick={onRun}>{t('Run once', '运行一次')}</Button>}
       </div>
-      {source.health.lastInsertedCount !== undefined && source.health.lastInsertedCount !== null && <p>{t(`${source.health.lastInsertedCount} new items saved on the last run.`, `上次运行新增入库 ${source.health.lastInsertedCount} 条。`)}</p>}
-      {source.health.lastError && <details className="source-detail-disclosure"><summary><AlertCircle size={15} />{t('Recent run failed · diagnostic details', '最近一次运行失败 · 查看诊断详情')}</summary><p>{source.health.lastError}</p></details>}
+
+      {/* 关键指标横排：管理员打开详情最关心「最近成功了吗、入了多少、连续失败几次」。
+          原先这四项散落成四行相似文字，需要逐行阅读才能拼出结论。 */}
+      <dl className="source-health-metrics">
+        <div>
+          <dt>{t('Last success', '最近成功')}</dt>
+          <dd>
+            {source.lastSuccessAt
+              ? <time dateTime={source.lastSuccessAt}>{timestamp(source.lastSuccessAt)}</time>
+              : t('Never', '从未')}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('Last run added', '上次新增')}</dt>
+          <dd className="tabular-nums">
+            {source.health.lastInsertedCount != null
+              ? source.health.lastInsertedCount.toLocaleString()
+              : '—'}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('Last run fetched', '上次抓取')}</dt>
+          <dd className="tabular-nums">
+            {source.health.lastFetchedCount != null
+              ? source.health.lastFetchedCount.toLocaleString()
+              : '—'}
+          </dd>
+        </div>
+        <div>
+          <dt>{t('Consecutive failures', '连续失败')}</dt>
+          <dd className={`tabular-nums${(source.health.consecutiveFailures ?? 0) > 0 ? ' is-alert' : ''}`}>
+            {source.health.consecutiveFailures ?? 0}
+          </dd>
+        </div>
+      </dl>
+
+      {source.health.lastError && <details className="source-detail-disclosure" open><summary><AlertCircle size={15} />{t('Recent run failed · diagnostic details', '最近一次运行失败 · 查看诊断详情')}</summary><p>{source.health.lastError}</p></details>}
       {readiness}
       <button type="button" className="collection-text-button" onClick={onJobs}>{t('View jobs for this source', '查看此来源的任务')}</button>
     </section>

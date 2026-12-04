@@ -601,7 +601,12 @@ export function SourcesPage({
                       <option value="archived">{t('Archived', '已归档')}</option>
                     </select>
                   </label>
-                  <details className="source-directory-advanced" open={!domainView || undefined}>
+                  {/* 次要筛选默认折叠：左侧面板应先把来源列表让出来，
+                      仅在已有次要筛选生效时自动展开，避免用户看不到自己正在过滤。 */}
+                  <details
+                    className="source-directory-advanced"
+                    open={Boolean(platformFilter || providerFilter || groupFilter || laneFilter || gradeFilter) || undefined}
+                  >
                     <summary>{t('More filters', '更多筛选')}</summary>
                     {!feedDomain && <label className="wb-field">{t('Platform', '平台')}
                       <select className="wb-select" value={effectivePlatform} onChange={event => setPlatformFilter(event.target.value)}>

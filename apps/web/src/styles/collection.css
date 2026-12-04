@@ -736,3 +736,95 @@
     margin-right: 0;
   }
 }
+
+
+/* ============================================================================
+   来源健康 — 状态与关键指标优先
+   管理员打开详情最关心「最近成功了吗、入了多少、连续失败几次」。
+   原先这四项散落成四行相似文字，需要逐行阅读才能拼出结论。
+   ========================================================================== */
+.source-health {
+  border-left: 3px solid var(--ds-border);
+  padding-left: 14px;
+}
+.source-health--ok {
+  border-left-color: var(--ds-success);
+}
+.source-health--failed {
+  border-left-color: var(--ds-danger);
+  background: color-mix(in srgb, var(--ds-danger-surface) 40%, transparent);
+}
+.source-health--idle {
+  border-left-color: var(--ds-border);
+}
+
+.source-health-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.source-health-status strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ds-text);
+}
+.source-health-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ds-text-muted);
+}
+.source-health--ok .source-health-dot {
+  background: var(--ds-success);
+}
+.source-health--failed .source-health-dot {
+  background: var(--ds-danger);
+}
+
+.source-health-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0;
+  margin: 14px 0 12px;
+  padding: 0;
+  border-top: 1px solid var(--ds-border-soft);
+}
+.source-health-metrics > div {
+  padding: 10px 14px 10px 0;
+  margin-right: 14px;
+  border-right: 1px solid var(--ds-border-soft);
+  min-width: 0;
+}
+.source-health-metrics > div:last-child {
+  border-right: 0;
+  margin-right: 0;
+}
+.source-health-metrics dt {
+  margin: 0 0 3px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ds-text-muted);
+}
+.source-health-metrics dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--ds-text);
+  overflow-wrap: anywhere;
+}
+.source-health-metrics dd.is-alert {
+  color: var(--ds-danger);
+}
+
+@media (max-width: 640px) {
+  .source-health-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .source-health-metrics > div {
+    border-right: 0;
+    margin-right: 0;
+  }
+}
