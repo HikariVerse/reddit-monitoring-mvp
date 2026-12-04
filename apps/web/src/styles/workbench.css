@@ -5,10 +5,10 @@
 
 .app-shell {
   display: grid;
-  grid-template-columns: 76px 254px minmax(0, 1fr);
+  grid-template-columns: 72px 248px minmax(0, 1fr);
   height: 100vh;
   width: 100%;
-  background: var(--wb-canvas, #f3f5ee);
+  background: var(--wb-canvas, #f4f6f4);
   color: var(--ink);
   overflow: hidden;
   /* 侧栏展开/收起与主内容区联动过渡 */
@@ -16,7 +16,7 @@
 }
 
 .app-shell.side-collapsed {
-  grid-template-columns: 76px 0 minmax(0, 1fr);
+  grid-template-columns: 72px 0 minmax(0, 1fr);
 }
 
 .app-shell.side-collapsed .side {
@@ -26,37 +26,42 @@
   pointer-events: none;
 }
 
-/* ================= primary rail ================= */
+/* ================= primary rail =================
+   品牌锚点：深墨底承载一级域切换。柠檬黄只用于当前域，
+   让「我在哪」在任意页面都能一眼确认，同时与浅色二级栏形成明确层级。 */
 .app-shell .rail {
-  background: var(--wb-rail, var(--white));
-  border-right: 1px solid var(--line);
+  background: var(--dark-rail, #1b221a);
+  border-right: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 16px 8px 12px;
+  padding: 14px 8px 12px;
   gap: 4px;
   z-index: 40;
   overflow-y: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+}
+.app-shell .rail::-webkit-scrollbar {
+  display: none;
 }
 
 .app-shell .rail-logo {
   width: 100%;
-  height: 40px;
+  height: 44px;
   display: grid;
   place-items: center;
-  color: var(--ink);
-  margin-bottom: 16px;
-  border-radius: 8px;
+  color: var(--wisteria, #dbf477);
+  margin-bottom: 14px;
+  border-radius: var(--ds-radius-control);
   border: 0;
   background: none;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background var(--t-fast);
+  transition: background-color var(--motion-fast) var(--ds-ease-standard);
 }
 
 .app-shell .rail-logo:hover {
-  background: rgba(var(--ink-rgb), 0.05);
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .app-shell .rail-logo:focus-visible,
@@ -71,6 +76,11 @@
   outline-offset: 2px;
 }
 
+.app-shell .rail-logo:focus-visible,
+.app-shell .rail-btn:focus-visible {
+  outline-color: var(--wisteria, #dbf477);
+}
+
 .app-shell .rail-group {
   display: flex;
   flex-direction: column;
@@ -80,10 +90,10 @@
 }
 
 .app-shell .rail-sep {
-  width: 30px;
+  width: 28px;
   height: 1px;
-  background: var(--line);
-  margin: 8px auto;
+  background: rgba(255, 255, 255, 0.12);
+  margin: 10px auto;
   flex-shrink: 0;
 }
 
@@ -95,7 +105,7 @@
   background: none;
   display: grid;
   place-items: center;
-  color: var(--ds-text-secondary);
+  color: rgba(255, 255, 255, 0.6);
   cursor: pointer;
   /* Hover 用 fast；选中态切换用 normal，保证一级导航选中平滑过渡 */
   transition:
@@ -104,46 +114,49 @@
 }
 
 .app-shell .rail-domain {
-  height: 58px;
+  height: 56px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: 5px;
   padding: 5px 2px;
 }
 
 .app-shell .rail-domain span {
-  font-size: 11.5px;
-  line-height: 15px;
+  font-size: 11px;
+  line-height: 14px;
   white-space: nowrap;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
 }
 
 .app-shell .rail-tool {
-  height: 39px;
+  height: 38px;
   width: 100%;
   border-radius: var(--ds-radius-control);
 }
 
 .app-shell .rail-btn:hover {
-  background: color-mix(in srgb, var(--ds-text) 5%, transparent);
-  color: var(--ds-text);
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
 }
 
+/* 当前域：品牌浅青实底 + 深墨字。
+   品牌色纪律——矿物青系表示「我在哪」，柠檬黄只留给唯一的关键启动动作，
+   因此一级导航选中不使用柠檬黄，避免与侧栏「新建」入口争夺注意力。 */
 .app-shell .rail-btn.is-active {
-  background: var(--ds-selected);
-  color: var(--ds-signal-strong);
+  background: var(--hero-top, #d4e9e5);
+  color: var(--ink, #20271f);
   font-weight: 620;
 }
 
 .app-shell .rail-btn.is-active:hover {
-  background: var(--ds-selected);
-  color: var(--ds-signal-strong);
+  background: var(--opal-expanded, #c7e4de);
+  color: var(--ink, #20271f);
 }
 
 .app-shell .rail-btn.is-locked {
-  color: #b1b8ac;
+  color: rgba(255, 255, 255, 0.28);
 }
 
 .app-shell .rail-btn .lock-dot {
@@ -153,7 +166,8 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--apricot);
+  background: var(--apricot, #f5ae78);
+  box-shadow: 0 0 0 2px var(--dark-rail, #1b221a);
 }
 
 .app-shell .rail-foot {
@@ -166,18 +180,19 @@
 }
 
 .wb-rail-tooltip {
-  background: var(--ink) !important;
-  color: #ffffff !important;
-  font-size: 11.5px !important;
+  background: var(--ds-surface) !important;
+  color: var(--ds-text) !important;
+  font-size: 12px !important;
   font-weight: 500;
-  border-radius: 6px !important;
-  padding: 5px 9px !important;
+  border-radius: var(--ds-radius-control) !important;
+  padding: 6px 10px !important;
+  box-shadow: var(--shadow-md) !important;
 }
 
 /* ================= sidebar ================= */
 .app-shell .side {
-  background: var(--wb-side, #fbfcf7);
-  border-right: 1px solid var(--line);
+  background: var(--ds-surface);
+  border-right: 1px solid var(--ds-border);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -495,6 +510,8 @@
   background: var(--ds-selected);
   color: var(--ds-signal-strong);
   font-weight: 600;
+  /* 左侧矿物青指示条：与深 rail 的柠檬黄选中态形成二级/一级的层级区分 */
+  box-shadow: inset 3px 0 0 0 var(--ds-signal);
 }
 
 .app-shell .nav-item.is-active .nav-ic {
@@ -4149,12 +4166,24 @@
   flex-direction: column;
   gap: 18px;
 }
+/* 紧凑页头：标题与说明同一基线，压缩垂直占用，让列表占据首屏主导 */
 .rs-list-head {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
   gap: 16px;
   flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.rs-head-text {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-width: 0;
+}
+.rs-head-text .rs-list-sub {
+  margin: 0;
 }
 .rs-list-title {
   margin: 0;
@@ -4205,10 +4234,15 @@
   padding: 0;
   gap: 0;
   overflow: hidden;
-  box-shadow: none;
+  /* 轻阴影让表面从画布浮起，而不是靠边框贴边 */
+  box-shadow: 0 1px 2px rgba(var(--ink-rgb), 0.04), 0 4px 12px rgba(var(--ink-rgb), 0.03);
 }
 .rs-tabs-bar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
   align-items: center;
   gap: 22px;
   padding: 0 20px;
@@ -4612,4 +4646,217 @@
 .ws-substats b {
   font-weight: 600;
   color: var(--ds-text);
+}
+
+
+/* ============================================================================
+   研究项目列表 — 高密度双层行 + 资料规模可视化
+   每行两行信息，资料规模用相对条形表达，让 33 个项目的规模差异一眼可比。
+   ========================================================================== */
+.rs-study-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rs-study-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px 104px 76px 40px;
+  align-items: center;
+  gap: 20px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--ds-border-soft);
+  transition: background-color var(--motion-fast) var(--ds-ease-standard);
+}
+.rs-study-row:last-child {
+  border-bottom: 0;
+}
+.rs-study-row:hover {
+  background: var(--ds-surface-hover);
+}
+.rs-study-row.is-current {
+  background: color-mix(in srgb, var(--ds-selected) 60%, var(--ds-surface));
+  box-shadow: inset 3px 0 0 0 var(--ds-signal);
+}
+
+.rs-study-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.rs-study-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rs-study-line1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rs-study-line1 .rs-name-link {
+  font-size: 15px;
+  font-weight: 600;
+  max-width: none;
+}
+
+.rs-study-line2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ds-text-muted);
+}
+.rs-study-type {
+  flex-shrink: 0;
+  font-weight: 500;
+  color: var(--ds-text-secondary);
+}
+.rs-study-mat {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rs-dot {
+  flex-shrink: 0;
+  opacity: 0.5;
+}
+
+/* 资料规模：条形 + 数值。条形是视觉锚点，数值提供精确读数。 */
+.rs-study-scale {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.rs-scale-track {
+  flex: 1;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--ds-border-soft);
+  overflow: hidden;
+}
+.rs-scale-fill {
+  height: 100%;
+  /* 最小可见宽度：非零值即使占比极小也要看得见，零值保持空轨 */
+  min-width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--ds-signal);
+  transition: width var(--motion-slow) var(--ds-ease-standard);
+}
+.rs-scale-num {
+  flex-shrink: 0;
+  min-width: 44px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ds-text);
+}
+
+.rs-study-rep {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.rs-report-count-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font-size: 12px;
+  color: var(--ds-signal);
+  cursor: pointer;
+}
+.rs-report-count-btn span:first-child {
+  font-size: 14px;
+  font-weight: 650;
+}
+.rs-report-count-btn:hover {
+  text-decoration: underline;
+}
+.rs-rep-none {
+  font-size: 12px;
+  color: var(--ds-text-muted);
+  opacity: 0.7;
+}
+
+.rs-study-date {
+  text-align: right;
+  font-size: 12px;
+  color: var(--ds-text-muted);
+}
+
+.rs-study-act {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 1100px) {
+  .rs-study-row {
+    grid-template-columns: minmax(0, 1fr) 120px 40px;
+    gap: 14px;
+  }
+  .rs-study-rep,
+  .rs-study-date {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .rs-study-row {
+    grid-template-columns: minmax(0, 1fr) 40px;
+    gap: 10px;
+    padding: 12px 10px;
+  }
+  .rs-study-scale {
+    display: none;
+  }
+}
+
+/* 分类 tabs 与搜索/筛选/视图合并为单行工具区，压缩首屏占用 */
+.rs-toolbar-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  margin-left: auto;
+  min-width: 0;
+}
+.rs-toolbar-inline .rs-search-input {
+  width: 172px;
+  height: 30px;
+  font-size: 12.5px;
+}
+.rs-toolbar-inline select {
+  height: 30px;
+  font-size: 12.5px;
+  padding-right: 24px;
+}
+.rs-tabs-bar {
+  padding: 0 16px;
+}
+.rs-tabs-bar .rs-tab-btn {
+  padding: 11px 2px;
+}
+.rs-tabs-bar .rs-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 1200px) {
+  .rs-toolbar-inline {
+    margin-left: 0;
+    width: 100%;
+    order: 3;
+    padding-top: 4px;
+  }
 }

@@ -31,14 +31,6 @@ import {
 } from '../ui/dropdown-menu';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '../ui/table';
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 
 export type ResearchCategoryKey = 'all' | 'quick_research' | 'manual' | 'tracking' | 'archived';
@@ -147,6 +139,9 @@ export function ResearchAllStudiesView({
       const reportCount = Math.max(reportStatsByProject.countMap.get(p.id) ?? 0, p.data_summary?.report_count ?? 0);
 
       let materialLabel = t('No samples yet', '暂无样本');
+      // scaleValue 必须与 materialLabel 展示的口径严格一致：
+      // 规模条与文案用同一个数字，否则会出现「文案说 180 条、条形显示 9,744」的矛盾。
+      let scaleValue = 0;
       if (linkedMonitor) {
         materialLabel = linkedMonitor.enabled
           ? t('Monitor · Active', '持续监测 · 运行中')
@@ -157,9 +152,11 @@ export function ResearchAllStudiesView({
           : t('Schedule · Paused', '周期计划 · 已暂停');
       } else if (p.study_snapshot) {
         materialLabel = t(`Saved study · ${formatProjectStudySamples(p.study_snapshot, 'en')}`, `已保存分析 · ${formatProjectStudySamples(p.study_snapshot, 'zh')}`);
+        scaleValue = p.study_snapshot.analyzedCount ?? 0;
       } else if (sampleCount > 0) {
         // 「站内批次」是后端术语；面向业务用户改为「已收集资料」，技术批次 ID 不在此层展示
         materialLabel = t(`${sampleCount.toLocaleString()} collected items`, `已收集资料 · ${sampleCount.toLocaleString()} 条`);
+        scaleValue = sampleCount;
       } else if (reportAnalyzed > 0) {
         const srcPrefix =
           archiveRefCount > 0 || reportSourceKind === 'archive'
@@ -168,6 +165,7 @@ export function ResearchAllStudiesView({
               ? t('News feed', '行业资讯')
               : t('Snapshot', '研究快照');
         materialLabel = t(`${srcPrefix} · ${reportAnalyzed.toLocaleString()} analyzed`, `${srcPrefix} · 已分析 ${reportAnalyzed.toLocaleString()} 条`);
+        scaleValue = reportAnalyzed;
       } else if (archiveRefCount > 0) {
         materialLabel = t(`${archiveRefCount} archive scope(s)`, `历史归档 · ${archiveRefCount} 个范围`);
       } else if (batchCount > 0) {
@@ -187,7 +185,8 @@ export function ResearchAllStudiesView({
         updatedMs,
         updatedLabel: formatMonthDay(latestIso, lang),
         isArchived: false,
-        sampleCount,
+        // 规模条与 materialLabel 使用同一口径的数值（见上方 scaleValue 注释）
+        sampleCount: scaleValue,
       };
       return { project: p, meta };
     });
@@ -249,6 +248,11 @@ export function ResearchAllStudiesView({
   const safePage = Math.min(page, totalPages);
   const startIdx = (safePage - 1) * pageSize;
   const pageItems = filtered.slice(startIdx, startIdx + pageSize);
+  // 资料规模条用相对最大值归一化，让不同项目的规模差异一眼可比
+  const maxSample = useMemo(
+    () => filtered.reduce((max, item) => Math.max(max, item.meta.sampleCount), 0),
+    [filtered],
+  );
   const showingFrom = filtered.length === 0 ? 0 : startIdx + 1;
   const showingTo = Math.min(filtered.length, startIdx + pageSize);
 
@@ -339,9 +343,10 @@ export function ResearchAllStudiesView({
 
   return (
     <div className="rs-list-root">
-      {/* Header Row */}
+      {/* 紧凑页头：标题与说明同行，列表占据首屏主导。
+          用户来此页是「找回某个研究」，视觉重心应是列表本身而非标题区。 */}
       <div className="rs-list-head">
-        <div>
+        <div className="rs-head-text">
           <h1 className="rs-list-title">{t('All Studies', '全部研究')}</h1>
           <p className="rs-list-sub">
             {t('Find past research records, manage datasets, and oversee tracking tasks.', '找回研究记录，管理资料与持续跟踪任务。')}
@@ -358,7 +363,7 @@ export function ResearchAllStudiesView({
           <Button
             type="button"
             variant="outline"
-            size="lg"
+            size="sm"
             className="rs-head-btn"
             onClick={() => onNavigate('/reports/new')}
           >
@@ -372,7 +377,7 @@ export function ResearchAllStudiesView({
 
       {/* Unified Table / Grid Surface */}
       <Card className="rs-surface">
-        {/* Category Tabs with counts — 分类计数与切换合并为单一筛选控件 */}
+        {/* 分类筛选与搜索合并到同一工具行，压缩首屏占用 */}
         <div className="rs-tabs-bar" role="tablist" aria-label={t('Study categories', '研究分类')}>
           {tabs.map((tab) => (
             <button
@@ -392,11 +397,7 @@ export function ResearchAllStudiesView({
               </span>
             </button>
           ))}
-        </div>
-
-        {/* Filter & View Toolbar */}
-        <div className="rs-toolbar">
-          <div className="rs-toolbar-left">
+          <div className="rs-toolbar-inline">
             <div className="rs-search-wrap">
               <Search size={14} className="rs-search-icon" aria-hidden="true" />
               <Input
@@ -494,35 +495,25 @@ export function ResearchAllStudiesView({
           </div>
         ) : viewMode === 'list' ? (
           <div className="rs-table-scroll">
-          {/* minWidth 保证窄屏时列不会被挤压到文字重叠，改为局部横向滚动并保留全部列 */}
-          <Table className="rs-table" style={{ tableLayout: 'fixed', width: '100%', minWidth: 720 }}>
-            <TableHeader>
-              <TableRow className="rs-table-head-row">
-                <TableHead style={{ width: '32%' }}>{t('Study Name', '研究名称')}</TableHead>
-                <TableHead style={{ width: '12%' }} className="rs-col-type">{t('Type', '研究类型')}</TableHead>
-                <TableHead style={{ width: '24%' }} className="rs-col-mat">{t('Materials / Status', '研究资料 / 状态')}</TableHead>
-                <TableHead style={{ width: '9%' }} className="rs-col-rep">{t('Reports', '报告')}</TableHead>
-                <TableHead style={{ width: '11%' }} className="rs-col-date">{t('Updated', '最近更新')}</TableHead>
-                <TableHead style={{ width: '12%' }} className="rs-col-act" aria-label={t('Actions', '操作')} />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {pageItems.map(({ project: p, meta }) => {
-                const isCurrent = p.id === activeProjectId;
-                return (
-                  <TableRow
-                    key={p.id}
-                    className={`rs-table-row ${isCurrent ? 'is-current' : ''}`}
-                  >
-                    <TableCell>
-                      <div className="rs-name-cell">
-                        <span className={`rs-row-icon rs-row-icon--${meta.kind}`} aria-hidden="true">
-                          {renderTypeIcon(meta.kind)}
-                        </span>
+          {/* 高密度双层列表：每行两行信息。
+              第一行回答「这是什么研究、什么时候动的」，第二行回答「有多少资料、产出多少报告」。
+              资料规模用相对条形可视化，让 33 个项目的规模差异一眼可比，
+              取代原先 6 列同权重的平铺表格。 */}
+          <ul className="rs-study-list" role="list">
+            {pageItems.map(({ project: p, meta }) => {
+              const isCurrent = p.id === activeProjectId;
+              const ratio = maxSample > 0 ? Math.min(1, meta.sampleCount / maxSample) : 0;
+              return (
+                <li key={p.id} className={`rs-study-row${isCurrent ? ' is-current' : ''}`}>
+                  <div className="rs-study-main">
+                    <span className={`rs-row-icon rs-row-icon--${meta.kind}`} aria-hidden="true">
+                      {renderTypeIcon(meta.kind)}
+                    </span>
+                    <div className="rs-study-text">
+                      <div className="rs-study-line1">
                         <button
                           type="button"
                           className="rs-name-link"
-                          style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'left' }}
                           title={p.name}
                           onClick={() => onOpenSummary(p)}
                         >
@@ -534,29 +525,44 @@ export function ResearchAllStudiesView({
                           </Badge>
                         )}
                       </div>
-                    </TableCell>
-                    <TableCell className="rs-cell-muted">{meta.typeLabel}</TableCell>
-                    <TableCell className="rs-cell-muted">{meta.materialLabel}</TableCell>
-                    <TableCell>
-                      {meta.reportCount > 0 ? (
-                        <button
-                          type="button"
-                          className="rs-report-count-btn"
-                          onClick={() => onNavigate(`/projects?view=reports&projectId=${encodeURIComponent(p.id)}`)}
-                        >
-                          {meta.reportCount} {t('', '份')}
-                        </button>
-                      ) : (
-                        <span className="rs-cell-muted">0 {t('', '份')}</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="rs-cell-muted tabular-nums">{meta.updatedLabel}</TableCell>
-                    <TableCell className="rs-col-act">{renderRowMenu(p, meta)}</TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </Table>
+                      <div className="rs-study-line2">
+                        <span className="rs-study-type">{meta.typeLabel}</span>
+                        <span aria-hidden="true" className="rs-dot">·</span>
+                        <span className="rs-study-mat">{meta.materialLabel}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rs-study-scale" title={meta.materialLabel}>
+                    <div className="rs-scale-track" aria-hidden="true">
+                      <div className="rs-scale-fill" style={{ width: `${Math.round(ratio * 100)}%` }} />
+                    </div>
+                    <span className="rs-scale-num tabular-nums">
+                      {meta.sampleCount > 0 ? meta.sampleCount.toLocaleString() : '—'}
+                    </span>
+                  </div>
+
+                  <div className="rs-study-rep">
+                    {meta.reportCount > 0 ? (
+                      <button
+                        type="button"
+                        className="rs-report-count-btn"
+                        onClick={() => onNavigate(`/projects?view=reports&projectId=${encodeURIComponent(p.id)}`)}
+                      >
+                        <span className="tabular-nums">{meta.reportCount}</span>
+                        <span>{t('reports', '份报告')}</span>
+                      </button>
+                    ) : (
+                      <span className="rs-rep-none">{t('No report', '无报告')}</span>
+                    )}
+                  </div>
+
+                  <div className="rs-study-date tabular-nums">{meta.updatedLabel}</div>
+                  <div className="rs-study-act">{renderRowMenu(p, meta)}</div>
+                </li>
+              );
+            })}
+          </ul>
           </div>
         ) : (
           <div className="rs-grid-view">
