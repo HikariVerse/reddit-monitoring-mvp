@@ -394,7 +394,8 @@ export function AiReviewQueuePage({ actor, onNavigate }: AiReviewQueuePageProps)
             {opsSummaryQ.error && <div role="alert" className="wb-alert wb-alert--error">{formatApiError(opsSummaryQ.error)}</div>}
             <p className="collection-hint">{t('Discovery scans stored content from qualifying sources and verifies official URLs. Use Sources & Registry to check upstream collection and vendor bindings.', '发现扫描符合来源条件的入库内容并核验官方链接。可在「官方来源与注册表」检查上游采集与厂商关联。')}</p>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+            {/* 同构指标使用紧凑统计条，不为每个数字套一张卡片 */}
+            <dl className="ai-metric-strip">
               {[
                 { label: t('Auto-Published', '自动发布'), val: opsSummaryQ.data?.metrics.autoPublished ?? 0 },
                 { label: t('Shadow Passed', '影子通过'), val: opsSummaryQ.data?.metrics.shadowPassed ?? 0 },
@@ -402,12 +403,12 @@ export function AiReviewQueuePage({ actor, onNavigate }: AiReviewQueuePageProps)
                 { label: t('Low-Value Archived', '低价值自动归档'), val: opsSummaryQ.data?.metrics.lowValueArchived ?? 0 },
                 { label: t('Rolled Back', '已撤回/纠错'), val: opsSummaryQ.data?.metrics.rolledBack ?? 0 },
               ].map((m) => (
-                <div key={m.label} style={{ padding: 12, borderRadius: 10, border: '1px solid var(--line)', background: 'var(--paper)' }}>
-                  <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{m.label}</div>
-                  <div style={{ fontSize: 22, fontWeight: 800, marginTop: 2 }}>{m.val}</div>
+                <div key={m.label} className="ai-metric">
+                  <dt>{m.label}</dt>
+                  <dd className="tabular-nums">{m.val.toLocaleString()}</dd>
                 </div>
               ))}
-            </div>
+            </dl>
           </div>
 
           {(opsSummaryQ.data?.openAlerts ?? []).length > 0 && (

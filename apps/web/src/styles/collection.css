@@ -220,17 +220,17 @@
 .collection-policy-card {
   min-width: 0;
   padding: 11px 13px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--wb-paper, var(--paper));
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-surface-subtle);
 }
 
 .collection-quota-guide dt,
 .collection-source-facts dt {
   margin-bottom: 3px;
-  font-size: 12px;
-  font-weight: 680;
-  color: var(--ink-3);
+  font-size: var(--ds-text-meta);
+  font-weight: 600;
+  color: var(--ds-text-muted);
 }
 
 .collection-quota-guide dd,
@@ -387,7 +387,34 @@
   align-items: start;
 }
 
-.collection-ai-state { margin-bottom: 14px; }
+/* AI 运维状态：状态事实使用紧凑定义列表，不为每项套卡片 */
+.collection-ai-state {
+  margin-bottom: var(--space-4);
+  gap: 0;
+  border-top: 1px solid var(--ds-border-soft);
+  /* 状态事实需要「标签 + 值」同行可读，列宽放宽到 300px，避免值被拆成多行 */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.collection-ai-state > div {
+  padding: 9px 16px 9px 0;
+  border: 0;
+  border-bottom: 1px solid var(--ds-border-soft);
+  border-radius: 0;
+  background: transparent;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.collection-ai-state dt {
+  margin-bottom: 0;
+  flex-shrink: 0;
+}
+.collection-ai-state dd {
+  font-size: var(--ds-text-small);
+  color: var(--ds-text);
+  text-align: right;
+}
 
 @media (min-width: 1101px) {
   .collection-source-grid > .c5 { grid-column: span 4; }
@@ -627,3 +654,85 @@
 .archive-explore-header h1 { font-size: clamp(1.5rem, 3vw, 2.25rem); }
 .archive-explore-panel, .archive-thread { padding: clamp(.85rem, 2vw, 1.5rem); }
 .archive-thread { scroll-margin-top: 72px; }
+
+/* 共享资料积累建议：紧凑提示条。
+   管理员首屏应优先呈现来源健康与待处理项，建议类信息降级为单行。 */
+.src-suggest-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-surface-subtle);
+}
+.src-suggest-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+  font-size: var(--ds-text-small);
+  line-height: var(--leading-small);
+  color: var(--ds-text-secondary);
+}
+.src-suggest-text strong {
+  font-weight: 600;
+  color: var(--ds-text);
+}
+.src-suggest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+@media (max-width: 767px) {
+  .src-suggest-bar {
+    align-items: flex-start;
+  }
+}
+
+/* AI 运维指标条：同构数字使用紧凑连续条，不为每个数字套卡片 */
+.ai-metric-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--ds-border);
+}
+.ai-metric {
+  flex: 1 1 150px;
+  min-width: 0;
+  padding: 12px 16px 12px 0;
+  margin-right: 16px;
+  border-right: 1px solid var(--ds-border-soft);
+}
+.ai-metric:last-child {
+  border-right: 0;
+  margin-right: 0;
+}
+.ai-metric dt {
+  font-size: var(--ds-text-meta);
+  line-height: var(--leading-small);
+  color: var(--ds-text-muted);
+  margin: 0;
+}
+.ai-metric dd {
+  margin: 4px 0 0;
+  font-family: var(--font-display);
+  font-size: var(--ds-text-section-title);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ds-text);
+}
+@media (max-width: 767px) {
+  .ai-metric {
+    flex-basis: 45%;
+    border-right: 0;
+    margin-right: 0;
+  }
+}

@@ -136,7 +136,8 @@ export function ResearchScopeFields({
             </span>
           )}
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        {/* 日期输入保持紧凑宽度：两个日期框各占 180px 即可，不随表单宽度拉伸 */}
+        <div className="grid gap-3 sm:grid-cols-[180px_180px]">
           <Field label={t('Start date (UTC)', '开始日期（UTC）')}>
             <Input
               type="date"

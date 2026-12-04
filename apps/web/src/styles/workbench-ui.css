@@ -453,3 +453,16 @@
     animation: none;
   }
 }
+
+/* 图表加载占位：与最终图表盒几何一致，避免加载完成后布局跳动 */
+.wb-chart-loading {
+  display: grid;
+  place-items: center;
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-surface-subtle);
+}
+.wb-chart-loading .wb-skeleton {
+  width: 62%;
+  height: 46%;
+  border-radius: var(--ds-radius-chip);
+}

@@ -493,8 +493,9 @@ export function ResearchAllStudiesView({
             </div>
           </div>
         ) : viewMode === 'list' ? (
-          <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
-          <Table className="rs-table" style={{ tableLayout: 'fixed', width: '100%' }}>
+          <div className="rs-table-scroll">
+          {/* minWidth 保证窄屏时列不会被挤压到文字重叠，改为局部横向滚动并保留全部列 */}
+          <Table className="rs-table" style={{ tableLayout: 'fixed', width: '100%', minWidth: 720 }}>
             <TableHeader>
               <TableRow className="rs-table-head-row">
                 <TableHead style={{ width: '32%' }}>{t('Study Name', '研究名称')}</TableHead>

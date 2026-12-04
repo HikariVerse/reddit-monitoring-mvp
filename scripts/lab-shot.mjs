@@ -26,6 +26,7 @@ const tag = String(opt('tag', ''));
 const role = String(opt('role', 'owner'));
 const dataset = String(opt('dataset', ''));
 const contentSet = String(opt('content', ''));
+const tab = String(opt('tab', ''));
 const theme = String(opt('theme', ''));
 const audit = Boolean(opt('audit', false));
 const wait = Number(opt('wait', 2600));
@@ -91,6 +92,18 @@ for (const route of routes) {
     if (btn) btn.click();
   });
   await page.waitForTimeout(250);
+
+  if (tab) {
+    await page.evaluate((tabLabel) => {
+      const bar = document.querySelector('aside[aria-label="Design Lab Controls"]');
+      if (!bar) return;
+      const btn = Array.from(bar.querySelectorAll('button')).find((b) =>
+        (b.textContent || '').includes(tabLabel),
+      );
+      if (btn) btn.click();
+    }, tab);
+    await page.waitForTimeout(1200);
+  }
 
   if (role && role !== 'owner') await applyLab('角色', role);
   if (dataset) await applyLab('样本', dataset);

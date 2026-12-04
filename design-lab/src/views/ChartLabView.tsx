@@ -14,6 +14,18 @@ const WIDTH_PRESETS = [
   { id: '420', label: '420px 窄卡', cls: 'w-[420px] max-w-full' },
 ] as const;
 
+/** 面板可用性状态的中文业务文案；原始状态码保留在括号内作为技术详情。 */
+const PANEL_STATE_LABELS: Record<string, string> = {
+  ready: '可分析',
+  exploratory: '探索性',
+  insufficient_data: '样本不足',
+  unsupported_source: '来源不支持',
+  missing_fields: '字段缺失',
+  unavailable_dependency: '依赖不可用',
+  partial: '部分可用',
+  failed: '失败',
+};
+
 export function ChartLabView({ dataset }: { dataset: LabSnapshotEntry }) {
   const platformStudies: ExplorePlatformStudy[] = useMemo(
     () => (Array.isArray(dataset.response.platformStudies) ? dataset.response.platformStudies : []),
@@ -108,7 +120,11 @@ export function ChartLabView({ dataset }: { dataset: LabSnapshotEntry }) {
               <div key={`${activeStudy.studyId}:${panel.panel_id}:${widthPreset}`} className="grid gap-1.5">
                 <div className="flex items-center justify-between px-1 text-xs text-muted-foreground">
                   <span>
-                    <strong className="font-mono text-foreground">{panel.panel_id}</strong> · {meta?.titleZh ?? panel.title} · 状态：<code className="rounded bg-muted px-1 py-0.5">{panel.metrics[0]?.state ?? 'ready'}</code>
+                    <strong className="font-mono text-foreground">{panel.panel_id}</strong> · {meta?.titleZh ?? panel.title} · 状态：
+                    <code className="rounded bg-muted px-1 py-0.5">
+                      {PANEL_STATE_LABELS[panel.metrics[0]?.state ?? 'ready'] ?? panel.metrics[0]?.state ?? 'ready'}
+                    </code>
+                    <span className="ml-1 text-[11px] opacity-70">({panel.metrics[0]?.state ?? 'ready'})</span>
                   </span>
                   <span>支持直接切换子图标签与点击下钻</span>
                 </div>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { useI18n } from '@/i18n/translations';
 import { EChartBox, type EChartBoxProps, type EChartInstance } from './EChartBox';
+import { useChartColors } from './chartUtils';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 
@@ -14,6 +15,7 @@ type ChartGrid = { bottom?: number | string; right?: number | string };
 
 export function ResearchChartViewport({ option, onChartReady, ...props }: EChartBoxProps) {
   const { t } = useI18n();
+  const colors = useChartColors();
   const chart = useRef<EChartInstance | null>(null);
   const form = useRef<HTMLFormElement | null>(null);
   const [showAxisControls, setShowAxisControls] = useState(false);
@@ -31,13 +33,29 @@ export function ResearchChartViewport({ option, onChartReady, ...props }: EChart
         ...(zoomable.includes('x') && { bottom: typeof grid.bottom === 'number' ? grid.bottom + 30 : 56 }),
         ...(zoomable.includes('y') && { right: typeof grid.right === 'number' ? grid.right + 26 : 44 }),
       },
+      // 缩放条配色跟随图表语义色与边框角色，避免 ECharts 默认蓝紫与主题割裂
       dataZoom: zoomable.map((key) => ({
         type: 'slider', ...(key === 'x' ? { xAxisIndex: 0, height: 18, bottom: 5 } : { yAxisIndex: 0, width: 14, right: 6 }),
         start: 0, end: 100, filterMode: 'none', brushSelect: false,
+        showDetail: true,
+        borderColor: colors.gridLine,
+        backgroundColor: 'transparent',
+        fillerColor: `${colors.purple}1f`,
+        handleStyle: { color: colors.purple, borderColor: colors.purple },
+        moveHandleStyle: { color: colors.gridLine },
+        dataBackground: {
+          lineStyle: { color: colors.purple, width: 1 },
+          areaStyle: { color: colors.purple, opacity: 0.12 },
+        },
+        selectedDataBackground: {
+          lineStyle: { color: colors.purple, width: 1 },
+          areaStyle: { color: colors.purple, opacity: 0.2 },
+        },
+        textStyle: { color: colors.muted, fontSize: 11 },
       })),
     } : option;
     return { axis, zoomable, valueAxis, needsViewport, applied };
-  }, [option]);
+  }, [option, colors]);
   useEffect(() => form.current?.reset(), [applied]);
 
   const setValueBounds = (min?: number, max?: number) => {

@@ -4542,3 +4542,27 @@
   color: var(--wb-teal, #1f6f66);
   font-weight: 700;
 }
+
+/* 危险动作区：与页面头的普通操作分隔，明确对象与影响范围 */
+.settings-danger-zone {
+  margin-top: var(--space-6);
+  border-color: color-mix(in srgb, var(--ds-danger) 24%, var(--ds-border));
+}
+.settings-danger-zone .ds-card-ft {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 项目表格：窄屏下局部横向滚动，保留全部列，不挤压文字 */
+.rs-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+.rs-table-scroll::-webkit-scrollbar {
+  height: 8px;
+}
+.rs-table-scroll::-webkit-scrollbar-thumb {
+  background: var(--ds-border);
+  border-radius: var(--radius-pill);
+}

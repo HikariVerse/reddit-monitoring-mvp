@@ -61,6 +61,14 @@ export interface EChartCanvasProps {
   ariaLabel?: string;
   onEvents?: Record<string, (params: unknown) => void>;
   onChartReady?: (chart: ECharts | null) => void;
+  /**
+   * 'update'（默认）：用 replaceMerge 增量替换 series，筛选或数据变化时只播放
+   * 数据过渡，不重播整图入场动画。
+   * 'replace'：完全重建（notMerge），仅用于配置结构整体更换且必须清除旧组件的场景。
+   */
+  mergeStrategy?: 'update' | 'replace';
+  /** 关闭入场/过渡动画（用于热力图、关系网络、大规模散点等计算量较大的图表）。 */
+  disableAnimation?: boolean;
 }
 
 export default function EChartCanvas({
@@ -71,11 +79,14 @@ export default function EChartCanvas({
   ariaLabel,
   onEvents,
   onChartReady,
+  mergeStrategy = 'update',
+  disableAnimation = false,
 }: EChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const instanceRef = useRef<ECharts | null>(null);
   const eventsRef = useRef(onEvents);
   const readyRef = useRef(onChartReady);
+  const hasRenderedRef = useRef(false);
 
   useEffect(() => {
     eventsRef.current = onEvents;
@@ -118,22 +129,31 @@ export default function EChartCanvas({
     const chart = instanceRef.current;
     if (!chart || chart.isDisposed()) return;
     const reduced =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      disableAnimation ||
+      (typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    // 动效时长与 DESIGN.md 的 motion-chart 令牌保持一致（350ms）。
+    // 首次渲染播放入场动画；之后的更新只播放数据过渡，避免筛选或无关状态变化
+    // 导致整图反复重播入场。
+    const firstRender = !hasRenderedRef.current;
+    hasRenderedRef.current = true;
 
     chart.setOption(
       {
         animation: !reduced,
-        animationDuration: reduced ? 0 : 280,
+        animationDuration: reduced ? 0 : firstRender ? 350 : 0,
         animationEasing: 'cubicOut',
-        animationDurationUpdate: reduced ? 0 : 200,
+        animationDurationUpdate: reduced ? 0 : 350,
         animationEasingUpdate: 'cubicOut',
         ...option,
       },
-      { notMerge: true, lazyUpdate: false },
+      mergeStrategy === 'replace'
+        ? { notMerge: true, lazyUpdate: false }
+        : { notMerge: false, replaceMerge: ['series'], lazyUpdate: false },
     );
-  }, [option]);
+  }, [option, mergeStrategy, disableAnimation]);
 
   useEffect(() => {
     const chart = instanceRef.current;

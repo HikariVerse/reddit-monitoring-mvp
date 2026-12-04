@@ -540,19 +540,18 @@ export function SourcesPage({
             </div>
           </section>}
           {canWrite && !domainView && (
-            <section className="ds-card" style={{ padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <div>
-                <div style={{ fontSize: 13, fontWeight: 650 }}>
-                  {t('Shared Pool Suggestions: Turn Research Gaps into Shared Collection', '共享资料积累建议 · 将热点缺口转为共享采集')}
-                </div>
-                <p style={{ fontSize: 12, color: 'var(--muted)', margin: '3px 0 0' }}>
+            /* 次要建议：紧凑单行提示条，不占据首屏视觉中心；两个功能入口保持可达 */
+            <section className="src-suggest-bar">
+              <p className="src-suggest-text">
+                <strong>{t('Shared pool suggestions', '共享资料积累建议')}</strong>
+                <span>
                   {t(
-                    'Promote frequently researched topics or recent-window gaps into scheduled shared sources so all team researchers reuse stored data.',
-                    '当团队近期频繁研究某跨境品类或发现近期窗口资料偏少时，可一键新增为共享定时采集来源，供全体成员复用并降低重复额度消耗。',
+                    'Promote frequently researched topics or recent-window gaps into scheduled shared sources so the whole team reuses stored data.',
+                    '可将团队频繁研究的品类或近期资料缺口转为共享定时采集，供全体成员复用。',
                   )}
-                </p>
-              </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                </span>
+              </p>
+              <div className="src-suggest-actions">
                 <button
                   type="button"
                   className="ds-btn ds-btn--ghost"

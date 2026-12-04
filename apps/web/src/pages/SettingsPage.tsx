@@ -507,10 +507,8 @@ export function SettingsPage({
               <span>{t('Probe Health', '健康探针')}</span>
             </button>
           )}
-          <button type="button" className="ds-btn ds-btn--danger" onClick={() => logoutMut.mutate()}>
-            <LogOut size={13} />
-            <span>{t('Sign Out', '退出登录')}</span>
-          </button>
+          {/* 「退出登录」是会话级破坏性动作，不放在页面头与普通操作并列；
+              已移至「当前会话身份」卡片内的独立区域。 */}
         </div>
       </div>
 
@@ -529,6 +527,35 @@ export function SettingsPage({
 
           <div className="c7">
             <RbacMatrixCard actorRole={actor.role} t={t} />
+
+            {/* 会话级破坏性动作独立成区，与页面头的普通操作分隔 */}
+            <section className="ds-card settings-danger-zone">
+              <div className="ds-card-hd">
+                <div>
+                  <div className="ds-card-title">
+                    <LogOut size={14} aria-hidden="true" />
+                    <span>{t('Sign out of this browser', '退出当前浏览器会话')}</span>
+                  </div>
+                  <div className="ds-card-sub">
+                    {t(
+                      'Ends the current session on this browser only. Saved studies, reports and keys are not affected.',
+                      '仅结束当前浏览器上的登录会话；已保存的研究、报告与密钥不受影响。',
+                    )}
+                  </div>
+                </div>
+              </div>
+              <div className="ds-card-ft">
+                <button
+                  type="button"
+                  className="ds-btn ds-btn--danger"
+                  disabled={logoutMut.isPending}
+                  onClick={() => logoutMut.mutate()}
+                >
+                  <LogOut size={13} aria-hidden="true" />
+                  <span>{logoutMut.isPending ? t('Signing out…', '正在退出…') : t('Sign Out', '退出登录')}</span>
+                </button>
+              </div>
+            </section>
           </div>
         </div>
       )}
