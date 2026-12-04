@@ -701,21 +701,50 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
         <p className="m-0 text-xs text-muted-foreground">{t('Counts reflect your current permission. Archive and online records may overlap; they are deduplicated when researching.', '仅统计当前账号有权使用的资料。历史与在线资料可能重叠，开展研究时按同一内容身份去重。')}</p>
         {pools.isPending && <p role="status">{t('Reading available material…', '正在读取资料范围…')}</p>}
         {pools.isError && <p role="alert">{t('Unable to read material availability. Retry later.', '暂时无法读取资料范围，请稍后刷新。')}</p>}
-        <div className="grid gap-3 md:grid-cols-3">
+        {/* 平台资料池：紧凑行 + 规模数字。
+            原先三张等高卡片各放三行小字，数字被埋在文字里，
+            空池与有数据的池看起来一样重。 */}
+        <ul className="pool-list" role="list">
           {(['web', 'reddit', 'x'] as const).map((platform) => {
             const coverage = pools.data?.poolCoverage?.find((pool) => pool.platform === platform);
             const label = platform === 'web' ? t('News', '资讯信息流') : platform === 'reddit' ? 'Reddit' : 'X';
-            return <article key={platform} className="space-y-2 rounded-lg border border-border bg-card p-4 text-xs">
-              <h3 className="m-0 text-sm font-semibold">{label}</h3>
-              <p className="m-0">{t('Stored online', '站内已收录')} · {pools.isSuccess ? (coverage?.onlineDocuments ?? 0).toLocaleString() : '—'}</p>
-              <p className="m-0 text-muted-foreground">{coverage?.earliest && coverage.latest ? `${coverage.earliest.slice(0, 10)} – ${coverage.latest.slice(0, 10)} UTC` : t('Publication range not available', '暂无可确认的发表时间范围')}</p>
-              {platform === 'reddit' && <p className="m-0 text-muted-foreground">{pools.data?.archiveAvailable
-                ? t(`Historical archive: ${pools.data.archiveMonths.join(', ')}`, `历史资料月份：${pools.data.archiveMonths.join('、')}`)
-                : t('Historical material is unavailable or not authorized.', '历史资料暂不可用或尚未授权。')}</p>}
-              <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(`/explore?platform=${platform}`)}>{t('Research this platform', '研究此平台')} <ArrowRight size={12} /></button>
-            </article>;
+            const count = pools.isSuccess ? (coverage?.onlineDocuments ?? 0) : null;
+            const hasArchive = platform === 'reddit' && pools.data?.archiveAvailable;
+            return (
+              <li key={platform} className={`pool-row${count === 0 ? ' is-empty' : ''}`}>
+                <div className="pool-main">
+                  <div className="pool-title">
+                    <span className={`pool-dot${count ? ' is-live' : ''}`} aria-hidden="true" />
+                    <h3>{label}</h3>
+                    {hasArchive && (
+                      <span className="pool-flag">
+                        {t('Historical archive', '历史归档')} · {pools.data!.archiveMonths.length} {t('months', '个月')}
+                      </span>
+                    )}
+                  </div>
+                  <p className="pool-range">
+                    {coverage?.earliest && coverage.latest
+                      ? `${coverage.earliest.slice(0, 10)} – ${coverage.latest.slice(0, 10)} UTC`
+                      : t('Publication range not available', '暂无可确认的发表时间范围')}
+                  </p>
+                </div>
+                <div className="pool-count">
+                  <span className="pool-num tabular-nums">
+                    {count === null ? '—' : count.toLocaleString()}
+                  </span>
+                  <span className="pool-cap">{t('stored online', '站内已收录')}</span>
+                </div>
+                <button
+                  type="button"
+                  className="ds-btn ds-btn--ghost"
+                  onClick={() => onNavigate(`/explore?platform=${platform}`)}
+                >
+                  {t('Research this platform', '研究此平台')} <ArrowRight size={12} />
+                </button>
+              </li>
+            );
           })}
-        </div>
+        </ul>
       </section>
       <div className="ds-card">
         <div className="ds-card-hd">

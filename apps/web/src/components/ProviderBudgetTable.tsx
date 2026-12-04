@@ -18,10 +18,21 @@ export function ProviderBudgetTable({ budgets, providers, pending, onEdit }: {
           <p className="ds-card-sub">{t('Daily windows reset at 00:00 UTC. Monthly windows reset on the first day of each month at 00:00 UTC.', '日额度按 UTC 零点重置，月额度按 UTC 每月 1 日零点重置。')}</p>
         </div>
       </header>
-      <dl className="collection-quota-guide">
-        <div><dt>{t('Requests (count)', '请求（次）')}</dt><dd>{t('One count when the worker starts a metered provider execution. Each execution can make several upstream calls.', 'Worker 每开始一次计额执行记 1 次。一次执行可能包含多次上游调用。')}</dd></div>
-        <div><dt>{t('Resources (units)', '资源（单位）')}</dt><dd>{t('The worker reserves units before execution using the provider and batch size. For X collection it reserves the provider page allowance (TwitterAPIs 20, ScrapeBadger 100). Billing and stored items are separate.', 'Worker 按渠道和批次在执行前预留。X 拉取按渠道页上限预留（TwitterAPIs 20，ScrapeBadger 100）。第三方账单和实际入库条数单独计算。')}</dd></div>
-        <div><dt>{t('Minimum interval (ms)', '最短间隔（毫秒）')}</dt><dd>{t('Time between metered executions for the same provider. A cap of zero blocks execution. Exhausted windows can defer queued jobs.', '同一渠道的两次计额执行之间至少等待该时长。任一上限为 0 会阻止执行，窗口额度耗尽时任务可排队等待。')}</dd></div>
+      {/* 口径说明是参考信息，不是数据展示：使用紧凑定义列表，
+          原先三张等高卡片各放一段说明，占据了大量首屏却没有任何数值。 */}
+      <dl className="quota-glossary">
+        <div>
+          <dt>{t('Requests (count)', '请求（次）')}</dt>
+          <dd>{t('One count when the worker starts a metered provider execution. Each execution can make several upstream calls.', 'Worker 每开始一次计额执行记 1 次。一次执行可能包含多次上游调用。')}</dd>
+        </div>
+        <div>
+          <dt>{t('Resources (units)', '资源（单位）')}</dt>
+          <dd>{t('The worker reserves units before execution using the provider and batch size. For X collection it reserves the provider page allowance (TwitterAPIs 20, ScrapeBadger 100). Billing and stored items are separate.', 'Worker 按渠道和批次在执行前预留。X 拉取按渠道页上限预留（TwitterAPIs 20，ScrapeBadger 100）。第三方账单和实际入库条数单独计算。')}</dd>
+        </div>
+        <div>
+          <dt>{t('Minimum interval (ms)', '最短间隔（毫秒）')}</dt>
+          <dd>{t('Time between metered executions for the same provider. A cap of zero blocks execution. Exhausted windows can defer queued jobs.', '同一渠道的两次计额执行之间至少等待该时长。任一上限为 0 会阻止执行，窗口额度耗尽时任务可排队等待。')}</dd>
+        </div>
       </dl>
       {budgets.length > 0 ? (
         <div className="collection-table-scroll" role="region" aria-label={t('Provider budgets table', '渠道预算表')} tabIndex={0}>

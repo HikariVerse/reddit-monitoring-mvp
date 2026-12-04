@@ -5110,3 +5110,97 @@
   line-height: 1.65;
   color: var(--ds-text);
 }
+
+
+/* ============================================================================
+   可用资料池 — 紧凑行 + 规模数字
+   ========================================================================== */
+.pool-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--ds-border);
+}
+.pool-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px auto;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 4px;
+  border-bottom: 1px solid var(--ds-border-soft);
+  transition: background-color var(--motion-fast) var(--ds-ease-standard);
+}
+.pool-row:hover {
+  background: var(--ds-surface-hover);
+}
+.pool-row.is-empty .pool-num {
+  color: var(--ds-text-muted);
+}
+
+.pool-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pool-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pool-title h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ds-text);
+}
+.pool-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ds-border);
+}
+.pool-dot.is-live {
+  background: var(--ds-success);
+}
+.pool-flag {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ds-signal-strong);
+}
+.pool-range {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ds-text-muted);
+}
+
+.pool-count {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+.pool-num {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--ds-text);
+}
+.pool-cap {
+  font-size: 11px;
+  color: var(--ds-text-muted);
+}
+
+@media (max-width: 640px) {
+  .pool-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .pool-row > button {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}

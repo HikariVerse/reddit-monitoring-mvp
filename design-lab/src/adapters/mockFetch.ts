@@ -1171,14 +1171,27 @@ export function installLabFetchInterceptor() {
       });
     }
     if (pathname.startsWith('/v1/access/keys')) {
+      // 形状对齐正式 MachineKeyDto：前端读取 id / label / scopes /
+      // allowed_source_ids / expires_at，缺字段会导致密钥面板崩溃。
       return json({
         keys: [
           {
             id: 'key-lab-1',
-            name: 'Design Lab Machine Key (Masked)',
+            label: 'Design Lab Machine Key (Masked)',
             prefix: 'sl_lab_****',
             scopes: ['read'],
-            createdAt: '2026-11-01T00:00:00Z',
+            allowed_source_ids: null,
+            created_at: '2026-11-01T00:00:00Z',
+            expires_at: '2027-11-01T00:00:00Z',
+          },
+          {
+            id: 'key-lab-2',
+            label: 'Design Lab 写入密钥（已遮蔽）',
+            prefix: 'sl_lab_****',
+            scopes: ['read', 'ingest'],
+            allowed_source_ids: [memSources[0]?.id ?? 'lab-source'],
+            created_at: '2026-10-15T00:00:00Z',
+            expires_at: '2027-04-15T00:00:00Z',
           },
         ],
       });

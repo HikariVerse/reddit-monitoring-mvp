@@ -828,3 +828,36 @@
     margin-right: 0;
   }
 }
+
+/* 配额口径说明：紧凑定义列表。
+   这是参考信息而非数据展示，不应使用三张等高卡片占据首屏。 */
+.quota-glossary {
+  margin: 0 0 14px;
+  padding: 0;
+  border-top: 1px solid var(--ds-border-soft);
+}
+.quota-glossary > div {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--ds-border-soft);
+}
+.quota-glossary dt {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ds-text);
+}
+.quota-glossary dd {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ds-text-secondary);
+}
+@media (max-width: 640px) {
+  .quota-glossary > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+}
