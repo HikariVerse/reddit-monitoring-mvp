@@ -18,7 +18,7 @@ export function Empty({
     <div
       data-slot="empty"
       className={cn(
-        'flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/30 px-4 py-8 text-center',
+        'flex flex-col items-center justify-center gap-2 rounded-[var(--ds-radius-panel)] border border-dashed border-border bg-muted/30 px-4 py-8 text-center',
         className,
       )}
     >

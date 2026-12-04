@@ -12,7 +12,14 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Select } from '../ui/select';
 import { Skeleton } from '../ui/skeleton';
-import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
+import {
+  Drawer,
+  DrawerContent,
+  DrawerTitle,
+  DrawerHeader,
+  DrawerBody,
+  DrawerFooter,
+} from '../ui/drawer';
 
 /** Slice text by Unicode code points (matches Python str indexing so Emoji offsets never drift). */
 function renderHighlightedFocus(focus: string, claim?: Record<string, unknown>) {
@@ -244,14 +251,17 @@ export function ExploreEvidenceModal({
   }, [itemPrefix, offset, query.isFetching]);
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent aria-label={t('Evidence inspection', '证据原文回查')} showCloseButton={false}
-        className="top-0 right-0 left-auto flex h-dvh w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 rounded-none border-l bg-background p-0 shadow-xl sm:max-w-2xl">
-        <DialogTitle className="sr-only">{t('Evidence inspection', '证据原文回查')}</DialogTitle>
-        <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+    <Drawer open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DrawerContent
+        side="right"
+        aria-label={t('Evidence inspection', '证据原文回查')}
+        showCloseButton={false}
+      >
+        <DrawerTitle className="sr-only">{t('Evidence inspection', '证据原文回查')}</DrawerTitle>
+        <DrawerHeader>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <FileText size={15} className="text-primary" />
+              <FileText size={15} className="shrink-0 text-primary" aria-hidden="true" />
               <h2 className="m-0 break-words text-sm font-semibold text-foreground">{title}</h2>
             </div>
             {query.data && (
@@ -269,7 +279,7 @@ export function ExploreEvidenceModal({
           <Button type="button" variant="ghost" size="xs" onClick={onClose} aria-label={t('Close', '关闭')}>
             <X size={15} />
           </Button>
-        </header>
+        </DrawerHeader>
 
         <div className="flex items-center gap-1 border-b border-border px-5 py-2 text-xs" role="tablist" aria-label={t('Evidence drawer tabs', '证据抽屉标签')}>
           {([
@@ -291,7 +301,7 @@ export function ExploreEvidenceModal({
           ))}
         </div>
 
-        <div className="flex-1 space-y-3 overflow-y-auto p-4">
+        <DrawerBody>
           {drawerTab === 'refine' && (
             <section className="space-y-2 text-xs" aria-label={t('Drilldown path', '下钻路径')}>
               <div className="flex flex-wrap items-center gap-1">
@@ -457,10 +467,10 @@ export function ExploreEvidenceModal({
             <EvidenceCard key={`${item.document_id}:${item.source_id}`} item={item} id={`${itemPrefix}-${offset + index + 1}`}
               studyId={studyId} evidenceId={evidenceId} intersections={intersections} projectId={projectId} />
           ))}
-        </div>
+        </DrawerBody>
 
         {query.data && query.data.total > limit && (
-          <footer className="flex items-center justify-between border-t border-border px-5 py-3 text-xs">
+          <DrawerFooter className="text-xs">
             <Button
               type="button"
               variant="outline"
@@ -482,9 +492,9 @@ export function ExploreEvidenceModal({
             >
               {t('Next', '下一页')}
             </Button>
-          </footer>
+          </DrawerFooter>
         )}
-      </DialogContent>
-    </Dialog>
+      </DrawerContent>
+    </Drawer>
   );
 }

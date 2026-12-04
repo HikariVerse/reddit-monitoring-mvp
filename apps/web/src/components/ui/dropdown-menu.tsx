@@ -22,11 +22,11 @@ function DropdownMenuContent({
 }) {
   return (
     <MenuPrimitive.Portal>
-      <MenuPrimitive.Positioner align={align} side={side} sideOffset={sideOffset} className="z-[220]">
+      <MenuPrimitive.Positioner align={align} side={side} sideOffset={sideOffset} className="z-[var(--z-popover)]">
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"
           className={cn(
-            'min-w-44 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95',
+            'min-w-44 rounded-[var(--ds-radius-panel)] border border-border bg-popover p-1 text-popover-foreground shadow-lg outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-open:duration-[var(--motion-normal)] data-open:ease-[var(--ds-ease-enter)]',
             className,
           )}
           {...props}
@@ -41,7 +41,7 @@ function DropdownMenuItem({ className, ...props }: MenuPrimitive.Item.Props) {
     <MenuPrimitive.Item
       data-slot="dropdown-menu-item"
       className={cn(
-        'flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground outline-none select-none data-highlighted:bg-muted data-disabled:pointer-events-none data-disabled:opacity-45',
+        'flex cursor-pointer items-center gap-2 rounded-[var(--ds-radius-control)] px-2.5 py-1.5 text-xs font-medium text-foreground outline-none select-none transition-colors duration-[var(--motion-fast)] ease-[var(--ds-ease-standard)] data-highlighted:bg-muted data-disabled:pointer-events-none data-disabled:opacity-45',
         className,
       )}
       {...props}

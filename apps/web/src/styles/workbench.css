@@ -723,10 +723,11 @@
 
 .wb-assistant-page h1 {
   font-family: var(--font-display);
-  font-size: 30px;
-  font-weight: 680;
-  letter-spacing: -0.03em;
-  color: var(--ink);
+  font-size: var(--ds-text-page-title);
+  font-weight: var(--weight-page-title);
+  letter-spacing: -0.02em;
+  line-height: var(--leading-page-title);
+  color: var(--ds-text);
   margin: 14px 0 8px;
 }
 
@@ -1046,11 +1047,11 @@
 
 .page-title {
   font-family: var(--font-display);
-  font-size: 23px;
-  font-weight: 650;
-  letter-spacing: -0.03em;
-  line-height: 1.2;
-  color: var(--ink);
+  font-size: var(--ds-text-page-title);
+  font-weight: var(--weight-page-title);
+  letter-spacing: -0.02em;
+  line-height: var(--leading-page-title);
+  color: var(--ds-text);
 }
 
 .state-chip {
@@ -4098,11 +4099,11 @@
 .rs-list-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 24px;
-  font-weight: 700;
+  font-size: var(--ds-text-page-title);
+  font-weight: var(--weight-page-title);
   letter-spacing: -0.02em;
-  color: var(--ink);
-  line-height: 1.2;
+  color: var(--ds-text);
+  line-height: var(--leading-page-title);
 }
 .rs-list-sub {
   margin: 6px 0 0;

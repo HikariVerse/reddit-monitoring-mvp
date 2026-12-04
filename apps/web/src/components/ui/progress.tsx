@@ -14,7 +14,7 @@ function Progress({
       {...props}
     >
       <ProgressPrimitive.Track className="h-2 w-full overflow-hidden rounded-full bg-muted">
-        <ProgressPrimitive.Indicator className="h-full rounded-full bg-ring transition-all duration-300" />
+        <ProgressPrimitive.Indicator className="h-full rounded-full bg-ring transition-[width,transform] duration-[var(--motion-normal)] ease-[var(--ds-ease-standard)]" />
       </ProgressPrimitive.Track>
     </ProgressPrimitive.Root>
   );

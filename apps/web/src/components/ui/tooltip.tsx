@@ -24,11 +24,11 @@ function TooltipContent({
 }) {
   return (
     <TooltipPrimitive.Portal>
-      <TooltipPrimitive.Positioner side={side} sideOffset={sideOffset} className="z-[230]">
+      <TooltipPrimitive.Positioner side={side} sideOffset={sideOffset} className="z-[var(--z-tooltip)]">
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
-            'max-w-xs rounded-lg bg-foreground px-2.5 py-1.5 text-xs text-background shadow-md outline-none',
+            'max-w-xs rounded-[var(--ds-radius-control)] bg-foreground px-2.5 py-1.5 text-xs text-background shadow-md outline-none',
             className,
           )}
           {...props}

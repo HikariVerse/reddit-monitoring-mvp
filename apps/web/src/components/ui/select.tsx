@@ -14,7 +14,7 @@ export function Select({
         data-slot="select"
         className={cn(
           controlSize === 'sm' ? 'h-8 text-[13px]' : 'h-9 text-sm',
-          'w-full appearance-none rounded-md border border-control-border bg-card pr-8 pl-3 font-medium text-foreground outline-none transition-[color,border-color,box-shadow] duration-140 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60 aria-invalid:border-danger aria-invalid:ring-3 aria-invalid:ring-danger/20',
+          'w-full appearance-none rounded-[var(--ds-radius-control)] border border-control-border bg-card pr-8 pl-3 font-medium text-foreground outline-none transition-[color,border-color,box-shadow] duration-[var(--motion-fast)] ease-[var(--ds-ease-standard)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/25 disabled:cursor-not-allowed disabled:bg-muted disabled:opacity-60 aria-invalid:border-danger aria-invalid:ring-3 aria-invalid:ring-danger/20',
           className,
         )}
         {...props}

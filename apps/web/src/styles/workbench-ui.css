@@ -44,38 +44,412 @@
 }
 
 @theme inline {
-  --color-background: var(--wb-canvas);
-  --color-foreground: var(--ink);
-  --color-card: var(--wb-card);
-  --color-card-foreground: var(--ink);
-  --color-popover: var(--wb-card);
-  --color-popover-foreground: var(--ink);
-  --color-primary: var(--ink);
-  --color-primary-foreground: var(--white);
+  --color-background: var(--ds-canvas);
+  --color-foreground: var(--ds-text);
+  --color-card: var(--ds-surface);
+  --color-card-foreground: var(--ds-text);
+  --color-popover: var(--ds-surface);
+  --color-popover-foreground: var(--ds-text);
+  --color-primary: var(--ds-primary);
+  --color-primary-foreground: var(--ds-on-primary);
   --color-secondary: var(--wb-tint);
-  --color-secondary-foreground: var(--ink);
-  --color-muted: var(--wb-border-soft);
-  --color-muted-foreground: var(--ds-text-muted, var(--muted));
-  --color-accent: var(--wb-active);
-  --color-accent-foreground: var(--wb-purple-deep);
-  --color-destructive: var(--sem-red);
-  --color-border: var(--wb-border);
-  --color-input: var(--wb-control-border, var(--line-2));
-  --color-ring: var(--wb-purple);
-  --color-signal: var(--ds-signal, var(--wb-purple));
-  --color-signal-strong: var(--ds-signal-strong, var(--wb-purple-deep));
-  --color-brand-accent: var(--ds-brand-accent, var(--wb-accent));
-  --color-on-brand-accent: var(--ds-on-brand-accent, var(--wb-on-accent));
-  --color-text-secondary: var(--ds-text-secondary, var(--muted));
-  --color-text-muted: var(--ds-text-muted, var(--faint));
-  --color-control-border: var(--ds-control-border, var(--line-2));
-  --color-selected: var(--ds-selected, var(--wb-active));
-  --color-success: var(--sem-green);
-  --color-success-surface: var(--sem-green-bg);
-  --color-warning: var(--sem-amber);
-  --color-warning-surface: var(--sem-amber-bg);
-  --color-danger: var(--sem-red);
-  --color-danger-surface: var(--sem-red-bg);
-  --color-info: var(--sem-blue);
-  --color-info-surface: var(--sem-blue-bg);
+  --color-secondary-foreground: var(--ds-text);
+  --color-muted: var(--ds-border-soft);
+  --color-muted-foreground: var(--ds-text-muted);
+  --color-accent: var(--ds-selected);
+  --color-accent-foreground: var(--ds-signal-strong);
+  --color-destructive: var(--ds-danger);
+  --color-border: var(--ds-border);
+  --color-border-soft: var(--ds-border-soft);
+  --color-input: var(--ds-control-border);
+  --color-ring: var(--ds-focus);
+  --color-signal: var(--ds-signal);
+  --color-signal-strong: var(--ds-signal-strong);
+  --color-brand-accent: var(--ds-brand-accent);
+  --color-on-brand-accent: var(--ds-on-brand-accent);
+  --color-text-secondary: var(--ds-text-secondary);
+  --color-text-muted: var(--ds-text-muted);
+  --color-text-inverse: var(--ds-text-inverse);
+  --color-control-border: var(--ds-control-border);
+  --color-selected: var(--ds-selected);
+  --color-surface-subtle: var(--ds-surface-subtle);
+  --color-surface-hover: var(--ds-surface-hover);
+  --color-success: var(--ds-success);
+  --color-success-surface: var(--ds-success-surface);
+  --color-warning: var(--ds-warning);
+  --color-warning-surface: var(--ds-warning-surface);
+  --color-danger: var(--ds-danger);
+  --color-danger-surface: var(--ds-danger-surface);
+  --color-info: var(--ds-info);
+  --color-info-surface: var(--ds-info-surface);
+
+  /* Radius roles — 控件 6px / 功能面板 8px / 紧凑标签 4px */
+  --radius-control: var(--ds-radius-control);
+  --radius-panel: var(--ds-radius-panel);
+  --radius-chip: var(--ds-radius-chip);
+
+  /* Typography roles */
+  --text-page-title: var(--ds-text-page-title);
+  --text-section-title: var(--ds-text-section-title);
+  --text-row-title: var(--ds-text-row-title);
+  --text-body: var(--ds-text-body);
+  --text-small: var(--ds-text-small);
+  --text-meta: var(--ds-text-meta);
+  --text-micro: var(--ds-text-micro);
+
+  /* Motion roles */
+  --ease-standard: var(--ds-ease-standard);
+  --ease-enter: var(--ds-ease-enter);
+  --ease-exit: var(--ds-ease-exit);
+}
+
+@layer base {
+  /* 工作台统一的动效基线：只对高效属性做过渡，禁止 transition: all */
+  [data-research-workspace] a,
+  [data-research-workspace] button,
+  [data-research-workspace] input,
+  [data-research-workspace] select,
+  [data-research-workspace] textarea,
+  [data-research-workspace] [role='tab'],
+  [data-research-workspace] [role='button'] {
+    transition: var(--transition-hover);
+  }
+
+  /* 数字列统一等宽，避免数值变化时抖动 */
+  [data-research-workspace] .tabular-nums,
+  [data-research-workspace] [data-numeric] {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 共享动效原语（组件与页面通过 class 复用，不各自定义动画）
+ * ------------------------------------------------------------------------- */
+
+/* 通用进入/退出关键帧：只声明起始/结束帧，终态回落到元素自身 transform，
+ * 因此不会破坏 Dialog 的 -translate-x-1/2 居中位移。 */
+@keyframes wb-animate-in {
+  from {
+    opacity: var(--wb-enter-opacity, 1);
+    transform: translate3d(var(--wb-enter-translate-x, 0), var(--wb-enter-translate-y, 0), 0)
+      scale(var(--wb-enter-scale, 1));
+  }
+}
+
+@keyframes wb-animate-out {
+  to {
+    opacity: var(--wb-exit-opacity, 1);
+    transform: translate3d(var(--wb-exit-translate-x, 0), var(--wb-exit-translate-y, 0), 0)
+      scale(var(--wb-exit-scale, 1));
+  }
+}
+
+/* Dialog 专用：保留居中位移的淡入 + 轻微缩放 */
+@keyframes wb-dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+}
+
+@keyframes wb-dialog-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+}
+
+/* 抽屉专用：方向明确的滑入滑出 */
+@keyframes wb-drawer-in-right {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+@keyframes wb-drawer-out-right {
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+@keyframes wb-drawer-in-left {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+@keyframes wb-drawer-out-left {
+  to {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+@keyframes wb-drawer-in-bottom {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+@keyframes wb-drawer-out-bottom {
+  to {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+@utility animate-in {
+  animation: wb-animate-in var(--motion-normal) var(--ds-ease-enter) both;
+}
+
+@utility animate-out {
+  animation: wb-animate-out var(--motion-fast) var(--ds-ease-exit) both;
+}
+
+@utility fade-in-0 {
+  --wb-enter-opacity: 0;
+}
+
+@utility fade-out-0 {
+  --wb-exit-opacity: 0;
+}
+
+@utility zoom-in-95 {
+  --wb-enter-scale: 0.95;
+}
+
+@utility zoom-out-95 {
+  --wb-exit-scale: 0.95;
+}
+
+@utility slide-in-from-right-full {
+  --wb-enter-translate-x: 100%;
+}
+
+@utility slide-in-from-left-full {
+  --wb-enter-translate-x: -100%;
+}
+
+@utility slide-in-from-bottom-full {
+  --wb-enter-translate-y: 100%;
+}
+
+@utility slide-out-to-right-full {
+  --wb-exit-translate-x: 100%;
+}
+
+@utility slide-out-to-left-full {
+  --wb-exit-translate-x: -100%;
+}
+
+@utility slide-out-to-bottom-full {
+  --wb-exit-translate-y: 100%;
+}
+
+@utility dialog-animate-in {
+  animation: wb-dialog-in var(--motion-normal) var(--ds-ease-enter) both;
+}
+
+@utility dialog-animate-out {
+  animation: wb-dialog-out var(--motion-fast) var(--ds-ease-exit) both;
+}
+
+@utility drawer-in-right {
+  animation: wb-drawer-in-right var(--motion-slow) var(--ds-ease-enter) both;
+}
+@utility drawer-out-right {
+  animation: wb-drawer-out-right var(--motion-slow) var(--ds-ease-exit) both;
+}
+@utility drawer-in-left {
+  animation: wb-drawer-in-left var(--motion-slow) var(--ds-ease-enter) both;
+}
+@utility drawer-out-left {
+  animation: wb-drawer-out-left var(--motion-slow) var(--ds-ease-exit) both;
+}
+@utility drawer-in-bottom {
+  animation: wb-drawer-in-bottom var(--motion-slow) var(--ds-ease-enter) both;
+}
+@utility drawer-out-bottom {
+  animation: wb-drawer-out-bottom var(--motion-slow) var(--ds-ease-exit) both;
+}
+
+@keyframes wb-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes wb-rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wb-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes wb-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wb-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wb-slide-in-bottom {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes wb-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes wb-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes wb-success-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ds-success) 32%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--ds-success) 0%, transparent);
+  }
+}
+
+/* 页面切换：轻微淡入 + 小幅位移，不阻塞交互 */
+.wb-page-enter {
+  animation: wb-rise-in var(--motion-normal) var(--ease-enter) both;
+}
+
+/* 内容区块入场（用于结果区、面板列表） */
+.wb-panel-enter {
+  animation: wb-rise-in var(--motion-slow) var(--ease-enter) both;
+}
+
+/* 弹层：淡入 + 轻微缩放 */
+.wb-popup-enter {
+  animation: wb-scale-in var(--motion-normal) var(--ease-enter) both;
+  transform-origin: var(--wb-popup-origin, center);
+}
+
+.wb-popup-exit {
+  animation: wb-fade-in var(--motion-fast) var(--ease-exit) reverse both;
+}
+
+/* 抽屉：方向明确的滑入 */
+.wb-drawer-enter-right {
+  animation: wb-slide-in-right var(--motion-slow) var(--ease-enter) both;
+}
+.wb-drawer-enter-left {
+  animation: wb-slide-in-left var(--motion-slow) var(--ease-enter) both;
+}
+.wb-drawer-enter-bottom {
+  animation: wb-slide-in-bottom var(--motion-slow) var(--ease-enter) both;
+}
+
+.wb-overlay-enter {
+  animation: wb-overlay-in var(--motion-normal) var(--ease-standard) both;
+}
+
+/* 展开/折叠：使用 grid 行高过渡，避免 height 动画触发布局抖动 */
+.wb-collapse {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--motion-slow) var(--ease-standard),
+    opacity var(--motion-normal) var(--ease-standard);
+}
+.wb-collapse[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.wb-collapse > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 一次性成功反馈 */
+.wb-success-flash {
+  animation: wb-success-pulse 620ms var(--ease-exit) 1;
+}
+
+/* 骨架屏：与最终内容结构匹配，避免加载完成后布局跳动 */
+.wb-skeleton {
+  background-image: linear-gradient(
+    90deg,
+    var(--ds-border-soft) 0%,
+    color-mix(in srgb, var(--ds-border-soft) 55%, var(--ds-surface)) 50%,
+    var(--ds-border-soft) 100%
+  );
+  background-size: 200% 100%;
+  animation: wb-shimmer 1.4s linear infinite;
+  border-radius: var(--ds-radius-chip);
+}
+
+/* ---------------------------------------------------------------------------
+ * 可访问性：减少动效时使用即时或简化过渡，功能保持完整
+ * ------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-instant: 0ms;
+    --motion-fast: 0ms;
+    --motion-normal: 0ms;
+    --motion-slow: 0ms;
+    --motion-chart: 0ms;
+  }
+
+  [data-research-workspace] *,
+  [data-research-workspace] *::before,
+  [data-research-workspace] *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .wb-skeleton {
+    animation: none;
+  }
 }

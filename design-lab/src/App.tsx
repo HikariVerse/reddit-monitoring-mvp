@@ -18,7 +18,14 @@ import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { LAB_DATASETS } from './data/datasets';
-import { setActiveLabSnapshot, setLabRole, type LabRole } from './adapters/mockFetch';
+import { LAB_CONTENT_SETS, getLabContentSet } from './data/labContent';
+import {
+  setActiveLabSnapshot,
+  setLabRole,
+  setLabContentSet,
+  getLabUnimplemented,
+  type LabRole,
+} from './adapters/mockFetch';
 import { WorkbenchPreview } from './views/WorkbenchPreview';
 import { ChartLabView } from './views/ChartLabView';
 
@@ -30,8 +37,11 @@ const queryClient = new QueryClient({
 
 const VIEWPORT_OPTIONS = [
   { id: 'full', label: '自适应', width: '100%', icon: Monitor },
+  { id: '1920', label: '1920', width: '1920px', icon: Monitor },
   { id: '1440', label: '1440', width: '1440px', icon: Monitor },
+  { id: '1280', label: '1280', width: '1280px', icon: Monitor },
   { id: '1024', label: '1024', width: '1024px', icon: Tablet },
+  { id: '768', label: '768', width: '768px', icon: Tablet },
   { id: '390', label: '390', width: '390px', icon: Smartphone },
 ] as const;
 
@@ -51,12 +61,17 @@ const QUICK_ROUTES = [
 function LabShell() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<'full' | 'workbench' | 'charts'>('full');
-  const [barOpen, setBarOpen] = useState(true);
+  const [barOpen, setBarOpen] = useState(false);
   const [role, setRole] = useState<LabRole>('owner');
   const [datasetId, setDatasetId] = useState<string>(LAB_DATASETS[0].id);
   const [themeId, setThemeId] = useState<string>(PRESET_THEMES[0].id);
   const [viewportId, setViewportId] = useState<string>('full');
   const [lang, setLang] = useState<Lang>('zh');
+  const [appMountKey, setAppMountKey] = useState(0);
+  const [contentSetId, setContentSetId] = useState<string>('real');
+  const [unimplemented, setUnimplemented] = useState<Array<{ path: string; count: number }>>([]);
+
+  const activeContentSet = useMemo(() => getLabContentSet(contentSetId), [contentSetId]);
 
   const activeDataset = useMemo(
     () => LAB_DATASETS.find((d) => d.id === datasetId) ?? LAB_DATASETS[0],
@@ -64,6 +79,14 @@ function LabShell() {
   );
 
   setActiveLabSnapshot(activeDataset);
+
+  // 未实现的模拟 API 必须明确暴露，避免页面「看起来正常」但实际未被验证
+  useEffect(() => {
+    const sync = () => setUnimplemented(getLabUnimplemented());
+    sync();
+    const timer = window.setInterval(sync, 2000);
+    return () => window.clearInterval(timer);
+  }, [tab, role, datasetId]);
 
   useEffect(() => {
     // Default full-workbench entry to /explore if currently at root /
@@ -75,16 +98,34 @@ function LabShell() {
 
   useEffect(() => {
     const palette = PRESET_THEMES.find((p) => p.id === themeId) ?? PRESET_THEMES[0];
+    if (tab === 'full') {
+      // 完整工作台模式：正式 ThemeProvider 从 localStorage 读取主题，
+      // 因此写入后通过 remount 让 17 套主题真实生效（含 syncWorkbench 两条分支）。
+      try {
+        localStorage.setItem('siftline.themeId', palette.id);
+        localStorage.setItem('siftline.syncWorkbenchTheme', 'true');
+      } catch {
+        /* ignore storage errors */
+      }
+      setAppMountKey((k) => k + 1);
+      return;
+    }
     const vars = computeThemeVariables(palette, true);
     const root = document.documentElement;
     for (const [key, val] of Object.entries(vars)) {
       root.style.setProperty(key, val);
     }
-  }, [themeId]);
+  }, [themeId, tab]);
 
   const handleRoleChange = (nextRole: LabRole) => {
     setRole(nextRole);
     setLabRole(nextRole);
+    void qc.invalidateQueries();
+  };
+
+  const handleContentSetChange = (nextId: string) => {
+    setContentSetId(nextId);
+    setLabContentSet(nextId);
     void qc.invalidateQueries();
   };
 
@@ -106,10 +147,22 @@ function LabShell() {
 
   return (
     <div className="min-h-screen overflow-x-hidden bg-[var(--wb-canvas,#f4f6f4)] text-foreground">
-      {/* Main Content */}
-      <div className="mx-auto" style={{ width: viewportWidth, maxWidth: '100%' }}>
+      {/* 实验室横幅：明确标识当前内容样本是否为合成，避免把模拟数据误认为真实研究结果 */}
+      {activeContentSet.synthetic && (
+        <div
+          role="status"
+          className="sticky top-0 z-[95] flex flex-wrap items-center gap-2 border-b border-warning/30 bg-warning-surface px-4 py-1.5 text-[12px] text-warning"
+        >
+          <strong className="font-semibold">Design Lab 合成数据</strong>
+          <span>当前内容样本为实验室模拟，非真实研究数据。</span>
+          <span className="text-warning/80">{activeContentSet.description}</span>
+        </div>
+      )}
+
+      {/* Main Content — 底部留白避免被浮动工具栏遮挡 */}
+      <div className="mx-auto" style={{ width: viewportWidth, maxWidth: '100%', paddingBottom: barOpen ? 220 : 64 }}>
         {tab === 'full' ? (
-          <ProductionApp />
+          <ProductionApp key={appMountKey} />
         ) : (
           <LangContext.Provider value={langCtx}>
             <main className="p-4">
@@ -212,23 +265,37 @@ function LabShell() {
                 </Select>
               </label>
 
-              {tab !== 'full' && (
-                <label className="flex items-center gap-1">
-                  <span className="text-muted-foreground">主题:</span>
-                  <Select
-                    controlSize="sm"
-                    value={themeId}
-                    onChange={(e) => setThemeId(e.target.value)}
-                    className="max-w-[140px]"
-                  >
-                    {PRESET_THEMES.map((th) => (
-                      <option key={th.id} value={th.id}>
-                        {th.nameZh}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-              )}
+              <label className="flex items-center gap-1">
+                <span className="text-muted-foreground">内容样本:</span>
+                <Select
+                  controlSize="sm"
+                  value={contentSetId}
+                  onChange={(e) => handleContentSetChange(e.target.value)}
+                  className="max-w-[210px]"
+                >
+                  {LAB_CONTENT_SETS.map((set) => (
+                    <option key={set.id} value={set.id}>
+                      {set.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+
+              <label className="flex items-center gap-1">
+                <span className="text-muted-foreground">主题:</span>
+                <Select
+                  controlSize="sm"
+                  value={themeId}
+                  onChange={(e) => setThemeId(e.target.value)}
+                  className="max-w-[140px]"
+                >
+                  {PRESET_THEMES.map((th) => (
+                    <option key={th.id} value={th.id}>
+                      {th.nameZh}
+                    </option>
+                  ))}
+                </Select>
+              </label>
 
               <div className="flex items-center gap-1">
                 {VIEWPORT_OPTIONS.map((v) => {
@@ -264,6 +331,24 @@ function LabShell() {
                     {r.label}
                   </Button>
                 ))}
+              </div>
+            )}
+
+            {unimplemented.length > 0 && (
+              <div
+                role="status"
+                className="border-t border-border/60 pt-2 text-[11px] text-danger"
+              >
+                <div className="font-semibold">
+                  未实现的模拟 API（{unimplemented.length}）— 相关区域无法在此验证
+                </div>
+                <ul className="mt-1 max-h-24 space-y-0.5 overflow-auto pl-3">
+                  {unimplemented.map((u) => (
+                    <li key={u.path} className="list-disc">
+                      {u.path} ×{u.count}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
           </div>

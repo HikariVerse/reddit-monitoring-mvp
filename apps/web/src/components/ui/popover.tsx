@@ -22,11 +22,11 @@ function PopoverContent({
 }) {
   return (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Positioner align={align} side={side} sideOffset={sideOffset} className="z-[220]">
+      <PopoverPrimitive.Positioner align={align} side={side} sideOffset={sideOffset} className="z-[var(--z-popover)]">
         <PopoverPrimitive.Popup
           data-slot="popover-content"
           className={cn(
-            'w-72 rounded-xl border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+            'w-72 rounded-[var(--ds-radius-panel)] border border-border bg-popover p-3 text-sm text-popover-foreground shadow-lg outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 data-open:duration-[var(--motion-normal)] data-open:ease-[var(--ds-ease-enter)] data-closed:duration-[var(--motion-fast)] data-closed:ease-[var(--ds-ease-exit)]',
             className,
           )}
           {...props}
