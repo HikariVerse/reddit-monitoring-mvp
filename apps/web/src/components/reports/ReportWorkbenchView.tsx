@@ -1,7 +1,8 @@
-import { useState, type CSSProperties } from 'react';
+import { useRef, useState, type CSSProperties } from 'react';
 import {
   ArrowRight,
   BookOpen,
+  Check,
   Clock,
   Compass,
   FileBarChart,
@@ -21,6 +22,7 @@ import {
 import { useProjectsQuery } from '../../api/hooks';
 import { useI18n } from '../../i18n/translations';
 import { PageContainer, PageHeader } from '../ui/page-layout';
+import { RotatingHint } from '../ui/rotating-hint';
 
 interface TemplateCardSpec {
   id: ReportTemplateType;
@@ -147,11 +149,17 @@ function TemplateMiniSvg({ template, accent }: { template: ReportTemplateType; a
   );
 }
 
-const QUICK_CHIPS = [
+/* 示例研究主题：不再以「快捷研究方向」按钮行常驻页面，而是轮流出现在输入框里。
+   template 决定点击后进入哪套报告模板，所以每条都要显式标注，不能靠文案猜测。 */
+const QUICK_TOPICS = [
   { label: '开放式耳机消费者需求', template: 'commerce' as const },
   { label: '便携式电源选购痛点', template: 'commerce' as const },
   { label: 'Grok 社媒讨论动态', template: 'social' as const },
   { label: 'AI 编程代理行业观察', template: 'industry' as const },
+  { label: '智能家居品牌口碑对比', template: 'social' as const },
+  { label: '桌面机械键盘价格带分析', template: 'commerce' as const },
+  { label: '户外储能电源北美市场机会', template: 'commerce' as const },
+  { label: '跨境电商独立站增长趋势', template: 'industry' as const },
 ];
 
 function inferTemplateFromQuestion(text: string): ReportTemplateType {
@@ -164,6 +172,11 @@ function inferTemplateFromQuestion(text: string): ReportTemplateType {
 export function ReportWorkbenchView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();
   const [question, setQuestion] = useState('');
+  /* 卡片是「选择场景」而不是「立刻进入」：选了之后高亮，提问框拿到焦点，
+     用户确认关键词后再走同一个入口，避免两条路径的字段顺序打架。 */
+  const [sceneId, setSceneId] = useState<ReportTemplateType | null>(null);
+  const [sceneErr, setSceneErr] = useState<string | null>(null);
+  const questionRef = useRef<HTMLInputElement>(null);
   const reportsQuery = useReportsListQuery({ limit: 20 }, true);
   const runsQuery = useReportRunsQuery({ limit: 6 }, true);
   const draftsQuery = useReportDraftsQuery(true);
@@ -183,6 +196,22 @@ export function ReportWorkbenchView({ onNavigate }: { onNavigate: (path: string)
 
   const activeRun = runs.find((r) => ['preparing', 'collecting', 'analyzing', 'writing', 'needs_action'].includes(r.state));
   const latestDraft = drafts[0];
+
+  /* 重复点击同一张卡不做反选：卡片是「选定」而不是「开关」，
+     要取消请用场景标签上的 ×，避免误双击把选择清掉。 */
+  const pickScene = (id: ReportTemplateType) => {
+    setSceneId(id);
+    setSceneErr(null);
+    questionRef.current?.focus();
+  };
+
+  /* 未手动选场景时，用词表或正则推断出「将按哪个模板」，并把它显式告诉用户，
+     不再默默替他选。 */
+  const resolvedScene: ReportTemplateType | null =
+    sceneId ?? (question.trim()
+      ? QUICK_TOPICS.find((topic) => topic.label === question.trim())?.template ?? inferTemplateFromQuestion(question)
+      : null);
+  const sceneLabel = resolvedScene ? TEMPLATE_CARDS.find((card) => card.id === resolvedScene)?.titleZh ?? '' : '';
 
   const startWithQuestion = (raw: string, template?: ReportTemplateType) => {
     const q = raw.trim();
@@ -217,38 +246,77 @@ export function ReportWorkbenchView({ onNavigate }: { onNavigate: (path: string)
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            startWithQuestion(question);
+            const scene = sceneId ?? QUICK_TOPICS.find((topic) => topic.label === question.trim())?.template;
+            // 行业简报允许留空（汇总全频道），其余场景没有关键词进向导只会被拦在下一步，
+            // 因此在这里就说明清楚，不把用户送进一个必然报错的页面。
+            if ((scene ?? 'commerce') !== 'industry' && !question.trim()) {
+              setSceneErr('先写下一句研究问题，再点「开始研究」。');
+              questionRef.current?.focus();
+              return;
+            }
+            setSceneErr(null);
+            startWithQuestion(question, scene);
           }}
-          style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}
+          style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-start' }}
         >
-          <input
-            type="text"
-            className="wb-input"
-            style={{ flex: 1, minWidth: 260, height: 40, fontSize: 13.5, background: '#fff' }}
-            placeholder="例如：开放式耳机消费者核心痛点与价格敏感度、本周 AI 行业重点动态…"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-          />
+          <div style={{ flex: 1, minWidth: 260, display: 'grid', gap: 8 }}>
+          <div className="report-question-field">
+            <input
+              ref={questionRef}
+              type="text"
+              className="wb-input"
+              style={{ width: '100%', height: 40, fontSize: 13.5, background: '#fff' }}
+              placeholder=""
+              aria-label="研究问题或研究主题"
+              value={question}
+              onChange={(e) => {
+                setQuestion(e.target.value);
+                setSceneErr(null);
+              }}
+            />
+            {/* 示例主题轮流出现在文字起点上；点击只填入输入框，不会直接跳转。
+                报错时收起示例词——否则框里明明有字、提示却让你「先写研究问题」。 */}
+            {!question.trim() && !sceneErr && (
+              <RotatingHint
+                items={QUICK_TOPICS.map((topic) => topic.label)}
+                onPick={(label) => {
+                  setQuestion(label);
+                  questionRef.current?.focus();
+                }}
+                actionHint="点击填入输入框"
+              />
+            )}
+          </div>
+          {resolvedScene && (
+            <div className="report-scene-chip">
+              <span className="report-scene-chip-k">{sceneId ? '已选场景' : '将按场景'}</span>
+              <span className="report-scene-chip-v">{sceneLabel}</span>
+              {sceneId ? (
+                <button
+                  type="button"
+                  className="report-scene-chip-x"
+                  onClick={() => setSceneId(null)}
+                  aria-label="取消场景选择"
+                  title="取消场景选择"
+                >
+                  ×
+                </button>
+              ) : (
+                <span className="report-scene-chip-hint">可点下方卡片更改</span>
+              )}
+            </div>
+          )}
+          {sceneErr && (
+            <div className="report-scene-error" role="alert">
+              {sceneErr}
+            </div>
+          )}
+          </div>
           <button type="submit" className="ds-btn" style={{ height: 40, padding: '0 18px' }}>
             <span>开始研究</span>
             <ArrowRight size={14} />
           </button>
         </form>
-
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, alignItems: 'center' }}>
-          <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>快捷研究方向：</span>
-          {QUICK_CHIPS.map((chip) => (
-            <button
-              key={chip.label}
-              type="button"
-              className="ds-btn ds-btn--ghost"
-              style={{ height: 27, fontSize: 11.5, padding: '0 10px' }}
-              onClick={() => startWithQuestion(chip.label, chip.template)}
-            >
-              {chip.label}
-            </button>
-          ))}
-        </div>
       </section>
 
       {/* Active Run or Draft Resume Banner */}
@@ -318,18 +386,23 @@ export function ReportWorkbenchView({ onNavigate }: { onNavigate: (path: string)
             return (
               <article
                 key={card.id}
-                className="ds-card wb-tpl-card"
+                className={`ds-card wb-tpl-card ${sceneId === card.id ? 'is-selected' : ''}`}
                 style={{ '--tpl-accent': card.accent, '--tpl-tint': card.tint } as CSSProperties}
               >
                 <button
                   type="button"
                   className="wb-tpl-preview"
-                  onClick={() =>
-                    onNavigate(latestRep ? `/reports/${encodeURIComponent(latestRep.id)}` : `/reports/new?template=${card.id}`)
-                  }
-                  title={latestRep ? `查看最近一份${card.titleZh}：${latestRep.title}` : `使用${card.titleZh}模板开始研究`}
+                  onClick={() => pickScene(card.id)}
+                  aria-pressed={sceneId === card.id}
+                  title={sceneId === card.id ? `已选择${card.titleZh}场景` : `选择${card.titleZh}场景`}
                 >
                   <TemplateMiniSvg template={card.id} accent={card.accent} />
+                  {sceneId === card.id && (
+                    <span className="wb-tpl-flag">
+                      <Check size={11} aria-hidden="true" />
+                      已选
+                    </span>
+                  )}
                 </button>
                 <div className="wb-tpl-body">
                   <h3 className="wb-tpl-title">
@@ -352,11 +425,12 @@ export function ReportWorkbenchView({ onNavigate }: { onNavigate: (path: string)
                     )}
                     <button
                       type="button"
-                      className="ds-btn ds-btn--ghost wb-tpl-cta"
-                      onClick={() => onNavigate(`/reports/new?template=${card.id}`)}
+                      className={`ds-btn ${sceneId === card.id ? '' : 'ds-btn--ghost'} wb-tpl-cta`}
+                      onClick={() => pickScene(card.id)}
+                      aria-pressed={sceneId === card.id}
                     >
-                      <span>使用模板</span>
-                      <ArrowRight size={13} />
+                      <span>{sceneId === card.id ? '已选此场景' : '选择此场景'}</span>
+                      {sceneId === card.id ? <Check size={13} /> : <ArrowRight size={13} />}
                     </button>
                   </div>
                 </div>
@@ -380,7 +454,7 @@ export function ReportWorkbenchView({ onNavigate }: { onNavigate: (path: string)
           </div>
           {reports.length === 0 ? (
             <div style={{ padding: '20px 10px', textAlign: 'center', fontSize: 12.5, color: 'var(--muted)' }}>
-              还没有已生成的报告。点击上方业务模板或输入研究问题即可开始。
+              还没有已生成的报告。先选一个业务场景、写下研究问题，再点「开始研究」。
             </div>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>

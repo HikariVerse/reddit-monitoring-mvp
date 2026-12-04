@@ -51,11 +51,14 @@ import {
 } from '../api/hooks';
 import { useReportRunsQuery } from '../api/reports';
 import { AssistantBubbleIcon, SiftlineLogo } from '../components/BrandMark';
+import { ExploreUsageGuide } from '../components/workbench/ExploreUsageGuide';
+import { ReportUsageGuide } from '../components/workbench/ReportUsageGuide';
+import { ResearchWorkflowGuide } from '../components/workbench/ResearchWorkflowGuide';
 import { Progress } from '../components/ui/progress';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../components/ui/tooltip';
 import { useLogo } from '../components/brandContext';
 import { useTheme } from '../components/themeContext';
-import { type Actor, type CapabilitiesResponse, validateSearchTerm } from '../contracts/api';
+import { type Actor, type CapabilitiesResponse } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
 import { isResearchSource } from '../lib/collectionLimits';
 
@@ -241,9 +244,8 @@ export function WorkbenchShell({
 
   const [collapsed, setCollapsed] = useState(false);
   const [recentOpen, setRecentOpen] = useState(true);
+  const [recentExpanded, setRecentExpanded] = useState(false);
   const [mobileSideOpen, setMobileSideOpen] = useState(false);
-  const [quickTerm, setQuickTerm] = useState('');
-  const [quickErr, setQuickErr] = useState<string | null>(null);
 
   const [openPop, setOpenPop] = useState<'create' | 'notif' | 'avatar' | 'side-avatar' | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -346,23 +348,6 @@ export function WorkbenchShell({
     () => computeQuotaStats(canWrite, quotasSummaryQuery.data, budgets),
     [canWrite, budgets, quotasSummaryQuery.data],
   );
-
-  const handleGlobalSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setQuickErr(null);
-    const trimmed = quickTerm.trim();
-    if (trimmed) {
-      const err = validateSearchTerm(trimmed);
-      if (err) {
-        setQuickErr(err);
-        return;
-      }
-    }
-    const qs = new URLSearchParams();
-    if (trimmed) qs.set('query', trimmed);
-    onNavigate(`/content${qs.toString() ? `?${qs.toString()}` : ''}`);
-    setQuickTerm('');
-  };
 
   const navigateAndClose = useCallback(
     (path: string) => {
@@ -536,6 +521,17 @@ export function WorkbenchShell({
           </button>
           <button
             type="button"
+            className={`rail-btn rail-domain ${activeDomain === 'explore' ? 'is-active' : ''}`}
+            onClick={() => navigateDomain('/explore')}
+            title={t('Explore', '智能洞察探索')}
+            aria-label={t('Explore', '探索')}
+            aria-current={activeDomain === 'explore' ? 'page' : undefined}
+          >
+            <Search size={22} strokeWidth={1.75} aria-hidden="true" />
+            <span>{t('Explore', '探索')}</span>
+          </button>
+          <button
+            type="button"
             className={`rail-btn rail-domain ${activeDomain === 'feed' ? 'is-active' : ''}`}
             onClick={() => navigateDomain('/app/feed')}
             title={t('Information Feed', '资讯信息流')}
@@ -555,17 +551,6 @@ export function WorkbenchShell({
           >
             <FolderKanban size={22} strokeWidth={1.75} aria-hidden="true" />
             <span>{t('Research', '研究')}</span>
-          </button>
-          <button
-            type="button"
-            className={`rail-btn rail-domain ${activeDomain === 'explore' ? 'is-active' : ''}`}
-            onClick={() => navigateDomain('/explore')}
-            title={t('Explore', '智能洞察探索')}
-            aria-label={t('Explore', '探索')}
-            aria-current={activeDomain === 'explore' ? 'page' : undefined}
-          >
-            <Search size={22} strokeWidth={1.75} aria-hidden="true" />
-            <span>{t('Explore', '探索')}</span>
           </button>
           {canWrite && (
             <button
@@ -753,48 +738,54 @@ export function WorkbenchShell({
         {/* Domain-Scoped Secondary Navigation */}
         <nav className="side-nav" aria-label={t('Primary navigation', '工作台导航')}>
           {activeDomain === 'reports' && (
-            <div className="nav-group">
-              <p className="nav-label">{t('Reports', '研究报告')}</p>
-              <button
-                type="button"
-                className={`nav-item ${route === '/reports' && window.location.pathname === '/reports' && currentView !== 'list' ? 'is-active' : ''}`}
-                onClick={() => navigateAndClose('/reports')}
-              >
-                <Sparkles size={17} className="nav-ic" aria-hidden="true" />
-                <span>{t('Report Workbench', '报告工作台')}</span>
-              </button>
-              <button
-                type="button"
-                className={`nav-item ${window.location.pathname === '/reports/new' ? 'is-active' : ''}`}
-                onClick={() => navigateAndClose('/reports/new')}
-              >
-                <Plus size={17} className="nav-ic" aria-hidden="true" />
-                <span>{t('Create Report', '创建报告')}</span>
-              </button>
-              <button
-                type="button"
-                className={`nav-item ${route === '/reports' && currentView === 'list' ? 'is-active' : ''}`}
-                onClick={() => navigateAndClose('/reports?view=list')}
-              >
-                <FileText size={17} className="nav-ic" aria-hidden="true" />
-                <span>{t('My Reports', '我的报告')}</span>
-              </button>
-            </div>
+            <>
+              <div className="nav-group">
+                <p className="nav-label">{t('Reports', '研究报告')}</p>
+                <button
+                  type="button"
+                  className={`nav-item ${route === '/reports' && window.location.pathname === '/reports' && currentView !== 'list' ? 'is-active' : ''}`}
+                  onClick={() => navigateAndClose('/reports')}
+                >
+                  <Sparkles size={17} className="nav-ic" aria-hidden="true" />
+                  <span>{t('Report Workbench', '报告工作台')}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`nav-item ${window.location.pathname === '/reports/new' ? 'is-active' : ''}`}
+                  onClick={() => navigateAndClose('/reports/new')}
+                >
+                  <Plus size={17} className="nav-ic" aria-hidden="true" />
+                  <span>{t('Create Report', '创建报告')}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`nav-item ${route === '/reports' && currentView === 'list' ? 'is-active' : ''}`}
+                  onClick={() => navigateAndClose('/reports?view=list')}
+                >
+                  <FileText size={17} className="nav-ic" aria-hidden="true" />
+                  <span>{t('My Reports', '我的报告')}</span>
+                </button>
+              </div>
+              <ReportUsageGuide />
+            </>
           )}
 
           {activeDomain === 'explore' && (
-            <div className="nav-group">
-              <p className="nav-label">{t('Explore Modules', '探索模块')}</p>
-              <button
-                type="button"
-                className="nav-item is-active"
-                aria-current="page"
-                onClick={() => navigateAndClose('/explore')}
-              >
-                <Sparkles size={17} className="nav-ic" aria-hidden="true" />
-                <span>{t('Insights Explore', '智能洞察探索')}</span>
-              </button>
-            </div>
+            <>
+              <div className="nav-group">
+                <p className="nav-label">{t('Explore Modules', '探索模块')}</p>
+                <button
+                  type="button"
+                  className="nav-item is-active"
+                  aria-current="page"
+                  onClick={() => navigateAndClose('/explore')}
+                >
+                  <Sparkles size={17} className="nav-ic" aria-hidden="true" />
+                  <span>{t('Insights Explore', '智能洞察探索')}</span>
+                </button>
+              </div>
+              <ExploreUsageGuide />
+            </>
           )}
           {activeDomain === 'feed' && (
             <>
@@ -948,7 +939,7 @@ export function WorkbenchShell({
                     {recentOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                   </button>
                   {recentOpen &&
-                    projects.slice(0, 6).map((p) => {
+                    projects.slice(0, recentExpanded ? 12 : 6).map((p) => {
                       const isCurrent = route === '/projects' && urlProjectId === p.id;
                       return (
                         <button
@@ -962,8 +953,28 @@ export function WorkbenchShell({
                         </button>
                       );
                     })}
+                  {recentOpen && (
+                    <div className="nav-mini-links">
+                      <button
+                        type="button"
+                        className="nav-mini-link"
+                        onClick={() => setRecentExpanded((value) => !value)}
+                      >
+                        {recentExpanded ? t('Show less', '收起') : t('Show more', '展开更多')}
+                      </button>
+                      <button
+                        type="button"
+                        className="nav-mini-link"
+                        onClick={() => navigateAndClose('/projects?view=list')}
+                      >
+                        {t('All studies', '全部研究')} →
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
+
+              <ResearchWorkflowGuide />
             </>
           )}
 
@@ -1231,23 +1242,6 @@ export function WorkbenchShell({
           >
             <Menu size={18} />
           </button>
-
-          <form className="global-search" onSubmit={handleGlobalSearchSubmit}>
-            <Search size={14} color="#8d968a" />
-            <input
-              value={quickTerm}
-              onChange={(e) => {
-                setQuickTerm(e.target.value);
-                setQuickErr(null);
-              }}
-              placeholder={t('Search original posts…', '搜索原文…')}
-              aria-label={t('Global search', '全局搜索')}
-            />
-          </form>
-
-          {quickErr && (
-            <span className="global-search-error" role="status">{quickErr}</span>
-          )}
 
           <div className="top-actions" data-pop-root>
             {/* Color Skin Switcher Button (Requested Feature!) */}

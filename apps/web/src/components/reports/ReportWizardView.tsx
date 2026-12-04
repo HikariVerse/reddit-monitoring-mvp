@@ -7,6 +7,7 @@ import {
   ArrowUp,
   BarChart3,
   BookMarked,
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronUp,
@@ -14,6 +15,7 @@ import {
   Database,
   FileSearch,
   Flame,
+  Info,
   Lightbulb,
   MessageSquareQuote,
   Newspaper,
@@ -38,6 +40,8 @@ import { formatApiError, useProjectsQuery } from '../../api/hooks';
 import { apiClient } from '../../api/client';
 import type { ResearchPlanPreviewResponse } from '../../contracts/api';
 import { ResearchKeywordsInput, ResearchScopeFields } from '../research/ResearchScopeFields';
+import { Checkbox } from '../ui/checkbox';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { ResearchTermEditor } from '../research/ResearchTermEditor';
 import { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
 import type { ResearchSupplementalMaterial } from '../../../../../packages/contracts/src/retrieval';
@@ -698,29 +702,31 @@ export function ReportWizardView({
             <>
               <div>
                 <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>选择报告类型</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-                  {TEMPLATE_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      className="ds-card"
-                      style={{
-                        textAlign: 'left',
-                        padding: '10px 12px',
-                        cursor: 'pointer',
-                        borderColor: template === opt.id ? 'var(--wb-purple)' : undefined,
-                        background: template === opt.id ? 'var(--wb-tint)' : undefined,
-                      }}
-                      onClick={() => {
-                        setTemplate(opt.id);
-                        setDiscovery(null);
-                        if (opt.id === 'industry' && primarySource === 'platforms') setPlatforms(['web']);
-                      }}
-                    >
-                      <div style={{ fontWeight: 700, fontSize: 13 }}>{opt.label}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3 }}>{opt.desc}</div>
-                    </button>
-                  ))}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                  {TEMPLATE_OPTIONS.map((opt) => {
+                    const on = template === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`choice-card ${on ? 'is-on' : ''}`}
+                        aria-pressed={on}
+                        onClick={() => {
+                          setTemplate(opt.id);
+                          setDiscovery(null);
+                          if (opt.id === 'industry' && primarySource === 'platforms') setPlatforms(['web']);
+                        }}
+                      >
+                        <span className="choice-card-body">
+                          <strong>{opt.label}</strong>
+                          <span className="choice-card-desc">{opt.desc}</span>
+                        </span>
+                        <span className={`selection-chk ${on ? 'is-on' : ''}`} aria-hidden="true">
+                          {on && <Check size={12} strokeWidth={3} />}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -748,6 +754,49 @@ export function ReportWizardView({
                 </div>
               </div>
 
+              {/* 与智能探索同一套「AI 扩词 + 召回广度」行：扩词靠左带说明，召回广度靠右 */}
+              {effectiveSource === 'platforms' && (
+                <div className="explore-inline-options">
+                  <div className="explore-inline-left">
+                    <label className="explore-inline-check">
+                      <Checkbox
+                        className="size-[18px] rounded-[4px] data-checked:border-signal data-checked:bg-signal"
+                        checked={useModelTerms}
+                        disabled={retrievalWidth === 'exact'}
+                        onCheckedChange={(checked) => { setUseModelTerms(Boolean(checked)); setDiscovery(null); }}
+                      />
+                      <span>使用已配置的 AI 扩展研究词</span>
+                    </label>
+                    <Popover>
+                      <PopoverTrigger
+                        render={<button type="button" className="explore-help-dot" aria-label="查看 AI 扩词说明" />}
+                      >
+                        <Info size={13} />
+                      </PopoverTrigger>
+                      <PopoverContent align="start" className="w-72 space-y-1.5 text-xs">
+                        <div className="font-semibold text-foreground">AI 扩展研究词</div>
+                        <p className="m-0 text-muted-foreground">
+                          输入研究主题后，系统会补充同义词、常见别名与中英文译名，扩大检索覆盖范围；扩展词同时用于原文匹配。
+                        </p>
+                        <p className="m-0 text-muted-foreground">需要严格精确匹配时请关闭；召回广度选择「精确」时该选项自动失效。</p>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+
+                  <label className="explore-depth">
+                    <span>召回广度</span>
+                    <select
+                      className="wb-select"
+                      style={{ height: 32, minHeight: 32, padding: '0 8px', fontSize: 12.5 }}
+                      value={retrievalWidth}
+                      onChange={(event) => { setRetrievalWidth(event.target.value as typeof retrievalWidth); setDiscovery(null); }}
+                    >
+                      <option value="exact">精确</option><option value="balanced">均衡</option><option value="broad">广泛</option>
+                    </select>
+                  </label>
+                </div>
+              )}
+
               <ResearchScopeFields purpose={focus} onPurposeChange={(value) => { setFocus(value); setDiscovery(null); }}
                 platforms={primarySource === 'platforms' ? platforms : undefined}
                 onTogglePlatform={(value) => {
@@ -760,19 +809,6 @@ export function ReportWizardView({
               {(scopeSourceIds?.length || scopeBatchIds?.length || scopeArchiveRefId) && <p className="text-xs text-muted-foreground">
                 已继承原研究的资料范围；扩大范围时，请返回探索重新选择资料。
               </p>}
-              {effectiveSource === 'platforms' && (
-                <div className="flex flex-wrap items-center gap-3 text-sm">
-                  <label className="flex items-center gap-2">召回广度
-                    <select className="wb-select" value={retrievalWidth} onChange={(event) => { setRetrievalWidth(event.target.value as typeof retrievalWidth); setDiscovery(null); }}>
-                      <option value="exact">精确</option><option value="balanced">均衡</option><option value="broad">广泛</option>
-                    </select>
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={useModelTerms} disabled={retrievalWidth === 'exact'} onChange={(event) => { setUseModelTerms(event.target.checked); setDiscovery(null); }} />
-                    使用已配置的 AI 扩展研究词
-                  </label>
-                </div>
-              )}
 
               {template === 'industry' ? (
                 <div className="wb-grid-2">
@@ -798,32 +834,34 @@ export function ReportWizardView({
                 <>
                   <div>
                     <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>研究方式</label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 8 }}>
                       {[
                         { id: 'comprehensive' as const, label: '综合研究', sub: '优先利用完整历史与站内资料' },
                         { id: 'recent' as const, label: '近期动态', sub: '侧重近期社媒讨论与热点变化' },
                         { id: 'continuous' as const, label: '持续跟踪', sub: '复用已有持续供给并设置周期报告' },
-                      ].map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          className="ds-card"
-                          style={{
-                            textAlign: 'left',
-                            padding: '9px 11px',
-                            cursor: 'pointer',
-                            borderColor: mode === m.id ? 'var(--wb-purple)' : undefined,
-                            background: mode === m.id ? 'var(--wb-tint)' : undefined,
-                          }}
-                          onClick={() => {
-                            setMode(m.id);
-                            setDiscovery(null);
-                          }}
-                        >
-                          <div style={{ fontWeight: 700, fontSize: 12.5 }}>{m.label}</div>
-                          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{m.sub}</div>
-                        </button>
-                      ))}
+                      ].map((m) => {
+                        const on = mode === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={`choice-card ${on ? 'is-on' : ''}`}
+                            aria-pressed={on}
+                            onClick={() => {
+                              setMode(m.id);
+                              setDiscovery(null);
+                            }}
+                          >
+                            <span className="choice-card-body">
+                              <strong>{m.label}</strong>
+                              <span className="choice-card-desc">{m.sub}</span>
+                            </span>
+                            <span className={`selection-chk ${on ? 'is-on' : ''}`} aria-hidden="true">
+                              {on && <Check size={12} strokeWidth={3} />}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 

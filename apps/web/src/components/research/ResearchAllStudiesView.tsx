@@ -38,7 +38,11 @@ export type ResearchCategoryKey = 'all' | 'quick_research' | 'manual' | 'trackin
 interface StudyMeta {
   kind: 'quick_research' | 'manual' | 'tracking';
   typeLabel: string;
+  /** 研究资料列：数值单独成列，来源标签放在下方（原型是「100 条 / 已收集资料」两行） */
+  materialCount: number | null;
+  materialSource: string;
   materialLabel: string;
+  createdLabel: string;
   reportCount: number;
   updatedMs: number;
   updatedLabel: string;
@@ -138,23 +142,31 @@ export function ResearchAllStudiesView({
       const reportSourceKind = p.data_summary?.latest_report_source_kind ?? null;
       const reportCount = Math.max(reportStatsByProject.countMap.get(p.id) ?? 0, p.data_summary?.report_count ?? 0);
 
-      let materialLabel = t('No samples yet', '暂无样本');
-      // scaleValue 必须与 materialLabel 展示的口径严格一致：
-      // 规模条与文案用同一个数字，否则会出现「文案说 180 条、条形显示 9,744」的矛盾。
+      // 资料规模拆成「数值」与「来源标签」两段：数值进主列，来源放在下面一行，
+      // 两者由同一分支产生，不会出现「数字和文字对不上」。
+      let materialCount: number | null = null;
+      let materialSource = t('No samples yet', '暂无样本');
+      let materialLabel = materialSource;
       let scaleValue = 0;
       if (linkedMonitor) {
-        materialLabel = linkedMonitor.enabled
+        materialSource = linkedMonitor.enabled
           ? t('Monitor · Active', '持续监测 · 运行中')
           : t('Monitor · Paused', '周期计划 · 已暂停');
+        materialLabel = materialSource;
       } else if (linkedSchedule) {
-        materialLabel = linkedSchedule.enabled
+        materialSource = linkedSchedule.enabled
           ? t('Schedule · Active', '周期计划 · 运行中')
           : t('Schedule · Paused', '周期计划 · 已暂停');
+        materialLabel = materialSource;
       } else if (p.study_snapshot) {
+        materialCount = p.study_snapshot.analyzedCount ?? 0;
+        materialSource = t('Saved analysis', '已保存分析');
         materialLabel = t(`Saved study · ${formatProjectStudySamples(p.study_snapshot, 'en')}`, `已保存分析 · ${formatProjectStudySamples(p.study_snapshot, 'zh')}`);
-        scaleValue = p.study_snapshot.analyzedCount ?? 0;
+        scaleValue = materialCount;
       } else if (sampleCount > 0) {
         // 「站内批次」是后端术语；面向业务用户改为「已收集资料」，技术批次 ID 不在此层展示
+        materialCount = sampleCount;
+        materialSource = t('Collected items', '已收集资料');
         materialLabel = t(`${sampleCount.toLocaleString()} collected items`, `已收集资料 · ${sampleCount.toLocaleString()} 条`);
         scaleValue = sampleCount;
       } else if (reportAnalyzed > 0) {
@@ -164,13 +176,18 @@ export function ResearchAllStudiesView({
             : reportSourceKind === 'stories'
               ? t('News feed', '行业资讯')
               : t('Snapshot', '研究快照');
+        materialCount = reportAnalyzed;
+        materialSource = t(`${srcPrefix} · analyzed`, `${srcPrefix} · 已分析`);
         materialLabel = t(`${srcPrefix} · ${reportAnalyzed.toLocaleString()} analyzed`, `${srcPrefix} · 已分析 ${reportAnalyzed.toLocaleString()} 条`);
         scaleValue = reportAnalyzed;
       } else if (archiveRefCount > 0) {
+        materialSource = t('Archive scope', '历史归档');
         materialLabel = t(`${archiveRefCount} archive scope(s)`, `历史归档 · ${archiveRefCount} 个范围`);
       } else if (batchCount > 0) {
+        materialSource = t('Active batches', '启用采集批次');
         materialLabel = t(`${batchCount} active batches`, `${batchCount} 个启用采集批次`);
       } else if (p.source_ids.length > 0) {
+        materialSource = t('Bound sources', '绑定来源');
         materialLabel = t(`${p.source_ids.length} bound sources`, `${p.source_ids.length} 个绑定来源`);
       }
 
@@ -180,7 +197,10 @@ export function ResearchAllStudiesView({
       const meta: StudyMeta = {
         kind,
         typeLabel,
+        materialCount,
+        materialSource,
         materialLabel,
+        createdLabel: p.created_at ? p.created_at.slice(0, 10) : formatMonthDay(latestIso, lang),
         reportCount,
         updatedMs,
         updatedLabel: formatMonthDay(latestIso, lang),
@@ -248,11 +268,6 @@ export function ResearchAllStudiesView({
   const safePage = Math.min(page, totalPages);
   const startIdx = (safePage - 1) * pageSize;
   const pageItems = filtered.slice(startIdx, startIdx + pageSize);
-  // 资料规模条用相对最大值归一化，让不同项目的规模差异一眼可比
-  const maxSample = useMemo(
-    () => filtered.reduce((max, item) => Math.max(max, item.meta.sampleCount), 0),
-    [filtered],
-  );
   const showingFrom = filtered.length === 0 ? 0 : startIdx + 1;
   const showingTo = Math.min(filtered.length, startIdx + pageSize);
 
@@ -495,14 +510,18 @@ export function ResearchAllStudiesView({
           </div>
         ) : viewMode === 'list' ? (
           <div className="rs-table-scroll">
-          {/* 高密度双层列表：每行两行信息。
-              第一行回答「这是什么研究、什么时候动的」，第二行回答「有多少资料、产出多少报告」。
-              资料规模用相对条形可视化，让 33 个项目的规模差异一眼可比，
-              取代原先 6 列同权重的平铺表格。 */}
+          {/* 表格化列表：列头对齐原型（研究名称 / 研究资料·状态 / 报告 / 最近更新）。
+              资料数值单独成列、来源标签放在其下，避免一格里塞两种口径。 */}
+          <div className="rs-study-head" aria-hidden="true">
+            <span>{t('Study', '研究名称')}</span>
+            <span>{t('Materials / Status', '研究资料 / 状态')}</span>
+            <span>{t('Reports', '报告')}</span>
+            <span>{t('Updated', '最近更新')}</span>
+            <span />
+          </div>
           <ul className="rs-study-list" role="list">
             {pageItems.map(({ project: p, meta }) => {
               const isCurrent = p.id === activeProjectId;
-              const ratio = maxSample > 0 ? Math.min(1, meta.sampleCount / maxSample) : 0;
               return (
                 <li key={p.id} className={`rs-study-row${isCurrent ? ' is-current' : ''}`}>
                   <div className="rs-study-main">
@@ -528,18 +547,16 @@ export function ResearchAllStudiesView({
                       <div className="rs-study-line2">
                         <span className="rs-study-type">{meta.typeLabel}</span>
                         <span aria-hidden="true" className="rs-dot">·</span>
-                        <span className="rs-study-mat">{meta.materialLabel}</span>
+                        <span className="rs-study-created tabular-nums">{meta.createdLabel}</span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="rs-study-scale" title={meta.materialLabel}>
-                    <div className="rs-scale-track" aria-hidden="true">
-                      <div className="rs-scale-fill" style={{ width: `${Math.round(ratio * 100)}%` }} />
-                    </div>
-                    <span className="rs-scale-num tabular-nums">
-                      {meta.sampleCount > 0 ? meta.sampleCount.toLocaleString() : '—'}
+                  <div className="rs-study-material">
+                    <span className="rs-material-count tabular-nums">
+                      {meta.materialCount !== null ? `${meta.materialCount.toLocaleString()} ${t('items', '条')}` : '—'}
                     </span>
+                    <span className="rs-material-source">{meta.materialSource}</span>
                   </div>
 
                   <div className="rs-study-rep">
@@ -550,10 +567,10 @@ export function ResearchAllStudiesView({
                         onClick={() => onNavigate(`/projects?view=reports&projectId=${encodeURIComponent(p.id)}`)}
                       >
                         <span className="tabular-nums">{meta.reportCount}</span>
-                        <span>{t('reports', '份报告')}</span>
+                        <span>{t('reports', '份')}</span>
                       </button>
                     ) : (
-                      <span className="rs-rep-none">{t('No report', '无报告')}</span>
+                      <span className="rs-rep-none">{t('No report', '暂无报告')}</span>
                     )}
                   </div>
 
@@ -589,7 +606,11 @@ export function ResearchAllStudiesView({
                 <div className="rs-grid-meta">
                   <span>{meta.typeLabel}</span>
                   <span>·</span>
-                  <span>{meta.materialLabel}</span>
+                  <span>
+                    {meta.materialCount !== null
+                      ? `${meta.materialCount.toLocaleString()} ${t('items', '条')} · ${meta.materialSource}`
+                      : meta.materialSource}
+                  </span>
                 </div>
                 <div className="rs-grid-foot">
                   <span className="rs-cell-muted">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Archive,
   Check,
@@ -12,6 +12,7 @@ import {
   Search,
   SlidersHorizontal,
   Sparkles,
+  Target,
   X,
 } from 'lucide-react';
 import type {
@@ -25,9 +26,12 @@ import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
 import { Card, CardContent } from '../ui/card';
 import { Checkbox } from '../ui/checkbox';
+import { RotatingHint } from '../ui/rotating-hint';
+import { PlatformCards, TimeRangePicker } from './ScopeSelectors';
 import { Input } from '../ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Select } from '../ui/select';
-import { ResearchKeywordsInput, ResearchScopeFields } from '../research/ResearchScopeFields';
+import { ResearchKeywordsInput } from '../research/ResearchScopeFields';
 import {
   EXPLORE_QUICK_PROMPTS,
   EXPLORE_SOURCE_OPTIONS,
@@ -128,6 +132,7 @@ export function ExploreControlPanel({
   advancedChildren,
 }: ExploreControlPanelProps) {
   const { t } = useI18n();
+  const searchRef = useRef<HTMLInputElement>(null);
   const [showGranularSources, setShowGranularSources] = useState(
     () => !['platforms', 'archive', 'live_content', 'project_content'].includes(sourceMode),
   );
@@ -143,33 +148,59 @@ export function ExploreControlPanel({
   const primarySources = EXPLORE_SOURCE_OPTIONS.filter((o) => primarySourceModes.has(o.mode));
   const granularSources = EXPLORE_SOURCE_OPTIONS.filter((o) => !primarySourceModes.has(o.mode));
 
+  /* 「补充研究目标」默认收起：它只影响分析组织方式，不改变检索范围。
+     但若目标已有内容（从模板/历史查询带入），则自动展开，否则用户看不到被填进去的东西。 */
+  const [goalOpen, setGoalOpen] = useState(false);
+  const [goalDismissed, setGoalDismissed] = useState(false);
+  const goalVisible = !goalDismissed && (goalOpen || purpose.trim().length > 0);
+  const configSummary = sourceMode === 'platforms'
+    ? t(`${platforms.length} platforms · current setup`, `${platforms.length} 个平台 · 当前配置`)
+    : `${currentMeta.shortZh} · ${currentAvail.label}`;
   return (
     <>
       <Card className="explore-surface-card gap-0 py-0 shadow-xs">
         <CardContent className="p-0">
           {/* Search & Configuration Form */}
           <form
-            className="grid gap-3.5 p-4 pb-3"
+            className="explore-config-form"
             onSubmit={(e) => {
               e.preventDefault();
               if (canSubmit) onSubmit();
             }}
           >
-            {/* 研究启动器：关键词输入是绝对视觉中心，主操作内嵌在输入框右侧。
-                原先主按钮在表单右下角，与其他控件同权重，缺少「启动」感。 */}
-            <div className="explore-launcher">
+            {/* ① 研究主题 —— 页面唯一的视觉起点，后面的平台、时间都是它的修饰 */}
+            <section className="explore-block">
+              <div className="explore-block-head">
+                <h2 className="explore-block-title">
+                  {t('Research topic', '研究主题')}
+                  <small>{t('Enter a brand, category, or research question', '输入品牌、品类或研究问题')}</small>
+                </h2>
+              </div>
+
               <div className="explore-search-box">
                 <Search size={20} className="explore-search-icon" aria-hidden="true" />
-                <ResearchKeywordsInput
-                  type="text"
-                  value={queryText}
-                  onChange={(e) => onQueryChange(e.target.value)}
-                  placeholder={t(
-                    'Enter a brand, product, or topic (e.g. open-ear headphones, ChatGPT)…',
-                    '输入品牌、产品或主题（例如：开放式耳机、便携储能、ChatGPT）…',
+                <div className="explore-search-field">
+                  <ResearchKeywordsInput
+                    ref={searchRef}
+                    type="text"
+                    value={queryText}
+                    onChange={(e) => onQueryChange(e.target.value)}
+                    placeholder=""
+                    className="explore-search-input"
+                  />
+                  {/* 示例研究对象轮流出现在文字起点上，与下方「示例研究」同一来源；
+                      点击只填入输入框、不直接开跑，避免滚动途中误触就触发一次分析。 */}
+                  {!queryText.trim() && (
+                    <RotatingHint
+                      items={EXPLORE_QUICK_PROMPTS}
+                      onPick={(term) => {
+                        onQueryChange(term);
+                        searchRef.current?.focus();
+                      }}
+                      actionHint="点击填入输入框"
+                    />
                   )}
-                  className="explore-search-input"
-                />
+                </div>
                 {queryText && (
                   <Button
                     type="button"
@@ -182,40 +213,167 @@ export function ExploreControlPanel({
                     <X size={15} />
                   </Button>
                 )}
-                <Button type="submit" variant="brand" disabled={!canSubmit} loading={isAnalyzing} className="explore-launch-btn">
-                  <Sparkles size={15} />
-                  <span>{isAnalyzing ? t('Analyzing…', '分析中…') : t('Start Explore', '开始探索')}</span>
-                </Button>
               </div>
-              <div className="explore-launcher-meta">
-                {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
-                  <label className="explore-inline-check">
-                    <Checkbox
-                      checked={useModelTerms}
-                      disabled={retrievalWidth === 'exact' || isAnalyzing}
-                      onCheckedChange={(checked) => onUseModelTermsChange(Boolean(checked))}
-                    />
-                    <span>{t('Use AI to expand synonyms & translations', 'AI 扩展同义词与译名')}</span>
-                  </label>
-                )}
-                <Button
+
+              <div className="explore-inline-options">
+                <div className="explore-inline-left">
+                  {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
+                    <label className="explore-inline-check">
+                      <Checkbox
+                        className="size-[18px] rounded-[4px] data-checked:border-signal data-checked:bg-signal"
+                        checked={useModelTerms}
+                        disabled={retrievalWidth === 'exact' || isAnalyzing}
+                        onCheckedChange={(checked) => onUseModelTermsChange(Boolean(checked))}
+                      />
+                      <span>{t('Use AI to expand synonyms & translations', 'AI 扩展同义词与译名')}</span>
+                    </label>
+                  )}
+                  {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && (
+                    <Popover>
+                      <PopoverTrigger
+                        render={<Button type="button" variant="ghost" size="xs" className="explore-help-dot" aria-label={t('What does AI expansion do?', '查看 AI 扩词说明')} />}
+                      >
+                        <Info size={13} />
+                      </PopoverTrigger>
+                      <PopoverContent align="start" className="w-72 space-y-1.5 text-xs">
+                        <div className="font-semibold text-foreground">{t('AI expansion', 'AI 扩展同义词与译名')}</div>
+                        <p className="m-0 text-muted-foreground">
+                          {t(
+                            'Adds synonyms, common aliases, and Chinese/English translations to the query so retrieval covers more of the same subject.',
+                            '输入研究主题后，系统会补充同义词、常见别名与中英文译名，扩大检索覆盖范围；扩展词同时用于原文匹配。',
+                          )}
+                        </p>
+                        <p className="m-0 text-muted-foreground">
+                          {t('Turn it off when you need exact-phrase matching.', '需要严格精确匹配时请关闭；关闭后只按原词检索。')}
+                        </p>
+                      </PopoverContent>
+                    </Popover>
+                  )}
+                </div>
+
+                <button
                   type="button"
-                  variant="ghost"
-                  size="sm"
+                  className={`explore-goal-toggle ${goalVisible ? 'is-open' : ''}`}
+                  onClick={() => {
+                    if (goalVisible) {
+                      setGoalDismissed(true);
+                      setGoalOpen(false);
+                    } else {
+                      setGoalDismissed(false);
+                      setGoalOpen(true);
+                    }
+                  }}
+                  aria-expanded={goalVisible}
+                >
+                  <Target size={14} aria-hidden="true" />
+                  <span>{t('Add research goal', '补充研究目标')}</span>
+                  <span className="explore-goal-optional">{t('(optional)', '（选填）')}</span>
+                  <ChevronDown size={14} className="explore-goal-chev" aria-hidden="true" />
+                </button>
+              </div>
+
+              {goalVisible && (
+                <div className="explore-goal-body">
+                  <label className="explore-field explore-field-wide">
+                    <span className="explore-field-label">{t('What do you want to learn?', '希望重点了解什么？')}</span>
+                    <textarea
+                      className="wb-textarea"
+                      value={purpose}
+                      onChange={(e) => onPurposeChange(e.target.value)}
+                      maxLength={600}
+                      rows={2}
+                      disabled={isAnalyzing}
+                      placeholder={t(
+                        'e.g. usage scenarios, purchase concerns, and recurring pain points',
+                        '例如：了解使用场景、购买顾虑与常见痛点。',
+                      )}
+                    />
+                  </label>
+                  <p className="explore-field-help">
+                    {t('Leave empty to use the default setup; a stated goal helps organize the analysis.', '留空即可使用默认研究配置；写出目标会帮助组织分析内容。')}
+                  </p>
+                </div>
+              )}
+            </section>
+
+            {/* ② 研究平台 —— 与报告新建共用同一套平台卡 */}
+            <section className="explore-block explore-block--split">
+              <div className="explore-block-head">
+                <h2 className="explore-block-title">
+                  {t('Research platforms', '研究平台')}
+                  <small>
+                    {sourceMode === 'platforms'
+                      ? t('Multi-select · data sources for this study', '可多选 · 选择本次研究的数据来源')
+                      : t('Single source selected · change it in advanced settings', '已选单一来源 · 可在高级设置中更改')}
+                  </small>
+                </h2>
+              </div>
+
+              {sourceMode === 'platforms' ? (
+                <PlatformCards
+                  platforms={platforms}
+                  onToggle={onTogglePlatform}
+                  capabilities={capabilities}
+                  disabled={isAnalyzing}
+                />
+              ) : (
+                <div className="explore-single-source">
+                  <div className="explore-single-source-main">
+                    <span className="explore-single-source-label">{t('Current source', '当前来源')}</span>
+                    <strong>{t(currentMeta.titleEn, currentMeta.titleZh)}</strong>
+                    <span className="explore-single-source-status">{currentAvail.label}</span>
+                  </div>
+                  <Button type="button" variant="outline" size="xs" onClick={() => onSourceModeChange('platforms')} disabled={scopeLocked}>
+                    {t('Back to platforms', '切回按平台')}
+                  </Button>
+                </div>
+              )}
+            </section>
+
+            {/* ③ 时间范围 —— 与报告新建共用同一套区间选择 */}
+            <section className="explore-block">
+              <TimeRangePicker
+                fromDate={fromDate}
+                toDate={toDate}
+                onFromDateChange={onFromDateChange}
+                onToDateChange={onToDateChange}
+                disabled={isAnalyzing}
+              />
+            </section>
+
+            {/* ④ 操作栏 —— 配置类动作靠左，唯一启动动作靠右 */}
+            <div className="explore-actions">
+              <div className="explore-actions-left">
+                <button
+                  type="button"
+                  className={`explore-advanced-toggle ${showAdvanced ? 'is-active' : ''}`}
                   onClick={onToggleAdvanced}
                   aria-expanded={showAdvanced}
-                  className={`explore-action-btn ${showAdvanced ? 'is-active' : ''}`}
                 >
-                  <SlidersHorizontal size={14} />
-                  <span>{t('Advanced Settings', '高级设置')}</span>
-                  {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </Button>
+                  <SlidersHorizontal size={14} aria-hidden="true" />
+                  <span>{t('Advanced settings', '高级设置')}</span>
+                  {showAdvanced ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                </button>
+
+                <label className="explore-depth">
+                  <span>{t('Analysis depth', '分析深度')}</span>
+                  <Select
+                    controlSize="sm"
+                    value={profile}
+                    disabled={isAnalyzing}
+                    onChange={(e) => onProfileChange(e.target.value as ExploreProfile)}
+                  >
+                    <option value="fast">{t('Quick analysis', '快速分析')}</option>
+                    <option value="deep">{t('Deep analysis', '深入分析')}</option>
+                  </Select>
+                </label>
+
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
+                  size="xs"
                   disabled={!canSubmit}
-                  title={t('Analyze all available documents in the selected platform and date range without keyword filtering', '不限关键词，直接分析所选平台与时间范围内的全部可用资料')}
+                  title={t('Analyze every available document in the selected platform and time range', '不限关键词，直接分析所选平台与时间范围内的全部可用资料')}
                   onClick={() => {
                     onQueryChange('');
                     onSubmit('');
@@ -223,25 +381,18 @@ export function ExploreControlPanel({
                 >
                   {t('Analyze all (no keyword)', '分析全部可用（不限词）')}
                 </Button>
+
+                <span className="explore-config-summary">{configSummary}</span>
               </div>
+
+              <Button type="submit" variant="brand" className="explore-start-btn" disabled={!canSubmit} loading={isAnalyzing}>
+                <Sparkles size={15} aria-hidden="true" />
+                <span>{isAnalyzing ? t('Analyzing…', '分析中…') : t('Start Explore', '开始探索')}</span>
+              </Button>
             </div>
 
-            <ResearchScopeFields
-              purpose={purpose}
-              onPurposeChange={onPurposeChange}
-              platforms={sourceMode === 'platforms' ? platforms : undefined}
-              onTogglePlatform={onTogglePlatform}
-              fromDate={fromDate}
-              onFromDateChange={onFromDateChange}
-              toDate={toDate}
-              onToDateChange={onToDateChange}
-              profile={profile}
-              onProfileChange={onProfileChange}
-              disabled={isAnalyzing}
-            />
-
             {showAdvanced && (
-              <div className="grid gap-4 rounded-lg border border-border bg-muted/25 p-4">
+              <div className="explore-advanced">
                 {/* 1. Data Scope */}
                 <div className="grid gap-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -441,28 +592,6 @@ export function ExploreControlPanel({
 
           </form>
 
-          {/* Quick Prompts Row */}
-          <div className="explore-prompts-row border-t border-border/60 bg-muted/15 px-4 py-2.5">
-            <div className="explore-prompts-list">
-              <span>{t('Try an example:', '示例研究：')}</span>
-              {EXPLORE_QUICK_PROMPTS.map((term) => (
-                <Button
-                  key={term}
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  disabled={isAnalyzing}
-                  title={t('Fill this research subject into the input', '点击填入该研究对象')}
-                  className="explore-prompt-chip"
-                  onClick={() => {
-                    onQueryChange(term);
-                  }}
-                >
-                  {term}
-                </Button>
-              ))}
-            </div>
-          </div>
         </CardContent>
       </Card>
 

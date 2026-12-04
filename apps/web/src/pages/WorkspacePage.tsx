@@ -1,7 +1,7 @@
 import { Card } from '../components/ui/card';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, ChevronRight, Heart, Plus, Star, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Bookmark, ChevronRight, Heart, List, NotebookPen, Plus, Star, Trash2 } from 'lucide-react';
 import { liveFetch } from '../api/client';
 import {
   useAnnotationsListQuery,
@@ -11,6 +11,7 @@ import {
 import type { ResearchAsset } from '../../../../packages/contracts/src/workspace';
 import { useI18n } from '../i18n/translations';
 import { ResearchAssetList } from '../components/research/ResearchAssetList';
+import { Empty } from '../components/ui/empty';
 import { PageContainer, PageHeader } from '../components/ui/page-layout';
 
 export function WorkspacePage({
@@ -39,8 +40,6 @@ export function WorkspacePage({
   const matchingQueries = queries.filter((sq) => `${sq.name} ${sq.query.query ?? ''} ${sq.query.kind === 'research' ? sq.query.purpose : ''}`.toLowerCase().includes(querySearch.toLowerCase()));
   const annotations = annotationsQuery.data?.annotations || [];
   const assets = assetsQuery.data?.assets || [];
-  const findingAssetCount = assets.filter((a) => a.kind === 'finding').length;
-  const evidenceAssetCount = assets.filter((a) => a.kind === 'evidence').length;
 
   const sp = new URLSearchParams(initialQueryString);
   const urlTab = sp.get('tab') === 'queries' ? 'queries' : sp.get('tab') === 'annotations' ? 'annotations' : 'assets';
@@ -89,7 +88,7 @@ export function WorkspacePage({
         actions={
           <button
             type="button"
-            className="ds-btn"
+            className="ds-btn ds-btn--outline rs-head-btn"
             onClick={() => (onNavigate ? onNavigate('/explore') : onRunSavedQuery(''))}
           >
             <ArrowUpRight size={13} />
@@ -98,49 +97,64 @@ export function WorkspacePage({
         }
       />
 
-      {/* 分类计数与分类切换合并为带计数的 tabs。
-          原先的 4 格统计条与 tabs 承担相同职责，已移除；
-          「研究发现 / 收藏原文证据」是 assets 分类内的细分，保留在该分类内展示。 */}
-      <div className="ws-tabs-bar">
-        <div className="tabs" role="tablist" aria-label={t('Workspace categories', '研究资产分类')}>
-          <button type="button" role="tab" aria-selected={tab === 'assets'} onClick={() => setTab('assets')}>
-            {t('Findings & Evidence', '研究发现与原文')}
-            <span className="ws-tab-count tabular-nums">{assets.length}</span>
+      {/* 三张指标卡：既是分类计数，也是最直观的分类入口（与面板内的 tabs 同步） */}
+      <div className="ws-metrics">
+        {([
+          { key: 'assets' as const, icon: <Bookmark size={16} />, count: assets.length, en: 'Findings & evidence', zh: '研究发现与证据' },
+          { key: 'queries' as const, icon: <List size={16} />, count: queries.length, en: 'Saved queries', zh: '已保存查询' },
+          { key: 'annotations' as const, icon: <NotebookPen size={16} />, count: annotations.length, en: 'Annotations & notes', zh: '内容收藏与笔记' },
+        ]).map((card) => (
+          <button
+            key={card.key}
+            type="button"
+            className={`ws-metric${tab === card.key ? ' is-on' : ''}`}
+            aria-pressed={tab === card.key}
+            onClick={() => setTab(card.key)}
+          >
+            <span className="ws-metric-icon" aria-hidden="true">{card.icon}</span>
+            <span className="ws-metric-text">
+              <strong className="tabular-nums">{card.count}</strong>
+              <small>{t(card.en, card.zh)}</small>
+            </span>
           </button>
-          <button type="button" role="tab" aria-selected={tab === 'queries'} onClick={() => setTab('queries')}>
-            {t('Saved Queries', '保存的查询')}
-            <span className="ws-tab-count tabular-nums">{queries.length}</span>
-          </button>
-          <button type="button" role="tab" aria-selected={tab === 'annotations'} onClick={() => setTab('annotations')}>
-            {t('Annotations & Starred', '批注与收藏')}
-            <span className="ws-tab-count tabular-nums">{annotations.length}</span>
-          </button>
-        </div>
+        ))}
       </div>
 
-      {tab === 'assets' && (
-        <p className="ws-substats">
-          <span>
-            <Star size={12} aria-hidden="true" />
-            {t('Bookmarked findings', '研究发现')} <b className="tabular-nums">{findingAssetCount}</b>
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            <Heart size={12} aria-hidden="true" />
-            {t('Starred evidence', '收藏原文证据')}{' '}
-            <b className="tabular-nums">{evidenceAssetCount + annotations.filter((a) => a.favorite).length}</b>
-          </span>
-        </p>
-      )}
+      {/* 上方三张指标卡就是分类切换控件，此处不再重复一排 tabs */}
+      <Card className="ws-panel">
 
-      {tab === 'queries' && <label className="mb-3 flex flex-wrap items-center gap-2 text-xs">{t('Search saved queries', '搜索保存的查询')}
-        <input className="ds-input" value={querySearch} onChange={(event) => setQuerySearch(event.target.value)} />
-      </label>}
+      <div className="ws-panel-body">
+      {tab === 'queries' && (
+        <div className="ws-toolbar">
+          <input
+            className="wb-input ws-toolbar-search"
+            value={querySearch}
+            onChange={(event) => setQuerySearch(event.target.value)}
+            placeholder={t('Search saved queries…', '搜索已保存查询…')}
+            aria-label={t('Search saved queries', '搜索保存的查询')}
+          />
+        </div>
+      )}
       {tab === 'assets' ? <ResearchAssetList onNavigate={onNavigate} /> : tab === 'queries' ? (
         <div className="query-grid">
-          {!queriesQuery.isPending && !matchingQueries.length && <p className="text-sm text-muted-foreground">{querySearch
-            ? t('No saved queries match this search.', '没有符合搜索条件的查询。')
-            : t('Save a research query from Explore to find it here.', '在探索中保存研究查询后，可在这里重新打开。')}</p>}
+          {!queriesQuery.isPending && !matchingQueries.length && (
+            <Empty
+              className="border-0 bg-transparent py-12"
+              icon={<QueriesEmptyArt />}
+              title={querySearch ? t('No saved queries match this search', '没有符合搜索条件的查询') : t('No saved queries yet', '还没有保存的查询')}
+              description={
+                querySearch
+                  ? t('Try a different keyword, or clear the search.', '换一个关键词，或清空搜索条件。')
+                  : t('Save a research query in Explore to reuse the same scope later.', '在探索中保存研究查询后，可在这里重新执行或打开。')
+              }
+              action={
+                <button type="button" className="ds-btn ds-btn--ghost rs-head-btn" onClick={() => (onNavigate ? onNavigate('/explore') : onRunSavedQuery(''))}>
+                  <span>{t('Go to Explore', '前往智能探索')}</span>
+                  <ArrowUpRight size={13} />
+                </button>
+              }
+            />
+          )}
           {matchingQueries.map((sq) => (
             <div key={sq.id} className="query-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
@@ -193,6 +207,8 @@ export function WorkspacePage({
             </div>
           ))}
 
+          {/* 空状态已经有「前往智能探索」入口，此时不再重复一张虚线添加卡 */}
+          {matchingQueries.length > 0 && (
           <button
             type="button"
             className="query-card"
@@ -213,6 +229,7 @@ export function WorkspacePage({
             <span style={{ fontSize: 12, fontWeight: 600 }}>{t('Start & Save Query in Explore', '前往智能探索保存新查询')}</span>
             <span style={{ fontSize: 10 }}>{t('Preserves research scope cleanly', '保存后将直接关联在此展示')}</span>
           </button>
+          )}
         </div>
       ) : (
         <div className="ds-grid">
@@ -306,6 +323,26 @@ export function WorkspacePage({
           </div>
         </div>
       )}
+      </div>
+      </Card>
     </PageContainer>
+  );
+}
+
+
+/** 空状态插图：一叠查询条目 + 书签，和资产空态同一套线条语言。 */
+function QueriesEmptyArt() {
+  return (
+    <svg width="72" height="64" viewBox="0 0 72 64" fill="none" aria-hidden="true">
+      <rect x="10" y="10" width="40" height="12" rx="3" fill="var(--ds-surface-subtle)" stroke="var(--ds-border)" />
+      <rect x="10" y="26" width="40" height="12" rx="3" fill="var(--ds-surface-subtle)" stroke="var(--ds-border)" />
+      <rect x="10" y="42" width="40" height="12" rx="3" fill="var(--ds-surface-subtle)" stroke="var(--ds-border)" />
+      <circle cx="18" cy="16" r="2" fill="var(--ds-signal)" />
+      <circle cx="18" cy="32" r="2" fill="var(--ds-signal)" opacity="0.6" />
+      <circle cx="18" cy="48" r="2" fill="var(--ds-signal)" opacity="0.35" />
+      <path d="M26 16h16M26 32h12M26 48h18" stroke="var(--ds-border)" strokeWidth="2" strokeLinecap="round" />
+      <rect x="50" y="24" width="12" height="20" rx="3" fill="var(--ds-brand-accent)" />
+      <path d="M54 29v6l2-1.6 2 1.6v-6" stroke="var(--ds-on-brand-accent)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }

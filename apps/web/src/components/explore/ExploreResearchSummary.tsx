@@ -7,16 +7,28 @@ import { useI18n } from '@/i18n/translations';
 import { safeHttpUrl } from '@/lib/sourceLabels';
 import { Button } from '../ui/button';
 
+export interface FindingStat {
+  label: string;
+  value: string;
+  unit?: string;
+  lines: string[];
+  /** 语义色：负面/风险类数值用 warm，其余沿用正文色 */
+  tone?: 'warm' | 'plain';
+}
+
 export function ExploreResearchSummary({
   studyId,
   panelIds,
   title,
   deterministicFindings = [],
+  stats,
 }: {
   studyId: string;
   panelIds?: readonly ExplorePanelId[];
   title: string;
   deterministicFindings?: readonly string[];
+  /** 有统计口径时用四列指标代替条目列表（原型的结果页做法） */
+  stats?: readonly FindingStat[];
 }) {
   const { t, lang } = useI18n();
   const [enabled, setEnabled] = useState(false);
@@ -27,21 +39,37 @@ export function ExploreResearchSummary({
     }), staleTime: 300_000, retry: false });
   const quote = summary.data?.sources?.find(({ number }) => number === source)?.item;
   const url = safeHttpUrl(quote?.url);
-  return <section className="space-y-2.5 border-y border-border py-3.5 text-[13px]" aria-label={title}>
+  return <section className="explore-findings-card" aria-label={title}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="m-0 inline-flex items-center gap-2 text-sm font-semibold text-foreground"><Sparkles size={14} className="text-signal" />{title}</h3>
       <Button type="button" size="sm" variant="outline" loading={summary.isFetching} onClick={() => {
         if (enabled) void summary.refetch(); else setEnabled(true);
       }}>{summary.isFetching ? t('Summarizing…', '正在归纳…') : t('Generate AI summary', '生成 AI 深度归纳')}</Button>
     </div>
-    {!enabled && deterministicFindings.length > 0 && (
+    {!enabled && stats && stats.length > 0 && (
+      <div className="explore-finding-stats">
+        {stats.map((stat) => (
+          <div className="explore-finding-stat" key={stat.label}>
+            <span className="explore-finding-label">{stat.label}</span>
+            <span className={`explore-finding-value tabular-nums${stat.tone === 'warm' ? ' is-warm' : ''}`}>
+              {stat.value}
+              {stat.unit && <em>{stat.unit}</em>}
+            </span>
+            {stat.lines.map((line) => (
+              <span className="explore-finding-line" key={line}>{line}</span>
+            ))}
+          </div>
+        ))}
+      </div>
+    )}
+    {!enabled && (!stats || stats.length === 0) && deterministicFindings.length > 0 && (
       <ul className="m-0 list-disc space-y-1.5 pl-4 text-foreground/90">
         {deterministicFindings.map((item, idx) => (
           <li key={idx}>{item}</li>
         ))}
       </ul>
     )}
-    {!enabled && deterministicFindings.length === 0 && (
+    {!enabled && (!stats || stats.length === 0) && deterministicFindings.length === 0 && (
       <p className="m-0 text-xs text-text-muted">{t('Charts are ready. Summarize this snapshot when needed.', '图表已就绪；可按需归纳当前快照，摘录将发送至已配置的模型服务。')}</p>
     )}
     {(summary.isError || summary.data?.state === 'unavailable') && <p role="status">{t('Summary unavailable. Charts and evidence remain available.', '当前无法生成总结，可继续查看图表和原文，或重试。')}</p>}

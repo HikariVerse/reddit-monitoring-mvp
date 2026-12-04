@@ -8,6 +8,8 @@ import {
   ArrowRight,
   Bookmark,
   ChevronRight,
+  CircleCheck,
+  CircleAlert,
   Clock,
   Compass,
   Copy,
@@ -16,6 +18,7 @@ import {
   FileText,
   FolderPlus,
   Globe,
+  Info,
   Layers,
   Link2,
   Plus,
@@ -38,6 +41,10 @@ import {
 import type { Actor, IntelMonitorDto, Project } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
 import { Badge } from './ui/badge';
+import { Empty } from './ui/empty';
+import { Button } from './ui/button';
+import { Select } from './ui/select';
+import { PlatformLogo } from './explore/ScopeSelectors';
 import { ProjectBatchesView } from './ProjectWorkspaceViews';
 import { ReportLibraryView } from './reports/ReportLibraryView';
 export { ResearchAllStudiesView as ResearchListView } from './research/ResearchAllStudiesView';
@@ -679,6 +686,12 @@ export function ProjectAnalysisHubHeader({
   );
 }
 
+const PLATFORM_META = {
+  web: ['News feed', '资讯信息流', 'Industry news and media coverage', '行业资讯与媒体报道'],
+  reddit: ['Reddit', 'Reddit', 'Community discussion and user feedback', '社区讨论与用户反馈'],
+  x: ['X', 'X', 'Social posts and trending viewpoints', '社交动态与热点观点'],
+} as const;
+
 export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { t } = useI18n();
   const pools = useQuery({ queryKey: ['explore-capabilities'], queryFn: ({ signal }) => liveFetch<ExploreCapabilitiesResponse>('/explore/capabilities', { signal }), retry: false });
@@ -696,61 +709,104 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      <section className="space-y-3" aria-label={t('Authorized research pools', '已授权的研究资料池')}>
-        <h2 className="m-0 text-base font-semibold">{t('Available research material', '当前可用研究资料')}</h2>
-        <p className="m-0 text-xs text-muted-foreground">{t('Counts reflect your current permission. Archive and online records may overlap; they are deduplicated when researching.', '仅统计当前账号有权使用的资料。历史与在线资料可能重叠，开展研究时按同一内容身份去重。')}</p>
+      <div className="rs-list-head">
+        <div className="rs-head-text">
+          <h1 className="rs-list-title">{t('Available material', '可用资料')}</h1>
+          <p className="rs-list-sub">
+            {t('See what data you can access and reuse existing research material.', '了解当前可访问的数据资源，发现并复用已有研究资料。')}
+          </p>
+        </div>
+      </div>
+
+      {/* 平台数据覆盖：三张卡，每张说明「这里是什么资料、有多少、覆盖到哪」，
+          数字与覆盖范围分开排，避免像旧版那样把小字埋在等长段落里。 */}
+      <section aria-label={t('Authorized research pools', '已授权的研究资料池')} style={{ display: 'grid', gap: 10 }}>
+        <div className="rs-section-head">
+          <h2 className="rs-section-title">{t('Platform data coverage', '平台数据覆盖')}</h2>
+          <small>{t('Available to this account', '当前账号可用范围')}</small>
+        </div>
         {pools.isPending && <p role="status">{t('Reading available material…', '正在读取资料范围…')}</p>}
         {pools.isError && <p role="alert">{t('Unable to read material availability. Retry later.', '暂时无法读取资料范围，请稍后刷新。')}</p>}
-        {/* 平台资料池：紧凑行 + 规模数字。
-            原先三张等高卡片各放三行小字，数字被埋在文字里，
-            空池与有数据的池看起来一样重。 */}
-        <ul className="pool-list" role="list">
+
+        <div className="pool-cards">
           {(['web', 'reddit', 'x'] as const).map((platform) => {
             const coverage = pools.data?.poolCoverage?.find((pool) => pool.platform === platform);
-            const label = platform === 'web' ? t('News', '资讯信息流') : platform === 'reddit' ? 'Reddit' : 'X';
             const count = pools.isSuccess ? (coverage?.onlineDocuments ?? 0) : null;
             const hasArchive = platform === 'reddit' && pools.data?.archiveAvailable;
+            const monthChips = (pools.data?.archiveMonths ?? []).slice(-3);
             return (
-              <li key={platform} className={`pool-row${count === 0 ? ' is-empty' : ''}`}>
-                <div className="pool-main">
-                  <div className="pool-title">
-                    <span className={`pool-dot${count ? ' is-live' : ''}`} aria-hidden="true" />
-                    <h3>{label}</h3>
-                    {hasArchive && (
-                      <span className="pool-flag">
-                        {t('Historical archive', '历史归档')} · {pools.data!.archiveMonths.length} {t('months', '个月')}
-                      </span>
-                    )}
-                  </div>
-                  <p className="pool-range">
-                    {coverage?.earliest && coverage.latest
-                      ? `${coverage.earliest.slice(0, 10)} – ${coverage.latest.slice(0, 10)} UTC`
-                      : t('Publication range not available', '暂无可确认的发表时间范围')}
-                  </p>
-                </div>
-                <div className="pool-count">
-                  <span className="pool-num tabular-nums">
-                    {count === null ? '—' : count.toLocaleString()}
+              <article key={platform} className={`pool-card${count === 0 ? ' is-empty' : ''}`}>
+                <div className="pool-card-top">
+                  <span className="pool-card-logo" aria-hidden="true">
+                    <PlatformLogo platformId={platform} />
                   </span>
-                  <span className="pool-cap">{t('stored online', '站内已收录')}</span>
+                  <div className="pool-card-id">
+                    <h3>{t(PLATFORM_META[platform][0], PLATFORM_META[platform][1])}</h3>
+                    <small>{t(PLATFORM_META[platform][2], PLATFORM_META[platform][3])}</small>
+                  </div>
                 </div>
+
+                <div className="pool-card-count">
+                  <strong className="tabular-nums">{count === null ? '—' : count.toLocaleString()}</strong>
+                  <small>{t('stored online', '站内已收录')}</small>
+                </div>
+
+                <div className="pool-card-coverage">
+                  {hasArchive ? (
+                    <>
+                      <span className="pool-card-archive">
+                        <Database size={12} aria-hidden="true" />
+                        {t('Archive', '历史归档')} · {pools.data!.archiveMonths.length} {t('months', '个月')}
+                      </span>
+                      <span className="pool-card-months">
+                        {monthChips.map((month) => (
+                          <span key={month}>{month.replace('-', '/')}</span>
+                        ))}
+                      </span>
+                    </>
+                  ) : coverage?.earliest && coverage.latest ? (
+                    <>
+                      <small>{t('Publication range (UTC)', '发表时间范围（UTC）')}</small>
+                      <span className="tabular-nums">
+                        {coverage.earliest.slice(0, 10)} — {coverage.latest.slice(0, 10)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <small>{t('No confirmed publication range', '暂无可确认的发表时间范围')}</small>
+                      <span className="pool-card-empty">{t('No coverage records yet', '尚无覆盖记录')}</span>
+                    </>
+                  )}
+                </div>
+
                 <button
                   type="button"
-                  className="ds-btn ds-btn--ghost"
+                  className="pool-card-link"
                   onClick={() => onNavigate(`/explore?platform=${platform}`)}
                 >
-                  {t('Research this platform', '研究此平台')} <ArrowRight size={12} />
+                  {t('Research this platform', '研究此平台')}
+                  <ArrowRight size={12} aria-hidden="true" />
                 </button>
-              </li>
+              </article>
             );
           })}
-        </ul>
+        </div>
+
+        <p className="rs-note">
+          <Info size={13} aria-hidden="true" />
+          <span>
+            {t(
+              'Only material you are authorized to use is counted. Archive and online records may overlap; they are deduplicated by content identity when researching.',
+              '仅统计当前账号有权使用的资料。历史归档与在线资料可能存在重叠，研究时按内容身份去重。',
+            )}
+          </span>
+        </p>
       </section>
       <div className="ds-card">
-        <div className="ds-card-hd">
-          <div className="ds-card-title">{t('Discover Available Materials', '可用资料总览与发现')}</div>
+        <div className="ds-card-hd rs-panel-head">
+          <div className="ds-card-title">{t('Find related material', '发现相关研究资料')}</div>
           <div className="ds-card-sub">
-            {t('Check what authorized discussions, archives, and curated news already exist before starting a new collection.', '输入任意研究主题，立即盘点站内已有样本、授权共享批次、历史 Reddit 归档与行业资讯覆盖情况。')}
+            {t('Enter a research topic to check existing social samples, archives, and industry news coverage before collecting anything new.', '输入研究主题，快速盘点已有社媒样本、历史归档和行业资讯。')}
           </div>
         </div>
         <div className="ds-card-bd" style={{ display: 'grid', gap: 12 }}>
@@ -768,7 +824,7 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
               onChange={(e) => setTopic(e.target.value)}
               placeholder={t('e.g. open ear headphones, portable power station, coding agent…', '例如：开放式耳机、便携式电源、AI 编程工具…')}
             />
-            <button type="submit" className="ds-btn" disabled={discoverMut.isPending || !topic.trim()}>
+            <button type="submit" className="ds-btn ds-btn--brand" disabled={discoverMut.isPending || !topic.trim()}>
               <Search size={13} />
               <span>{discoverMut.isPending ? t('Scanning…', '正在扫描…') : t('Discover Resources', '扫描可用资料')}</span>
             </button>
@@ -819,48 +875,72 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
       </div>
 
       <div className="ds-card">
-        <div className="ds-card-hd" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div className="ds-card-hd rs-panel-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
           <div>
-            <div className="ds-card-title">{t('Authorized Reusable Datasets', '当前账号可复用数据批次')} ({batches.length})</div>
-            <div className="ds-card-sub">{t('Datasets you can directly attach to any research study or use in report generation.', '以下资料批次已授权给当前账号，可直接复用于任意研究与报告。')}</div>
+            <div className="ds-card-title">
+              {t('Reusable library', '可复用资料库')}
+              <span className="rs-count-pill tabular-nums">{batches.length}</span>
+            </div>
+            <div className="ds-card-sub">{t('Datasets authorized for this account, reusable in any study or report.', '当前账号获授权、可在研究和报告中复用的数据批次。')}</div>
           </div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void batchesQuery.refetch()}>
+            <RefreshCw size={13} />
+            <span>{t('Refresh', '刷新')}</span>
+          </button>
+        </div>
+        <div className="ds-card-bd" style={{ display: 'grid', gap: 12 }}>
+          <div className="ws-toolbar">
             <input
               type="search"
-              className="wb-input"
-              style={{ width: 210, height: 30, fontSize: 12 }}
+              className="wb-input ws-toolbar-search"
               value={poolFilter}
               onChange={(e) => setPoolFilter(e.target.value)}
-              placeholder={t('Filter datasets…', '筛选批次名称或平台…')}
+              placeholder={t('Filter datasets by name or platform…', '筛选资料名称或平台…')}
+              aria-label={t('Filter datasets', '筛选资料')}
             />
-            <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void batchesQuery.refetch()}>
-              <RefreshCw size={13} />
-              <span>{t('Refresh', '刷新')}</span>
-            </button>
           </div>
-        </div>
-        <div className="ds-card-bd">
           {batchesQuery.isPending ? (
             <p className="collection-hint">{t('Loading authorized datasets…', '正在加载可用资料…')}</p>
           ) : batches.length === 0 ? (
-            <p className="collection-hint">{t('No reusable datasets found yet.', '暂无可复用的数据批次。')}</p>
+            <Empty
+              className="border-0 bg-transparent py-12"
+              icon={<LibraryEmptyArt />}
+              title={poolFilter ? t('No datasets match this filter', '没有符合筛选的资料') : t('No reusable material yet', '暂无可复用资料')}
+              description={
+                poolFilter
+                  ? t('Adjust the filter to see other datasets.', '调整筛选关键词后查看其他资料。')
+                  : t('Collect data or obtain material authorization, then reusable datasets appear here.', '完成数据采集或获得资料授权后，可在这里查看已有数据批次。')
+              }
+            />
           ) : (
-            <div style={{ display: 'grid', gap: 8 }}>
-              {batches.map((b) => (
-                <div key={b.id} className="job-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <div>
-                    <b style={{ fontSize: 12.5 }}>{b.label}</b>
-                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                      [{b.platform.toUpperCase()}] {b.sourceLabel} · {b.itemCount.toLocaleString()} {t('items', '条样本')} · {b.createdAt.slice(0, 16).replace('T', ' ')} UTC
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                    <span className={`tag ${b.visibility === 'shared' ? 'tag--mint' : ''}`} style={{ fontSize: 10 }}>
-                      {b.visibility === 'shared' ? t('Shared', '共享') : t('Private', '私有')}
-                    </span>
-                  </div>
-                </div>
-              ))}
+            <div className="rs-table-wrap">
+              <table className="rs-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '43%' }}>{t('Dataset', '资料名称')}</th>
+                    <th>{t('Platform', '平台')}</th>
+                    <th>{t('Samples', '样本量')}</th>
+                    <th>{t('Access', '访问范围')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {batches.map((b) => (
+                    <tr key={b.id}>
+                      <td>
+                        <b>{b.label}</b>
+                        <small>{b.createdAt.slice(0, 10)} · {b.sourceLabel}</small>
+                      </td>
+                      <td>{t(PLATFORM_META[b.platform as keyof typeof PLATFORM_META]?.[0] ?? b.platform, PLATFORM_META[b.platform as keyof typeof PLATFORM_META]?.[1] ?? b.platform)}</td>
+                      <td className="tabular-nums">{b.itemCount.toLocaleString()}</td>
+                      <td>
+                        <span className={`rs-tag${b.visibility === 'shared' ? ' is-shared' : ''}`}>
+                          {b.visibility === 'shared' ? t('Shared', '共享') : t('Private', '私有')}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -869,175 +949,354 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
   );
 }
 
+type TaskTone = 'queued' | 'running' | 'done' | 'failed';
+
+interface TaskItem {
+  id: string;
+  kind: 'collect' | 'report';
+  platform?: keyof typeof PLATFORM_META;
+  title: string;
+  subtitle: string;
+  createdAt: string;
+  tone: TaskTone;
+  statusLabel: string;
+  processed?: number;
+  inserted?: number;
+  stageIndex?: number;
+  stageTotal?: number;
+  stageLabel?: string;
+  href?: string;
+  actionLabel?: string;
+  error?: string;
+}
+
+function taskTimeLabel(iso: string, lang: 'zh' | 'en'): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 16).replace('T', ' ');
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const mm = String(date.getUTCMinutes()).padStart(2, '0');
+  return lang === 'zh'
+    ? `${date.getUTCMonth() + 1}月${date.getUTCDate()}日 ${hh}:${mm}`
+    : `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} ${hh}:${mm}`;
+}
+
+/**
+ * 任务记录：采集任务与报告任务合并成一张表。
+ *
+ * 原先分成两块面板、两种行样式，用户要在两处分别判断「现在有什么在跑」。
+ * 这里统一为「状态指标 → 类型 tab → 搜索/状态筛选 → 同构行」，
+ * 行的列含义固定：是什么任务 / 现在什么状态 / 跑了多少 / 能做什么。
+ */
 export function ResearchTasksView({ actor, onNavigate }: { actor: Actor; onNavigate: (path: string) => void }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const runsQuery = useReportRunsQuery({ limit: 30 }, true);
   const jobsQuery = useRecentJobsQuery({ limit: 30 }, true);
-  const runs = runsQuery.data?.runs ?? [];
-  const jobs = jobsQuery.data?.jobs ?? [];
+  const runs = useMemo(() => runsQuery.data?.runs ?? [], [runsQuery.data?.runs]);
+  const jobs = useMemo(() => jobsQuery.data?.jobs ?? [], [jobsQuery.data?.jobs]);
   void actor;
 
-  const runStatusLabel: Record<string, string> = {
-    preparing: t('Preparing', '准备中'),
-    collecting: t('Collecting', '补采中'),
-    analyzing: t('Analyzing', '分析计算中'),
-    writing: t('Synthesizing', '撰写报告中'),
-    ready: t('Completed', '已完成'),
-    needs_action: t('Needs Action', '待处理'),
-    failed: t('Failed', '未完成'),
-    cancelled: t('Cancelled', '已取消'),
-    cancel_requested: t('Cancelling', '取消中'),
-  };
+  const [tab, setTab] = useState<'all' | 'collect' | 'report'>('all');
+  const [status, setStatus] = useState<'all' | TaskTone>('all');
+  const [query, setQuery] = useState('');
+
+  const items = useMemo<TaskItem[]>(() => {
+    const runTone = (state: string): TaskTone => {
+      if (state === 'ready') return 'done';
+      if (state === 'failed' || state === 'needs_action' || state === 'cancelled') return 'failed';
+      if (state === 'preparing' || state === 'collecting' || state === 'analyzing' || state === 'writing') return 'running';
+      return 'queued';
+    };
+    const runStatusLabel: Record<string, string> = {
+      preparing: t('Preparing', '准备中'),
+      collecting: t('Collecting', '补采中'),
+      analyzing: t('Analyzing', '分析计算中'),
+      writing: t('Synthesizing', '撰写报告中'),
+      ready: t('Completed', '已完成'),
+      needs_action: t('Needs action', '待处理'),
+      failed: t('Failed', '未完成'),
+      cancelled: t('Cancelled', '已取消'),
+      cancel_requested: t('Cancelling', '取消中'),
+    };
+
+    const runItems: TaskItem[] = runs.map((run) => {
+      const tone = runTone(run.state);
+      const stageIndex = typeof run.stepProgress.stageIndex === 'number' ? run.stepProgress.stageIndex : 0;
+      const stageTotal = typeof run.stepProgress.totalStages === 'number' && run.stepProgress.totalStages > 0 ? run.stepProgress.totalStages : 4;
+      return {
+        id: `run:${run.id}`,
+        kind: 'report',
+        title: run.title,
+        subtitle: `${t('Report generation', '报告生成')} · ${REPORT_TEMPLATE_ZH[run.template] ?? run.template}`,
+        createdAt: run.createdAt,
+        tone,
+        statusLabel: runStatusLabel[run.state] ?? run.state,
+        stageIndex: tone === 'done' ? stageTotal : stageIndex,
+        stageTotal,
+        stageLabel: run.stageLabel,
+        href: run.reportId ? `/reports/${run.reportId}` : `/reports/runs/${run.id}`,
+        actionLabel: run.reportId ? t('View report', '查看报告') : t('View progress', '查看进度'),
+      };
+    });
+
+    const jobItems: TaskItem[] = jobs.map((job) => {
+      const tone: TaskTone =
+        job.status === 'succeeded' || job.status === 'completed'
+          ? 'done'
+          : job.status === 'running' || job.status === 'retrying'
+            ? 'running'
+            : job.status === 'failed' || job.status === 'cancelled'
+              ? 'failed'
+              : 'queued';
+      const label =
+        tone === 'done'
+          ? t('Succeeded', '已完成')
+          : tone === 'running'
+            ? t('Collecting', '采集中')
+            : tone === 'failed'
+              ? t('Failed', '未完成')
+              : t('Queued', '排队中');
+      const platformKey = job.platform.toLowerCase() as keyof typeof PLATFORM_META;
+      const platformLabel = PLATFORM_META[platformKey]?.[1] ?? job.platform.toUpperCase();
+      const prefix = `${job.platform.toUpperCase()}: `;
+      // 来源名往往自带「X: 」前缀，行内已有独立平台列，这里去掉避免重复
+      const title = job.sourceLabel.startsWith(prefix) ? job.sourceLabel.slice(prefix.length) : job.sourceLabel;
+      return {
+        id: `job:${job.id}`,
+        kind: 'collect',
+        title,
+        platform: platformKey,
+        subtitle: `${t('Data collection', '数据采集')} · ${platformLabel}`,
+        createdAt: job.createdAt,
+        tone,
+        statusLabel: label,
+        processed: job.recordsProcessed,
+        inserted: job.recordsInserted,
+        href: job.projectId ? `/projects?view=batches&projectId=${encodeURIComponent(job.projectId)}` : undefined,
+        actionLabel: job.projectId ? t('Open study', '打开研究') : undefined,
+        error: tone === 'failed' ? job.error ?? undefined : undefined,
+      };
+    });
+
+    return [...runItems, ...jobItems].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
+  }, [jobs, runs, t]);
+
+  const counts = useMemo(() => {
+    const base: Record<TaskTone, number> = { queued: 0, running: 0, done: 0, failed: 0 };
+    for (const item of items) base[item.tone] += 1;
+    return base;
+  }, [items]);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter(
+      (item) =>
+        (tab === 'all' || item.kind === tab) &&
+        (status === 'all' || item.tone === status) &&
+        (!q || `${item.title} ${item.subtitle}`.toLowerCase().includes(q)),
+    );
+  }, [items, query, status, tab]);
+
+  const statusMeta: { tone: TaskTone; en: string; zh: string }[] = [
+    { tone: 'queued', en: 'Queued', zh: '排队中' },
+    { tone: 'running', en: 'In progress', zh: '进行中' },
+    { tone: 'done', en: 'Completed', zh: '已完成' },
+    { tone: 'failed', en: 'Needs attention', zh: '需关注' },
+  ];
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      {/* Report Generation Runs */}
-      <div className="ds-card">
-        <div className="ds-card-hd" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <div>
-            <div className="ds-card-title">{t('Report Generation Tasks', '报告生成任务记录')} ({runs.length})</div>
-            <div className="ds-card-sub">{t('Track progress, view completed deliverables, or resume failed runs.', '追踪所有报告任务的实时阶段、查看交付结果或对异常任务发起重试。')}</div>
-          </div>
-          <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void runsQuery.refetch()}>
+      {/* 页头：标题、说明与唯一的刷新动作放在页面级，面板内不再重复一层标题 */}
+      <div className="rs-list-head">
+        <div className="rs-head-text">
+          <h1 className="rs-list-title">{t('Task records', '任务记录')}</h1>
+          <p className="rs-list-sub">
+            {t('Track background collection and report generation progress.', '追踪后台数据采集任务和报告生成进度。')}
+          </p>
+        </div>
+        <div className="rs-list-actions">
+          <button type="button" className="ds-btn ds-btn--ghost rs-head-btn" onClick={() => { void runsQuery.refetch(); void jobsQuery.refetch(); }}>
             <RefreshCw size={13} />
-            <span>{t('Refresh', '刷新')}</span>
+            <span>{t('Refresh tasks', '刷新任务')}</span>
           </button>
         </div>
-        <div className="ds-card-bd">
-          {runsQuery.isPending ? (
-            <p className="collection-hint">{t('Loading report tasks…', '正在加载报告任务…')}</p>
-          ) : runs.length === 0 ? (
-            <p className="task-empty">{t('No report generation tasks yet.', '尚未发起过报告生成任务。')}</p>
+      </div>
+
+      <div className="tk-metrics">
+        {statusMeta.map((meta) => (
+          <button
+            key={meta.tone}
+            type="button"
+            className={`tk-metric${status === meta.tone ? ' is-on' : ''}`}
+            aria-pressed={status === meta.tone}
+            onClick={() => setStatus((current) => (current === meta.tone ? 'all' : meta.tone))}
+          >
+            <span className={`tk-metric-icon tk-metric-icon--${meta.tone}`} aria-hidden="true">
+              {meta.tone === 'queued' ? <Clock size={16} /> : meta.tone === 'running' ? <Activity size={16} /> : meta.tone === 'done' ? <CircleCheck size={16} /> : <CircleAlert size={16} />}
+            </span>
+            <span className="tk-metric-text">
+              <strong className="tabular-nums">{counts[meta.tone]}</strong>
+              <small>{t(meta.en, meta.zh)}</small>
+            </span>
+          </button>
+        ))}
+      </div>
+
+      <div className="ds-card ws-panel">
+        <div className="rs-tabs-bar" role="tablist" aria-label={t('Task categories', '任务分类')}>
+            {([
+              { key: 'all' as const, en: 'All tasks', zh: '全部任务', count: items.length },
+              { key: 'collect' as const, en: 'Collection', zh: '数据采集', count: items.filter((i) => i.kind === 'collect').length },
+              { key: 'report' as const, en: 'Reports', zh: '报告生成', count: items.filter((i) => i.kind === 'report').length },
+            ]).map((entry) => (
+              <button
+                key={entry.key}
+                type="button"
+                role="tab"
+                aria-selected={tab === entry.key}
+                className={`rs-tab-btn ${tab === entry.key ? 'is-active' : ''}`}
+                onClick={() => setTab(entry.key)}
+              >
+                <span>{t(entry.en, entry.zh)}</span>
+                <span className="rs-tab-count tabular-nums">{entry.count}</span>
+              </button>
+            ))}
+          </div>
+
+        <div className="ws-panel-body">
+          <div className="tk-toolbar">
+            <input
+              type="search"
+              className="wb-input"
+              style={{ width: 260, height: 32, fontSize: 12.5 }}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t('Search task name…', '搜索任务名称…')}
+              aria-label={t('Search tasks', '搜索任务')}
+            />
+            <span className="tk-toolbar-right">
+              <Select
+                aria-label={t('Task status', '任务状态')}
+                value={status}
+                onChange={(event) => setStatus(event.target.value as typeof status)}
+              >
+                <option value="all">{t('All statuses', '全部状态')}</option>
+                {statusMeta.map((meta) => (
+                  <option key={meta.tone} value={meta.tone}>
+                    {t(meta.en, meta.zh)}
+                  </option>
+                ))}
+              </Select>
+              <span className="tk-toolbar-hint">{t('Recent tasks · UTC', '近期任务 · UTC')}</span>
+            </span>
+          </div>
+
+          {runsQuery.isPending || jobsQuery.isPending ? (
+            <p className="collection-hint">{t('Loading tasks…', '正在加载任务…')}</p>
+          ) : filtered.length === 0 ? (
+            <p className="task-empty">
+              {items.length === 0
+                ? tab === 'report'
+                  ? t('No report generation tasks yet.', '尚未发起过报告生成任务。')
+                  : tab === 'collect'
+                    ? t('No collection tasks recorded yet.', '暂无数据采集任务记录。')
+                    : t('No task records yet.', '暂无任务记录。')
+                : t('No tasks match the current filters.', '没有符合当前筛选条件的任务。')}
+            </p>
           ) : (
-            <div style={{ display: 'grid', gap: 8 }}>
-              {runs.map((run) => {
-                const stIdx = typeof run.stepProgress.stageIndex === 'number' ? run.stepProgress.stageIndex : 0;
-                const stTot = typeof run.stepProgress.totalStages === 'number' && run.stepProgress.totalStages > 0 ? run.stepProgress.totalStages : 4;
-                const pct = run.state === 'ready' ? 100 : Math.min(99, Math.round((stIdx / stTot) * 100));
-                return (
-                  <div key={run.id} className="job-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <b style={{ fontSize: 12.5 }}>{run.title}</b>
-                        <span className="tag" style={{ fontSize: 10 }}>{REPORT_TEMPLATE_ZH[run.template] ?? run.template}</span>
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-                        <Clock size={10} style={{ display: 'inline', marginRight: 4 }} />
-                        {run.createdAt.slice(0, 16).replace('T', ' ')} UTC · {run.stageLabel} ({pct}%)
+            <div className="tk-list" role="list">
+              {filtered.map((item) => (
+                <div
+                  key={item.id}
+                  role="listitem"
+                  className={`tk-row tk-row--${item.tone}${item.tone === 'failed' ? ' is-failed' : ''}`}
+                >
+                  <div className="tk-main">
+                    <span className="tk-icon" aria-hidden="true">
+                      {item.kind === 'report' ? <FileText size={15} /> : item.platform ? <PlatformLogo platformId={item.platform} size={17} /> : <Database size={15} />}
+                    </span>
+                    <div className="tk-text">
+                      <div className="tk-title" title={item.title}>{item.title}</div>
+                      <div className="tk-meta">
+                        {item.subtitle} · {taskTimeLabel(item.createdAt, lang)} UTC
                       </div>
                     </div>
-                    <Badge className={`chip-state ${run.state === 'ready' ? 'active' : run.state === 'failed' || run.state === 'needs_action' ? 'archived' : 'paused'}`}>
-                      {runStatusLabel[run.state] ?? run.state}
-                    </Badge>
-                    {run.reportId ? (
-                      <button
-                        type="button"
-                        className="ds-btn"
-                        style={{ height: 26, fontSize: 11 }}
-                        onClick={() => onNavigate(`/reports/${run.reportId}`)}
-                      >
-                        <span>{t('View Report', '查看报告')}</span>
-                      </button>
+                  </div>
+
+                  <div className="tk-state">
+                    <span className="tk-status">
+                      <span className="tk-dot" aria-hidden="true" />
+                      {item.statusLabel}
+                    </span>
+                    {item.kind === 'report' && item.stageTotal ? (
+                      <>
+                        <span className="tk-stages" aria-hidden="true">
+                          {Array.from({ length: item.stageTotal }, (_, index) => (
+                            <span
+                              key={index}
+                              className={
+                                index < (item.stageIndex ?? 0) ? 'is-complete' : index === item.stageIndex ? 'is-now' : ''
+                              }
+                            />
+                          ))}
+                        </span>
+                        <small className="tk-stage-label">{item.stageLabel}</small>
+                      </>
+                    ) : null}
+                  </div>
+
+                  <div className="tk-nums">
+                    {item.kind === 'collect' ? (
+                      <>
+                        <div>
+                          <strong className="tabular-nums">{item.processed ?? 0}</strong>
+                          <small>{t('Processed', '已处理')}</small>
+                        </div>
+                        <div>
+                          <strong className="tabular-nums">+{item.inserted ?? 0}</strong>
+                          <small>{t('Added', '新增资料')}</small>
+                        </div>
+                      </>
                     ) : (
-                      <button
-                        type="button"
-                        className="ds-btn ds-btn--ghost"
-                        style={{ height: 26, fontSize: 11 }}
-                        onClick={() => onNavigate(`/reports/runs/${run.id}`)}
-                      >
-                        <span>{t('View Progress', '查看进度')}</span>
-                      </button>
+                      <small className="tk-stage-summary">
+                        {item.tone === 'done'
+                          ? t('All stages complete', '全部阶段已完成')
+                          : t('Prepare · Collect · Analyze · Write', '准备 · 补采 · 分析 · 撰写')}
+                      </small>
                     )}
                   </div>
-                );
-              })}
+
+                  <div className="tk-action">
+                    {item.href && item.actionLabel ? (
+                      <Button type="button" variant="outline" size="xs" onClick={() => onNavigate(item.href!)}>
+                        {item.actionLabel}
+                      </Button>
+                    ) : (
+                      <span className="tk-none" aria-hidden="true">—</span>
+                    )}
+                  </div>
+
+                  {item.error && (
+                    <p className="tk-error">
+                      <CircleAlert size={13} aria-hidden="true" />
+                      {item.error}
+                    </p>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>
       </div>
 
-      {/* Personal Collection Jobs */}
-      <div className="ds-card">
-        <div className="ds-card-hd" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <div>
-            <div className="ds-card-title">{t('Collection Tasks', '数据采集任务记录')} ({jobs.length})</div>
-            <div className="ds-card-sub">{t('Recent one-off and scheduled data collection runs visible to your account.', '当前账号可见的单次采集与定时监测任务记录。')}</div>
-          </div>
-          <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void jobsQuery.refetch()}>
-            <RefreshCw size={13} />
-            <span>{t('Refresh', '刷新')}</span>
-          </button>
-        </div>
-        <div className="ds-card-bd">
-          {jobsQuery.isPending ? (
-            <p className="collection-hint">{t('Loading collection tasks…', '正在加载采集任务…')}</p>
-          ) : jobs.length === 0 ? (
-            <p className="task-empty">{t('No collection tasks recorded yet.', '暂无数据采集任务记录。')}</p>
-          ) : (
-            <ul className="task-list" role="list">
-              {jobs.map((job) => {
-                const tone =
-                  job.status === 'succeeded' || job.status === 'completed'
-                    ? 'done'
-                    : job.status === 'running' || job.status === 'retrying'
-                      ? 'running'
-                      : job.status === 'failed' || job.status === 'cancelled'
-                        ? 'failed'
-                        : 'queued';
-                const label =
-                  tone === 'done'
-                    ? t('Succeeded', '已完成')
-                    : tone === 'running'
-                      ? t('Running', '采集中')
-                      : tone === 'failed'
-                        ? t('Failed', '未完成')
-                        : t('Queued', '排队中');
-                return (
-                  <li key={job.id} className={`task-row task-row--${tone}`}>
-                    {/* 状态放在行首作为视觉锚点：先看状态，再看是什么任务。
-                        原先状态是右侧一枚灰色胶囊，与其他信息同权重，异常任务不显眼。 */}
-                    <span className="task-state" aria-label={label}>
-                      <span className="task-dot" aria-hidden="true" />
-                      {label}
-                    </span>
-                    <div className="task-main">
-                      <div className="task-title">
-                        <span className="task-platform">{job.platform.toUpperCase()}</span>
-                        <b>{job.sourceLabel}</b>
-                      </div>
-                      <div className="task-meta">
-                        <time dateTime={job.createdAt}>
-                          {job.createdAt.slice(0, 16).replace('T', ' ')} UTC
-                        </time>
-                        <span aria-hidden="true">·</span>
-                        <span>
-                          {t('Processed / Added', '处理 / 新增')}{' '}
-                          <b className="tabular-nums">{job.recordsProcessed}</b>
-                          {' / '}
-                          <b className="tabular-nums">+{job.recordsInserted}</b>
-                        </span>
-                      </div>
-                      {tone === 'failed' && job.error && (
-                        <p className="task-error">{job.error}</p>
-                      )}
-                    </div>
-                    {job.projectId && (
-                      <button
-                        type="button"
-                        className="ds-btn ds-btn--ghost"
-                        style={{ height: 26, fontSize: 11 }}
-                        onClick={() => onNavigate(`/projects?view=batches&projectId=${encodeURIComponent(job.projectId!)}`)}
-                      >
-                        <span>{t('Open Study', '打开研究')}</span>
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
+      <p className="rs-note">
+        <Info size={13} aria-hidden="true" />
+        <span>
+          {t(
+            'Counts cover recently loaded tasks only. Collection progress uses processed and newly added counts; report tasks show stage progress.',
+            '统计范围：当前加载的近期任务。采集进度以已处理与新增数量表示；报告任务使用阶段进度。',
           )}
-        </div>
-      </div>
+        </span>
+      </p>
     </div>
   );
 }
@@ -1048,3 +1307,18 @@ export function ProjectReportsTabView({ project, onNavigate }: { project: Projec
 
 void Bookmark;
 void Globe;
+
+
+/** 空状态插图：一叠资料 + 加号，呼应「采集后即可复用」。 */
+function LibraryEmptyArt() {
+  return (
+    <svg width="72" height="64" viewBox="0 0 72 64" fill="none" aria-hidden="true">
+      <rect x="12" y="10" width="40" height="10" rx="3" fill="var(--ds-surface-subtle)" stroke="var(--ds-border)" />
+      <rect x="10" y="24" width="44" height="10" rx="3" fill="var(--ds-surface-subtle)" stroke="var(--ds-border)" />
+      <rect x="8" y="38" width="48" height="12" rx="3" fill="var(--ds-surface)" stroke="var(--ds-border)" />
+      <path d="M18 15h18M16 29h20M14 44h22" stroke="var(--ds-border)" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="56" cy="44" r="11" fill="var(--ds-brand-accent)" />
+      <path d="M56 39v10M51 44h10" stroke="var(--ds-on-brand-accent)" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}

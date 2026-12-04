@@ -120,12 +120,12 @@ export function ExploreCapabilityPreview({
           <div>
             <h2 className="explore-preview-title">
               <Sparkles size={16} className="text-primary" />
-              <span>{t('Quick Research Templates', '常见研究方向（点击填入）')}</span>
+              <span>{t('Common research angles', '常见研究方向')}</span>
             </h2>
             <p className="explore-card-desc">
               {t(
-                'Pick a research angle below to fill an example topic and goal, or enter your own keyword above.',
-                '点击下方任意研究方向即可快速填入示例关键词与目标，也可直接在上方输入自己的研究主题。',
+                'Pick an angle to fill a sample topic and goal, or type your own topic above.',
+                '选择一个研究方向，快速填入研究主题与目标。',
               )}
             </p>
           </div>
