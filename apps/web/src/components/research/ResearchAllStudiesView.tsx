@@ -11,7 +11,6 @@ import {
   LayoutGrid,
   List,
   MoreHorizontal,
-  Plus,
   Search,
   Trash2,
   Zap,
@@ -159,7 +158,8 @@ export function ResearchAllStudiesView({
       } else if (p.study_snapshot) {
         materialLabel = t(`Saved study · ${formatProjectStudySamples(p.study_snapshot, 'en')}`, `已保存分析 · ${formatProjectStudySamples(p.study_snapshot, 'zh')}`);
       } else if (sampleCount > 0) {
-        materialLabel = t(`${sampleCount.toLocaleString()} project items`, `站内批次 · ${sampleCount.toLocaleString()} 条`);
+        // 「站内批次」是后端术语；面向业务用户改为「已收集资料」，技术批次 ID 不在此层展示
+        materialLabel = t(`${sampleCount.toLocaleString()} collected items`, `已收集资料 · ${sampleCount.toLocaleString()} 条`);
       } else if (reportAnalyzed > 0) {
         const srcPrefix =
           archiveRefCount > 0 || reportSourceKind === 'archive'
@@ -171,7 +171,7 @@ export function ResearchAllStudiesView({
       } else if (archiveRefCount > 0) {
         materialLabel = t(`${archiveRefCount} archive scope(s)`, `历史归档 · ${archiveRefCount} 个范围`);
       } else if (batchCount > 0) {
-        materialLabel = t(`${batchCount} active batches`, `${batchCount} 个启用批次`);
+        materialLabel = t(`${batchCount} active batches`, `${batchCount} 个启用采集批次`);
       } else if (p.source_ids.length > 0) {
         materialLabel = t(`${p.source_ids.length} bound sources`, `${p.source_ids.length} 个绑定来源`);
       }
@@ -212,6 +212,9 @@ export function ResearchAllStudiesView({
 
   const mine = projects.filter((p) => !p.is_shared);
   const atLimit = isViewer && maxProjects !== undefined && mine.length >= maxProjects;
+  const quotaHint = isViewer && maxProjects !== undefined
+    ? t(`Private studies: ${mine.length} / ${maxProjects}`, `私有研究额度：${mine.length} / ${maxProjects}`)
+    : null;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -325,24 +328,13 @@ export function ResearchAllStudiesView({
     return arr;
   }, [safePage, totalPages]);
 
-  const kpiCards: Array<{
-    key: ResearchCategoryKey;
-    label: string;
-    value: number;
-    caption: string;
-    icon: typeof FolderKanban;
-  }> = [
-    { key: 'all', label: t('All Studies', '全部研究'), value: counts.total, caption: t('Accessible now', '当前可访问'), icon: FolderKanban },
-    { key: 'quick_research', label: t('Quick Research', '快速研究'), value: counts.quick, caption: t('One-off studies', '单次研究记录'), icon: Zap },
-    { key: 'manual', label: t('Topic Research', '专题研究'), value: counts.topic, caption: t('Ongoing topics', '长期研究课题'), icon: FolderOpen },
-    { key: 'tracking', label: t('Continuous Tracking', '持续跟踪'), value: counts.tracking, caption: t('Scheduled tasks', '周期更新任务'), icon: Activity },
-  ];
-
-  const tabs: Array<{ key: ResearchCategoryKey; label: string }> = [
-    { key: 'all', label: t('All Studies', '全部研究') },
-    { key: 'quick_research', label: t('Quick Research', '快速研究') },
-    { key: 'manual', label: t('Topic Research', '专题研究') },
-    { key: 'tracking', label: t('Continuous Tracking', '持续跟踪') },
+  // 分类计数与分类切换合并为同一个筛选控件（带计数的 tabs）。
+  // 原先 4 张 KPI 卡与 4 个 tab 承担完全相同的筛选职责，属于重复控件。
+  const tabs: Array<{ key: ResearchCategoryKey; label: string; value: number; caption: string }> = [
+    { key: 'all', label: t('All Studies', '全部研究'), value: counts.total, caption: t('Accessible now', '当前可访问') },
+    { key: 'quick_research', label: t('Quick Research', '快速研究'), value: counts.quick, caption: t('One-off studies', '单次研究记录') },
+    { key: 'manual', label: t('Topic Research', '专题研究'), value: counts.topic, caption: t('Ongoing topics', '长期研究课题') },
+    { key: 'tracking', label: t('Continuous Tracking', '持续跟踪'), value: counts.tracking, caption: t('Scheduled tasks', '周期更新任务') },
   ];
 
   return (
@@ -353,10 +345,11 @@ export function ResearchAllStudiesView({
           <h1 className="rs-list-title">{t('All Studies', '全部研究')}</h1>
           <p className="rs-list-sub">
             {t('Find past research records, manage datasets, and oversee tracking tasks.', '找回研究记录，管理资料与持续跟踪任务。')}
-            {isViewer && maxProjects !== undefined && (
-              <span className="rs-list-quota">
+            {quotaHint && (
+              <span className={`rs-list-quota${atLimit ? ' is-limit' : ''}`}>
                 {' · '}
-                {t(`Private studies: ${mine.length} / ${maxProjects}`, `私有研究额度：${mine.length} / ${maxProjects}`)}
+                {quotaHint}
+                {atLimit && t(' (limit reached)', '（已达上限）')}
               </span>
             )}
           </p>
@@ -372,53 +365,14 @@ export function ResearchAllStudiesView({
             <FileText size={14} />
             <span>{t('Generate Report', '直接生成报告')}</span>
           </Button>
-          <Button
-            type="button"
-            variant="default"
-            size="lg"
-            className="rs-head-btn rs-head-btn--primary"
-            disabled={atLimit}
-            onClick={() => onNavigate('/explore')}
-          >
-            <Plus size={14} />
-            <span>{atLimit ? t('Limit Reached', '已达研究上限') : t('New Study', '新建研究')}</span>
-          </Button>
+          {/* 「新建研究」是全局入口，已在左侧导航提供（品牌色）。
+              页面头不再重复同等主动作，避免同一页面出现两个语义相同的按钮。 */}
         </div>
-      </div>
-
-      {/* 4 KPI Stat Cards */}
-      <div className="rs-kpi-grid">
-        {kpiCards.map((card) => {
-          const Icon = card.icon;
-          const active = category === card.key;
-          return (
-            <button
-              key={card.key}
-              type="button"
-              className={`rs-kpi-card ${active ? 'is-active' : ''}`}
-              onClick={() => {
-                setCategory(card.key);
-                setPage(1);
-              }}
-            >
-              <div className="rs-kpi-icon">
-                <Icon size={17} />
-              </div>
-              <div className="rs-kpi-main">
-                <div className="rs-kpi-label">{card.label}</div>
-                <div className="rs-kpi-bottom">
-                  <strong className="rs-kpi-num tabular-nums">{card.value}</strong>
-                  <span className="rs-kpi-cap">{card.caption}</span>
-                </div>
-              </div>
-            </button>
-          );
-        })}
       </div>
 
       {/* Unified Table / Grid Surface */}
       <Card className="rs-surface">
-        {/* Category Underline Tabs */}
+        {/* Category Tabs with counts — 分类计数与切换合并为单一筛选控件 */}
         <div className="rs-tabs-bar" role="tablist" aria-label={t('Study categories', '研究分类')}>
           {tabs.map((tab) => (
             <button
@@ -432,7 +386,10 @@ export function ResearchAllStudiesView({
                 setPage(1);
               }}
             >
-              {tab.label}
+              <span>{tab.label}</span>
+              <span className="rs-tab-count tabular-nums" title={tab.caption}>
+                {tab.value}
+              </span>
             </button>
           ))}
         </div>

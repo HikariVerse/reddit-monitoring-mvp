@@ -198,7 +198,7 @@ const LONG_TEXT: Record<string, any>[] = [
       platform: 'x',
       kind: 'post',
       title: null,
-      text: '[Design Lab 合成] 无标题但正文很长：'.repeat(24),
+      text: '[Design Lab 合成] 无标题但正文很长：' + '这是一段用于验证长正文截断与换行的重复内容。'.repeat(24),
       language: 'en',
       sourceId: 'lab-source-x',
       metrics: { 'x.likes': 3, 'x.views': 120 },

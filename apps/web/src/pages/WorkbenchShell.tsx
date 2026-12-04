@@ -190,6 +190,25 @@ export function WorkbenchShell({
   const { activeLogo, setSwitcherOpen } = useLogo();
   const { palette, setStudioOpen } = useTheme();
   const logoutMut = useLogoutMutation();
+  const viewRef = useRef<HTMLElement>(null);
+
+  // 页面切换：轻微淡入 + 小幅位移。
+  // 不重新挂载子树（保持路由切换、返回操作、滚动位置与深链接行为稳定），
+  // 动画结束后立即移除 class，避免残留 transform 影响内部 fixed / sticky 定位。
+  useEffect(() => {
+    const el = viewRef.current;
+    if (!el) return;
+    el.classList.remove('wb-page-enter');
+    // 强制 reflow 以重新触发动画
+    void el.offsetWidth;
+    el.classList.add('wb-page-enter');
+    const onEnd = () => el.classList.remove('wb-page-enter');
+    el.addEventListener('animationend', onEnd, { once: true });
+    return () => {
+      el.removeEventListener('animationend', onEnd);
+      el.classList.remove('wb-page-enter');
+    };
+  }, [route]);
 
   const isAuthed = Boolean(actor);
   const canWrite = actor?.role === 'owner' || actor?.role === 'admin';
@@ -1394,7 +1413,7 @@ export function WorkbenchShell({
         </header>
 
         {/* Scrollable View */}
-        <main className="ds-view">{children}</main>
+        <main ref={viewRef} className="ds-view">{children}</main>
       </div>
 
       {/* ================= 4. Ctrl+K Command Palette ================= */}

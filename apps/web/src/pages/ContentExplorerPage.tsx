@@ -86,6 +86,18 @@ function ExportResultsButton({ actor, onClick }: { actor: Actor | null; onClick:
 const PAIN_RE =
   /\b(broken|bug|slow|expensive|pricing|sucks|frustrated|unusable|churn|blocked|timeout|hate|pain|issue|fail(?:ed|ing)?|refund|friction|overage)\b|崩溃|卡顿|太贵|难用|踩坑|报错|封号|吐槽|痛/i;
 
+/**
+ * 判断正文是否基本只是一条链接。
+ * X 等平台的纯链接帖没有标题，正文就是 URL；此时不应把 URL 当作标题展示。
+ */
+function isMostlyUrl(text?: string | null): boolean {
+  if (!text) return false;
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const withoutUrls = trimmed.replace(/https?:\/\/\S+/g, '').trim();
+  return withoutUrls.length < 12;
+}
+
 function parseTermsInput(raw: string): string[] {
   return raw
     .split(',')
@@ -845,7 +857,7 @@ export function ContentExplorerPage({
           </button>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 10.5, color: 'var(--faint)' }}>
+            <span style={{ fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)' }}>
               {threadAware
                 ? t('Comments fold to root post', '已开启按讨论主题折叠评论')
                 : t('Direct matching items', '按单条内容直接展示')}
@@ -1064,25 +1076,31 @@ export function ContentExplorerPage({
                 <div key={item.id} className="res-row" onClick={() => setDetailId(item.id)}>
                   <div>
                     <div className="res-top">
-                      <span
-                        className="tag tag--line"
-                        style={{ height: 19, fontSize: 9.5, textTransform: item.platform === 'x' ? 'uppercase' : 'capitalize' }}
-                      >
+                      <span className="tag tag--line res-tag">
                         {item.platform} · {item.kind === 'post' ? t('Post', '帖文') : item.kind === 'comment' ? t('Comment', '评论') : item.kind}
                       </span>
                       {item.sentimentLabel && (
-                        <span className="tag" style={{ height: 19, fontSize: 9.5 }}>
+                        <span className="tag res-tag">
                           {t('Sentiment', '情感')}: {item.sentimentLabel}
                         </span>
                       )}
                       {item.topicIndex !== null && (
-                        <span className="tag" style={{ height: 19, fontSize: 9.5 }}>
+                        <span className="tag res-tag">
                           {t('Topic', '主题')} #{item.topicIndex + 1}
                         </span>
                       )}
                     </div>
-                    <div className="res-title">{item.title || item.text?.slice(0, 96) || item.externalId}</div>
-                    {item.text && <div className="res-excerpt">{item.text}</div>}
+                    <div className="res-title">
+                      {item.title
+                        || (isMostlyUrl(item.text)
+                          ? t('Link post without a title', '链接帖（无标题）')
+                          : item.text?.slice(0, 96))
+                        || t('No title or body stored', '未保存标题与正文')}
+                    </div>
+                    {item.text && !isMostlyUrl(item.text) && <div className="res-excerpt">{item.text}</div>}
+                    {item.text && isMostlyUrl(item.text) && (
+                      <div className="res-excerpt res-excerpt--url">{item.text}</div>
+                    )}
                     <div className="res-meta">
                       <span>{item.authorHandle || t('Unknown author', '匿名/未知作者')}</span>
                       {item.communityName && (
@@ -1200,33 +1218,38 @@ export function ContentExplorerPage({
               <div key={item.id} className="res-row" onClick={() => setDetailId(item.id)}>
                 <div>
                   <div className="res-top">
-                    <span
-                      className="tag tag--line"
-                      style={{ height: 19, fontSize: 9.5, textTransform: item.platform === 'x' ? 'uppercase' : 'capitalize' }}
-                    >
+                    <span className="tag tag--line res-tag">
                       {item.platform} · {item.kind === 'post' ? t('Post', '帖文') : item.kind === 'comment' ? t('Comment', '评论') : item.kind}
                     </span>
-                    <span className="tag" style={{ height: 19, fontSize: 9.5 }}>
-                      {item.externalId}
-                    </span>
                     {item.contextMissing && (
-                      <span className="tag" style={{ height: 19, fontSize: 9.5, background: '#fdf3e1', color: '#8a5a12' }}>
-                        <AlertTriangle size={10} /> {t('Parent post not yet collected', '上层原帖未入库')}
+                      <span className="tag res-tag res-tag--warn">
+                        <AlertTriangle size={11} aria-hidden="true" /> {t('Parent post not yet collected', '上层原帖未入库')}
                       </span>
                     )}
                     {!item.publishedAt && (
-                      <span className="tag" style={{ height: 19, fontSize: 9.5, background: '#fdf0ec', color: '#8f3f2a' }}>
+                      <span className="tag res-tag res-tag--danger">
                         {t('Publish time unknown', '发布时间未知')}
                       </span>
                     )}
                   </div>
-                  <div className="res-title">{item.title || item.text?.slice(0, 96) || `[${item.textState}]`}</div>
-                  {item.text && <div className="res-excerpt">{item.text}</div>}
+                  {/* 标题降级：真实数据中 X 纯链接帖没有 title，正文可能就是一条 URL。
+                      此时不把 URL 当标题展示，而是给出明确的缺失说明，URL 保留在「原文」入口。 */}
+                  <div className="res-title">
+                    {item.title
+                      || (isMostlyUrl(item.text)
+                        ? t('Link post without a title', '链接帖（无标题）')
+                        : item.text?.slice(0, 96))
+                      || t('No title or body stored', '未保存标题与正文')}
+                  </div>
+                  {item.text && !isMostlyUrl(item.text) && <div className="res-excerpt">{item.text}</div>}
+                  {item.text && isMostlyUrl(item.text) && (
+                    <div className="res-excerpt res-excerpt--url">{item.text}</div>
+                  )}
                   <div className="res-meta">
                     <span>{formatContentAuthor(item.author)}</span>
-                    <span>·</span>
+                    <span aria-hidden="true">·</span>
                     <span>{[...new Set(item.observations.map((o) => o.provider))].join(' + ')}</span>
-                    <span>·</span>
+                    <span aria-hidden="true">·</span>
                     <span>
                       {item.publishedAt
                         ? item.publishedAt.slice(0, 16).replace('T', ' ') + ' UTC'
@@ -1506,14 +1529,14 @@ function ContentDetailDrawer({
             {item?.title || item?.text?.slice(0, 90) || contentId}
           </h3>
           {item && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 10.5, color: 'var(--faint)', marginTop: 6 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)', marginTop: 6 }}>
               <span>{formatContentAuthor(item.author)}</span>
               <span>·</span>
               <span>{item.availability === 'available' ? t('Available', '内容可用') : item.availability}</span>
               {commentsIncomplete && (
                 <>
                   <span>·</span>
-                  <span className="tag" style={{ height: 18, fontSize: 9.5, background: '#fdf3e1', color: '#8a5a12' }}>
+                  <span className="tag res-tag res-tag--warn">
                     {t('Comments partially collected', '部分评论尚未采集')}
                   </span>
                 </>
@@ -1623,7 +1646,7 @@ function ContentDetailDrawer({
                   {t('Provider Observations Log', '各渠道独立观测记录')}
                 </div>
                 <div style={{ border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden', fontSize: 11 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.4fr .8fr', padding: '7px 10px', background: '#fbfcf7', borderBottom: '1px solid var(--line)', fontWeight: 600, color: 'var(--faint)', fontSize: 9.5, textTransform: 'uppercase' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.4fr .8fr', padding: '7px 10px', background: 'var(--ds-surface-subtle)', borderBottom: '1px solid var(--ds-border)', fontWeight: 600, color: 'var(--ds-text-muted)', fontSize: 'var(--ds-text-meta)' }}>
                     <span>{t('Provider', '渠道')}</span>
                     <span>{t('Observed / Fetched (UTC)', '观测时间')}</span>
                     <span style={{ textAlign: 'right' }}>{t('Maturity', '成熟度')}</span>
@@ -1696,7 +1719,7 @@ function ContentDetailDrawer({
                   )}
                 />
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: 'var(--faint)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)' }}>
                   <span>{t('Preserves local draft on version conflict', '发生版本冲突时自动保留本地草稿')}</span>
                   <span>{note.length} / 2000</span>
                 </div>
