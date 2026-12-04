@@ -688,14 +688,14 @@ export function ExploreInsightsWorkspace({
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <Database size={14} className="text-primary" />
                   <strong className="text-foreground">{platformResult ? t(EXPLORE_PLATFORMS[platformResult.platform][0], EXPLORE_PLATFORMS[platformResult.platform][1]) : result.sourceProfile.sourceLabel}</strong>
-                  <Badge variant="outline" className="font-mono text-[10.5px]">
-                    {result.sourceProfile.sampleUnit === 'article_event' ? t('News events', '去重资讯事件') : t('Core sample', '核心有效样本')} {result.sourceProfile.analyzedDocuments.toLocaleString()} · {t('Retrieved candidates', '读取候选')} {result.sourceProfile.rawDocuments.toLocaleString()}
+                  <Badge variant="outline" className="text-xs font-medium tabular-nums">
+                    {result.sourceProfile.sampleUnit === 'article_event' ? t('News events', '去重资讯事件') : t('Core sample', '核心有效样本')} {result.sourceProfile.analyzedDocuments.toLocaleString()} · {t('Retrieved candidates', '候选')} {result.sourceProfile.rawDocuments.toLocaleString()}
                   </Badge>
-                  {kindCounts && result.sourceProfile.sampleUnit !== 'article_event' && <span className="text-[11px] text-muted-foreground">
-                    {t('Posts', '帖子')} {kindCounts.posts} · {t('Actual comments', '实际评论')} {kindCounts.comments}{kindCounts.other > 0 ? ` · ${t('Other / unknown kind', '其他/未判类型')} ${kindCounts.other}` : ''}
+                  {kindCounts && result.sourceProfile.sampleUnit !== 'article_event' && <span className="text-xs text-text-secondary">
+                    {t('Posts', '帖子')} {kindCounts.posts} · {t('Actual comments', '实际评论')} {kindCounts.comments}{kindCounts.other > 0 ? ` · ${t('Other', '其他')} ${kindCounts.other}` : ''}
                   </span>}
                   {result.sourceProfile.timeRange.from && (
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="text-xs text-text-muted">
                       {result.sourceProfile.timeRange.from} ~ {result.sourceProfile.timeRange.to} UTC
                     </span>
                   )}
@@ -743,9 +743,9 @@ export function ExploreInsightsWorkspace({
                 </div>
               </div>
 
-              {result.sourceProfile.coverage && (() => {
+              {showImpactDetails && result.sourceProfile.coverage && (() => {
                 const coverage = result.sourceProfile.coverage;
-                return <p className="m-0 text-xs text-muted-foreground">
+                return <p className="m-0 text-xs text-text-secondary">
                   {t('Read from archive', '归档读取')} {coverage.archiveRetrieved.toLocaleString()} · {t('Read from online', '站内读取')} {coverage.onlineRetrieved.toLocaleString()} · {t('Duplicate identities removed', '同一内容身份移除')} {coverage.duplicateIdentities.toLocaleString()}
                   {coverage.countIsLowerBound && ` · ${t('Candidate count is a lower bound', '候选量为下限')}`}
                   {coverage.archive !== 'used' && ` · ${t('Archive was not included', '本次仅使用站内资料')}`}

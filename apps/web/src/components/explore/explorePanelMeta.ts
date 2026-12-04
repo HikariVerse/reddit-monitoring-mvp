@@ -20,7 +20,7 @@ export interface ExploreScenarioMeta {
 export const EXPLORE_SCENARIO_LIST: readonly ExploreScenarioMeta[] = [
   { id: 'overview', titleEn: 'Research overview', titleZh: '研究总览', descEn: 'Core findings and research coverage.', descZh: '核心发现与研究覆盖。', panels: ['P01', 'P05', 'P10', 'P13'] },
   { id: 'market', titleEn: 'Market & trends', titleZh: '市场与趋势', descEn: 'Volume, communities, time and events.', descZh: '讨论趋势、社区、时间与事件。', panels: ['P01', 'P03', 'P06', 'P07', 'P08', 'P02'] },
-  { id: 'topics', titleEn: 'Topics & viewpoints', titleZh: '主题与观点', descEn: 'Topics, distinctive language and representative sources.', descZh: '核心话题、差异表达与代表原文。', panels: ['P05', 'P04', 'P09'] },
+  { id: 'topics', titleEn: 'Topics & viewpoints', titleZh: '主题与表达', descEn: 'Core discussion topics and distinctive language.', descZh: '核心话题聚类与差异化表达。', panels: ['P05', 'P04'] },
   { id: 'needs', titleEn: 'Needs & experience', titleZh: '需求与体验', descEn: 'Consumer needs, opinions, pain points and scenarios.', descZh: '需求表达、使用体验、痛点与场景。', panels: ['P10', 'P11', 'P09', 'P14'] },
   { id: 'brands', titleEn: 'Brands & competition', titleZh: '品牌与竞争', descEn: 'Brand discussion, comparisons and attribute reputation.', descZh: '品牌讨论、直接比较、属性口碑。', panels: ['P13', 'P14'] },
   { id: 'opportunities', titleEn: 'Pricing & opportunities', titleZh: '价格与机会', descEn: 'Price cohorts, purchase stages and opportunities to validate.', descZh: '价格区间、购买阶段与待验证机会。', panels: ['P12', 'P14'] },

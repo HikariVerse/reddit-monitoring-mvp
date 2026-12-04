@@ -278,49 +278,41 @@ export function ReportDetailView({
         </aside>
 
         <article className="ds-card rw-reader-article">
-          {/* Executive Hero Cover Band */}
+          {/* Editorial Publication Header */}
           <header
             style={{
-              background: 'linear-gradient(135deg, #f0fdfa 0%, #f8fafc 100%)',
-              border: '1px solid #99f6e4',
-              borderRadius: 12,
-              padding: '22px 24px',
+              borderBottom: '2px solid var(--ink)',
+              paddingBottom: 18,
             }}
           >
-            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 25, fontWeight: 750, lineHeight: 1.3, margin: '0 0 8px' }}>
+            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 30, fontWeight: 700, lineHeight: 1.32, margin: '0 0 8px' }}>
               {report.title}
             </h1>
-            <p style={{ fontSize: 14, color: 'var(--ink-3)', margin: 0, lineHeight: 1.6 }}>{report.subtitle}</p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: 10, marginTop: 16 }}>
-              <div style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 8, padding: '9px 12px' }}>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>{coverage.analyzedCount === null ? '独立研究范围' : '核心有效样本'}</div>
-                <div style={{ fontSize: 16, fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: 2 }}>
-                  {coverage.analyzedCount === null ? `${coverage.scopeCount} 个（分开计算）` : coverage.analyzedCount.toLocaleString()}
-                </div>
-              </div>
-              <div style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 8, padding: '9px 12px' }}>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>实际发表范围</div>
-                <div style={{ fontSize: 13.5, fontWeight: 700, marginTop: 4 }}>{coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : '无可用日期'}</div>
-              </div>
-              <div style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 8, padding: '9px 12px' }}>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>研究章节</div>
-                <div style={{ fontSize: 16, fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: 2 }}>
-                  {report.sections.length} 章
-                </div>
-              </div>
-              <div style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 8, padding: '9px 12px' }}>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>可溯源证据</div>
-                <div style={{ fontSize: 16, fontWeight: 700, fontFamily: 'var(--font-mono)', marginTop: 2 }}>
-                  {report.evidence.length} 条
-                </div>
-              </div>
+            <p style={{ fontSize: 15, color: 'var(--ds-text-secondary, var(--ink-3))', margin: '0 0 10px', lineHeight: 1.65 }}>{report.subtitle}</p>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', fontSize: 13, color: 'var(--ink-2)', paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+              <span>
+                <span style={{ color: 'var(--muted)' }}>{coverage.analyzedCount === null ? '独立研究范围：' : '核心有效样本：'}</span>
+                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{coverage.analyzedCount === null ? `${coverage.scopeCount} 个（分开计算）` : `${coverage.analyzedCount.toLocaleString()} 条`}</strong>
+              </span>
+              <span>
+                <span style={{ color: 'var(--muted)' }}>发表范围：</span>
+                <strong>{coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : '无可用日期'}</strong>
+              </span>
+              <span>
+                <span style={{ color: 'var(--muted)' }}>章节：</span>
+                <strong>{report.sections.length} 章</strong>
+              </span>
+              <span>
+                <span style={{ color: 'var(--muted)' }}>可溯源证据：</span>
+                <strong>{report.evidence.length} 条</strong>
+              </span>
             </div>
-            {requestedWindow && <p>研究窗口（截止不含） · {formatReportWindow(requestedWindow)}</p>}
-            <ul>
+            {requestedWindow && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>研究窗口（截止不含）：{formatReportWindow(requestedWindow)}</p>}
+            <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 13, color: 'var(--ink-2)' }}>
               {report.scopes.map((scope) => <li key={scope.id}>{scope.sourceLabel} · {scope.analyzedCount.toLocaleString()} {scope.analyzedUnit}
                 {(scope.range.from || scope.range.to) && ` · ${formatReportWindow(scope.range)}`}</li>)}
             </ul>
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 10, fontSize: 11.5, color: 'var(--faint)' }}>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 10, fontSize: 12, color: 'var(--muted)' }}>
               <span>版本 v{report.reportVersion}</span>
               <span>· 历史报告快照（项目后续变动不影响本报告内容）</span>
               {typeof report.provenance.parentReportId === 'string' && <button type="button" className="ds-btn ds-btn--ghost"

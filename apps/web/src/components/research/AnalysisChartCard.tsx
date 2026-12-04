@@ -185,8 +185,8 @@ export function AnalysisChartCard({
             <div className="flex flex-wrap items-center gap-2">
               <CardTitle className="text-sm font-semibold text-foreground">{title}</CardTitle>
               {block && (
-                <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground">
-                  {block.analysisId} · {block.sampleCount.toLocaleString()} {t('items', '条')}
+                <Badge variant="outline" className="text-xs font-medium text-text-secondary tabular-nums">
+                  {block.sampleCount.toLocaleString()} {t('items', '条')}
                 </Badge>
               )}
             </div>
@@ -223,8 +223,8 @@ export function AnalysisChartCard({
                       {block.coverage.label}
                     </div>
                     <div>
-                      <span className="font-medium text-foreground">{t('Data version', '数据版本')}：</span>
-                      <code className="font-mono text-[11px]">{block.dataVersion}</code>
+                      <span className="font-medium text-foreground">{t('Panel & data version', '指标编号与版本')}：</span>
+                      <code className="font-mono text-xs">{block.analysisId} · {block.dataVersion}</code>
                     </div>
                   </div>
                   {block.methodology.notes.length > 0 && (
