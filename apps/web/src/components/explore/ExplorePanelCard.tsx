@@ -1284,7 +1284,7 @@ export function ExplorePanelCard({
       summary: '暂无可用面板数据。',
       rowEvidenceIds: [],
     };
-  }, [panel, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, colors, sourceProfile, t, lang]);
+  }, [panel, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, colors, rawColors.ink, rawColors.series, sourceProfile, t, lang]);
 
   const block = useMemo(
     () => buildAdapterBlock(panel, sourceProfile, built.summary, glossaryNotes, generatedAt),

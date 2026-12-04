@@ -721,43 +721,31 @@ export function StoriesPage({
         {!v2Mode && (
           <>
         {scope === 'info' && (
-          <div className="seg" role="group" aria-label={t('Authority tier', '来源等级')}>
-            {([
-              ['', t('All Tiers', '全部等级')],
-              ['T1', 'T1'],
-              ['T1_5', 'T1.5'],
-              ['T2', 'T2'],
-            ] as const).map(([val, label]) => (
-              <button
-                key={val || 'all'}
-                type="button"
-                aria-pressed={tier === val}
-                className={tier === val ? 'on' : ''}
-                onClick={() => setFilterParam('tier', val)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <select
+            className="wb-input"
+            style={{ height: 30, fontSize: 12, padding: '0 8px', width: 'auto' }}
+            aria-label={t('Authority tier', '来源等级')}
+            value={tier}
+            onChange={(e) => setFilterParam('tier', e.target.value)}
+          >
+            <option value="">{t('All Tiers', '全部等级')}</option>
+            <option value="T1">T1</option>
+            <option value="T1_5">T1.5</option>
+            <option value="T2">T2</option>
+          </select>
         )}
 
-        <div className="seg" role="group" aria-label={t('Language', '内容语言')}>
-          {([
-            ['', t('All', '全部')],
-            ['zh', '中文'],
-            ['en', 'EN'],
-          ] as const).map(([val, label]) => (
-            <button
-              key={val || 'all'}
-              type="button"
-              aria-pressed={language === val}
-              className={language === val ? 'on' : ''}
-              onClick={() => setFilterParam('language', val)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <select
+          className="wb-input"
+          style={{ height: 30, fontSize: 12, padding: '0 8px', width: 'auto' }}
+          aria-label={t('Language', '内容语言')}
+          value={language}
+          onChange={(e) => setFilterParam('language', e.target.value)}
+        >
+          <option value="">{t('All Lang', '全部语言')}</option>
+          <option value="zh">中文</option>
+          <option value="en">EN</option>
+        </select>
 
         {(sourceGroup || tier || language || sourceId || socialPlatform || hasDrilldown) && (
           <button

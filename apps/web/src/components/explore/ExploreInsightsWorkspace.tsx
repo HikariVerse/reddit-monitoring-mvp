@@ -30,6 +30,7 @@ import { Card, CardContent } from '../ui/card';
 import { Collapsible, CollapsibleTrigger } from '../ui/collapsible';
 import { Input } from '../ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
+import { PageHeader } from '../ui/page-layout';
 import { Select } from '../ui/select';
 import { ExploreCapabilityPreview } from './ExploreCapabilityPreview';
 import { ExploreControlPanel } from './ExploreControlPanel';
@@ -397,69 +398,68 @@ export function ExploreInsightsWorkspace({
       )}
 
       {/* Top Header */}
-      {!savedProjectStudy && <header className="explore-top-header">
-        <div>
-          <div className="explore-breadcrumb">{t('Explore / Smart Insights', '探索 / 智能洞察探索')}</div>
-          <h1 className="explore-title">{t('Smart Insights Explore', '智能洞察探索')}</h1>
-          <p className="explore-subtitle">
-            {t(
-              'Discover discussion trends, audiences, semantic topics, and demand signals across archive and live data.',
-              '从归档与站内数据中发现讨论趋势、受众、主题和需求线索。',
-            )}
-          </p>
-        </div>
+      {!savedProjectStudy && (
+        <PageHeader
+          breadcrumbs={<span>{t('Explore / Smart Insights', '探索 / 智能洞察探索')}</span>}
+          title={t('Smart Insights Explore', '智能洞察探索')}
+          description={t(
+            'Discover discussion trends, audiences, semantic topics, and demand signals across archive and live data.',
+            '从归档与站内数据中发现讨论趋势、受众、主题和需求线索。',
+          )}
+          meta={
+            <>
+              <span className="explore-status-dot">
+                <span className={`explore-dot ${cap?.archiveAvailable ? 'explore-dot--ready' : 'explore-dot--muted'}`} />
+                <span>
+                  {cap?.archiveAvailable
+                    ? t(`Archive ready · ${cap.archiveMonths.length} months`, `归档已就绪 · ${cap.archiveMonths.length} 个月`)
+                    : cap?.archiveState === 'archive_forbidden'
+                      ? t('Archive not authorized', '未开通归档权限')
+                      : t('Archive offline', '归档未连接')}
+                </span>
+              </span>
 
-        <div className="explore-header-meta">
-          <span className="explore-status-dot">
-            <span className={`explore-dot ${cap?.archiveAvailable ? 'explore-dot--ready' : 'explore-dot--muted'}`} />
-            <span>
-              {cap?.archiveAvailable
-                ? t(`Archive ready · ${cap.archiveMonths.length} months`, `归档已就绪 · ${cap.archiveMonths.length} 个月`)
-                : cap?.archiveState === 'archive_forbidden'
-                  ? t('Archive not authorized', '未开通归档权限')
-                  : t('Archive offline', '归档未连接')}
-            </span>
-          </span>
-
-          <Popover>
-            <PopoverTrigger render={<Button type="button" variant="ghost" size="xs" />}>
-              <Info size={13} />
-              <span>{t('Analytics Engine', '分析引擎')}</span>
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-80 space-y-2 text-xs">
-              <div className="font-semibold text-foreground">{t('Runtime Engines', '当前可用分析引擎')}</div>
-              <div className="space-y-1.5 text-muted-foreground">
-                <div className="flex items-center justify-between">
-                  <span>{t('R4 DuckDB Archive', 'R4 DuckDB 归档引擎')}</span>
-                  <Badge variant={cap?.archiveAvailable ? 'secondary' : 'outline'} className="text-[10px]">
-                    {cap?.archiveAvailable
-                      ? t(`${cap.archiveMonths.length} months`, `${cap.archiveMonths.length} 个月在线`)
-                      : cap?.archiveState === 'archive_forbidden'
-                        ? t('Not authorized', '未授权')
-                        : t('Offline', '未连接')}
-                  </Badge>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span>{t('Python Potion Worker', 'Python Potion 分析服务')}</span>
-                  <Badge variant={cap?.pythonWorkerReady ? 'secondary' : 'outline'} className="text-[10px]">
-                    {cap?.pythonWorkerReady
-                      ? cap.potionModelReady
-                        ? t('Full semantic ready', '完整语义就绪')
-                        : t('Rules ready', '规则就绪')
-                      : t('Builtin fallback', '内置回退')}
-                  </Badge>
-                </div>
-              </div>
-              <p className="m-0 border-t border-border pt-2 text-[11px] leading-relaxed text-muted-foreground">
-                {t(
-                  'Offline archives run on DuckDB + Potion; live feeds run on authorized PG16 queries with automatic fallback.',
-                  '离线归档直走外置 DuckDB + Potion 引擎；站内数据经 PG16 授权筛选后自动调度最优引擎。',
-                )}
-              </p>
-            </PopoverContent>
-          </Popover>
-        </div>
-      </header>}
+              <Popover>
+                <PopoverTrigger render={<Button type="button" variant="ghost" size="xs" />}>
+                  <Info size={13} />
+                  <span>{t('Analytics Engine', '分析引擎')}</span>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-80 space-y-2 text-xs">
+                  <div className="font-semibold text-foreground">{t('Runtime Engines', '当前可用分析引擎')}</div>
+                  <div className="space-y-1.5 text-muted-foreground">
+                    <div className="flex items-center justify-between">
+                      <span>{t('R4 DuckDB Archive', 'R4 DuckDB 归档引擎')}</span>
+                      <Badge variant={cap?.archiveAvailable ? 'secondary' : 'outline'} className="text-[10px]">
+                        {cap?.archiveAvailable
+                          ? t(`${cap.archiveMonths.length} months`, `${cap.archiveMonths.length} 个月在线`)
+                          : cap?.archiveState === 'archive_forbidden'
+                            ? t('Not authorized', '未授权')
+                            : t('Offline', '未连接')}
+                      </Badge>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span>{t('Python Potion Worker', 'Python Potion 分析服务')}</span>
+                      <Badge variant={cap?.pythonWorkerReady ? 'secondary' : 'outline'} className="text-[10px]">
+                        {cap?.pythonWorkerReady
+                          ? cap.potionModelReady
+                            ? t('Full semantic ready', '完整语义就绪')
+                            : t('Rules ready', '规则就绪')
+                          : t('Builtin fallback', '内置回退')}
+                      </Badge>
+                    </div>
+                  </div>
+                  <p className="m-0 border-t border-border pt-2 text-[11px] leading-relaxed text-muted-foreground">
+                    {t(
+                      'Offline archives run on DuckDB + Potion; live feeds run on authorized PG16 queries with automatic fallback.',
+                      '离线归档直走外置 DuckDB + Potion 引擎；站内数据经 PG16 授权筛选后自动调度最优引擎。',
+                    )}
+                  </p>
+                </PopoverContent>
+              </Popover>
+            </>
+          }
+        />
+      )}
 
       {/* Compact scope summary bar once analysis completes (AUD-P1-10: elevate results into first viewport) */}
       {result && !editResearch && !analyzeMut.isPending && (
