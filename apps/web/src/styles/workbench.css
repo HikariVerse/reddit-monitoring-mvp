@@ -4566,3 +4566,50 @@
   background: var(--ds-border);
   border-radius: var(--radius-pill);
 }
+
+/* 收藏与查询：带计数的分类 tabs + 分类内细分统计 */
+.ws-tabs-bar {
+  border-bottom: 1px solid var(--ds-border);
+  margin-bottom: var(--space-4);
+}
+.ws-tabs-bar .tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ws-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--ds-radius-chip);
+  background: var(--ds-border-soft);
+  color: var(--ds-text-muted);
+  font-size: var(--ds-text-meta);
+  font-weight: 500;
+}
+.ws-tabs-bar .tabs button[aria-selected='true'] .ws-tab-count {
+  background: var(--ds-selected);
+  color: var(--ds-signal-strong);
+  font-weight: 600;
+}
+.ws-substats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 var(--space-3);
+  font-size: var(--ds-text-small);
+  color: var(--ds-text-secondary);
+}
+.ws-substats span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ws-substats b {
+  font-weight: 600;
+  color: var(--ds-text);
+}

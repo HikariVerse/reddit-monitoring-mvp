@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: SIFTLINE — Signal & Structure
-description: "V3.1 implementation baseline · Mineral & Citron research workspace and evidence-led publishing"
+description: "V3.2 implementation baseline · Mineral & Citron research workspace, evidence-led publishing and a unified motion system"
 colors:
   primary: '#20271F'
   on-primary: '#FFFFFF'
@@ -85,12 +85,30 @@ rounded:
   lg: 8px
   pill: 100px
 motion:
-  feedback:
-    duration: 140ms
-    timingFunction: ease-out
-  transition:
-    duration: 200ms
-    timingFunction: ease-out
+  instant:
+    duration: 80ms
+    easing: cubic-bezier(0.2, 0, 0, 1)
+    usage: 按压、即时反馈
+  fast:
+    duration: 120ms
+    easing: cubic-bezier(0.2, 0, 0, 1)
+    usage: Hover、焦点、颜色变化
+  normal:
+    duration: 180ms
+    easing: cubic-bezier(0.2, 0, 0, 1)
+    usage: Tab、菜单、导航选中、状态切换
+  slow:
+    duration: 250ms
+    easing: cubic-bezier(0.16, 1, 0.3, 1)
+    usage: 抽屉、折叠、布局变化、侧栏收起
+  chart:
+    duration: 350ms
+    easing: cubic-bezier(0.2, 0, 0, 1)
+    usage: 图表初次呈现与数据更新
+  easing:
+    standard: cubic-bezier(0.2, 0, 0, 1)
+    enter: cubic-bezier(0.16, 1, 0.3, 1)
+    exit: cubic-bezier(0.4, 0, 1, 1)
 components:
   button-primary:
     backgroundColor: '{colors.primary}'
@@ -139,7 +157,7 @@ components:
 
 ## Overview
 
-**设计状态：V3.1 实施基线（2026-12-03）。方向 B 已由用户确认。** 基于 HikariVerse/reddit-monitoring-mvp `feat/r4-duckdb-explore` 的提交 `0ac0e80d7c1842c206b84038cab5bd7282379a73`，以及用户提供的 17 张现状截图。已经确认方向 B：保留品牌基因，系统性升级。本文的默认参数作为首轮实施起点，代表页面使用真实数据验证并允许 Agent 在保持设计语言一致的前提下合理微调。Playground 仅为极简参考，复杂页面应完整设计。现有正确的权限、功能、数据契约与业务行为保持；本轮专项确认的错误按开发清单修复，新结果版本与历史结果保持兼容。
+**设计状态：V3.2 实施基线（2026-12-04）。方向 B 已由用户确认。** 基于 HikariVerse/reddit-monitoring-mvp `feat/r4-duckdb-explore` 的提交 `0ac0e80d7c1842c206b84038cab5bd7282379a73`，以及用户提供的 17 张现状截图。V3.2 在 V3.1 基础上完成全工作台 UI/UX 系统性升级与统一动效体系：语义令牌、Motion Tokens、共享组件治理、六种页面布局模式落地、业务页面专项改造、图表专项治理与浏览器实测验收。默认参数已按真实页面效果校准，代表页面使用真实脱敏数据与明确标识的实验室合成边界样本验证。Playground 仅为极简参考，复杂页面应完整设计。现有正确的权限、功能、数据契约与业务行为保持；本轮发现的契约不一致与前端缺陷按开发清单修复，新结果版本与历史结果保持兼容。
 
 SIFTLINE 是面向跨境电商的多源数据研究与智能报告平台。它帮助用户找到资料、开展研究、核查证据、交付报告并持续跟踪变化。核心用户是商业研究、选品、品牌与运营人员；管理员是独立的高密度运维场景。用户打开页面后应知道当前任务是什么、信息来自哪里、下一步该做什么。
 
@@ -162,6 +180,8 @@ SIFTLINE 是面向跨境电商的多源数据研究与智能报告平台。它�
 - 公共站点渐变、品牌插画只出现在宣传/品牌场景；工作台和报告优先平面色。报告保留浅色、纸感、深色阅读模式及打印适配，逐主题核对对比度。
 
 工程：`apps/web/src/styles/tokens.css` 为静态基础，`themes.ts` 的 `computeThemeVariables` 为运行时映射。改动必须覆盖两处并考虑 `syncWorkbench` 的两条分支；`workbench-ui.css` 的 Tailwind inline theme 消费同一角色。逐步将 `--wb-purple`、`--wisteria` 等历史命名通过语义别名接入新角色，保持旧选择器可用。不得全站硬编码本主题色值，不要全量覆盖用户皮肤。导出报告使用独立生成的安全静态 CSS 角色快照，默认与在线报告同语言，不依赖网络资源。
+
+**语义令牌层（V3.2）**：`tokens.css` 末尾的 V3.2 区提供排版、间距、圆角、控件尺寸、页面宽度与语义颜色角色；`workbench-ui.css` 的 `@theme inline` 将其映射为 Tailwind 角色（`--color-*`、`--radius-*`、`--text-*`、`--ease-*`）。页面与组件应消费这些角色，不新增页面级 CSS 变量。原始值使用 `--ds-` 前缀，避免与 Tailwind 命名空间自引用。
 
 ## Typography
 
@@ -215,7 +235,33 @@ SIFTLINE 是面向跨境电商的多源数据研究与智能报告平台。它�
 
 ## Motion & Micro-interaction
 
-反馈 140ms，展开/切换 200ms，长流程依靠实际状态与进度反馈。工作台优先颜色、边框等局部变化，减少整页入场动画；保持 `prefers-reduced-motion` 下的即时状态变化。加载保留稳定布局；异步任务显示可理解的阶段、已知进度、完成与失败原因；无真实分母时显示不确定进度，避免伪精确百分比。键盘焦点清晰，抽屉关闭后返回触发位置，Escape 关闭最上层非阻塞浮层。
+动效服务于操作反馈、空间连续性与状态理解，不承担装饰。专业数据研究工作台应自然、轻快、克制；禁止弹跳式、大幅度、长时间或持续循环的装饰性动画。
+
+**Motion Tokens**（`tokens.css`，通过 `@theme` 映射为 Tailwind 角色）：
+
+| 令牌 | 时长 | 缓动 | 使用场景 |
+|---|---:|---|---|
+| `--motion-instant` | 80ms | standard | 按压、即时反馈 |
+| `--motion-fast` | 120ms | standard | Hover、焦点、颜色变化 |
+| `--motion-normal` | 180ms | standard | Tab、菜单、导航选中、状态切换 |
+| `--motion-slow` | 250ms | enter | 抽屉、折叠、布局变化、侧栏收起 |
+| `--motion-chart` | 350ms | standard | 图表初次呈现与数据更新 |
+
+统一缓动曲线：`--ds-ease-standard: cubic-bezier(0.2, 0, 0, 1)`（标准过渡）、`--ds-ease-enter: cubic-bezier(0.16, 1, 0.3, 1)`（进入）、`--ds-ease-exit: cubic-bezier(0.4, 0, 1, 1)`（退出）。
+
+**实现要求**：
+
+- 只过渡 `transform`、`opacity`、`color`、`background-color`、`border-color`、`box-shadow`。禁止 `transition: all`；主题切换尤其不得触发全局过渡。
+- 展开/折叠使用 `grid-template-rows` 过渡（`.wb-collapse`），避免 `height` 动画触发布局抖动。
+- 共享动效原语由 `workbench-ui.css` 提供：`.wb-page-enter`、`.wb-panel-enter`、`.wb-popup-enter`、`.wb-drawer-enter-*`、`.wb-overlay-enter`、`.wb-collapse`、`.wb-skeleton`、`.wb-success-flash`。页面与组件复用这些原语，不各自定义动画。
+- 弹层进入使用淡入 + 轻微缩放（96% → 100%）；抽屉使用方向明确的滑入滑出并配合遮罩透明度过渡。Dialog 专用关键帧保留 `-translate-x/y-1/2` 居中位移。
+- 页面切换在滚动容器上播放轻微淡入 + 小幅位移，**不重新挂载子树**，保持滚动位置、返回操作与深链接稳定；动画结束后立即移除 class，避免残留 `transform` 影响内部 fixed/sticky 定位。
+- 按钮按压使用极轻微缩放（0.985）+ 1px 下沉，可被连续快速点击平滑中断；可交互卡片使用边框、背景与轻微阴影变化，静态信息卡片保持稳定。
+- 图表：首次渲染播放入场动画，之后的筛选与数据变化只播放数据过渡（`replaceMerge` 增量更新），避免整图反复重播入场。热力图、关系网络、大规模散点等计算量较大的图表可关闭动画。缩放条配色跟随图表语义色，不使用 ECharts 默认蓝紫。
+- 加载骨架匹配最终内容结构；已缓存数据即时呈现。异步任务显示可理解的阶段与已知进度，无真实分母时显示不确定进度。
+- 品牌微交互保持克制：星标首次进入的轻量呈现、柠檬黄核心按钮的交互反馈、矿物青选中态平滑变化、研究完成后的一次性成功反馈。不使用持续循环动画。
+- `prefers-reduced-motion: reduce` 下所有 motion token 归零，动画与过渡即时完成，功能保持完整；骨架屏停止闪烁。
+- 动效期间用户仍可及时执行下一步操作；避免布局抖动、图表闪烁、重复挂载与滚动位置丢失。
 
 ## Voice & Content Strategy
 
@@ -241,17 +287,18 @@ SIFTLINE 是面向跨境电商的多源数据研究与智能报告平台。它�
 
 | 组件 | 规则 |
 |---|---|
-| Button | 默认 36px；紧凑 32px；大号 40px；品牌、主要、次要、文本、危险五类；hover/focus/disabled/loading 全覆盖；长中文允许合理换行或增宽 |
-| Input / Select / Checkbox | 36px 高度基准；字段标签、说明、错误、必填提示、焦点一致；选择器保留原生可访问能力；日期/搜索/密码变体共享边界和高度 |
-| PageHeader / Container | 共享标题层级、动作与页面容器；禁止各页面重新定义同角色样式 |
-| Tabs / Filter | 选中清晰，计数可选；筛选与页面路由导航分离；当前过滤条件可清除，键盘可达 |
-| Table / List | 头部对齐、数字右对齐、重复行用分隔线；排序、分页、筛选、行操作、空态、加载和失败统一；行内重复操作采用次要或文本样式 |
-| Badge / Status | 只用于状态、类别确有区分价值时；同状态同文字与色彩，零值与未知分开；状态变化可被辅助技术感知 |
-| Dialog / Drawer | 清晰标题、关闭、焦点管理、可滚动区域；破坏性操作确认；证据侧栏在窄屏使用全屏详情 |
+| Button | 默认 36px；紧凑 32px；大号 40px；品牌、主要、次要、文本、危险五类；hover/focus/disabled/loading 全覆盖；按压使用极轻微缩放；长中文允许合理换行或增宽 |
+| Input / Select / Checkbox | 36px 高度基准；字段标签、说明、错误、必填提示、焦点一致；选择器保留原生可访问能力；日期/搜索/密码变体共享边界和高度；日期输入保持紧凑宽度，不随表单拉伸 |
+| PageHeader / Container | 共享标题层级、动作、页面容器与内联元数据槽；提供 `SectionHeader` 统一 18px 区域标题；禁止各页面重新定义同角色样式 |
+| Tabs / Filter | 选中清晰，计数可选；分类计数与分类切换合并为**一个**带计数的筛选控件；指示线平滑移动；筛选与页面路由导航分离；当前过滤条件可清除，键盘可达 |
+| Table / List | 头部对齐、数字右对齐、重复行用分隔线；排序、分页、筛选、行操作、空态、加载和失败统一；行内重复操作采用次要或文本样式；窄屏使用局部横向滚动并保留全部列，不挤压文字 |
+| Badge / Status | 只用于状态、类别确有区分价值时；同状态同文字与色彩，零值与未知分开；状态变化可被辅助技术感知；内容类型标签使用矩形几何，胶囊仅保留给品牌 CTA 与明确的筛选组 |
+| Dialog / Drawer | 清晰标题、关闭、焦点管理、可滚动区域；破坏性操作确认；证据侧栏在窄屏使用全屏详情；Drawer 提供方向明确的滑入滑出与遮罩过渡 |
 | Alert / Empty / Progress | 区分信息、警告、错误、成功；空态有原因及下一步；长任务仅显示有依据的进度 |
+| Card | 仅用于独立功能模块或可交互对象；功能面板 8px 圆角 + 语义边框；`interactive` 变体提供边框/背景/阴影过渡，静态卡片保持稳定 |
 | EvidenceLink / EvidenceDrawer | 证据编号稳定；从结论/图表点击打开对应证据集合，支持关键词、原文、来源、时间、上下文和关闭返回；代表性证据数量与总体样本分别展示 |
 
-**图表契约**：复用 `EChartCanvas` / `EChartBox` / `ResearchChartViewport`，收敛 `useChartColors` 和图表各自的颜色配置。标题先解释业务问题，副标题或图注给出时间、来源、分析样本、分母、单位及必要计算方法。柱图默认从零开始；时间趋势展示缺失区间、避免补零；现有 `createHatchPattern` 的未采集标识应保留并提供图例。对比维度一致；百分比有分母；空数据、零数据、部分覆盖明确区分。高密度图表支持适当放大、筛选和可读的替代文本/数据表。工具提示说明点击行为、数据单位与证据范围；只有真实关联的证据可点击。分类色与平台色按角色映射；跨主题和色觉差异验证标签、线型与形状。禁止装饰性微型图表冒充真实趋势。
+**图表契约**：复用 `EChartCanvas` / `EChartBox` / `ResearchChartViewport`，收敛 `useChartColors` 和图表各自的颜色配置。标题先解释业务问题，副标题或图注给出时间、来源、分析样本、分母、单位及必要计算方法。柱图默认从零开始；时间趋势展示缺失区间、避免补零；现有 `createHatchPattern` 的未采集标识应保留并提供图例。对比维度一致；百分比有分母；空数据、零数据、部分覆盖明确区分。高密度图表支持适当放大、筛选和可读的替代文本/数据表。工具提示说明点击行为、数据单位与证据范围；只有真实关联的证据可点击。分类色与平台色按角色映射；跨主题和色觉差异验证标签、线型与形状。禁止装饰性微型图表冒充真实趋势。面板可用性状态使用中文业务文案（可分析 / 探索性 / 样本不足 / 来源不支持 / 字段缺失 / 依赖不可用），原始状态码作为技术详情保留。
 
 **在线/离线报告**：`ReportDetailView.tsx`、`ReportChartRenderer.tsx` 和 `src/modules/reports/html-export.ts` 应共享报告排版参数和证据交互规则，同时保持离线独立、自包含、打印可读、CSP/转义机制及已有导出能力。证据抽屉列出实际保存原文，区分保存样本与总体数量；原文仅打开经现有安全校验的链接。报告模式切换时，同一研究的统计、文字、证据编号及关系保持一致。
 
@@ -264,10 +311,25 @@ SIFTLINE 是面向跨境电商的多源数据研究与智能报告平台。它�
 - Do 用表格呈现同构数据，用连续文档呈现研究论证，用卡片呈现独立选择或交互对象。
 - Do 在每张图和每项研究结论附近说明数据口径、证据及实际覆盖；保持研究与报告上下文。
 - Do 实际测试键盘、焦点、长文本、空态、加载、失败、窄屏、主题切换与离线导出；截图仅用于视觉验证的一部分。
+- Do 让动效只服务于操作反馈、空间连续性与状态理解；统一使用 Motion Tokens 与共享动效原语。
 - Don't 默认添加 eyebrow 英文小标题、无意义的图标、徽章、装饰性趋势、满屏卡片、层层圆角、阴影和渐变。
 - Don't 按每页独立创造 CSS 变量、字号、控件外形或复制既有公共组件；避免用 `!important` 作为日常治理方式。
 - Don't 在工作台中使用公开营销页的巨大标题、装饰性品牌背景或高亮色作为通用表面。
 - Don't 隐藏任务失败、权限限制、研究缺失、分母差异或原始证据；不要虚构可视化与结论。
 - Don't 借纯视觉迁移扩大无关业务改造；已列入本轮任务的分析、证据及报告内容修复应实际完成，并保护费用限制、授权、密钥、历史研究结果与导出安全机制。
+- Don't 使用 `transition: all`、持续循环的装饰性动画或会重播整图入场动画的图表更新方式。
+- Don't 在同一页面重复同等主动作，或让分类计数与分类切换各自成为独立控件。
 
 本轮方向与开工授权已确认；Agent 自主实施、真实浏览器复验并记录代表页面效果。涉及品牌方向或核心产品目标的重大变更先反馈用户，常规参数和布局调整无需单独等待审批。格式沿用 Google DESIGN.md alpha；令牌用于描述默认目标设计，现有运行时主题引擎仍是实现入口。新设计资产变更需同步维护本文及测试证据。
+
+## 设计验证环境（Design Lab）
+
+`npm run design-lab` 提供纯前端沙盒，直接复用 `apps/web/src` 正式源码。V3.2 起沙盒要求：
+
+- 模拟层严格对齐正式契约：内容检索解析 `query` / `anyTerms` / `allTerms` / `exclusions` / `searchScope` / `platform(s)` / `kind(s)` / `sourceId(s)` / `community` / `tier` / `language(s)` / `from` / `to` / `sort` / `limit` / `cursor`；详情返回 `{ content }`，讨论树返回 `{ root, nodes, contextMissing, capped }`；`totalMatching` 按契约保持 `null`。
+- 不存在的原文返回 404 明确缺失状态，禁止回退到任意一条内容。
+- 实验室合成内容一律带 `__lab.synthetic` 标记，并在沙盒顶部显示横幅；合成证据与合成归纳必须自我标明。
+- 未实现的模拟 API 返回 501 `lab_unimplemented` 并在工具栏列出，不再静默返回 `{}`。
+- 角色差异真实生效（guest 401、viewer 只读 403）；任务覆盖等待 / 运行 / 完成 / 失败四态；每个项目具有可区分的资料子集。
+- 边界样本：真实脱敏样本、多平台、长标题与长文本、部分字段缺失、低样本量、空数据。
+- 视口预设覆盖 1920 / 1440 / 1280 / 1024 / 768 / 390；主题切换在完整工作台模式下真实生效。

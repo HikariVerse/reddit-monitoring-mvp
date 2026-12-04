@@ -1,7 +1,7 @@
 import { Card } from '../components/ui/card';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Bookmark, ChevronRight, Heart, Play, Plus, Star, Trash2 } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, Heart, Plus, Star, Trash2 } from 'lucide-react';
 import { liveFetch } from '../api/client';
 import {
   useAnnotationsListQuery,
@@ -98,51 +98,40 @@ export function WorkspacePage({
         }
       />
 
-      {/* 4-Cell Summary Strip (aggregating researchAssets + savedQueries + annotations) */}
-      <div className="ws-summary">
-        <div className="ws-cell">
-          <span className="wc-ico"><Star size={14} /></span>
-          <div>
-            <b>{assets.length}</b>
-            <span>{t('Saved Findings & Evidence', '收藏发现与原文')}</span>
-          </div>
-        </div>
-        <div className="ws-cell">
-          <span className="wc-ico"><Bookmark size={14} /></span>
-          <div>
-            <b>{queries.length}</b>
-            <span>{t('Saved Queries', '保存的查询')}</span>
-          </div>
-        </div>
-        <div className="ws-cell">
-          <span className="wc-ico"><Play size={14} /></span>
-          <div>
-            <b>{findingAssetCount}</b>
-            <span>{t('Bookmarked Findings', '研究发现')}</span>
-          </div>
-        </div>
-        <div className="ws-cell">
-          <span className="wc-ico"><Heart size={14} /></span>
-          <div>
-            <b>{evidenceAssetCount + annotations.filter((a) => a.favorite).length}</b>
-            <span>{t('Starred Evidence', '收藏原文证据')}</span>
-          </div>
+      {/* 分类计数与分类切换合并为带计数的 tabs。
+          原先的 4 格统计条与 tabs 承担相同职责，已移除；
+          「研究发现 / 收藏原文证据」是 assets 分类内的细分，保留在该分类内展示。 */}
+      <div className="ws-tabs-bar">
+        <div className="tabs" role="tablist" aria-label={t('Workspace categories', '研究资产分类')}>
+          <button type="button" role="tab" aria-selected={tab === 'assets'} onClick={() => setTab('assets')}>
+            {t('Findings & Evidence', '研究发现与原文')}
+            <span className="ws-tab-count tabular-nums">{assets.length}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'queries'} onClick={() => setTab('queries')}>
+            {t('Saved Queries', '保存的查询')}
+            <span className="ws-tab-count tabular-nums">{queries.length}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'annotations'} onClick={() => setTab('annotations')}>
+            {t('Annotations & Starred', '批注与收藏')}
+            <span className="ws-tab-count tabular-nums">{annotations.length}</span>
+          </button>
         </div>
       </div>
 
-      <div style={{ borderBottom: '1px solid var(--line)', marginBottom: 16 }}>
-        <div className="tabs">
-          <button type="button" aria-selected={tab === 'assets'} onClick={() => setTab('assets')}>
-            {t('Findings & Evidence', '研究发现与原文')} <span className="tag" style={{ height: 17, fontSize: 9, marginLeft: 4 }}>{assets.length}</span>
-          </button>
-          <button type="button" aria-selected={tab === 'queries'} onClick={() => setTab('queries')}>
-            {t('Saved Queries', '保存的查询')} <span className="tag" style={{ height: 17, fontSize: 9, marginLeft: 4 }}>{queries.length}</span>
-          </button>
-          <button type="button" aria-selected={tab === 'annotations'} onClick={() => setTab('annotations')}>
-            {t('Annotations & Starred', '批注与收藏')} <span className="tag" style={{ height: 17, fontSize: 9, marginLeft: 4 }}>{annotations.length}</span>
-          </button>
-        </div>
-      </div>
+      {tab === 'assets' && (
+        <p className="ws-substats">
+          <span>
+            <Star size={12} aria-hidden="true" />
+            {t('Bookmarked findings', '研究发现')} <b className="tabular-nums">{findingAssetCount}</b>
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            <Heart size={12} aria-hidden="true" />
+            {t('Starred evidence', '收藏原文证据')}{' '}
+            <b className="tabular-nums">{evidenceAssetCount + annotations.filter((a) => a.favorite).length}</b>
+          </span>
+        </p>
+      )}
 
       {tab === 'queries' && <label className="mb-3 flex flex-wrap items-center gap-2 text-xs">{t('Search saved queries', '搜索保存的查询')}
         <input className="ds-input" value={querySearch} onChange={(event) => setQuerySearch(event.target.value)} />
@@ -156,7 +145,7 @@ export function WorkspacePage({
             <div key={sq.id} className="query-card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                 <h4 style={{ fontSize: 13, fontWeight: 620, margin: 0 }}>{sq.name}</h4>
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, color: '#9aa294' }}>rev {sq.revision}</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)' }}>rev {sq.revision}</span>
               </div>
 
               <div className="qc-chips">
@@ -261,7 +250,7 @@ export function WorkspacePage({
                         <p style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.55, marginTop: 3 }}>
                           {ann.note || <em>{t('Starred without written note.', '仅标星收藏，无文字批注。')}</em>}
                         </p>
-                        <div style={{ fontSize: 9.5, color: 'var(--faint)', marginTop: 4, display: 'flex', gap: 8 }}>
+                        <div style={{ fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)', marginTop: 4, display: 'flex', gap: 8 }}>
                           <span>{ann.external_id}</span>
                           <span>·</span>
                           <span>revision {ann.revision}</span>
