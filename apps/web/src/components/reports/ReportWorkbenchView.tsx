@@ -20,6 +20,7 @@ import {
 } from '../../api/reports';
 import { useProjectsQuery } from '../../api/hooks';
 import { useI18n } from '../../i18n/translations';
+import { PageContainer, PageHeader } from '../ui/page-layout';
 
 interface TemplateCardSpec {
   id: ReportTemplateType;
@@ -192,33 +193,27 @@ export function ReportWorkbenchView({ onNavigate }: { onNavigate: (path: string)
   };
 
   return (
-    <div className="ds-page" style={{ display: 'grid', gap: 18 }}>
-      {/* Hero Banner */}
-      <section
-        className="ds-card"
-        style={{
-          padding: '26px 28px',
-          background: 'linear-gradient(135deg, var(--wb-tint) 0%, var(--wb-card) 75%)',
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap' }}>
-          <div style={{ maxWidth: 680 }}>
-            <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--wb-purple-deep)', marginBottom: 6 }}>
-              SIFTLINE · 报告优先研究工作台
-            </div>
-            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 700, margin: '0 0 8px' }}>
-              {t('What do you want to research today?', '今天，你想研究什么？')}
-            </h1>
-            <p style={{ fontSize: 13, color: 'var(--muted)', margin: '0 0 16px' }}>
-              提出业务问题后，系统自动在已授权资料中发现相关讨论与资讯，确认方案后自动完成分析、归纳并生成可导出报告。
-            </p>
-          </div>
+    <PageContainer className="ds-page" style={{ display: 'grid', gap: 18 }}>
+      <PageHeader
+        breadcrumbs={<span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--wb-purple-deep)' }}>SIFTLINE · 报告优先研究工作台</span>}
+        title={t('What do you want to research today?', '今天，你想研究什么？')}
+        description="提出业务问题后，系统自动在已授权资料中发现相关讨论与资讯，确认方案后自动完成分析、归纳并生成可导出报告。"
+        actions={
           <button type="button" className="ds-btn" onClick={() => onNavigate('/reports/new')}>
             <Sparkles size={14} />
             <span>创建研究报告</span>
           </button>
-        </div>
+        }
+      />
 
+      {/* Quick Start Prompt Card */}
+      <section
+        className="ds-card"
+        style={{
+          padding: '18px 22px',
+          background: 'linear-gradient(135deg, var(--wb-tint) 0%, var(--wb-card) 75%)',
+        }}
+      >
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -519,6 +514,6 @@ export function ReportWorkbenchView({ onNavigate }: { onNavigate: (path: string)
           </button>
         </div>
       </section>
-    </div>
+    </PageContainer>
   );
 }

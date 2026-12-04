@@ -76,6 +76,7 @@ export function ReportDetailView({
   const [kindFilter, setKindFilter] = useState<'all' | 'observation' | 'interpretation' | 'hypothesis' | 'recommendation'>('all');
   const [findingQuery, setFindingQuery] = useState('');
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [tocOpen, setTocOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 960));
 
   const report = detailQuery.data?.report;
   const evidenceMap = useMemo(
@@ -235,10 +236,23 @@ export function ReportDetailView({
       {/* Main Layout: Sticky TOC + Editorial Research Document */}
       <div className="rw-reader-grid">
         <aside className="ds-card rw-reader-toc">
-          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', color: 'var(--muted)', marginBottom: 8 }}>
-            报告目录 · CONTENTS
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: tocOpen ? 8 : 0 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--muted)' }}>
+              报告目录 · CONTENTS
+            </div>
+            <button
+              type="button"
+              className="ds-btn ds-btn--ghost"
+              style={{ minHeight: 26, padding: '2px 8px', fontSize: 12 }}
+              aria-expanded={tocOpen}
+              onClick={() => setTocOpen((v) => !v)}
+            >
+              {tocOpen ? '收起' : '展开'}
+            </button>
           </div>
-          <nav aria-label="报告目录" style={{ display: 'grid', gap: 3 }}>
+          {tocOpen && (
+            <>
+              <nav aria-label="报告目录" style={{ display: 'grid', gap: 3 }}>
             {report.sections.map((sec, idx) => (
               <a
                 key={sec.id}
@@ -260,21 +274,23 @@ export function ReportDetailView({
               </a>
             ))}
           </nav>
-          <div style={{ borderTop: '1px solid var(--line)', marginTop: 12, paddingTop: 10, fontSize: 11.5, color: 'var(--muted)', display: 'grid', gap: 4 }}>
-            <div>生成时间：{report.createdAt.slice(0, 16).replace('T', ' ')} UTC</div>
-            <div>保存证据：{report.evidence.length} 条</div>
-            <button
-              type="button"
-              className="ds-btn ds-btn--ghost"
-              style={{ marginTop: 6, width: '100%', justifyContent: 'center', fontSize: 12 }}
-              onClick={() => {
-                setDrawerSearch('');
-                setDrawerState({ title: '本报告全部代表性原文证据', items: report.evidence });
-              }}
-            >
-              查看全部证据清单 →
-            </button>
-          </div>
+              <div style={{ borderTop: '1px solid var(--line)', marginTop: 12, paddingTop: 10, fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 4 }}>
+                <div>生成时间：{report.createdAt.slice(0, 16).replace('T', ' ')} UTC</div>
+                <div>保存证据：{report.evidence.length} 条</div>
+                <button
+                  type="button"
+                  className="ds-btn ds-btn--ghost"
+                  style={{ marginTop: 6, width: '100%', justifyContent: 'center', fontSize: 12 }}
+                  onClick={() => {
+                    setDrawerSearch('');
+                    setDrawerState({ title: '本报告全部代表性原文证据', items: report.evidence });
+                  }}
+                >
+                  查看全部证据清单 →
+                </button>
+              </div>
+            </>
+          )}
         </aside>
 
         <article className="ds-card rw-reader-article">
@@ -360,13 +376,13 @@ export function ReportDetailView({
                 <input
                   type="search"
                   className="wb-input"
-                  style={{ width: 210, height: 30, fontSize: 12 }}
+                  style={{ width: 220, height: 32, fontSize: 12 }}
                   value={findingQuery}
                   onChange={(e) => setFindingQuery(e.target.value)}
-                  placeholder="检索报告观点与关键词…"
+                  placeholder="检索章节、摘要或观点…"
                 />
                 {(kindFilter !== 'all' || findingQuery.trim()) && (
-                  <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>
                     {matchedFindingsCount} / {totalFindingsCount} 条
                   </span>
                 )}
@@ -375,17 +391,51 @@ export function ReportDetailView({
           )}
 
           {/* Sections */}
-          {report.sections.map((sec, idx) => {
-            const isExec = sec.id === 'executive_summary';
-            const paragraphs = splitReadableParagraphs(sec.narrative?.summary || sec.stateMessage);
+          {(() => {
             const q = findingQuery.trim().toLowerCase();
-            const visibleFindings = (sec.narrative?.findings ?? []).filter(
-              (f) =>
-                (kindFilter === 'all' || f.kind === kindFilter) &&
-                (!q || `${f.title} ${f.text}`.toLowerCase().includes(q)),
-            );
+            const isFiltering = Boolean(q) || kindFilter !== 'all';
+            const renderedSections = report.sections
+              .map((sec, idx) => {
+                const isExec = sec.id === 'executive_summary';
+                const summaryText = sec.narrative?.summary || sec.stateMessage || '';
+                const paragraphs = splitReadableParagraphs(summaryText);
+                const visibleFindings = (sec.narrative?.findings ?? []).filter(
+                  (f) =>
+                    (kindFilter === 'all' || f.kind === kindFilter) &&
+                    (!q || `${f.title} ${f.text}`.toLowerCase().includes(q)),
+                );
+                const sectionMatchesQuery =
+                  !q ||
+                  `${sec.title} ${summaryText}`.toLowerCase().includes(q) ||
+                  visibleFindings.length > 0;
+                const sectionMatches = sectionMatchesQuery && (kindFilter === 'all' || visibleFindings.length > 0 || isExec);
+                return { sec, idx, isExec, paragraphs, visibleFindings, sectionMatches };
+              })
+              .filter((item) => !isFiltering || item.sectionMatches);
 
-            return (
+            if (isFiltering && renderedSections.length === 0) {
+              return (
+                <div
+                  className="ds-card"
+                  style={{ padding: '20px 18px', textAlign: 'center', display: 'grid', gap: 10, justifyItems: 'center', background: 'var(--wb-side)' }}
+                >
+                  <div style={{ fontSize: 13.5, color: 'var(--ink-2)' }}>未找到匹配「{findingQuery.trim() || kindFilter}」的章节或观点。</div>
+                  <button
+                    type="button"
+                    className="ds-btn ds-btn--ghost"
+                    onClick={() => {
+                      setKindFilter('all');
+                      setFindingQuery('');
+                    }}
+                  >
+                    清空筛选条件
+                  </button>
+                </div>
+              );
+            }
+
+            return renderedSections.map(({ sec, idx, isExec, paragraphs, visibleFindings }) => {
+              return (
               <section
                 key={sec.id}
                 id={`report-sec-${sec.id}`}
@@ -393,7 +443,7 @@ export function ReportDetailView({
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
                   <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', color: 'var(--wb-purple-deep)' }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.07em', color: 'var(--wb-purple-deep)' }}>
                       CHAPTER {String(idx + 1).padStart(2, '0')}
                     </div>
                     <h2 style={{ fontSize: 19, fontWeight: 750, margin: '3px 0 0' }}>
@@ -444,8 +494,8 @@ export function ReportDetailView({
                   style={
                     isExec
                       ? {
-                          background: '#f0fdfa',
-                          borderLeft: '4px solid #0f766e',
+                          background: 'var(--ds-selected)',
+                          borderLeft: '4px solid var(--ds-signal)',
                           borderRadius: '0 10px 10px 0',
                           padding: '14px 18px',
                           display: 'grid',
@@ -474,13 +524,13 @@ export function ReportDetailView({
                 {/* Named Topic Labels Pills */}
                 {sec.narrative?.topicLabels && sec.narrative.topicLabels.length > 0 && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>核心主题归纳：</span>
+                    <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>核心主题归纳：</span>
                     {sec.narrative.topicLabels.map((tl, ti) => (
                       <button
                         key={ti}
                         type="button"
                         className="tag tag--lilac"
-                        style={{ cursor: 'pointer', fontSize: 11.5 }}
+                        style={{ cursor: 'pointer', fontSize: 12 }}
                         onClick={() => openEvidence(tl.evidenceIds, `主题「${tl.label}」关联证据`)}
                       >
                         {tl.label}
@@ -504,18 +554,18 @@ export function ReportDetailView({
                         key={m.id}
                         style={{
                           padding: '11px 14px',
-                          background: '#f8fafc',
+                          background: 'var(--wb-side)',
                           border: '1px solid var(--line)',
-                          borderTop: '3px solid #0f766e',
+                          borderTop: '3px solid var(--ds-signal)',
                           borderRadius: 9,
                         }}
                       >
-                        <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{m.label}</div>
+                        <div style={{ fontSize: 12, color: 'var(--muted)' }}>{m.label}</div>
                         <div style={{ fontSize: 20, fontWeight: 750, marginTop: 3, fontVariantNumeric: 'tabular-nums' }}>
                           {m.formatted}
-                          {m.unit && <span style={{ fontSize: 11.5, fontWeight: 500, color: 'var(--muted)', marginLeft: 4 }}>{m.unit}</span>}
+                          {m.unit && <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted)', marginLeft: 4 }}>{m.unit}</span>}
                         </div>
-                        {m.denominator && <div style={{ fontSize: 10.5, color: 'var(--faint)', marginTop: 2 }}>口径：{m.denominator}</div>}
+                        {m.denominator && <div style={{ fontSize: 12, color: 'var(--faint)', marginTop: 2 }}>口径：{m.denominator}</div>}
                       </div>
                     ))}
                   </div>
@@ -606,10 +656,11 @@ export function ReportDetailView({
                 )}
               </section>
             );
-          })}
+            });
+          })()}
 
           {/* Collapsible Methodology & Technical Diagnostics */}
-          <details style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '10px 14px', background: '#f8fafc' }}>
+          <details style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '10px 14px', background: 'var(--wb-side)' }}>
             <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--muted)' }}>
               展开研究方法与技术诊断（引擎、数据版本与模型记录）
             </summary>

@@ -11,6 +11,7 @@ import {
 import type { ResearchAsset } from '../../../../packages/contracts/src/workspace';
 import { useI18n } from '../i18n/translations';
 import { ResearchAssetList } from '../components/research/ResearchAssetList';
+import { PageContainer, PageHeader } from '../components/ui/page-layout';
 
 export function WorkspacePage({
   initialQueryString = '',
@@ -64,30 +65,28 @@ export function WorkspacePage({
   const noteCount = annotations.filter((a) => Boolean(a.note && a.note.trim())).length;
 
   return (
-    <div className="ds-page">
-      <div className="crumb">
-        <button type="button" onClick={() => onNavigate?.('/projects?view=list')}>
-          {t('Research Workspace', '研究工作区')}
-        </button>
-        <span>/</span>
-        <b>{t('Bookmarks & Queries', '收藏与查询')}</b>
-      </div>
-
-      <div className="page-head">
-        <div>
-          <div className="page-title-row">
-            <h1 className="page-title">{t('Bookmarks & Queries', '收藏与查询')}</h1>
-            <span className="tag tag--lilac">{t('Personal Space', '个人研究空间')}</span>
+    <PageContainer className="ds-page">
+      <PageHeader
+        breadcrumbs={
+          <div className="crumb">
+            <button type="button" onClick={() => onNavigate?.('/projects?view=list')}>
+              {t('Research Workspace', '研究工作区')}
+            </button>
+            <span>/</span>
+            <b>{t('Bookmarks & Queries', '收藏与查询')}</b>
           </div>
-          <p className="page-desc">
-            {t(
-              'Keep queries, findings and source evidence here, and reopen their original research snapshots.',
-              '保存查询、研究发现和原文证据，随时重新执行查询或回到当时的研究快照。',
-            )}
-          </p>
-        </div>
-
-        <div className="page-actions">
+        }
+        title={
+          <span className="page-title-row">
+            <span>{t('Bookmarks & Queries', '收藏与查询')}</span>
+            <span className="tag tag--lilac">{t('Personal Space', '个人研究空间')}</span>
+          </span>
+        }
+        description={t(
+          'Keep queries, findings and source evidence here, and reopen their original research snapshots.',
+          '保存查询、研究发现和原文证据，随时重新执行查询或回到当时的研究快照。',
+        )}
+        actions={
           <button
             type="button"
             className="ds-btn"
@@ -96,8 +95,8 @@ export function WorkspacePage({
             <ArrowUpRight size={13} />
             <span>{t('Go to Explore', '前往智能探索')}</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* 4-Cell Summary Strip (aggregating researchAssets + savedQueries + annotations) */}
       <div className="ws-summary">
@@ -318,6 +317,6 @@ export function WorkspacePage({
           </div>
         </div>
       )}
-    </div>
+    </PageContainer>
   );
 }

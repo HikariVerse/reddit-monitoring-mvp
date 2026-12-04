@@ -82,6 +82,7 @@ export interface ExploreControlPanelProps {
   capabilities?: ExploreCapabilitiesResponse;
   isAnalyzing: boolean;
   onSubmit: (overrideQuery?: string) => void;
+  advancedChildren?: React.ReactNode;
 }
 
 export function ExploreControlPanel({
@@ -122,6 +123,7 @@ export function ExploreControlPanel({
   capabilities,
   isAnalyzing,
   onSubmit,
+  advancedChildren,
 }: ExploreControlPanelProps) {
   const { t } = useI18n();
 
@@ -227,18 +229,18 @@ export function ExploreControlPanel({
           {/* Quick Prompts + Full Panorama */}
           <div className="explore-prompts-row">
             <div className="explore-prompts-list">
-              <span>{t('Try', '试试')}</span>
+              <span>{t('Examples', '示例研究')}</span>
               {EXPLORE_QUICK_PROMPTS.map((term) => (
                 <Button
                   key={term}
                   type="button"
                   variant="outline"
                   size="xs"
-                  disabled={!canSubmit}
+                  disabled={isAnalyzing}
+                  title={t('Fill this research subject into the input', '点击填入该研究对象')}
                   className="explore-prompt-chip"
                   onClick={() => {
                     onQueryChange(term);
-                    onSubmit(term);
                   }}
                 >
                   {term}
@@ -251,18 +253,20 @@ export function ExploreControlPanel({
               variant="link"
               size="xs"
               disabled={!canSubmit}
+              title={t('Analyze all available documents in the selected platform and date range without keyword filtering', '不限关键词，直接分析所选平台与时间范围内的全部可用资料')}
               className="explore-panorama-link"
               onClick={() => {
                 onQueryChange('');
                 onSubmit('');
               }}
             >
-              {t('Analyze full data panorama', '直接分析数据全景')}
+              {t('Analyze full scope (no keyword)', '分析所选范围全景（不限词）')}
             </Button>
           </div>
 
           {showAdvanced && <>
           <div className="explore-section-divider" />
+          {advancedChildren && <div className="mx-4 mb-3 grid gap-3">{advancedChildren}</div>}
 
           {/* Data Scope Cards */}
           <div className="explore-source-head">

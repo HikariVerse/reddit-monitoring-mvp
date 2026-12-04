@@ -56,19 +56,19 @@ function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId 
     <article id={id} tabIndex={-1} className="space-y-2 rounded-lg border border-border/80 bg-card p-3 text-xs focus-visible:ring-2 focus-visible:ring-primary">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="outline" className="font-mono text-[10px]">
+          <Badge variant="outline" className="font-mono text-xs">
             {sourceLabel}
           </Badge>
           {item.group && (
-            <Badge variant="secondary" className="text-[10px]">
+            <Badge variant="secondary" className="text-xs">
               {item.group}
             </Badge>
           )}
           {item.kind && (
-            <span className="text-[10.5px] text-muted-foreground">{kindLabels[item.kind] ?? t('Content', '内容')}</span>
+            <span className="text-xs text-muted-foreground">{kindLabels[item.kind] ?? t('Content', '内容')}</span>
           )}
         </div>
-        <span className="font-mono text-[10.5px] text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground">
           {item.created_utc
             ? new Date(item.created_utc * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC'
             : item.day || '—'}
@@ -85,7 +85,7 @@ function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId 
         <p className="max-h-64 overflow-auto whitespace-pre-wrap break-words leading-relaxed">{item.text}</p>
       </details>}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2 text-xs text-muted-foreground">
         <div className="flex flex-wrap items-center gap-2">
           {channelEntries.filter(([ch]) => channelLabels[ch]).map(([ch, val]) => (
             <span key={ch} className="font-mono">
@@ -108,7 +108,7 @@ function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId 
           )}
         </div>
       </div>
-      <details className="text-[10.5px] text-muted-foreground">
+      <details className="text-xs text-muted-foreground">
         <summary className="cursor-pointer">{t('Source details', '来源详情')}</summary>
         <div className="grid gap-1 break-all">
           <div>{t('Content identity', '内容标识')}：{item.document_id}</div>

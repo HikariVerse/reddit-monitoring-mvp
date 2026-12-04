@@ -231,7 +231,7 @@ function assembleOrderedSections(
   if (!orderedIds.includes("scope_overview")) orderedIds.splice(1, 0, "scope_overview");
   if (!orderedIds.includes("sources_appendix")) orderedIds.push("sources_appendix");
 
-  return orderedIds.map((id): ReportSectionData => {
+  const assembled = orderedIds.map((id): ReportSectionData => {
     if (id === "sources_appendix") return buildAppendixSection(bundle.scopes, bundle.evidence);
     const existing = bundle.sectionsById.get(id);
     if (existing) return existing;
@@ -261,6 +261,22 @@ function assembleOrderedSections(
       pinned: spec?.pinned,
     };
   });
+
+  // Demote non-pinned empty/insufficient chapters below active data chapters, before business_actions & sources_appendix
+  const leadIds = new Set(["executive_summary", "scope_overview"]);
+  const tailIds = new Set(["business_actions", "sources_appendix"]);
+  const isDemoted = (sec: ReportSectionData) =>
+    !sec.pinned &&
+    !leadIds.has(sec.id) &&
+    !tailIds.has(sec.id) &&
+    (sec.state === "insufficient_data" || sec.state === "unsupported_source") &&
+    sec.charts.length === 0;
+
+  const lead = assembled.filter((s) => leadIds.has(s.id));
+  const activeMid = assembled.filter((s) => !leadIds.has(s.id) && !tailIds.has(s.id) && !isDemoted(s));
+  const demotedMid = assembled.filter((s) => isDemoted(s));
+  const tail = assembled.filter((s) => tailIds.has(s.id));
+  return [...lead, ...activeMid, ...demotedMid, ...tail];
 }
 
 async function waitForCollectionJob(

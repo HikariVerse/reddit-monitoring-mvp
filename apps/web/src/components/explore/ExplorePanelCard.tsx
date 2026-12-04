@@ -13,6 +13,7 @@ import type { EChartOption } from '../charts/EChartBox';
 import { AnalysisChartCard } from '../research/AnalysisChartCard';
 import { ResearchAssetButton } from './ResearchAssetButton';
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
+import { Select } from '../ui/select';
 import { EXPLORE_PANEL_META } from './explorePanelMeta';
 
 function asList<T = Record<string, unknown>>(val: unknown): T[] {
@@ -171,6 +172,7 @@ export function ExplorePanelCard({
 
   const built = useMemo((): {
     option: EChartOption | null;
+    height?: number;
     columns: ExportTableColumn[];
     rows: Array<Record<string, unknown>>;
     summary: string;
@@ -233,18 +235,18 @@ export function ExplorePanelCard({
       const seriesRows = asList<{ period: string; documents: number | null; delta?: number | null; growth?: number | null; collection?: string; evidence_ref?: { id?: string } }>(
         sl01?.data?.[p01Grain],
       );
+      const isSparse = seriesRows.length > 0 && seriesRows.length <= 2;
       const option: EChartOption | null = seriesRows.length > 0 ? {
         tooltip: { trigger: 'axis' },
-        grid: { left: 44, right: 20, top: 24, bottom: 32 },
-        xAxis: { type: 'category', data: seriesRows.map((r) => r.period), axisLabel: { fontSize: 10, color: colors.muted } },
-        yAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } }, axisLabel: { fontSize: 10, color: colors.muted } },
+        grid: { left: 48, right: 24, top: 28, bottom: 32 },
+        xAxis: { type: 'category', data: seriesRows.map((r) => r.period), axisLabel: { fontSize: 11, color: colors.muted } },
+        yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: colors.grid } }, axisLabel: { fontSize: 11, color: colors.muted } },
         series: [{
           name: t('Documents', '去重文档数'),
-          type: 'line',
-          smooth: false,
-          areaStyle: { opacity: 0.14 },
-          itemStyle: { color: colors.primary },
-          lineStyle: { width: 2, color: colors.primary },
+          type: isSparse ? 'bar' : 'line',
+          ...(isSparse
+            ? { barMaxWidth: 38, label: { show: true, position: 'top', fontSize: 11, color: colors.muted }, itemStyle: { color: colors.primary, borderRadius: [4, 4, 0, 0] } }
+            : { smooth: false, areaStyle: { opacity: 0.14 }, itemStyle: { color: colors.primary }, lineStyle: { width: 2, color: colors.primary } }),
           data: seriesRows.map((r) => r.documents ?? null),
         }],
       } : null;
@@ -369,19 +371,21 @@ export function ExplorePanelCard({
       )].sort((a, b) => asNum(b.documents) - asNum(a.documents) || a.group.localeCompare(b.group)).slice(0, 12);
       const option: EChartOption | null = groups.length > 0 ? {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        grid: { left: 110, right: 24, top: 16, bottom: 24 },
-        xAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
-        yAxis: { type: 'category', inverse: true, data: groups.map((g) => g.group), axisLabel: { fontSize: 10.5, color: colors.muted, width: 96, overflow: 'truncate' } },
+        grid: { left: 118, right: 48, top: 12, bottom: 24 },
+        xAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: colors.grid } } },
+        yAxis: { type: 'category', inverse: true, data: groups.map((g) => g.group), axisLabel: { fontSize: 11, color: colors.muted, width: 106, overflow: 'truncate' } },
         series: [{
           name: t('Documents', '文档数'),
           type: 'bar',
           barMaxWidth: 20,
+          label: { show: true, position: 'right', fontSize: 11, color: colors.muted },
           itemStyle: { color: colors.primary, borderRadius: [0, 4, 4, 0] },
           data: groups.map((g) => g.documents),
         }],
       } : null;
       return {
         option,
+        height: Math.max(190, Math.min(340, groups.length * 30 + 54)),
         columns: [
           { key: 'group', label: t('Community / Group', '社区 / 分组') },
           { key: 'documents', label: t('Documents', '文档数') },
@@ -575,16 +579,17 @@ export function ExplorePanelCard({
 
       const option: EChartOption | null = topics.length > 0 ? {
         tooltip: { trigger: 'item' },
-        color: [colors.primary, colors.teal, colors.amber, colors.coral],
+        color: [...rawColors.series],
         series: [{ name: t('Topic Docs', '主题文档数'), type: 'treemap', nodeClick: false, roam: false,
           breadcrumb: { show: false }, left: 0, right: 0, top: 8, bottom: 8,
-          label: { show: true, formatter: '{b}\n{c}', overflow: 'truncate' },
+          label: { show: true, formatter: '{b}\n{c}', overflow: 'truncate', fontSize: 12 },
           itemStyle: { gapWidth: 3, borderRadius: 4 },
           data: topics.map((tp) => ({ name: tp.name, value: tp.documents, evidenceId: tp.evidence_ref?.id })),
         }],
       } : null;
       return {
         option,
+        height: topics.length >= 6 ? 310 : 230,
         columns: [
           { key: 'name', label: t('Topic Cluster', '语义主题') },
           { key: 'documents', label: t('Documents', '文档数') },
@@ -790,16 +795,31 @@ export function ExplorePanelCard({
                 : lbl === 'non_opinion'
                   ? colors.objective
                   : colors.unknown;
+      const posRate = pctStr(sl09?.data?.positive_rate);
+      const negRate = pctStr(sl09?.data?.negative_rate);
+      const den = asNum(sl09?.data?.denominator);
+      const totalDocs = labels.reduce((s, l) => s + asNum(l.documents), 0);
+      const negDocs = labels.find((l) => l.label === 'negative')?.documents ?? 0;
+      const negFullShare = totalDocs > 0 ? pctStr(negDocs / totalDocs) : '—';
       const option: EChartOption | null = labels.length > 0 ? {
         tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
+        title: den > 0 ? {
+          text: `n=${den.toLocaleString()}`,
+          subtext: typeof sl08?.data?.net_sentiment === 'number' ? `NSI ${sl08.data.net_sentiment.toFixed(2)}` : t('Explicit', '明确评价'),
+          left: 'center',
+          top: '33%',
+          textStyle: { fontSize: 15, fontWeight: 700, color: rawColors.ink },
+          subtextStyle: { fontSize: 11, color: colors.muted },
+        } : undefined,
         legend: { bottom: 0, textStyle: { fontSize: 11, color: colors.muted } },
         series: [{
           name: t('Documents', '文档数'),
           type: 'pie',
-          radius: ['46%', '72%'],
-          center: ['50%', '45%'],
+          radius: ['44%', '68%'],
+          center: ['50%', '41%'],
           avoidLabelOverlap: true,
-          label: { show: true, formatter: '{b} {d}%', fontSize: 11, color: colors.muted },
+          label: { show: false },
+          labelLine: { show: false },
           data: labels.map((l) => ({
             name: sentName(l.label),
             value: l.documents,
@@ -808,14 +828,9 @@ export function ExplorePanelCard({
           })),
         }],
       } : null;
-      const posRate = pctStr(sl09?.data?.positive_rate);
-      const negRate = pctStr(sl09?.data?.negative_rate);
-      const den = asNum(sl09?.data?.denominator);
-      const totalDocs = labels.reduce((s, l) => s + asNum(l.documents), 0);
-      const negDocs = labels.find((l) => l.label === 'negative')?.documents ?? 0;
-      const negFullShare = totalDocs > 0 ? pctStr(negDocs / totalDocs) : '—';
       return {
         option,
+        height: 240,
         columns: [
           { key: 'label', label: t('Polarity Label', '情感极性') },
           { key: 'documents', label: t('Documents', '文档数') },
@@ -838,15 +853,16 @@ export function ExplorePanelCard({
       const states = asList<{ state: string; documents: number; rate: number; evidence_ref?: { id?: string } }>(pr02?.data?.states);
       const option: EChartOption | null = states.length > 0 ? {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        grid: { left: 110, right: 24, top: 16, bottom: 24 },
-        xAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
+        grid: { left: 116, right: 48, top: 12, bottom: 24 },
+        xAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: colors.grid } } },
         yAxis: { type: 'category', inverse: true, data: states.map((s) => DEMAND_LABELS[s.state] ?? s.state), axisLabel: { fontSize: 11, color: colors.muted } },
-        series: [{ name: t('Documents', '命中文档数'), type: 'bar', barMaxWidth: 20, itemStyle: { color: colors.primary, borderRadius: [0, 4, 4, 0] }, data: states.map((s) => s.documents) }],
+        series: [{ name: t('Documents', '命中文档数'), type: 'bar', barMaxWidth: 20, label: { show: true, position: 'right', fontSize: 11, color: colors.muted }, itemStyle: { color: colors.primary, borderRadius: [0, 4, 4, 0] }, data: states.map((s) => s.documents) }],
       } : null;
       const hits = asNum(pr02?.data?.hits ?? pr02?.data?.documents);
       const rate = pctStr(pr02?.data?.rate);
       return {
         option,
+        height: Math.max(190, Math.min(320, states.length * 30 + 54)),
         columns: [
           { key: 'state', label: t('Demand Signal', '需求信号类型') },
           { key: 'documents', label: t('Documents', '命中文档数') },
@@ -886,8 +902,8 @@ export function ExplorePanelCard({
         asNum(c.documents ?? c.passages ?? c.support);
       const option: EChartOption | null = clusters.length > 0 ? {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        grid: { left: 130, right: 24, top: 16, bottom: 24 },
-        xAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
+        grid: { left: 130, right: 48, top: 12, bottom: 24 },
+        xAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: colors.grid } } },
         yAxis: {
           type: 'category',
           inverse: true,
@@ -898,12 +914,14 @@ export function ExplorePanelCard({
           name: p11Tab === 'need' ? t('Need Passages', '需求片段数') : t('Pain Docs', '痛点文档数'),
           type: 'bar',
           barMaxWidth: 20,
+          label: { show: true, position: 'right', fontSize: 11, color: colors.muted },
           itemStyle: { color: p11Tab === 'need' ? colors.teal : colors.coral, borderRadius: [0, 4, 4, 0] },
           data: clusters.map(valOf),
         }],
       } : null;
       return {
         option,
+        height: Math.max(190, Math.min(340, clusters.length * 30 + 54)),
         columns: [
           { key: 'name', label: p11Tab === 'need' ? t('Need Cluster (OD05)', '需求语义簇 (OD05)') : t('Pain Cluster (OD06)', '痛点主题簇 (OD06)') },
           { key: 'documents', label: t('Support', '支撑文档/片段数') },
@@ -1062,13 +1080,14 @@ export function ExplorePanelCard({
       }>(mi06?.data?.brands ?? mi05?.data?.brands).slice(0, 12);
       const option: EChartOption | null = brands.length > 0 ? {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        grid: { left: 120, right: 28, top: 16, bottom: 24 },
-        xAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
+        grid: { left: 120, right: 48, top: 12, bottom: 24 },
+        xAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: colors.grid } } },
         yAxis: { type: 'category', inverse: true, data: brands.map((b) => b.brand), axisLabel: { fontSize: 11, color: colors.muted, width: 108, overflow: 'truncate' } },
-        series: [{ name: t('Brand Mentions', '品牌提及篇数'), type: 'bar', barMaxWidth: 20, itemStyle: { color: colors.teal, borderRadius: [0, 4, 4, 0] }, data: brands.map((b) => b.documents) }],
+        series: [{ name: t('Brand Mentions', '品牌提及篇数'), type: 'bar', barMaxWidth: 20, label: { show: true, position: 'right', fontSize: 11, color: colors.muted }, itemStyle: { color: colors.teal, borderRadius: [0, 4, 4, 0] }, data: brands.map((b) => b.documents) }],
       } : null;
       return {
         option,
+        height: Math.max(190, Math.min(340, brands.length * 30 + 54)),
         columns: [
           { key: 'brand', label: t('Brand', '规范品牌') },
           { key: 'documents', label: t('Mentions', '提及篇数') },
@@ -1112,6 +1131,7 @@ export function ExplorePanelCard({
             labelLayout: { hideOverlap: true },
             data: rated.map((a) => ({ name: a.attribute, value: [a.documents, Number(((a.negative_rate ?? 0) * 100).toFixed(1)), a.opinion_denominator],
               evidenceId: a.evidence_ref?.id, symbolSize: Math.min(48, 10 + Math.sqrt(a.opinion_denominator) * 3),
+              label: { show: !a.low_support },
               itemStyle: { color: a.low_support ? colors.muted : colors.coral, opacity: a.low_support ? 0.4 : 0.8 } })),
           }],
         } : null;
@@ -1156,8 +1176,8 @@ export function ExplorePanelCard({
           xAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
           yAxis: { type: 'category', inverse: true, data: scens.map((s) => s.scenario), axisLabel: { fontSize: 11, color: colors.muted } },
           series: [
-            { name: t('All Mentions', '全部场景提及'), type: 'bar', barMaxWidth: 14, itemStyle: { color: colors.primary, borderRadius: [0, 3, 3, 0] }, data: scens.map((s) => s.documents) },
-            { name: t('Active Demand', '场景主动需求'), type: 'bar', barMaxWidth: 14, itemStyle: { color: colors.teal, borderRadius: [0, 3, 3, 0] }, data: scens.map((s) => s.demand_documents) },
+            { name: t('All Mentions', '全部场景提及'), type: 'bar', barMaxWidth: 14, itemStyle: { color: rawColors.series[0], borderRadius: [0, 3, 3, 0] }, data: scens.map((s) => s.documents) },
+            { name: t('Active Demand', '场景主动需求'), type: 'bar', barMaxWidth: 14, itemStyle: { color: rawColors.series[2], borderRadius: [0, 3, 3, 0] }, data: scens.map((s) => s.demand_documents) },
           ],
         } : null;
         return {
@@ -1229,12 +1249,13 @@ export function ExplorePanelCard({
           bottom: 0,
           itemHeight: 80,
           itemWidth: 10,
-          inRange: { color: ['#dc2626', '#fca5a5', '#f8fafc', '#6ee7b7', '#0f766e'] },
+          inRange: { color: ['#a43837', '#e79e9d', '#f8f9f7', '#7bc4b4', '#176b50'] },
         },
-        series: [{ name: t('Net Sentiment', '净情感指数'), type: 'heatmap', data: hmData, label: { show: true, fontSize: 10, color: '#0f172a' } }],
+        series: [{ name: t('Net Sentiment', '净情感指数'), type: 'heatmap', data: hmData, label: { show: true, fontSize: 10.5, color: '#20271f' } }],
       } : null;
       return {
         option,
+        height: Math.max(240, Math.min(380, brands.length * 38 + 90)),
         columns: [
           { key: 'brand', label: t('Brand', '品牌') },
           { key: 'attribute', label: t('Attribute', '属性') },
@@ -1332,9 +1353,9 @@ export function ExplorePanelCard({
           <ToggleGroupItem value="stages">{t('Purchase Stages', '购买决策阶段')}</ToggleGroupItem>
           <ToggleGroupItem value="prices">{t('Price Cohorts', '分币种价格带')}</ToggleGroupItem>
         </ToggleGroup>
-        {p12Tab === 'prices' && cohorts.length > 0 && <select aria-label={t('Independent price cohort', '独立价格分组')} className="ds-input max-w-full text-xs" value={Math.min(priceCohortIndex, cohorts.length - 1)} onChange={(event) => setPriceCohortIndex(Number(event.target.value))}>
+        {p12Tab === 'prices' && cohorts.length > 0 && <Select controlSize="sm" aria-label={t('Independent price cohort', '独立价格分组')} className="max-w-full" value={Math.min(priceCohortIndex, cohorts.length - 1)} onChange={(event) => setPriceCohortIndex(Number(event.target.value))}>
           {cohorts.map((cohort, index) => <option key={index} value={index}>{priceCohortLabel(cohort, lang)}</option>)}
-        </select>}
+        </Select>}
         </div>
       );
     }
@@ -1411,7 +1432,7 @@ export function ExplorePanelCard({
       projectName={`Explore · ${sourceProfile.sourceLabel}`}
       keywordLabels={query ? [query] : [t('All', '全量')]}
       option={built.option}
-      height={265}
+      height={built.height ?? 240}
       columns={built.columns}
       rows={built.rows}
       rowEvidenceIds={built.rowEvidenceIds}

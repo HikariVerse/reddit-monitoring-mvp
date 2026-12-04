@@ -18,7 +18,7 @@ export interface ExploreScenarioMeta {
 }
 
 export const EXPLORE_SCENARIO_LIST: readonly ExploreScenarioMeta[] = [
-  { id: 'overview', titleEn: 'Research overview', titleZh: '研究总览', descEn: 'Core findings and research coverage.', descZh: '核心发现与研究覆盖。', panels: ['P01', 'P05', 'P10', 'P13'] },
+  { id: 'overview', titleEn: 'Research overview', titleZh: '研究总览', descEn: 'Core findings and research coverage.', descZh: '核心发现与研究覆盖。', panels: ['P01', 'P09', 'P05', 'P13'] },
   { id: 'market', titleEn: 'Market & trends', titleZh: '市场与趋势', descEn: 'Volume, communities, time and events.', descZh: '讨论趋势、社区、时间与事件。', panels: ['P01', 'P03', 'P06', 'P07', 'P08', 'P02'] },
   { id: 'topics', titleEn: 'Topics & viewpoints', titleZh: '主题与表达', descEn: 'Core discussion topics and distinctive language.', descZh: '核心话题聚类与差异化表达。', panels: ['P05', 'P04'] },
   { id: 'needs', titleEn: 'Needs & experience', titleZh: '需求与体验', descEn: 'Consumer needs, opinions, pain points and scenarios.', descZh: '需求表达、使用体验、痛点与场景。', panels: ['P10', 'P11', 'P09', 'P14'] },
@@ -81,7 +81,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     subtitleEn: 'Community/source share dynamics and per-platform engagement percentiles.',
     subtitleZh: '对比各社区与来源的讨论占比，并按平台原量纲独立统计互动中位数与分位分布。',
     priority: 95,
-    defaultSpan: 'full',
+    defaultSpan: 'half',
     fieldGlossary: [
       { field: 'share', meaning: '该分组文档占当前总去重样本的比例' },
       { field: 'p25 / median / p75 / p90', meaning: '同平台同互动通道（如 score、likes）的分位数分布，不跨平台混加' },
@@ -96,7 +96,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     subtitleEn: 'Distinctive keywords, group-specific terms, and recurring multi-word phrases.',
     subtitleZh: '提炼最具区分度的核心特征词、社区间差异词以及高频多词搭配。',
     priority: 90,
-    defaultSpan: 'full',
+    defaultSpan: 'half',
     fieldGlossary: [
       { field: 'documents (df)', meaning: '包含该词条/短语的独立文档数' },
       { field: 'tfidf / log_odds', meaning: '词条在当前语料或特定分组中的显著性权重' },
@@ -110,7 +110,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     subtitleEn: 'Semantic topic clusters with representative core discussions.',
     subtitleZh: '自动归纳高频讨论主题簇，并为每个主题选出最具代表性的独立原帖。',
     priority: 95,
-    defaultSpan: 'full',
+    defaultSpan: 'half',
     fieldGlossary: [
       { field: 'documents / share', meaning: '归属该语义主题的文档量与占比' },
       { field: 'noise', meaning: '未归入显著聚类的离散讨论占比' },
@@ -138,7 +138,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     subtitleEn: 'Rolling historical baseline anomaly detection and alert event windows.',
     subtitleZh: '基于历史滚动基线识别声量异常峰值，自动归并连续突发讨论窗口。',
     priority: 90,
-    defaultSpan: 'full',
+    defaultSpan: 'half',
     fieldGlossary: [
       { field: 'baseline', meaning: '仅基于此前历史窗口计算的滚动均值基线' },
       { field: 'z (Z-score)', meaning: '当日声量偏离历史基线的标准差倍数，显著高于阈值即标为异常' },
@@ -166,7 +166,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     subtitleEn: 'Opinion polarity breakdown and positive/negative reputation balance.',
     subtitleZh: '区分明确正负评价与客观中性陈述，追踪整体正负口碑结构与净情感指数。',
     priority: 98,
-    defaultSpan: 'full',
+    defaultSpan: 'half',
     fieldGlossary: [
       { field: 'positive_rate / negative_rate', meaning: '正面或负面观点在「正面 + 负面」明确观点总量中的占比' },
       { field: 'coverage', meaning: '含明确情感极性的文档占全部有效样本的比例' },
@@ -180,7 +180,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     subtitleEn: 'Recommendation requests, alternative searches, feature requests, and unmet needs.',
     subtitleZh: '量化求推荐、寻找替代品、显式功能诉求与明确未满足需求的讨论规模与密度。',
     priority: 94,
-    defaultSpan: 'full',
+    defaultSpan: 'half',
     fieldGlossary: [
       { field: 'hits / denominator', meaning: '命中主动需求规则的独立文档数与当前总样本分母' },
       { field: 'rate', meaning: '需求密度（命中文档数 / 当前有效样本总数）' },
@@ -207,7 +207,7 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     subtitleEn: 'Price sensitivity, currency-isolated price cohorts, and purchase journey stages.',
     subtitleZh: '统计价格敏感讨论占比，按币种与计费周期独立呈现价格分布与购买决策阶段。',
     priority: 86,
-    defaultSpan: 'full',
+    defaultSpan: 'half',
     fieldGlossary: [
       { field: 'cohort (MI24)', meaning: '按币种与计费周期（如 USD/month）独立分列的金额区间，不跨币种混算' },
       { field: 'stages (MI28)', meaning: '需求、调研、对比、预算、购买意向、已购、使用与退货等多标签阶段（可重叠）' },
@@ -331,7 +331,7 @@ export function buildExplorePanelRules(
       titleZh: meta.titleZh,
       priority: meta.priority,
       defaultSpan: meta.defaultSpan,
-      compactCapable: meta.defaultSpan === 'half' || pid === 'P02' || pid === 'P09' || pid === 'P10',
+      compactCapable: pid !== 'P05' && pid !== 'P06' && pid !== 'P14',
       dependencies: [pid],
       evaluate: (panelMap, t) => {
         const panel = panelMap[pid];
@@ -343,24 +343,85 @@ export function buildExplorePanelRules(
         }
         const evaluated = summarizeReason(panel.metrics, t);
         let preferredSpan = meta.defaultSpan;
-        if (pid === 'P01') {
+        if (pid === 'P01' && evaluated.state === 'full') {
           const sl01 = panel.metrics.find((m) => m.metric_id === 'SL01');
+          const sl03 = panel.metrics.find((m) => m.metric_id === 'SL03');
           const days = Array.isArray(sl01?.data?.days) ? sl01.data.days : [];
-          if (days.length > 0 && days.length <= 3) preferredSpan = 'half';
+          if (days.length > 0 && days.length <= 2) {
+            return {
+              autoState: 'compact',
+              autoReason: t('Only 1–2 active dates in range; displayed as compact summary instead of a wide area chart.', '当前时间窗口仅含 1–2 个活跃日，已自动转为精简摘要卡，避免空旷趋势大图。'),
+              recoveryHint: t('Expand to full chart or widen the date window.', '可点击「展开图表」或扩大时间范围。'),
+              preferredSpan: 'half',
+              compactMetrics: [
+                { label: t('Documents', '去重文档'), value: String(sl01?.selected_documents ?? 0) },
+                { label: t('Active Days', '活跃天数'), value: String(days.length) },
+                { label: t('Meaningful Rate', '有效讨论率'), value: typeof sl03?.data?.meaningful_rate === 'number' ? `${(sl03.data.meaningful_rate * 100).toFixed(1)}%` : '—' },
+              ],
+            };
+          }
+          if (days.length > 2 && days.length < 7) preferredSpan = 'half';
+        }
+        if (pid === 'P02') {
+          const sl26 = panel.metrics.find((m) => m.metric_id === 'SL26');
+          const kept = Number(sl26?.data?.kept ?? sl26?.selected_documents ?? 0);
+          const before = Number(sl26?.data?.before ?? kept);
+          if (evaluated.state === 'collapsed' && before > 0) {
+            return {
+              autoState: 'compact',
+              autoReason: t('Zero duplicate documents found; corpus is already clean.', '当前语料无重复文档（精确/近似去重均为 0），以精简指标卡展示。'),
+              preferredSpan: 'half',
+              compactMetrics: [
+                { label: t('Before Dedup', '去重前'), value: before.toLocaleString() },
+                { label: t('Kept', '保留样本'), value: kept.toLocaleString() },
+                { label: t('Duplicates', '重复数'), value: '0' },
+              ],
+            };
+          }
+        }
+        if (pid === 'P03' && evaluated.state === 'full') {
+          const sr01 = panel.metrics.find((m) => m.metric_id === 'SR01');
+          const groups = Array.isArray(sr01?.data?.groups) ? (sr01.data.groups as Array<{ group?: string; documents?: number; share?: number }>) : [];
+          if (groups.length === 1) {
+            return {
+              autoState: 'compact',
+              autoReason: t('Single community/source detected; shown as a direct fact summary.', '当前仅命中单一社区/来源，已转为精简事实摘要。'),
+              preferredSpan: 'half',
+              compactMetrics: [
+                { label: t('Source', '唯一分组'), value: String(groups[0]?.group ?? '—') },
+                { label: t('Documents', '文档数'), value: String(groups[0]?.documents ?? 0) },
+                { label: t('Share', '占比'), value: '100%' },
+              ],
+            };
+          }
+          if (groups.length > 8) preferredSpan = 'full';
+        }
+        if (pid === 'P05' && evaluated.state === 'full') {
+          const sr08 = panel.metrics.find((m) => m.metric_id === 'SR08');
+          const topics = Array.isArray(sr08?.data?.topics) ? sr08.data.topics : [];
+          if (topics.length <= 3) preferredSpan = 'half';
         }
         if (pid === 'P13' && evaluated.state === 'full') {
           const mi05 = panel.metrics.find((m) => m.metric_id === 'MI05');
           const mi14 = panel.metrics.find((m) => m.metric_id === 'MI14');
-          const brands = Array.isArray(mi05?.data?.brands) ? mi05.data.brands : [];
+          const brands = Array.isArray(mi05?.data?.brands) ? (mi05.data.brands as Array<{ brand?: string; documents?: number; sov_share?: number }>) : [];
           const pairs = Array.isArray(mi14?.data?.pairs) ? mi14.data.pairs : [];
           if (brands.length <= 1 && pairs.length === 0) {
             return {
-              autoState: 'collapsed',
-              autoReason: t('Only one brand detected with no direct comparison pairs.', '当前样本仅识别出单一品牌且无直接竞品对比，已精简折叠。'),
-              recoveryHint: t('Expand anytime to inspect single-brand mention counts.', '可随时在底部「其他分析」中手动展开查看单品牌统计。'),
+              autoState: 'compact',
+              autoReason: t('Only one brand detected with no direct comparison pairs.', '当前样本仅识别出单一品牌且无直接竞品对比，已转为精简事实摘要。'),
+              recoveryHint: t('Expand anytime to inspect single-brand mention counts.', '可点击「展开图表」查看单品牌统计。'),
               preferredSpan: 'half',
+              compactMetrics: [
+                { label: t('Brand', '识别品牌'), value: String(brands[0]?.brand ?? '暂无') },
+                { label: t('Mentions', '提及篇数'), value: String(brands[0]?.documents ?? 0) },
+                { label: t('Direct Compares', '直接对比'), value: '0' },
+              ],
             };
           }
+        }
+        if (pid === 'P14' && scenario === 'needs') {
+          preferredSpan = 'half';
         }
         return {
           autoState: evaluated.state,
