@@ -1,4 +1,8 @@
 @import "../../../apps/web/src/styles/tokens.css";
+@import "../../../apps/web/src/styles/global.css";
+@import "../../../apps/web/src/styles/homepage.css";
+@import "../../../apps/web/src/styles/public-site.css";
+@import "../../../apps/web/src/styles/auth.css";
 @import "../../../apps/web/src/styles/workbench.css";
 @import "../../../apps/web/src/styles/explore.css";
 @import "../../../apps/web/src/styles/workbench-ui.css";

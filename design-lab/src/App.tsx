@@ -1,13 +1,24 @@
 import { useEffect, useMemo, useState } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BarChart3, FlaskConical, LayoutTemplate, Monitor, Smartphone, Tablet } from 'lucide-react';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import {
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  FlaskConical,
+  LayoutDashboard,
+  LayoutTemplate,
+  Monitor,
+  Smartphone,
+  Tablet,
+} from 'lucide-react';
+import ProductionApp from '@/App';
 import { LangContext, type Lang } from '@/i18n/translations';
 import { PRESET_THEMES, computeThemeVariables } from '@/styles/themes';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { LAB_DATASETS } from './data/datasets';
-import { setActiveLabSnapshot } from './adapters/mockFetch';
+import { setActiveLabSnapshot, setLabRole, type LabRole } from './adapters/mockFetch';
 import { WorkbenchPreview } from './views/WorkbenchPreview';
 import { ChartLabView } from './views/ChartLabView';
 
@@ -18,14 +29,30 @@ const queryClient = new QueryClient({
 });
 
 const VIEWPORT_OPTIONS = [
-  { id: 'full', label: '自适应全宽', width: '100%', icon: Monitor },
-  { id: '1440', label: '1440px 桌面', width: '1440px', icon: Monitor },
-  { id: '1024', label: '1024px 平板', width: '1024px', icon: Tablet },
-  { id: '390', label: '390px 移动', width: '390px', icon: Smartphone },
+  { id: 'full', label: '自适应', width: '100%', icon: Monitor },
+  { id: '1440', label: '1440', width: '1440px', icon: Monitor },
+  { id: '1024', label: '1024', width: '1024px', icon: Tablet },
+  { id: '390', label: '390', width: '390px', icon: Smartphone },
 ] as const;
 
-export function App() {
-  const [tab, setTab] = useState<'workbench' | 'charts'>('workbench');
+const QUICK_ROUTES = [
+  { path: '/explore', label: '智能探索' },
+  { path: '/app/feed', label: '资讯' },
+  { path: '/projects', label: '研究项目' },
+  { path: '/content', label: '原文检索' },
+  { path: '/workspace', label: '收藏查询' },
+  { path: '/sources', label: '来源运维' },
+  { path: '/admin/queue', label: '审核队列' },
+  { path: '/settings', label: '系统设置' },
+  { path: '/assistant', label: 'AI 助手' },
+  { path: '/reports', label: '报告(占位)' },
+] as const;
+
+function LabShell() {
+  const qc = useQueryClient();
+  const [tab, setTab] = useState<'full' | 'workbench' | 'charts'>('full');
+  const [barOpen, setBarOpen] = useState(true);
+  const [role, setRole] = useState<LabRole>('owner');
   const [datasetId, setDatasetId] = useState<string>(LAB_DATASETS[0].id);
   const [themeId, setThemeId] = useState<string>(PRESET_THEMES[0].id);
   const [viewportId, setViewportId] = useState<string>('full');
@@ -36,8 +63,15 @@ export function App() {
     [datasetId],
   );
 
-  // Sync active snapshot for mock fetch immediately on render
   setActiveLabSnapshot(activeDataset);
+
+  useEffect(() => {
+    // Default full-workbench entry to /explore if currently at root /
+    if (tab === 'full' && window.location.pathname === '/') {
+      window.history.replaceState(null, '', '/explore');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [tab]);
 
   useEffect(() => {
     const palette = PRESET_THEMES.find((p) => p.id === themeId) ?? PRESET_THEMES[0];
@@ -47,6 +81,17 @@ export function App() {
       root.style.setProperty(key, val);
     }
   }, [themeId]);
+
+  const handleRoleChange = (nextRole: LabRole) => {
+    setRole(nextRole);
+    setLabRole(nextRole);
+    void qc.invalidateQueries();
+  };
+
+  const navigateFullRoute = (path: string) => {
+    window.history.pushState(null, '', path);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
 
   const langCtx = useMemo(
     () => ({
@@ -60,65 +105,121 @@ export function App() {
   const viewportWidth = VIEWPORT_OPTIONS.find((v) => v.id === viewportId)?.width ?? '100%';
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <LangContext.Provider value={langCtx}>
-        <div className="min-h-screen overflow-x-hidden bg-[var(--wb-canvas,#f4f6f4)] text-foreground">
-          {/* Design Lab Control Bar */}
-          <header className="sticky top-0 z-40 border-b border-border bg-card/95 px-4 py-2.5 backdrop-blur-xs">
-            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <div className="flex items-center gap-2 pr-2">
-                  <FlaskConical size={17} className="text-primary" />
-                  <span className="text-sm font-bold tracking-tight">SIFTLINE Design Lab</span>
-                  <Badge variant="outline" className="text-xs">纯前端离线环境</Badge>
-                </div>
+    <div className="min-h-screen overflow-x-hidden bg-[var(--wb-canvas,#f4f6f4)] text-foreground">
+      {/* Main Content */}
+      <div className="mx-auto" style={{ width: viewportWidth, maxWidth: '100%' }}>
+        {tab === 'full' ? (
+          <ProductionApp />
+        ) : (
+          <LangContext.Provider value={langCtx}>
+            <main className="p-4">
+              {tab === 'workbench' ? (
+                <WorkbenchPreview dataset={activeDataset} />
+              ) : (
+                <ChartLabView dataset={activeDataset} />
+              )}
+            </main>
+          </LangContext.Provider>
+        )}
+      </div>
 
-                <div className="flex items-center gap-1 rounded-md border border-border bg-muted/40 p-0.5">
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant={tab === 'workbench' ? 'default' : 'ghost'}
-                    onClick={() => setTab('workbench')}
-                  >
-                    <LayoutTemplate size={13} />
-                    <span>工作台预览</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant={tab === 'charts' ? 'default' : 'ghost'}
-                    onClick={() => setTab('charts')}
-                  >
-                    <BarChart3 size={13} />
-                    <span>Chart Lab (P01–P14)</span>
-                  </Button>
-                </div>
-              </div>
+      {/* Collapsible Floating Design Lab Bar */}
+      <aside
+        aria-label="Design Lab Controls"
+        className="fixed right-3 bottom-3 z-[90] max-w-[calc(100vw-24px)] rounded-xl border border-border bg-card/95 shadow-lg backdrop-blur-sm"
+      >
+        <div className="flex items-center justify-between gap-3 px-3 py-2">
+          <div className="flex items-center gap-2">
+            <FlaskConical size={15} className="text-primary" />
+            <span className="text-xs font-bold tracking-tight">SIFTLINE Design Lab</span>
+            <Badge variant="outline" className="text-[11px]">离线沙盒</Badge>
+          </div>
+          <Button
+            type="button"
+            size="xs"
+            variant="ghost"
+            onClick={() => setBarOpen((v) => !v)}
+            title={barOpen ? '收起实验工具栏' : '展开实验工具栏'}
+          >
+            {barOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
+            <span>{barOpen ? '收起' : '工具栏'}</span>
+          </Button>
+        </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <label className="flex items-center gap-1.5">
-                  <span className="text-muted-foreground">数据样本：</span>
+        {barOpen && (
+          <div className="grid gap-2 border-t border-border px-3 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                size="xs"
+                variant={tab === 'full' ? 'default' : 'outline'}
+                onClick={() => setTab('full')}
+              >
+                <LayoutDashboard size={12} />
+                <span>完整工作台</span>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant={tab === 'workbench' ? 'default' : 'outline'}
+                onClick={() => setTab('workbench')}
+              >
+                <LayoutTemplate size={12} />
+                <span>探索对比</span>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant={tab === 'charts' ? 'default' : 'outline'}
+                onClick={() => setTab('charts')}
+              >
+                <BarChart3 size={12} />
+                <span>Chart Lab</span>
+              </Button>
+
+              {tab === 'full' && (
+                <label className="ml-1 flex items-center gap-1">
+                  <span className="text-muted-foreground">角色:</span>
                   <Select
                     controlSize="sm"
-                    value={datasetId}
-                    onChange={(e) => setDatasetId(e.target.value)}
-                    className="max-w-[230px]"
+                    value={role}
+                    onChange={(e) => handleRoleChange(e.target.value as LabRole)}
                   >
-                    {LAB_DATASETS.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.label}
-                      </option>
-                    ))}
+                    <option value="owner">所有者 (owner)</option>
+                    <option value="admin">管理员 (admin)</option>
+                    <option value="viewer">访客 (viewer)</option>
+                    <option value="guest">未登录 (guest)</option>
                   </Select>
                 </label>
+              )}
 
-                <label className="flex items-center gap-1.5">
-                  <span className="text-muted-foreground">主题：</span>
+              <label className="flex items-center gap-1">
+                <span className="text-muted-foreground">样本:</span>
+                <Select
+                  controlSize="sm"
+                  value={datasetId}
+                  onChange={(e) => {
+                    setDatasetId(e.target.value);
+                    void qc.invalidateQueries({ queryKey: ['explore'] });
+                  }}
+                  className="max-w-[180px]"
+                >
+                  {LAB_DATASETS.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.label}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+
+              {tab !== 'full' && (
+                <label className="flex items-center gap-1">
+                  <span className="text-muted-foreground">主题:</span>
                   <Select
                     controlSize="sm"
                     value={themeId}
                     onChange={(e) => setThemeId(e.target.value)}
-                    className="max-w-[180px]"
+                    className="max-w-[140px]"
                   >
                     {PRESET_THEMES.map((th) => (
                       <option key={th.id} value={th.id}>
@@ -127,57 +228,55 @@ export function App() {
                     ))}
                   </Select>
                 </label>
+              )}
 
-                <div className="flex items-center gap-1">
-                  {VIEWPORT_OPTIONS.map((v) => {
-                    const Icon = v.icon;
-                    return (
-                      <Button
-                        key={v.id}
-                        type="button"
-                        size="xs"
-                        variant={viewportId === v.id ? 'default' : 'outline'}
-                        onClick={() => setViewportId(v.id)}
-                        title={v.label}
-                      >
-                        <Icon size={12} />
-                        <span className="hidden sm:inline">{v.id === 'full' ? '全宽' : v.id}</span>
-                      </Button>
-                    );
-                  })}
-                </div>
-
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  onClick={() => setLang((l) => (l === 'zh' ? 'en' : 'zh'))}
-                >
-                  {lang === 'zh' ? 'EN' : '中文'}
-                </Button>
+              <div className="flex items-center gap-1">
+                {VIEWPORT_OPTIONS.map((v) => {
+                  const Icon = v.icon;
+                  return (
+                    <Button
+                      key={v.id}
+                      type="button"
+                      size="xs"
+                      variant={viewportId === v.id ? 'default' : 'outline'}
+                      onClick={() => setViewportId(v.id)}
+                      title={v.label}
+                    >
+                      <Icon size={12} />
+                      <span>{v.label}</span>
+                    </Button>
+                  );
+                })}
               </div>
             </div>
 
-            <div className="mx-auto mt-1.5 flex max-w-[1440px] flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>
-                当前样本：<strong className="text-foreground">{activeDataset.label}</strong> — {activeDataset.description}
-              </span>
-              <Badge variant={activeDataset.kind === 'real' ? 'secondary' : 'outline'}>
-                {activeDataset.kind === 'real' ? '真实脱敏快照' : '边界模拟数据'}
-              </Badge>
-            </div>
-          </header>
-
-          {/* Preview Canvas */}
-          <main className="mx-auto p-4" style={{ width: viewportWidth, maxWidth: '100%' }}>
-            {tab === 'workbench' ? (
-              <WorkbenchPreview dataset={activeDataset} />
-            ) : (
-              <ChartLabView dataset={activeDataset} />
+            {tab === 'full' && (
+              <div className="flex flex-wrap items-center gap-1 border-t border-border/60 pt-2">
+                <span className="mr-1 text-muted-foreground">快捷页面:</span>
+                {QUICK_ROUTES.map((r) => (
+                  <Button
+                    key={r.path}
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    onClick={() => navigateFullRoute(r.path)}
+                  >
+                    {r.label}
+                  </Button>
+                ))}
+              </div>
             )}
-          </main>
-        </div>
-      </LangContext.Provider>
+          </div>
+        )}
+      </aside>
+    </div>
+  );
+}
+
+export function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <LabShell />
     </QueryClientProvider>
   );
 }

@@ -1,32 +1,45 @@
-# SIFTLINE Design Lab
+# SIFTLINE 全工作台纯前端设计沙盒（Design Lab）
 
-独立运行的纯前端设计实验环境（脱离 PostgreSQL、DuckDB、Python、LLM 与外部采集服务），用于快速迭代页面信息架构、自适应布局与 P01–P14 图表设计。
+独立运行的纯前端设计沙盒，直接复用正式系统 `@/App`、`WorkbenchShell`、页面组件、共享 UI、主题系统与 `packages/contracts/` 数据契约，脱离 PostgreSQL、DuckDB、Python、LLM 与采集服务即可启动并支持 Vite 热更新（HMR）。
 
-## 启动命令
+## 启动与开发
 
 ```bash
 npm run design-lab
 ```
 
-默认运行在 `http://localhost:5178`，支持 Vite 热更新（HMR）。正式生产构建 `npm run build:web` 不会打包 `design-lab/`。
+- 默认访问：`http://localhost:5178`
+- 推荐工作流：在 `feat/design-lab-full-workbench`（或独立设计分支）修改 `apps/web/src/` 中的公共组件、页面或样式，通过页面右下角可收起/展开的浮动 **Design Lab 工具栏**实时验证各页面、角色、数据样本、主题与视口尺寸；正式生产构建 `npm run build:web` 不会打包 `design-lab/`。
 
-## 目录结构
+## 三种实验模式
 
-- `design-lab/vite.config.ts`：独立 Vite 配置，通过 `@` 别名直接复用 `apps/web/src/` 与 `apps/web/node_modules`。
-- `design-lab/src/App.tsx`：实验室顶栏（切换工作台预览 / Chart Lab、真实与模拟数据集、17 套主题、视口尺寸、中英文）。
-- `design-lab/src/views/WorkbenchPreview.tsx`：智能探索工作台预览，支持多套布局方案（`LAB_LAYOUT_SCHEMES`）与交互模式切换。
-- `design-lab/src/views/ChartLabView.tsx`：P01–P14 图表实验室，支持单面板筛选、容器宽度切换与证据抽屉下钻。
-- `design-lab/src/adapters/mockFetch.ts`：拦截 `/v1/*` 请求，使用本地快照离线模拟分析、能力检测与证据抽屉。
-- `design-lab/src/data/snapshots/*.json`：从本机已有运行快照提取并脱敏的真实研究数据。
-- `design-lab/src/data/edgeCases.ts`：明确标记为模拟数据的边界样本（零命中、部分指标缺失、超长标签）。
+1. **完整工作台（默认）**：挂载正式 `@/App` 与 `WorkbenchShell` 双层导航，配合本地离线适配器与角色切换器（`owner` / `admin` / `viewer` / `guest`）预览全站页面与权限表现。
+2. **探索对比（Workbench Preview）**：专门对照智能探索的不同布局方案（`LAB_LAYOUT_SCHEMES`），支持完整输入流程与直出结果快照切换。
+3. **Chart Lab (P01–P14)**：集中预览 P01–P14 面板及其子图，支持单面板筛选、多平台切换、容器宽度模拟（`100%` / `960px` / `620px` / `420px`）与证据抽屉下钻。
 
-## 如何新增设计方案
+## 页面覆盖清单
 
-1. 在 `design-lab/src/views/` 下新建或复制方案组件，或在 `WorkbenchPreview.tsx` 的 `LAB_LAYOUT_SCHEMES` 中注册新方案。
-2. 直接导入 `@/components/ui/*`、`@/components/explore/*` 与 `packages/contracts/src/explore` 类型。
-3. 保存文件即可通过 Vite HMR 实时对照不同方案、主题和视口尺寸。
+| 功能区 | 路由 | 覆盖情况 | 数据与交互说明 |
+| :--- | :--- | :--- | :--- |
+| 全局壳层与主题 | `*` | 已覆盖 | 复用 `WorkbenchShell`、`ThemeProvider`（17 套主题）、`Ctrl+K` 命令面板 |
+| 资讯与频道洞察 | `/app/feed` | 已覆盖 | 复用 `StoriesPage`，本地快照生成 12 条资讯/社媒卡片，支持密度与筛选项 |
+| 研究项目与工作区 | `/projects` | 已覆盖 | 复用 `ProjectsPage` 与 33 个脱敏项目快照，支持内存态新建/删除与研究概览 |
+| 原文检索与查证 | `/content` | 已覆盖 | 复用 `ContentExplorerPage` 与 25 条脱敏讨论样本，支持关键词检索与筛选 |
+| 收藏与查询 | `/workspace` | 已覆盖 | 复用 `WorkspacePage`，支持查询列表与内存态保存/删除 |
+| 智能洞察探索 | `/explore` | 已覆盖 | 复用 `ExploreInsightsWorkspace`，内置 4 套真实脱敏快照 + 3 套边界模拟样本 |
+| 运维与采集源 | `/sources` | 已覆盖 | 复用 `SourcesPage` 与 16 个脱敏来源，支持 `owner`/`admin` 与 `viewer` 权限切换验证 |
+| AI 审核队列 | `/admin/queue` | 已覆盖 | 复用 `AiReviewQueuePage`，离线模拟运维摘要与审核视图 |
+| 账户、配额与设置 | `/settings` | 已覆盖 | 复用 `SettingsPage`、`BrowserSessionsCard`、`QuotasManagementView` |
+| AI 助手 | `/assistant` | 已覆盖 | 复用 `AssistantPage` |
+| 报告工作台（占位） | `/reports` | 仅导航占位 | 按边界跳过报告创建、进度与阅读模拟；保留导航入口及空列表占位 |
 
-## 如何迁移回正式系统
+## 暂未覆盖的交互
 
-- Design Lab 与正式系统共用同一套 `packages/contracts/src/explore.ts` 类型、`tokens.css` / `themes.ts` 主题变量、`@/components/ui/*` 及 `EChartCanvas`。
-- 在实验环境中验证成熟的纯展示组件（如新版 `ExplorePanelCard`、布局容器或图表构建函数），可直接移入 `apps/web/src/components/explore/`，无需重写数据契约或样式系统。
+- 报告新建向导、运行进度轮询、在线/离线 HTML 报告阅读与导出。
+- 真实采集任务执行、外部 LLM 调用与真实后端持久化写入（所有写入均在 `design-lab/src/adapters/mockFetch.ts` 内存中模拟，刷新页面即重置）。
+
+## 共享组件复用与合入正式系统说明
+
+- **零重复源码**：`design-lab/` 不复制业务页面与 UI 组件，而是通过 `design-lab/vite.config.ts` 的 `@` 别名直接引用 `apps/web/src/`；仅 `design-lab/src/adapters/mockFetch.ts` 与 `design-lab/src/data/` 属于沙盒专用模拟层。
+- **可迁移性实测**：已验证修改共享组件 `apps/web/src/components/ui/page-layout.tsx`（`PageContainer`）后，无需刷新页面即可通过 Vite HMR 同步反映在 `/workspace` 与 `/reports` 等多个沙盒页面。
+- **合入方式**：在沙盒中打磨确认后的 `apps/web/src/` 修改本身即处于正式前端源码目录，确认无误后通过 `npm run typecheck && npm run build:web` 验证，直接向主干提交或 cherry-pick 对应前端变更即可，无需任何代码转译。

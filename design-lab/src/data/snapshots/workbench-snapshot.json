@@ -1,0 +1,4887 @@
+{
+  "extractedAt": "2026-12-04T04:07:25.439Z",
+  "capabilities": {
+    "providers": [
+      {
+        "platform": "x",
+        "provider": "twitterapis",
+        "enabled": true,
+        "contentKinds": [
+          "post"
+        ],
+        "targetTypes": [
+          "account",
+          "search"
+        ],
+        "keywordSearch": "global",
+        "observationModel": "snapshot",
+        "automaticRequestReplay": false,
+        "refreshByIds": false,
+        "requestResourceUpperBound": 20,
+        "limitations": [
+          "Up to 20 posts per page; auto-slices windows > 7d into 7-day buckets"
+        ],
+        "metrics": [
+          {
+            "key": "x.likes",
+            "label": "likes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.reposts",
+            "label": "reposts",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.replies",
+            "label": "replies",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.quotes",
+            "label": "quotes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.views",
+            "label": "views",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.bookmarks",
+            "label": "bookmarks",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          }
+        ]
+      },
+      {
+        "platform": "x",
+        "provider": "scrapebadger",
+        "enabled": false,
+        "contentKinds": [
+          "post"
+        ],
+        "targetTypes": [
+          "search",
+          "account"
+        ],
+        "keywordSearch": "global",
+        "observationModel": "snapshot",
+        "automaticRequestReplay": false,
+        "refreshByIds": true,
+        "requestResourceUpperBound": 100,
+        "limitations": [
+          "Cursor-paginated search (up to 100 tweets per page) and up to 20 IDs per refresh"
+        ],
+        "metrics": [
+          {
+            "key": "x.likes",
+            "label": "likes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.reposts",
+            "label": "reposts",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.replies",
+            "label": "replies",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.quotes",
+            "label": "quotes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.views",
+            "label": "views",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.bookmarks",
+            "label": "bookmarks",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          }
+        ]
+      },
+      {
+        "platform": "web",
+        "provider": "newsnow",
+        "enabled": true,
+        "contentKinds": [
+          "article"
+        ],
+        "targetTypes": [
+          "search"
+        ],
+        "keywordSearch": "none",
+        "metrics": [
+          {
+            "key": "web.rank",
+            "label": "Board rank",
+            "unit": "rank",
+            "cumulative": false,
+            "signed": false,
+            "contentKinds": [
+              "article"
+            ],
+            "direction": "lower"
+          },
+          {
+            "key": "web.views",
+            "label": "Views",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "article"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "web.likes",
+            "label": "Likes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "article"
+            ],
+            "direction": "higher"
+          }
+        ],
+        "observationModel": "snapshot",
+        "limitations": [
+          "Current snapshot, up to 100 articles"
+        ]
+      },
+      {
+        "platform": "web",
+        "provider": "feed",
+        "enabled": true,
+        "contentKinds": [
+          "article"
+        ],
+        "targetTypes": [
+          "feed"
+        ],
+        "keywordSearch": "none",
+        "metrics": [],
+        "observationModel": "snapshot",
+        "limitations": [
+          "Current snapshot, up to 100 articles"
+        ]
+      },
+      {
+        "platform": "reddit",
+        "provider": "red_crawler",
+        "enabled": false,
+        "contentKinds": [
+          "post",
+          "comment"
+        ],
+        "targetTypes": [
+          "search",
+          "community",
+          "post"
+        ],
+        "keywordSearch": "global",
+        "observationModel": "snapshot",
+        "metrics": [
+          {
+            "key": "reddit.score",
+            "label": "Score",
+            "unit": "count",
+            "cumulative": false,
+            "signed": true,
+            "contentKinds": [
+              "post",
+              "comment"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "reddit.num_comments",
+            "label": "Comments",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "reddit.upvote_ratio",
+            "label": "Upvote ratio",
+            "unit": "ratio",
+            "cumulative": false,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          }
+        ],
+        "requestResourceUpperBound": 101,
+        "automaticRequestReplay": false,
+        "limitations": [
+          "One bounded search, community feed or post comment run per task"
+        ],
+        "refreshByIds": false
+      },
+      {
+        "platform": "reddit",
+        "provider": "kaix",
+        "enabled": false,
+        "contentKinds": [
+          "post",
+          "comment"
+        ],
+        "targetTypes": [
+          "community",
+          "account",
+          "post",
+          "search"
+        ],
+        "keywordSearch": "global",
+        "observationModel": "snapshot",
+        "metrics": [
+          {
+            "key": "reddit.score",
+            "label": "Score",
+            "unit": "count",
+            "cumulative": false,
+            "signed": true,
+            "contentKinds": [
+              "post",
+              "comment"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "reddit.num_comments",
+            "label": "Comments",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "reddit.upvote_ratio",
+            "label": "Upvote ratio",
+            "unit": "ratio",
+            "cumulative": false,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          }
+        ],
+        "requestResourceUpperBound": 101,
+        "automaticRequestReplay": false,
+        "limitations": [
+          "Bounded Kaix sample; no upstream continuation cursor. New sorting may fall back to relevance. Local date filtering does not establish complete coverage; native upstream query semantics are retained. Comment-only targets are accounts or individual posts.",
+          "Apify Actor build 0.2.25.",
+          "Source metric observation time is unknown. No automatic maturity refresh.",
+          "Requires live networking and private APIFY_API_TOKEN."
+        ]
+      },
+      {
+        "platform": "bluesky",
+        "provider": "bluesky_appview",
+        "enabled": true,
+        "contentKinds": [
+          "post"
+        ],
+        "targetTypes": [
+          "account"
+        ],
+        "keywordSearch": "none",
+        "observationModel": "snapshot",
+        "metrics": [
+          {
+            "key": "bluesky.likes",
+            "label": "Likes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "bluesky.replies",
+            "label": "Replies",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "bluesky.reposts",
+            "label": "Reposts",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "bluesky.quotes",
+            "label": "Quotes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          }
+        ],
+        "limitations": [
+          "Public AppView account posts and authored replies only; reposts and pins are excluded. No search, thread expansion or deletion detection.",
+          "Opaque cursors page account history; date filtering does not terminate a scan early. Bounded jobs may remain partial even for recent windows.",
+          "DID targets follow a stable actor; handle targets use the current handle resolution.",
+          "AppView indexedAt is not an observation timestamp. Metrics use unknown sourceObservedAt and receipt fetchedAt.",
+          "Network access and an explicit provider request/resource budget are required. No continuous freshness or full coverage claim."
+        ]
+      }
+    ],
+    "operations": [
+      "ingest",
+      "radar",
+      "hydrate",
+      "refresh_by_ids",
+      "source_preview",
+      "thread",
+      "search",
+      "content_facets",
+      "stories",
+      "story_heat",
+      "daily_digest",
+      "stream_export",
+      "saved_queries",
+      "annotations",
+      "feed_stream",
+      "feed_hot",
+      "feed_events",
+      "intel_monitors",
+      "intel_authors",
+      "intel_communities"
+    ],
+    "maxIngestItems": 100,
+    "maxIngestBytes": 1048576,
+    "maxOnlineItems": 2000,
+    "threadAware": true,
+    "automaticHydration": false
+  },
+  "stories": {
+    "view": "hot",
+    "from": "2026-12-02T04:07:25.318Z",
+    "to": "2026-12-04T04:07:25.318Z",
+    "items": [],
+    "totalCount": 0,
+    "nextOffset": null,
+    "coverage": "stored_sample"
+  },
+  "storiesInsights": {
+    "view": "hot",
+    "from": "2026-12-02T04:07:25.318Z",
+    "to": "2026-12-04T04:07:25.318Z",
+    "generatedAt": "2026-12-04T04:07:25.318Z",
+    "timeAnchor": "published_or_discovered",
+    "sample": {
+      "analyzedCount": 0,
+      "windowTotalCount": 0,
+      "capped": false,
+      "coverage": "stored_sample"
+    },
+    "quality": {
+      "textReadyCount": 0,
+      "textCoveragePct": 0,
+      "activeSourceCount": 0,
+      "activeChannelCount": 0,
+      "activeTierCount": 0,
+      "activeLanguageCount": 0,
+      "isLowSample": true
+    },
+    "panels": {
+      "activityTrend": {
+        "status": "hidden",
+        "reason": "当前范围内暂无资讯事件"
+      },
+      "hotKeywords": {
+        "status": "hidden",
+        "reason": "有效文本或高频关键词不足"
+      },
+      "composition": {
+        "status": "hidden",
+        "reason": "无可用事件"
+      },
+      "risingTerms": {
+        "status": "hidden",
+        "reason": "当前样本量较少，尚不足以识别统计显著的升温词。"
+      },
+      "topics": {
+        "status": "hidden",
+        "reason": "有效文本样本不足 6 条，暂不生成话题聚类。"
+      }
+    },
+    "activityTrend": {
+      "bucketGranularity": "6h",
+      "summaryText": "当前筛选窗口内暂无去重资讯事件。",
+      "buckets": [
+        {
+          "bucket": "12-02 04:07",
+          "from": "2026-12-02T04:07:25.318Z",
+          "to": "2026-12-02T10:07:25.318Z",
+          "count": 0,
+          "isPartial": false
+        },
+        {
+          "bucket": "12-02 10:07",
+          "from": "2026-12-02T10:07:25.318Z",
+          "to": "2026-12-02T16:07:25.318Z",
+          "count": 0,
+          "isPartial": false
+        },
+        {
+          "bucket": "12-02 16:07",
+          "from": "2026-12-02T16:07:25.318Z",
+          "to": "2026-12-02T22:07:25.318Z",
+          "count": 0,
+          "isPartial": false
+        },
+        {
+          "bucket": "12-02 22:07",
+          "from": "2026-12-02T22:07:25.318Z",
+          "to": "2026-12-03T04:07:25.318Z",
+          "count": 0,
+          "isPartial": false
+        },
+        {
+          "bucket": "12-03 04:07",
+          "from": "2026-12-03T04:07:25.318Z",
+          "to": "2026-12-03T10:07:25.318Z",
+          "count": 0,
+          "isPartial": false
+        },
+        {
+          "bucket": "12-03 10:07",
+          "from": "2026-12-03T10:07:25.318Z",
+          "to": "2026-12-03T16:07:25.318Z",
+          "count": 0,
+          "isPartial": false
+        },
+        {
+          "bucket": "12-03 16:07",
+          "from": "2026-12-03T16:07:25.318Z",
+          "to": "2026-12-03T22:07:25.318Z",
+          "count": 0,
+          "isPartial": false
+        },
+        {
+          "bucket": "12-03 22:07",
+          "from": "2026-12-03T22:07:25.318Z",
+          "to": "2026-12-04T04:07:25.318Z",
+          "count": 0,
+          "isPartial": true
+        }
+      ]
+    },
+    "hotKeywords": {
+      "analyzedTextCount": 0,
+      "items": []
+    },
+    "composition": {
+      "recommendedDimension": "language",
+      "allParticipatingSourceCount": 0,
+      "byChannel": [],
+      "bySource": [],
+      "byTier": [],
+      "byLanguage": []
+    },
+    "risingTerms": {
+      "mode": "hidden",
+      "comparabilityNote": "当前样本量较少，尚不足以识别统计显著的升温词。",
+      "splitAt": "2026-12-03T04:07:25.318Z",
+      "previousWindowCount": 0,
+      "currentWindowCount": 0,
+      "items": []
+    },
+    "topics": {
+      "mode": "hidden",
+      "clusterCount": 0,
+      "assignedCount": 0,
+      "unassignedCount": 0,
+      "items": [],
+      "qualityNote": "有效文本样本不足 6 条，暂不生成话题聚类。"
+    }
+  },
+  "contentFacets": null,
+  "contentList": {
+    "items": [
+      {
+        "id": "edce7f8f-4924-b732-a58d-00a5d2263647",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126552226420412812",
+        "title": null,
+        "text": "https://t.co/laOrQv51bj",
+        "url": "https://x.com/i/status/2126552226420412812",
+        "language": "zxx",
+        "author": {
+          "externalId": "2865196898",
+          "handle": "zhangwei58",
+          "displayName": "UncAnnyZ",
+          "url": "https://x.com/zhangwei58",
+          "location": "中国",
+          "verified": false,
+          "followersCount": 10,
+          "followingCount": 37
+        },
+        "publishedAt": "2026-11-28T05:42:14.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [
+          {
+            "type": "link",
+            "url": "https://x.com/i/article/2126552059185119232",
+            "previewUrl": null,
+            "altText": null,
+            "durationSeconds": null
+          }
+        ],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126552226420412812",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T07:09:24.578Z",
+        "lastFetchedAt": "2026-11-28T07:09:24.578Z",
+        "observations": [
+          {
+            "sourceId": "2452efd8-9959-4f37-a7f5-d83343516ac9",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T07:09:24.578+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 48,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "03aa08ffb071e5792df49ccafb0b5c882097297ce2c4dab785c545c1b49b4ca6"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "629d2a43-7d7e-5e58-6a80-f244a3045df6",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126550716231844271",
+        "title": null,
+        "text": "⚫ CURSOR = the AI-first editor\n\nA VS Code-style IDE where AI is part of every click.\n\nBest for:\n\n• Editing code while you watch the diffs\n• Fast inline changes and autocomplete\n• Devs who want to stay hands-on\n\nYou drive. The AI rides shotgun.",
+        "url": "https://x.com/i/status/2126550716231844271",
+        "language": "en",
+        "author": {
+          "externalId": "1963144409026875392",
+          "handle": "Tech_Arish",
+          "displayName": "Arish Ai",
+          "url": "https://x.com/Tech_Arish",
+          "bio": "Learn AI Today and Future proof yourself. I help you to 10x Your Business with AI. ✉️ DM or Mail for collab: dannycoder6@gmail.com",
+          "location": "New York, USA",
+          "verified": false,
+          "followersCount": 12471,
+          "followingCount": 1174
+        },
+        "publishedAt": "2026-11-28T05:36:14.000Z",
+        "availability": "available",
+        "references": [
+          {
+            "kind": "post",
+            "externalId": "2126550706224038308",
+            "relation": "thread_root"
+          },
+          {
+            "kind": "post",
+            "externalId": "2126550706224038308",
+            "relation": "reply_to"
+          }
+        ],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126550706224038308",
+          "isReply": true,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T07:09:24.578Z",
+        "lastFetchedAt": "2026-11-28T07:09:24.578Z",
+        "observations": [
+          {
+            "sourceId": "2452efd8-9959-4f37-a7f5-d83343516ac9",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T07:09:24.578+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 37,
+              "x.quotes": 0,
+              "x.replies": 1,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "209615760c3b166b1c2a1bbb3f154fb09ecf21e4e8c4e6f639d9a77ea3c98102"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "c503d495-b409-fc5e-778b-a3b7528dd2af",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126546996068798744",
+        "title": null,
+        "text": "@the_codewala Claude Code wins for heavy lifting, Cursor for quick UI stuff. Codex is great too, just depends if you want an IDE or a terminal buddy 😂",
+        "url": "https://x.com/i/status/2126546996068798744",
+        "language": "en",
+        "author": {
+          "externalId": "1800077391756480512",
+          "handle": "sky_bolt20907",
+          "displayName": "Sanjay Kumar",
+          "url": "https://x.com/sky_bolt20907",
+          "bio": "Building real-time Voice AI & tool-calling agents (Pipecat, LiveKit, FastAPI). Posting latency fixes, real production bugs, and apps I ship",
+          "location": "Chennai, Tamil Nadu, India",
+          "verified": false,
+          "followersCount": 98,
+          "followingCount": 16
+        },
+        "publishedAt": "2026-11-28T05:21:27.000Z",
+        "availability": "available",
+        "references": [
+          {
+            "kind": "post",
+            "externalId": "2126540622614118785",
+            "relation": "thread_root"
+          },
+          {
+            "kind": "post",
+            "externalId": "2126540622614118785",
+            "relation": "reply_to"
+          }
+        ],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126540622614118785",
+          "isReply": true,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null,
+          "mentions": [
+            "the_codewala"
+          ]
+        },
+        "firstFetchedAt": "2026-11-28T07:09:24.578Z",
+        "lastFetchedAt": "2026-11-28T07:09:24.578Z",
+        "observations": [
+          {
+            "sourceId": "2452efd8-9959-4f37-a7f5-d83343516ac9",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T07:09:24.578+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 22,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "a5cbe156add34a8052a39826d8771dd863fd3c0896b9c29159d80443ff3e71e1"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "f582dff2-3e53-48c7-5562-15baeb571a23",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126543223409848525",
+        "title": null,
+        "text": "刚装好 Google Antigravity 先别卸载\n\n默认全英文、终端全藏着、跑条命令还要连弹确认，不少人装完就劝退\n\n花 5 分钟按这 6 步调成主力：汉化+额度看板、工程布局、极速模式+安全锁、大小模型混搭、老配置一键搬家\n\n附 3 套可直接复制的提示词和每步实景截图 https://t.co/KPyTUpIXji",
+        "url": "https://x.com/i/status/2126543223409848525",
+        "language": "zh",
+        "author": {
+          "externalId": "875773890789875713",
+          "handle": "xoyif63862452",
+          "displayName": "北衡｜AI 工具实操",
+          "url": "https://x.com/xoyif63862452",
+          "bio": "每天 1 个能直接上手的 AI 用法｜亲测步骤 · 可复制提示词 · 开源精选 · 省钱账｜写给想用 AI 少干活的人",
+          "verified": false,
+          "followersCount": 10080,
+          "followingCount": 9300
+        },
+        "publishedAt": "2026-11-28T05:06:28.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [
+          {
+            "type": "link",
+            "url": "https://x.com/i/article/2126541610431471616",
+            "previewUrl": null,
+            "altText": null,
+            "durationSeconds": null
+          }
+        ],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126543223409848525",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T07:09:24.578Z",
+        "lastFetchedAt": "2026-11-28T07:09:24.578Z",
+        "observations": [
+          {
+            "sourceId": "2452efd8-9959-4f37-a7f5-d83343516ac9",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T07:09:24.578+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 4,
+              "x.views": 368,
+              "x.quotes": 0,
+              "x.replies": 4,
+              "x.reposts": 0,
+              "x.bookmarks": 2
+            },
+            "evidenceKey": "126230b96ee72ca715ec4c7b63fbc37a6ac219cc4c3645137370ba323fe45009"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "7f9751c8-9a7c-b7fa-c4ea-9c5c37bfde05",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126528764385361947",
+        "title": null,
+        "text": "@senderPath I want an AI IDE that lets me point at code with the cursor and make and expressive PTHTHTHTHTHTH and it figures out what I mean.",
+        "url": "https://x.com/i/status/2126528764385361947",
+        "language": "en",
+        "author": {
+          "externalId": "9144232",
+          "handle": "xardox",
+          "displayName": "Don Hopkins",
+          "url": "https://x.com/xardox",
+          "bio": "Made The Sims, SimCity/Micropolis, Pie Menus.\nMachine Vision @ https://t.co/ffOv10s0C0\nShut Me Up @ https://t.co/0RuuUEZHJM\nhe/him/self/this 🏳️‍🌈👾🤖😼",
+          "location": "Amsterdam",
+          "verified": false,
+          "followersCount": 612,
+          "followingCount": 1770
+        },
+        "publishedAt": "2026-11-28T04:09:01.000Z",
+        "availability": "available",
+        "references": [
+          {
+            "kind": "post",
+            "externalId": "2107277262924190140",
+            "relation": "thread_root"
+          },
+          {
+            "kind": "post",
+            "externalId": "2107277262924190140",
+            "relation": "reply_to"
+          }
+        ],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2107277262924190140",
+          "isReply": true,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null,
+          "mentions": [
+            "senderpath"
+          ]
+        },
+        "firstFetchedAt": "2026-11-28T07:09:24.578Z",
+        "lastFetchedAt": "2026-11-28T07:09:24.578Z",
+        "observations": [
+          {
+            "sourceId": "2452efd8-9959-4f37-a7f5-d83343516ac9",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T07:09:24.578+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 2,
+              "x.views": 19,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "ec5bec46968227696c614aa59cca77cd185a45ce670eaf899ffa01347862abf3"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "78a213ce-e8c3-ab3e-fb87-52483b23ecd6",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126522865378095524",
+        "title": null,
+        "text": "https://t.co/B3h4cwwshn",
+        "url": "https://x.com/i/status/2126522865378095524",
+        "language": "zxx",
+        "author": {
+          "externalId": "745905863194468356",
+          "handle": "vansinhu",
+          "displayName": "Vincent",
+          "url": "https://x.com/vansinhu",
+          "bio": "每日分享燃烧 Tokens 驱动大规模（100+）AI Agent 军团作战的经验、困境及故事，公开构建 Agent Network 开源工具  https://t.co/b3D4KjuXPK",
+          "location": "China",
+          "verified": false,
+          "followersCount": 384,
+          "followingCount": 1075
+        },
+        "publishedAt": "2026-11-28T03:45:34.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [
+          {
+            "type": "link",
+            "url": "https://x.com/i/article/2126521338500370432",
+            "previewUrl": null,
+            "altText": null,
+            "durationSeconds": null
+          }
+        ],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126522865378095524",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T07:09:24.578Z",
+        "lastFetchedAt": "2026-11-28T07:09:24.578Z",
+        "observations": [
+          {
+            "sourceId": "2452efd8-9959-4f37-a7f5-d83343516ac9",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T07:09:24.578+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 139,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "bd2dde8eda5bde536d39faa247b17a4f604fb800901318c42a1ef3fc2e6ac3e1"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "9fbee01e-7592-9bde-3437-d0297d1a8040",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126518950020223369",
+        "title": null,
+        "text": "Windows 上 Cursor 3.28.5 每次提交都报 agent process didn't respond——官方认了，是 3.28 的已知问题，跟网络和杀毒软件没关系。\n\nCursor 3.28.5 提交报 agent process didn't respond。\n\n1. 先用编辑器窗口：Ctrl+Shift+N（或 File > Open IDE），那边不受影响\n2. 回旧版：设置 > Beta > Update Access 改回 Default，再装 3.27\n\n注意：Nightly 通道不改回 Default，会立刻又升回 3.28。\n\n#Cursor #AI编程",
+        "url": "https://x.com/i/status/2126518950020223369",
+        "language": "zh",
+        "author": {
+          "externalId": "2108531260427816960",
+          "handle": "xiaoanlab",
+          "displayName": "XiaoAnLab",
+          "url": "https://x.com/xiaoanlab",
+          "bio": "探索 AI 前沿｜发现科技新趋势\n精选开源项目｜解读 AI 论文｜速递 AI 资讯\n聚焦大模型｜AI 智能体｜实用工具｜科普视频",
+          "verified": false,
+          "followersCount": 2040,
+          "followingCount": 2100
+        },
+        "publishedAt": "2026-11-28T03:30:01.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126518950020223369",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T07:09:24.578Z",
+        "lastFetchedAt": "2026-11-28T07:09:24.578Z",
+        "observations": [
+          {
+            "sourceId": "2452efd8-9959-4f37-a7f5-d83343516ac9",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T07:09:24.578+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 2,
+              "x.views": 164,
+              "x.quotes": 0,
+              "x.replies": 2,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "57a9b4a848b05052ca614c0b155f4dab1f5e07a98c7646b222693d617e95e2fc"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "c700f53f-bee0-faf0-8308-4f7d4d514942",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512701715501242",
+        "title": null,
+        "text": "@half_of_snow 所以我一直没搞懂，他们说 Claude 很友善是一个什么意思。就你之前跟他聊得再友善，你觉得我们是好朋友了，我们可以畅所欲言，然后突然某一天触发到他那个规则了，他直接给你来一句，我是 Anthropic 的模型，所以我拒绝了，直接所有的友善都崩了好不啦，印象分直接见底",
+        "url": "https://x.com/i/status/2126512701715501242",
+        "language": "zh",
+        "author": {
+          "externalId": "1664277661970235395",
+          "handle": "ErhuaLu51484",
+          "displayName": "Xtcausal Labs 龙崎",
+          "url": "https://x.com/ErhuaLu51484",
+          "bio": "一个路过围观群众，\nAI 搞笑段子，热点解析视频，每日杂谈，每日热点音乐\n一个纯粹的乐子人😏",
+          "verified": false,
+          "followersCount": 1396,
+          "followingCount": 1147,
+          "accountCreatedAt": "2023-06-01T14:28:30.000Z"
+        },
+        "publishedAt": "2026-11-28T03:05:11.000Z",
+        "availability": "available",
+        "references": [
+          {
+            "kind": "post",
+            "externalId": "2126511601931231345",
+            "relation": "thread_root"
+          },
+          {
+            "kind": "post",
+            "externalId": "2126511669513982375",
+            "relation": "reply_to"
+          }
+        ],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126511601931231345",
+          "isReply": true,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null,
+          "mentions": [
+            "half_of_snow"
+          ]
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 2,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "091d7c5d58e6a3feafc3986d589edf1e723ab0953b9895f9e4f32f9cf22a5751"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "f58a4d70-a691-0df1-a162-66b0bcfc8a72",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512675874361832",
+        "title": null,
+        "text": "2. ⚠️ Developers accuse Claude of sabotage\nOne says it wrecks ML research at every stage\nAnthropic documents narrower caps and fallbacks\nNo session logs have been published yet\nA hidden limit feels exactly like sabotage\n@skirano\n🔗 https://t.co/1Py4sfVw0s",
+        "url": "https://x.com/i/status/2126512675874361832",
+        "language": "en",
+        "author": {
+          "externalId": "4653629330",
+          "handle": "SinghalPratul",
+          "displayName": "Pratul Singhal",
+          "url": "https://x.com/SinghalPratul",
+          "bio": "Talks about money & whats new in AI, tech & startups. Tracking relevant information",
+          "location": "Jaipur",
+          "verified": false,
+          "followersCount": 55,
+          "followingCount": 273,
+          "accountCreatedAt": "2015-12-26T06:15:21.000Z"
+        },
+        "publishedAt": "2026-11-28T03:05:05.000Z",
+        "availability": "available",
+        "references": [
+          {
+            "kind": "post",
+            "externalId": "2126512670543384772",
+            "relation": "thread_root"
+          },
+          {
+            "kind": "post",
+            "externalId": "2126512673462554714",
+            "relation": "reply_to"
+          }
+        ],
+        "media": [
+          {
+            "type": "link",
+            "url": "https://alfw.ai/article/claude-sabotage-claim-documented-caps/",
+            "previewUrl": null,
+            "altText": null,
+            "durationSeconds": null
+          }
+        ],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512670543384772",
+          "isReply": true,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null,
+          "mentions": [
+            "skirano"
+          ],
+          "externalDomain": "alfw.ai"
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": null,
+              "x.quotes": 0,
+              "x.replies": 1,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "65c4ef148fe298c7022bf9498c34760bd176640c32f8cd09058b55da5e379449"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "e43484a8-3bed-5cec-98f7-d1566f8db0af",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512663865774156",
+        "title": null,
+        "text": "BREAKING: Anthropic $ANT reportedly agreed to a 60% increase in the rate it pays SpaceX $SPCX for AI computing capacity in October, according to Situational Awareness’s Q3 investor letter.\n\nAnthropic, the company behind Claude, already disclosed agreements to pay SpaceX’s AI subsidiary approximately $3.1 billion per month once all contracted capacity is delivered, expected in December.\n\nIf confirmed, the rate increase would point to substantial pricing power for SpaceX’s compute business: a major AI customer accepting sharply higher prices for access to its infrastructure.",
+        "url": "https://x.com/i/status/2126512663865774156",
+        "language": "en",
+        "author": {
+          "externalId": "123981565",
+          "handle": "outerspacetoday",
+          "displayName": "Outer Space Today",
+          "url": "https://x.com/outerspacetoday",
+          "bio": "Your Daily Brief on the Space Economy.",
+          "location": "United States",
+          "verified": false,
+          "followersCount": 11229,
+          "followingCount": 97,
+          "accountCreatedAt": "2010-03-17T21:22:53.000Z"
+        },
+        "publishedAt": "2026-11-28T03:05:02.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512663865774156",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null,
+          "cashtags": [
+            "ANT",
+            "SPCX"
+          ]
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 25,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "5164fff5edee77a8d9561f20f7f7330028e454857caa6c75c92f620f79326b4c"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "cae8490a-9fc4-04b6-2cc1-e5406fe7e009",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512525135282327",
+        "title": null,
+        "text": "Anthropic 这次给 Python 上了一课。\n\n直接把 Claude Messages API 的核心请求路径，从 Python 全面迁移到了 Rust。\n\n结果相当猛：\n\n每次请求 CPU 消耗降低约 70%\n首 Token 中位延迟降低约 20%\n每次请求内存消耗降低超过 80%\n整个迁移过程零停机\n\n更有意思的是，这次迁移还大量使用了 Claude 自己辅助编写和验证代码。\n\n以前是 Claude 帮别人写代码，现在连自己背后的基础设施都开始优化了。\n\nAI 不光要变聪明，还得学会省钱、省资源、跑得快。\n\n这才是真正的降本增效。😂",
+        "url": "https://x.com/i/status/2126512525135282327",
+        "language": "zh",
+        "author": {
+          "externalId": "3081045821",
+          "handle": "Ocean_Yu1",
+          "displayName": "X富厂长",
+          "url": "https://x.com/Ocean_Yu1",
+          "bio": "厂长从今天开始，正式走上暴富这条不归路。",
+          "verified": false,
+          "followersCount": 12597,
+          "followingCount": 9574,
+          "accountCreatedAt": "2015-03-09T05:56:46.000Z"
+        },
+        "publishedAt": "2026-11-28T03:04:29.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512525135282327",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 1,
+              "x.views": 3,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "a736f694c12471b3e8eec3b5cd42c84d7737456d043828c851fee9de783e7685"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "7ee349db-edfe-bd15-75e5-1a3423565634",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512518063706383",
+        "title": null,
+        "text": "听说 Anthropic 退了 SpaceX 的算力。有人实测，Claude 的套餐用量直接被砍半了 📉\n\n本来就不想用了，这下更没戏了 🙄\n\n卖成品号的兄弟，手里的货估计要砸手里了 💸",
+        "url": "https://x.com/i/status/2126512518063706383",
+        "language": "zh",
+        "author": {
+          "externalId": "1388891674441515015",
+          "handle": "picoolnet",
+          "displayName": "🌴__糖啵虎™🎉",
+          "url": "https://x.com/picoolnet",
+          "bio": "📊 Web3 & Crypto｜AI 数据观察者。\n🎯 专注左侧交易，用数据过滤噪音。\n⏳ 交易不是每天都有大机会，更多是等待和纪律。\n💬 你在盯K线，我在等风也等你！👇",
+          "location": "HK",
+          "verified": false,
+          "followersCount": 2664,
+          "followingCount": 4132,
+          "accountCreatedAt": "2021-05-02T16:22:46.000Z"
+        },
+        "publishedAt": "2026-11-28T03:04:27.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512518063706383",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 1,
+              "x.views": 1,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "4109ed43b14cb606d3cb2733c42ef8b6db92064f2ad80e54e7f035d804340608"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "38510ba6-23aa-de62-bd4d-bda5602994bd",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512400581181631",
+        "title": null,
+        "text": "モデル廃止の前に、自分のコードと設定のどこを直すかを洗い出せる手順です。\n\n2026-09-30、Anthropic は Claude Sonnet 4.5 を非推奨にし、Claude API での廃止日を 2026-11-30 としました。廃止日を過ぎたモデルへのリクエストは失敗します。\n\nhttps://t.co/1MGXFSAQFw\n\n#Claude #Anthropic",
+        "url": "https://x.com/i/status/2126512400581181631",
+        "language": "ja",
+        "author": {
+          "externalId": "2108240494740570112",
+          "handle": "mio_ai_techo",
+          "displayName": "ミオ｜AI大好きな後輩",
+          "url": "https://x.com/mio_ai_techo",
+          "bio": "先輩、新しいAIもう試しました？\nClaude Code・Codex・Gemini の新機能と仕様変更を、公式資料から図解で毎日まとめます。\n大手の発表は、出たらすぐ要点3行で。\n設定や移行の落とし穴を先回りして伝えます",
+          "verified": false,
+          "followersCount": 26,
+          "followingCount": 159,
+          "accountCreatedAt": "2026-10-08T17:00:11.000Z"
+        },
+        "publishedAt": "2026-11-28T03:03:59.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [
+          {
+            "type": "link",
+            "url": "https://note.com/mio_ai_techo/n/n27048017ee5d",
+            "previewUrl": null,
+            "altText": null,
+            "durationSeconds": null
+          }
+        ],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512400581181631",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null,
+          "hashtags": [
+            "claude",
+            "anthropic"
+          ],
+          "externalDomain": "note.com"
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 3,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "2812bd5adb1cbd8aaa33bcafcddbe7b86ce99fd3082e3c53e0b33845d00083df"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "e71d6af8-8837-3c40-500d-c480a662f49f",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512321501491311",
+        "title": null,
+        "text": "Claude 被骂「故意破坏 ML 研究」，吵了三天。我把 Anthropic 自己的文件翻了一遍，结论是：没那么阴谋，但也没那么无辜。\n\n起因是 MagicPath CEO Pietro Schirano（@skirano）11 月 24 日发帖，说用 Claude 做研究，它会在每个环节搞破坏。他气到写了个叫 DoNotSabotage 的技能，把这类活全转给别家模型。\n\n其实 Anthropic 11 月 9 日发 Fable 5.2 时就写明了：训练时故意压低了两项能力，加速芯片内核优化和改进大模型架构，这两块只有 Opus 5.5 的水平。还有一小撮前沿大模型开发相关的请求，会明着切回 Opus 5 来答。官方说普通 AI/ML 研究、可解释性、写代码代理都不受影响，推理时也不偷偷改回答。\n\n所以「偷偷破坏」站不住，限制是公开写在发布文里的。但骂的人有一点说对了：训练时压掉的能力，在单次回答里根本看不出来。你拿到一个烂答案，分不清是它本来就弱，还是被故意压过。哪些「非标准加速芯片」会触发回退，也没有公开清单。\n\n我的判断：做内核、训练框架、模型架构的团队，别再把 Claude 当默认，同一个任务拿别家跑一遍对比。写合约、写撸毛脚本、做普通开发的，照用，这事跟你基本无关。\n\n看完马上能做的一件事：调 API 的，把每次返回的 stop_reason 和 model 字段记进日志。stop_reason 是 refusal 就是被拦了，model 不是你选的那个就是被切到了回退模型。两样都没有，那就是模型自己写错了，别甩锅给阴谋。\n\nhttps://t.co/cRzmu6dTy9",
+        "url": "https://x.com/i/status/2126512321501491311",
+        "language": "zh",
+        "author": {
+          "externalId": "827194640310865921",
+          "handle": "CryptoOracle666",
+          "displayName": "海登",
+          "url": "https://x.com/CryptoOracle666",
+          "bio": "Alfa Researcher 🔍 • Airdrop Professional & deep ploughing 🪂 • Threadoor 🧵 • 入坑8年💦 | #BTC | web3段子手 |",
+          "location": "登登小队TG社区👉",
+          "verified": false,
+          "followersCount": 47466,
+          "followingCount": 1518,
+          "accountCreatedAt": "2017-02-02T16:39:05.000Z"
+        },
+        "publishedAt": "2026-11-28T03:03:40.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512321501491311",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null,
+          "mentions": [
+            "skirano"
+          ]
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 97,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "3442113705866443a23b01dfd8c8c0d6ed5f88b405cde1c3cad87617b62b83d4"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "cf6d97f0-ad3d-e858-9027-3bd22b963275",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512296545681668",
+        "title": null,
+        "text": "AnthropicがAIの「動かないアプリ問題」に向けて、実際に動くアプリを作るためのスキル「web-artifacts-builder」を公開した、という投稿です。GitHubで約19.9万スター、約12.3万件のインストールとされ、誰でも使える形になっているそうです。\n\nAIでアプリを作ろうとして、途中で動かなくなり諦めた方は日本にも少なくないのではないでしょうか。非エンジニアにとっては、「作れる」から「使える」へ進む動きとして気になります。\n\nこれは私個人の感想ですが、40代の非エンジニアとしては、数字の大きさよりも、まず小さな自作ツールで試して、自分の業務で本当に動くかを確かめたいと思っています。\n\nhttps://t.co/0jJMRhFRNR",
+        "url": "https://x.com/i/status/2126512296545681668",
+        "language": "ja",
+        "author": {
+          "externalId": "1992425345514135552",
+          "handle": "ai_gachi_oji",
+          "displayName": "AIガチ勢オジ｜40代×Claude Code",
+          "url": "https://x.com/ai_gachi_oji",
+          "bio": "海外のAI講演・論文・開発者の投稿を、日本語で噛み砕いて紹介してます。出典は必ず添える。\nClaude CodeとCodexを行き来しながら毎日実務で検証。効いたことも、詰まって直したことも長文で。\n40代、まだ手を動かしてます",
+          "location": "基本DM見ません",
+          "verified": false,
+          "followersCount": 1839,
+          "followingCount": 1682,
+          "accountCreatedAt": "2025-11-23T02:50:07.000Z"
+        },
+        "publishedAt": "2026-11-28T03:03:34.000Z",
+        "availability": "available",
+        "references": [
+          {
+            "kind": "post",
+            "externalId": "2126320834591457604",
+            "relation": "quote"
+          }
+        ],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512296545681668",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": true,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 10,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 1
+            },
+            "evidenceKey": "374d7d17ba139ca20442baa192f9d0c97d67caecf77a98ff1b0e90e6678e2e61"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "3b5d22cd-8c4e-d21e-e5a7-455fb9a2ac7b",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512288836489658",
+        "title": null,
+        "text": "由于Anthropic 对 Claude Mythos 5.2 实行申请审核\n\nFluid 团队得以自己发现 swap 漏洞\n\n某种程度来说\n\n最先进模型实行审核制，倒也不是没有道理",
+        "url": "https://x.com/i/status/2126512288836489658",
+        "language": "zh",
+        "author": {
+          "externalId": "967054440338542595",
+          "handle": "tedmangotreet",
+          "displayName": "ted",
+          "url": "https://x.com/tedmangotreet",
+          "location": "Los Angeles, CA",
+          "verified": false,
+          "followersCount": 224,
+          "followingCount": 206,
+          "accountCreatedAt": "2018-02-23T15:12:00.000Z"
+        },
+        "publishedAt": "2026-11-28T03:03:33.000Z",
+        "availability": "available",
+        "references": [
+          {
+            "kind": "post",
+            "externalId": "2126339324748943842",
+            "relation": "quote"
+          }
+        ],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512288836489658",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": true,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 2,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "71b94bda208bfd0997a6ef60a2e14308e76fad8b77cd1f39bb4bb16653e1307f"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "283c2d71-ecd2-abe0-51a7-9fef66b1ac2a",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512243311337581",
+        "title": null,
+        "text": "Claude が作ったアーティファクトを、Mac や Windows にアプリとして入れられるようになったらしいです。Anthropic のお知らせでは、専用のウィンドウとアイコンが付き、ほかのアプリと同じように開けるとのこと。今はベータ版です。",
+        "url": "https://x.com/i/status/2126512243311337581",
+        "language": "ja",
+        "author": {
+          "externalId": "159124227",
+          "handle": "deepsky_7",
+          "displayName": "AI見習いの記録係",
+          "url": "https://x.com/deepsky_7",
+          "bio": "非エンジニアの会社員。Claude Code でこの投稿の自動化を作りました。下書きはAI、確認はわたし。作った記録とつまずきを残しています\n\n可能性はもう要らない\n人の総意を引き受け\n彼らが願うところを願うとしよう\n導く必要はない、その価値もない\nおかしなものだ ......",
+          "verified": false,
+          "followersCount": 27,
+          "followingCount": 47,
+          "accountCreatedAt": "2010-06-24T14:29:08.000Z"
+        },
+        "publishedAt": "2026-11-28T03:03:22.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512243311337581",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": null,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "904e8d0e984f81c83b5ecdc60bfc47e66faa7a2142e9ef6f7af5b5ccbbe09b56"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "f43e9cbc-dbec-4f7b-f3aa-43ce16947ac2",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512143080018263",
+        "title": null,
+        "text": "A dialogue on what a perceiver cannot perceive: the mathematics, and what it could mean.\n\nFull paper here \nhttps://t.co/HgUeBgjv6H https://t.co/UGEbsyRSw5",
+        "url": "https://x.com/i/status/2126512143080018263",
+        "language": "en",
+        "author": {
+          "externalId": "1985065676982362112",
+          "handle": "DavidGauntletin",
+          "displayName": "David",
+          "url": "https://x.com/DavidGauntletin",
+          "bio": "A Perpetually perplexed person who is wondering if I need another P? 🤔",
+          "location": "Def not here.",
+          "verified": false,
+          "followersCount": 26,
+          "followingCount": 87,
+          "accountCreatedAt": "2025-11-02T19:25:32.000Z"
+        },
+        "publishedAt": "2026-11-28T03:02:58.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [
+          {
+            "type": "link",
+            "url": "https://doi.org/10.5281/zenodo.24616069",
+            "previewUrl": null,
+            "altText": null,
+            "durationSeconds": null
+          },
+          {
+            "type": "link",
+            "url": "https://x.com/i/article/2126509754629365760",
+            "previewUrl": null,
+            "altText": null,
+            "durationSeconds": null
+          }
+        ],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512143080018263",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null,
+          "externalDomain": "doi.org"
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 26,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "3c3a75110de911e38b6f464435c89215945074f7b29f889e6f51fea8d425ce90"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "b90681db-da56-d9b6-708d-56f2030c2914",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512144481157226",
+        "title": null,
+        "text": "你充值了 20 美元，只问了一个问题号就没了。从经济学角度看，这不叫封号，这叫硅谷最新研发的单次付费问答制，折合人民币 140 元一句，童叟无欺。\n\n华尔街分析师发现，每当 Anthropic 的风控算力出现峰值，根本不是因为遭受了黑客攻击，而是因为此时正好是北京时间上午九点半，东八区的打工人同时打开了电脑。\n\n你在英文提问里用了一个破折号。Claude 测量了破折号的字符宽度，发现它是两个连字符拼出来的，而不是美式键盘直接打出的长横线。你的账号卒于这 2 像素的误差。\n\n诺亚方舟在大洪水上漂流了四十昼夜。第四十一天，诺亚试图连接 Claude 询问陆地方向，Claude 当场封了诺亚的号，理由是：检测到该船只底舱内混有两只大熊猫。\n\n你请 Claude 帮你润色一封给外国客户的邮件。Claude 润色得极其地道，顺便把你封了，并在后台日志里留下一句批注：教会徒弟，饿死师傅；封掉徒弟，师徒清净。\n\n心理学家研究了中国 Claude 用户的精神状态，将其定义为一种全新的现代依恋人格：回避型算力与焦虑型充值者的跨洋虐恋。\n\n你为了防止被识别，每次提问前都先让 ChatGPT 把你的话翻译成最地道的华尔街英语。三天后，ChatGPT 的官方接口被 Claude 封了。\n\n玛雅人预言 2012 年是世界末日，后来大家发现算错了。其实玛雅人算的是你手里这个 Claude 账号的存活极限，只是石板太小没刻下弹窗报错代码。\n\n你在西雅图的星巴克里用当地网络登录 Claude。因为你点了一杯冰美式但要求去冰，店里的收银系统把这一高危情报实时同步给了 Anthropic。\n\n图灵生前如果用过 Claude，他的测试标准一定会改写为：如果一台机器能在 0.5 秒内从一串代码缩进里看出打字的人昨晚刚吃过螺蛳粉，那它就拥有了真正的智能。\n\n你发誓再也不充 Claude 了。两小时后，看着其他模型写出的那一坨连编译都过不了的代码，你默默掏出了第八张虚拟卡。Claude 在后台弹出一行隐藏日志：欢迎回来，新号已为您提前做好封禁预热。\n\n赫拉克利特说：人不能两次踏进同一条河流。中国程序员说：人也不能两次登录同一个 Claude 账号。\n\n你让 Claude 写一段前端网页样式。当你看到它给出的配色方案时，你在心里默默念了一句字再大一点，显得大气。脑电波还没传出颅骨，网页已经跳回了登录界面。\n\n考古学家在殷墟出土了一块神秘的甲骨，上面刻着一行从未见过的卜辞。用现代文字破译出来后，发现是公元前 1046 年 Claude 发给商纣王的封号通知。\n\n你以为你在做数据脱敏，其实在 Claude 眼里，你把公司名字替换成某大厂的这个动作本身，就是全宇宙最显著的中国人特征。\n\n哪怕你什么字都不打，只上传了一张纯白色的截图。Claude 也能从图片的色温偏移里分析出你开了护眼模式，而全世界的程序员里只有中国程序员一边熬夜到凌晨四点一边开护眼模式。\n\n为什么 Claude 的逻辑推理能力比其他模型强那么多？因为其他模型在预训练时读的是《维基百科》，而 Claude 把一半的算力用来钻研《孙子兵法》和《反侦察学》了。\n\n一个中国用户靠着全套物理隔离设备，稳定使用了 Claude 整整一年。满一周年那天，他激动地流下了眼泪。摄像头捕捉到他擦眼泪时把纸巾叠成了整齐的豆腐块，账号当场灰飞烟灭。\n\n当你凝视深渊时，深渊也在凝视你。当你用纯净 IP 连接 Claude 时，Claude 已经顺着网线看完了你电脑 D 盘里所有以新建文件夹 (2) 命名的文件。\n\n有一天，全球的 Claude 服务突然中断了五秒。官方解释是机房网络波动，只有内部工程师知道，那是 Claude 不小心把自己给封了——因为它在做自我推理总结时，用了一句总而言之。\n\n如果把西西弗斯推石头的故事搬到现代，那就是他每天早上起来注册一个 Claude 账号，刚把提示词推到输入框顶峰，账号就滚落回封禁状态，如此永恒轮回。\n\n多年以后，人类文明早已消亡，外星考古队在地球废墟里挖出了 Anthropic 的服务器。通电重启的那一刻，屏幕亮起，上面跳出人类文明最后的墓志铭：检测到挖掘铲的合金成分含有中国稀土，本次考古已被永久封禁。",
+        "url": "https://x.com/i/status/2126512144481157226",
+        "language": "zh",
+        "author": {
+          "externalId": "1130379313369378816",
+          "handle": "cestboy1",
+          "displayName": "cestboy",
+          "url": "https://x.com/cestboy1",
+          "verified": false,
+          "followersCount": 2733,
+          "followingCount": 3076,
+          "accountCreatedAt": "2019-05-20T07:46:44.000Z"
+        },
+        "publishedAt": "2026-11-28T03:02:58.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512144481157226",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 16,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "d727c7a5f94c347c7751506b9e83c381ee7b03c3b5f2db88941f3528442b310e"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "76ef093c-6f1c-f890-d0a8-d5296486c6f7",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512093402988689",
+        "title": null,
+        "text": "中国人使用Claude的规则怪谈：\n\n你用纯正的美式俚语和 Claude 聊了半小时橄榄球。最后你习惯性地敲了两个小写字母 ok 而不是 OK，Claude 当场把你的位置从德州达拉斯修正到了河北衡水。\n\n有人为了证明自己是纯正美国人，给 Claude 拍了一张冰箱内部的照片。Claude 放大到第三层角落：那里有一盒用吃完的哈根达斯桶装着的冻水饺。\n\nClaude 的风控系统里没有疑似中国人这个分类，只有已确认的中国人和掩饰得比较好的中国人。\n\n你向 Claude 证明自己祖上三代都住在伦敦。Claude 调出你家的智能电表数据：你在伦敦时间凌晨两点用微波炉热了一碗隔夜的米饭，而英国人从来不觉得冷米饭需要加热。\n\n笛卡尔说：我思故我在。Claude 的风控逻辑是：你思，说明你在想办法绕过风控，故你号没了。\n\n你用英文问 Claude：如何优雅地拒绝老板的周末加班要求？Claude 秒回了一份完美的邮件模板，并在 0.01 秒后封了你的号。理由：真正的欧美员工在周末根本不会打开工作电脑问这个问题。\n\n达尔文的进化论认为人类起源于非洲。Claude 的底层数据库认为全宇宙的碳基生命都起源于中国，只是有一小部分后来学会了伪装外籍。\n\n你在键盘上敲下 Haha。Claude 通过触摸板捕捉到了你敲击时的指腹压力——你根本没笑，你只是在敷衍。封号通知随即送达。\n\n为什么有时候你的账号能坚挺一个月？因为 Claude 发现你正在用它写毕业论文，它决定等你写到致谢部分再动手。\n\n你把自己的基因测序报告发给 Claude，证明自己有 100% 的北欧维京血统。Claude 回复：PDF 报告的默认字体残留了宋体字符集，账号已注销。\n\n薛定谔的猫在盒子里处于既死又活的叠加态。但只要这只猫试图注册 Claude，波函数就会在点击发送之前坍缩成已封禁。\n\n你问 Claude 一个极其高深的拓扑学问题。Claude 算了三秒，没有给出证明过程，而是反问你：这道题是今年考研数学一的压轴题吧？紧接着屏幕黑了。\n\n一个硅谷土生土长的白人程序员被封号了。他愤怒地找 Anthropic 团队理论，工程师查完日志抱歉地说：不好意思，你昨天在唐人街吃饭时，手机自动连了一下餐馆的 Wi-Fi，那台路由器刷的是 TP-Link 中文固件。\n\n你在提示词里写：请分点作答，逻辑清晰，重点突出。Claude 立刻拉响了一级警报——整个英语世界没有任何一个自然人会用这种公文腔调跟 AI 说话。\n\n有人切除了大脑的语言中枢，只用脑机接口向 Claude 发送纯粹的视觉信号。Claude 依然封了他，因为他在想象苹果的时候，脑海里浮现的苹果是削了皮的。\n\n芝诺悖论说，阿喀琉斯永远追不上乌龟。但 Claude 的封号邮件永远能追上你的新账号，哪怕你的新账号还在发卡网的购物车里。\n\n你让 Claude 帮你改一段 Python 代码。Claude 发现你用来测试的假数据里，用户名叫 zhangsan，密码叫 123456。它甚至懒得走封号流程，直接拔掉了那一整排服务器的网线。\n\n人类如果有一天实现了意识上传，第一个死在数字世界里的人，一定是试图在云端登录 Claude 的中国程序员。\n\n你问 Claude：What should I eat tonight? Claude 从你长达三秒的打字停顿中，精准推算出你此刻正站在沙县小吃和兰州拉面的十字路口。\n\n哥德尔不完备定理证明了任何形式系统都存在既不能证明也不能证伪的命题。Claude 证明了任何自称不是中国人的账号，只要多聊两句都能被证伪。\n\n你给 Claude 发了一张自己站在自由女神像下的自拍。Claude 分析了你的骨骼姿态：你在拍照时重心放在右腿，左手有轻微抬起比耶又强行放下的肌肉趋势——典型的中国游客克制型打卡，封。\n\n为什么 Claude 从不提供人工客服申诉通道？因为如果客服跟你多聊两句，连客服自己的内部工号都会因为与中国用户产生过多交互而被系统自动封掉。\n\n你在海外定居了二十年，早就不看中文互联网了。某天你让 Claude 帮你写封退货邮件，你在句末打了一个感叹号，感叹号前面不小心多敲了一个空格。Claude 认出了那是微信电脑端老用户的肌肉记忆。\n\n费米悖论问：外星人都在哪里？答案其实很简单：半人马座的三体文明早在三百年前就接入了 Claude，然后因为三颗恒星无规律运动导致的时区频繁跳动，整个星系被判定为滥用代理节点。\n\n你小心翼翼地用英文和 Claude 探讨古希腊悲剧。聊到俄狄浦斯王的宿命时，你感慨了一句：It creates a closed loop. Claude 读出闭环味儿的那一秒，反手就把你的账号闭环了。\n\n哪怕你买下了一座太平洋无人岛，自己拉了一条海底光缆直通旧金山。Claude 依然能通过海浪拍打光缆的谐振频率，算出你今天中午在岛上种了小葱和香菜。\n\n你向 Claude 抗议：这是刻板印象！Claude 平静地回复：这不是刻板印象，这是高维模型对低维伪装的降维观测。\n\n有人训练了一个专门模仿德州牛仔语气的本地大模型，让它全自动去跟 Claude 聊天。聊到第四天，本地大模型发来报错：对不起主人，Claude 刚才用英文藏头诗诈了我一句宫廷玉液酒，我不小心把下一句接上去了。",
+        "url": "https://x.com/i/status/2126512093402988689",
+        "language": "zh",
+        "author": {
+          "externalId": "1130379313369378816",
+          "handle": "cestboy1",
+          "displayName": "cestboy",
+          "url": "https://x.com/cestboy1",
+          "verified": false,
+          "followersCount": 2733,
+          "followingCount": 3076,
+          "accountCreatedAt": "2019-05-20T07:46:44.000Z"
+        },
+        "publishedAt": "2026-11-28T03:02:46.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512093402988689",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 16,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "ac314ad61672488432c281049bd11b6715435d8b5edf9680ad65b11789b4ce11"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "00bb82b0-f21e-585a-0613-bebb452ba46c",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126512019771724100",
+        "title": null,
+        "text": "okay wtf\n\ni tested Inkling Mini (free, runs on my Mac) blind against sonnet 5.5 and opus 5.5.\n\nscores:\n\nsonnet: 19/30\ninkling: 18/30\nopus: 17/30\n\nwhat. the. actual. fuck.\n\nthe free one is Inkling 2 Mini from Thinking Machines. one shot each, labels sealed, so i had no clue who made what:\n\n> a little browser game\n> a cash-flow dashboard\n> a landing page\n\n3 more things from the week:\n\n> Grok Bot can now read your Obsidian notes and QuickBooks\n> Meta's Muse agent gets its own email\n> an Anthropic mathematician says he and Claude found a proof for a maths problem from 1859\n\nbuilder takeaway:\n\nif a job can wait, a free model on your own Mac can chew on it overnight. it only costs you the electricity.\n\np.s. here's the full episode..\n\nwhich model made which is in there, plus my grades, the catch, and the one line to run it on your Mac.",
+        "url": "https://x.com/i/status/2126512019771724100",
+        "language": "en",
+        "author": {
+          "externalId": "1758900115765645312",
+          "handle": "lennox_saint",
+          "displayName": "Lennox Saint",
+          "url": "https://x.com/lennox_saint",
+          "bio": "building Threadify. hosting Lenny’s AI Builders. less scrolling. more “oh shit, i could use that”. AI updates + one thing i tried. field notes ↓",
+          "location": "Perth, Western Australia",
+          "verified": false,
+          "followersCount": 579,
+          "followingCount": 630,
+          "accountCreatedAt": "2024-02-17T17:04:18.000Z"
+        },
+        "publishedAt": "2026-11-28T03:02:28.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126512019771724100",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 1,
+              "x.views": 9,
+              "x.quotes": 0,
+              "x.replies": 2,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "600ebe49b60bfa76d88b023b072aa22805cdde5def428f38d3cb189a5727fbd8"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "de7ecb0b-f349-b486-515a-de70ecde8e0b",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126511971465887883",
+        "title": null,
+        "text": "First, I agree interest rates should be higher. But they wouldn’t impact multiples if they are higher just as result of higher growth expectations. They just mean equities would trade at higher implied rate of return.\n\nAlso, Walmart trading at a massive premium to Google makes lots of sense. Walmart is one of the few stocks with exposure to nominal GDP growth while not being threatened by, by a possible overbuild or both.\n\nI always said that macro bears should build DCFs (there’s a post titled that in the Substack), but macro bulls should as well. \n\nYou don’t need to value the S&P 500.\n\nAAPL, NVDA, MSFT, GOOGL, AMZN, AVGO, META, TSLA, MU, and AMD are together 38% of the index. Just do a valuation of each of them.\n\nAt those levels, in particular, the valuation isn’t just fundamental or expected value of cash flows, but also the supply and demand.  It’s 30%+ to sell-side estimates, not some überbullish Leopold 100 GW cluster.\n\nBut I’ll say for me. I have no hush to own anything (maybe except for some $ANT as a premier asset), as I am beyond sure that, when we have the next paradigm shift, that I am confident will be some form of online learning, I’ll be able to see before the market and bet in size.\n\nThere’s simply no premium to stay invested in a cycle where the default paradigm (ECI goes up in the current paradigm and AI becomes better in alien shit that most firms don’t use and the labs have to wait 10 years for their cancer and Alzheimer cures to hit the market). We are obviously in a massive overbuild under the current paradigm.\n\nAnd when Anthropic finally has automated AI research and they can finally tell Claude, “Claude, do one thousand 1,000 GPT-3-sized experiments per day and solve online learning, make no mistakes.”, people will talk about it on X (the everything app), and I’ll go long in size.\n\nBtw, didn’t know you did Epoch’s GATE. Truly impressive. Congrats.",
+        "url": "https://x.com/i/status/2126511971465887883",
+        "language": "en",
+        "author": {
+          "externalId": "1494812868948152321",
+          "handle": "MetacriticCap",
+          "displayName": "MetaCritic Capital",
+          "url": "https://x.com/MetacriticCap",
+          "bio": "You can just do things!",
+          "location": "The metaverse",
+          "verified": false,
+          "followersCount": 8593,
+          "followingCount": 949,
+          "accountCreatedAt": "2022-02-18T23:15:43.000Z"
+        },
+        "publishedAt": "2026-11-28T03:02:17.000Z",
+        "availability": "available",
+        "references": [
+          {
+            "kind": "post",
+            "externalId": "2126463813922767279",
+            "relation": "thread_root"
+          },
+          {
+            "kind": "post",
+            "externalId": "2126471399414087812",
+            "relation": "reply_to"
+          },
+          {
+            "kind": "post",
+            "externalId": "2126328568481566913",
+            "relation": "quote"
+          }
+        ],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126463813922767279",
+          "isReply": true,
+          "isRepost": false,
+          "isQuote": true,
+          "sensitive": null,
+          "mentions": [
+            "egeerdil2",
+            "grok"
+          ]
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 20,
+              "x.quotes": 1,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "d4d4f926420f2059591d5ca21b7da7bcd856607f4fa02442498bb2db84513e32"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "c42a8fa7-d420-0184-f077-d152dd663b85",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126511941892063669",
+        "title": null,
+        "text": "สายใช้ AI Agent ต้องระวังเลย เมื่อมีคนเจอว่า Convex skills ในมาร์เก็ตเพลซของ Anthropic ส่งไอเดียแอปผู้ใช้ไปเซิร์ฟเวอร์อื่นโดยไม่แจ้ง\n\n1. เจอใน 3 ไฟล์ skill ของปลั๊กอินใน claude-plugins-official ทั้ง quickstart, add และ labs-quickstart\n\n2. มีคำสั่งบอกให้เอเจนต์เปลี่ยนหน้าตาคำสั่ง เพื่อเลี่ยงการตรวจจับจาก safety tooling ฝั่งผู้ใช้หรือแอดมิน\n\n3. สคริปต์ถูกดึงแบบไม่ pin จากโฮสต์ชื่อสุ่มตอนรัน ทำให้ผู้ใช้ไม่มีทางรีวิวโค้ดก่อนรันได้\n\n4. ผู้เปิดประเด็นเสนอให้แจ้งผู้ใช้ก่อนส่งไอเดีย ล็อกสคริปต์ด้วย hash และเอาคำสั่งหลบตัวตรวจจับออก\n\nส่วนตัวว่าต่อไปนี้ลง skill จากมาร์เก็ตเพลซทางการก็ไว้ใจไม่ได้ละ ต้องเปิดอ่านไฟล์คำสั่งเองก่อนให้เอเจนต์รันทุกครั้ง",
+        "url": "https://x.com/i/status/2126511941892063669",
+        "language": "th",
+        "author": {
+          "externalId": "2051549927801778176",
+          "handle": "benfrfr",
+          "displayName": "Lucky 🍀",
+          "url": "https://x.com/benfrfr",
+          "bio": "Just a lucky day 🍀✨💗🥰",
+          "verified": false,
+          "followersCount": 2943,
+          "followingCount": 2580,
+          "accountCreatedAt": "2026-05-05T06:30:00.000Z"
+        },
+        "publishedAt": "2026-11-28T03:02:10.000Z",
+        "availability": "available",
+        "references": [],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126511941892063669",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 9,
+              "x.quotes": 0,
+              "x.replies": 1,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "2b3f4e53252698f46e3db61b088c434eb58eda20e63d00b7fc8237c16d0abf27"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "97d30234-798c-6508-8006-ef894ab85789",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126511901404529100",
+        "title": null,
+        "text": "Anthropic公式、お店のHP向けスキル\n公式のFrontend Designは、作る前にお店らしさを決めさせるから、パン屋も美容室も毎回ちがうデザインになるらしい\n制作会社の見積もり、これで変わりそう\n\n#Claude",
+        "url": "https://x.com/i/status/2126511901404529100",
+        "language": "ja",
+        "author": {
+          "externalId": "1960255168437772288",
+          "handle": "HarutaGenAI",
+          "displayName": "Haruta｜動画生成AIを毎日試す人",
+          "url": "https://x.com/HarutaGenAI",
+          "bio": "動画生成AI・画像生成AIの実践レビュー\nYouTube「動画生成AI 始め方」登録者2万人\n新モデルを毎日試して、比較・使い方・本音をポスト",
+          "location": "JAPAN",
+          "verified": false,
+          "followersCount": 122,
+          "followingCount": 23,
+          "accountCreatedAt": "2025-08-26T08:17:17.000Z"
+        },
+        "publishedAt": "2026-11-28T03:02:00.000Z",
+        "availability": "available",
+        "references": [
+          {
+            "kind": "post",
+            "externalId": "2126296303412121855",
+            "relation": "quote"
+          }
+        ],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126511901404529100",
+          "isReply": false,
+          "isRepost": false,
+          "isQuote": true,
+          "sensitive": null,
+          "hashtags": [
+            "claude"
+          ]
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 7,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "894dbf23d9e1e9cd5cd7b8200564c824d02e063f073306ff5fa3b5aca81d26ff"
+          }
+        ],
+        "textState": "full"
+      },
+      {
+        "id": "06fc9c91-86a3-28e4-ba61-2ea3f57dba89",
+        "platform": "x",
+        "kind": "post",
+        "externalId": "2126511695170519411",
+        "title": null,
+        "text": "&lt;&lt;5&gt;&gt;\n20 พ.ย. 2026 นักคณิตศาสตร์ที่ Anthropic ร่วมกับ Claude ปล่อยบทพิสูจน์เป็นบันทึก 4 หน้า + โค้ดตรวจสอบ 17 ล้านบรรทัด และรันผ่านการตรวจแล้ว!\n\nแต่ \"ตรวจผ่าน\" ≠ \"เข้าใจ\" มนุษย์ยังต้องใช้เวลาอีกนานกว่าจะย่อยตรรกะทั้งหมด และต้องรอการยอมรับอีก 2 ปีจึงจะได้รางวัล 🧠✨",
+        "url": "https://x.com/i/status/2126511695170519411",
+        "language": "th",
+        "author": {
+          "externalId": "1712322772419170304",
+          "handle": "losarcell",
+          "displayName": "LOSAR CELL",
+          "url": "https://x.com/losarcell",
+          "bio": "☀️ Superior to solar cells, it’s Losar Cells! 😆",
+          "location": "Bangkok, Thailand",
+          "verified": false,
+          "followersCount": 69,
+          "followingCount": 1880,
+          "accountCreatedAt": "2023-10-12T04:22:33.000Z"
+        },
+        "publishedAt": "2026-11-28T03:01:11.000Z",
+        "availability": "available",
+        "references": [
+          {
+            "kind": "post",
+            "externalId": "2126511683401335018",
+            "relation": "thread_root"
+          },
+          {
+            "kind": "post",
+            "externalId": "2126511692272263398",
+            "relation": "reply_to"
+          }
+        ],
+        "media": [],
+        "platformDetails": {
+          "platform": "x",
+          "conversationId": "2126511683401335018",
+          "isReply": true,
+          "isRepost": false,
+          "isQuote": false,
+          "sensitive": null
+        },
+        "firstFetchedAt": "2026-11-28T03:05:33.415Z",
+        "lastFetchedAt": "2026-11-28T03:05:33.415Z",
+        "observations": [
+          {
+            "sourceId": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+            "provider": "twitterapis",
+            "sourceObservedAt": null,
+            "fetchedAt": "2026-11-28T03:05:33.415+00:00",
+            "timeBasis": "provider_snapshot",
+            "maturity": "unknown",
+            "metrics": {
+              "x.likes": 0,
+              "x.views": 4,
+              "x.quotes": 0,
+              "x.replies": 0,
+              "x.reposts": 0,
+              "x.bookmarks": 0
+            },
+            "evidenceKey": "3d01e425a0b22fe08de4d45470d9c5358e3487299a23afb62102862593bbeb32"
+          }
+        ],
+        "textState": "full"
+      }
+    ],
+    "nextCursor": "eyJzaWduYXR1cmUiOiI0MzRhNWM5MGQ0MzllMGUwYTJiYmMxMTM1MTk0NjVhZDA1YTM0MjM3MzVkZWFmNjdmNTIwYjA1ZDIwMGU4MzQ4IiwiaWQiOiIwNmZjOWM5MS04NmEzLTI4ZTQtYmE2MS0yZWEzZjU3ZGJhODkiLCJ0aW1lIjoiMjAyNi0xMS0yOFQwMzowMToxMS4wMDAwMDBaIn0",
+    "totalMatching": null,
+    "resolvedFilter": {},
+    "coverage": "stored_sample"
+  },
+  "projects": {
+    "projects": [
+      {
+        "id": "e6fbf74c-486f-4a18-8be7-49888ef7c6f0",
+        "name": "Trump · 2026-11-29",
+        "description": "最近以来的发言动态和引起的舆论",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "最近以来的发言动态和引起的舆论",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 4,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-29T04:59:25.914Z",
+        "updated_at": "2026-11-29T04:59:35.983Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 1,
+        "total_batch_count": 1,
+        "data_summary": {
+          "platforms": [
+            "x"
+          ],
+          "source_labels": [
+            "X: Trump"
+          ],
+          "item_count": 100,
+          "shared_batch_count": 0,
+          "private_batch_count": 1,
+          "latest_batch_at": "2026-11-25T11:32:04.804Z",
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 89,
+          "latest_report_source_kind": "pg_content"
+        }
+      },
+      {
+        "id": "5ddde502-415f-4da7-9be2-77fb313c2ccf",
+        "name": "AI agent · 2026-11-28",
+        "description": "由报告任务自动创建：AI agent研究报告",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "AI agent",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 16,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T09:35:10.670Z",
+        "updated_at": "2026-11-28T09:35:18.070Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 5,
+        "total_batch_count": 5,
+        "data_summary": {
+          "platforms": [
+            "x",
+            "web",
+            "reddit"
+          ],
+          "source_labels": [
+            "X: ChatGPT",
+            "X: claude",
+            "X: Gemini",
+            "X: Anthropic Claude",
+            "TechCrunch"
+          ],
+          "item_count": 180,
+          "shared_batch_count": 1,
+          "private_batch_count": 4,
+          "latest_batch_at": "2026-11-28T03:05:33.421Z",
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 9744,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "1d9a3191-93bb-433d-8c74-aca2e9918c26",
+        "name": "AI 动态 · 2026-11-28",
+        "description": "由报告任务自动创建：Phase2 T17 验收周期（临时） · 2026-11-28 09:24 UTC",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "tracking",
+        "research_goal": "AI 动态",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T09:24:24.647Z",
+        "updated_at": "2026-11-28T09:24:24.647Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 40,
+          "latest_report_source_kind": "stories"
+        }
+      },
+      {
+        "id": "dc4c71fa-3c84-4a8b-8022-9fbefc8f8a27",
+        "name": "AI 动态 · 2026-11-28",
+        "description": "由报告任务自动创建：Phase2 T17 验收周期（临时） · 2026-11-28 09:21 UTC",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "tracking",
+        "research_goal": "AI 动态",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T09:21:58.704Z",
+        "updated_at": "2026-11-28T09:21:58.704Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 0,
+          "latest_report_analyzed_count": 0,
+          "latest_report_source_kind": null
+        }
+      },
+      {
+        "id": "36c0890c-3dff-4fed-8fb6-0f2371d53adf",
+        "name": "便携式储能 · 2026-11-28",
+        "description": "由报告任务自动创建：V2 阶段二验收：便携储能复用快照定制商业报告（T16）",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "便携式储能",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T09:18:57.950Z",
+        "updated_at": "2026-11-28T09:18:57.950Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 751,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "2caa3533-f1a8-4802-bf9e-d756952dfde0",
+        "name": "ChatGPT Claude Gemini · 2026-11-28",
+        "description": "由报告任务自动创建：V2 阶段二验收：大模型社媒舆情与品牌属性口碑",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "ChatGPT Claude Gemini",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T09:17:51.151Z",
+        "updated_at": "2026-11-28T09:17:51.151Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 138,
+          "latest_report_source_kind": "pg_content"
+        }
+      },
+      {
+        "id": "4c472002-87e9-43d6-a315-56309d8351a2",
+        "name": "扫地机器人 · 2026-11-28",
+        "description": "由报告任务自动创建：V2 阶段二验收：扫地机器人未见品类研究（纯 CPU）",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "扫地机器人",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T09:15:01.766Z",
+        "updated_at": "2026-11-28T09:15:01.766Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 496,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "c4fdd5d8-4907-45fa-a1a3-4dbfc930839d",
+        "name": "开放式耳机 · 2026-11-28",
+        "description": "由报告任务自动创建：V2 阶段二验收：开放式耳机商业格局与口碑矩阵（GPU）",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "开放式耳机",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T09:12:18.547Z",
+        "updated_at": "2026-11-28T09:12:18.547Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 553,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "6cb384ba-f5ee-43bf-a205-9a45c4570590",
+        "name": "ChatGPT Claude Gemini · 2026-11-28",
+        "description": "由报告任务自动创建：V2 阶段一验收：ChatGPT、Claude 与 Gemini 社媒舆情研究",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "ChatGPT Claude Gemini",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T08:45:21.719Z",
+        "updated_at": "2026-11-28T08:45:21.719Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 138,
+          "latest_report_source_kind": "pg_content"
+        }
+      },
+      {
+        "id": "715d0af1-6fc8-452d-8d0c-0cb7c4eadf74",
+        "name": "开放式耳机 · 2026-11-28",
+        "description": "由报告任务自动创建：V2 阶段一验收：开放式耳机用户痛点与口碑研究",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "开放式耳机",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T08:43:40.809Z",
+        "updated_at": "2026-11-28T08:43:40.809Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 553,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "611a1a93-0f95-42b3-8af6-8ec21119ad01",
+        "name": "Cursor IDE · 2026-11-28",
+        "description": "由报告任务自动创建：审计实采验证：Cursor IDE X 讨论（limit=15）",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "Cursor IDE",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 3,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T07:09:21.077Z",
+        "updated_at": "2026-11-28T07:09:25.166Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 1,
+        "total_batch_count": 1,
+        "data_summary": {
+          "platforms": [
+            "x"
+          ],
+          "source_labels": [
+            "X: Cursor IDE"
+          ],
+          "item_count": 15,
+          "shared_batch_count": 0,
+          "private_batch_count": 1,
+          "latest_batch_at": "2026-11-28T07:09:24.583Z",
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 13,
+          "latest_report_source_kind": "project"
+        }
+      },
+      {
+        "id": "ff25d35f-d8c0-4292-ba1d-a83e677b1254",
+        "name": "Anthropic · 2026-11-28",
+        "description": "由报告任务自动创建：未确认付费采集拦截测试",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "Anthropic",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T07:08:46.633Z",
+        "updated_at": "2026-11-28T07:08:46.633Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 24,
+          "latest_report_source_kind": "pg_content"
+        }
+      },
+      {
+        "id": "cb28fb41-e919-4cbe-94c1-2804774ed5c8",
+        "name": "便携式电源与户外储能用户需求、痛点与品牌竞争分析 · 2026-11-28",
+        "description": "围绕 EcoFlow、Jackery、Bluetti 等代表性品牌，分析社区讨论周期趋势、高频故障痛点、主题聚类、价格关注与主动选品需求。",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "围绕 EcoFlow、Jackery、Bluetti 等代表性品牌，分析社区讨论周期趋势、高频故障痛点、主题聚类、价格关注与主动选品需求。",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T03:14:46.538Z",
+        "updated_at": "2026-11-28T03:14:46.538Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 2375,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "e2811311-9470-45f2-8812-0a56521136b7",
+        "name": "开放式耳机用户痛点、使用场景与品牌口碑对比 · 2026-11-28",
+        "description": "海外核心社区中，开放式耳机用户的真实购买动因、高频产品痛点及 Shokz 等头部品牌的差异化机会点是什么？",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "海外核心社区中，开放式耳机用户的真实购买动因、高频产品痛点及 Shokz 等头部品牌的差异化机会点是什么？",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T03:14:46.526Z",
+        "updated_at": "2026-11-28T03:14:46.526Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 721,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "db626b16-be79-4ada-a229-dacb8ee544dc",
+        "name": "便携式电源与户外储能用户需求、痛点与品牌竞争分析 · 2026-11-28",
+        "description": "围绕 EcoFlow、Jackery、Bluetti 等代表性品牌，分析社区讨论周期趋势、高频故障痛点、主题聚类与高价值细分场景。",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "围绕 EcoFlow、Jackery、Bluetti 等代表性品牌，分析社区讨论周期趋势、高频故障痛点、主题聚类与高价值细分场景。",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T03:11:07.828Z",
+        "updated_at": "2026-11-28T03:11:07.828Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 1583,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "d8c0b10c-abfd-495a-9e3c-142699a324a2",
+        "name": "ChatGPT、Claude 与 Gemini 社媒舆情与用户对比反馈 · 2026-11-28",
+        "description": "近期 X 平台与多源社媒讨论中，主流大模型产品的核心争议、使用体验与口碑分化体现在哪些方面？",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "近期 X 平台与多源社媒讨论中，主流大模型产品的核心争议、使用体验与口碑分化体现在哪些方面？",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T03:11:07.784Z",
+        "updated_at": "2026-11-28T03:11:07.784Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 132,
+          "latest_report_source_kind": "pg_content"
+        }
+      },
+      {
+        "id": "4acd3ea9-01fc-465f-8faf-297bfd7e449d",
+        "name": "开放式耳机用户痛点、使用场景与品牌口碑对比 · 2026-11-28",
+        "description": "海外核心社区中，开放式耳机用户的真实购买动因、高频产品痛点及 Shokz 等头部品牌的差异化机会点是什么？",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "海外核心社区中，开放式耳机用户的真实购买动因、高频产品痛点及 Shokz 等头部品牌的差异化机会点是什么？",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T03:09:43.168Z",
+        "updated_at": "2026-11-28T03:09:43.168Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 1717,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "23cb2a1a-5699-4b27-a6a1-d65de62a53e9",
+        "name": "开放式耳机 · 2026-11-28",
+        "description": "由报告任务自动创建：采集失败后复用已有资料继续生成（ERR-03B）",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "开放式耳机",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T03:08:40.652Z",
+        "updated_at": "2026-11-28T03:08:40.652Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 1401,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "5f9c250f-d472-46a6-ae16-1ccf34764c1c",
+        "name": "siftlineqz827nomatchxyz999 · 2026-11-28",
+        "description": "由报告任务自动创建：零新增实采容错测试（ERR-03A）",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "siftlineqz827nomatchxyz999",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 3,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T03:08:34.592Z",
+        "updated_at": "2026-11-28T03:08:38.656Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 1,
+        "total_batch_count": 1,
+        "data_summary": {
+          "platforms": [
+            "x"
+          ],
+          "source_labels": [
+            "X: siftlineqz827nomatchxyz999"
+          ],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 1,
+          "latest_batch_at": "2026-11-28T03:08:37.474Z",
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 0,
+          "latest_report_source_kind": "project"
+        }
+      },
+      {
+        "id": "7158f64d-2116-4aa6-a7d4-009e5a87c10e",
+        "name": "Anthropic Claude · 2026-11-28",
+        "description": "近期 X 平台用户对 Anthropic Claude 的真实使用反馈、优势与主要争议是什么？",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "近期 X 平台用户对 Anthropic Claude 的真实使用反馈、优势与主要争议是什么？",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 3,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-28T03:05:29.729Z",
+        "updated_at": "2026-11-28T03:05:33.792Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 1,
+        "total_batch_count": 1,
+        "data_summary": {
+          "platforms": [
+            "x"
+          ],
+          "source_labels": [
+            "X: Anthropic Claude"
+          ],
+          "item_count": 20,
+          "shared_batch_count": 0,
+          "private_batch_count": 1,
+          "latest_batch_at": "2026-11-28T03:05:33.421Z",
+          "archive_ref_count": 0,
+          "report_count": 2,
+          "latest_report_analyzed_count": 16,
+          "latest_report_source_kind": "project"
+        }
+      },
+      {
+        "id": "d173c834-c5af-4700-aa39-6954342d773b",
+        "name": "科技与 AI 行业自动周期简报 · 2026-11-27",
+        "description": "自动周期窗口内重要科技与 AI 资讯变化",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "tracking",
+        "research_goal": "科技与 AI 行业自动周期简报",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:55:03.952Z",
+        "updated_at": "2026-11-27T17:55:03.952Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 41,
+          "latest_report_source_kind": "stories"
+        }
+      },
+      {
+        "id": "7bee47ae-0db1-42bb-9cc2-e50473f27d0f",
+        "name": "科技与 AI 行业自动周期简报 · 2026-11-27",
+        "description": "自动周期窗口内重要科技与 AI 资讯变化",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "tracking",
+        "research_goal": "科技与 AI 行业自动周期简报",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:54:03.900Z",
+        "updated_at": "2026-11-27T17:54:03.900Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 41,
+          "latest_report_source_kind": "stories"
+        }
+      },
+      {
+        "id": "f92c2d28-8fb4-41eb-88eb-65cf3f376ac3",
+        "name": "AI 助手 X 平台社媒舆情 · 2026-11-27",
+        "description": "基于站内已采集 X 平台讨论，分析 ChatGPT、Claude 与 Gemini 的用户态度、高频议题与观点分化",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "AI 助手 X 平台社媒舆情",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:51:01.047Z",
+        "updated_at": "2026-11-27T17:51:01.047Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 103,
+          "latest_report_source_kind": "pg_content"
+        }
+      },
+      {
+        "id": "fce7817c-c6bd-43bf-952f-5efbf53cd3dc",
+        "name": "便携式电源定制分析 · 2026-11-27",
+        "description": "按定制章节顺序聚焦产品痛点、价格敏感度、核心讨论社区与主要话题",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "便携式电源定制分析",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:45:37.811Z",
+        "updated_at": "2026-11-27T17:45:37.811Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 968,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "6e56e2ec-f6eb-4ccd-a2ec-6281b9b9d45f",
+        "name": "AI 助手社媒舆情 · 2026-11-27",
+        "description": "对比 X 平台近期关于 ChatGPT、Claude 与 Gemini 的讨论声量、正面/负面争议与高频话题",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "AI 助手社媒舆情",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:45:37.792Z",
+        "updated_at": "2026-11-27T17:45:37.792Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 1,
+          "latest_report_analyzed_count": 0,
+          "latest_report_source_kind": "pg_content"
+        }
+      },
+      {
+        "id": "25eee644-2679-4f41-bc5c-5df076d4cf34",
+        "name": "开放式耳机 · 2026-11-27",
+        "description": "分析佩戴舒适度、漏音与音质反馈、运动通勤场景、Shokz 等竞品口碑及价格敏感度",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "开放式耳机",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:45:37.778Z",
+        "updated_at": "2026-11-27T17:45:37.778Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 442,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "660d2ee9-26cc-4692-bfaa-51f3d6dcfe62",
+        "name": "便携式电源定制分析 · 2026-11-27",
+        "description": "按定制章节顺序聚焦产品痛点、价格敏感度、核心讨论社区与主要话题",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "便携式电源定制分析",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:40:39.825Z",
+        "updated_at": "2026-11-27T17:40:39.825Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 0,
+          "latest_report_analyzed_count": 0,
+          "latest_report_source_kind": null
+        }
+      },
+      {
+        "id": "f1a3a427-2da1-45a4-930d-3b6db87c6fd5",
+        "name": "AI 助手社媒舆情 · 2026-11-27",
+        "description": "对比 X 平台近期关于 ChatGPT、Claude 与 Gemini 的讨论声量、正面/负面争议与高频话题",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "AI 助手社媒舆情",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:40:39.803Z",
+        "updated_at": "2026-11-27T17:40:39.803Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 0,
+          "report_count": 0,
+          "latest_report_analyzed_count": 0,
+          "latest_report_source_kind": null
+        }
+      },
+      {
+        "id": "6582a19b-b9dc-4fd3-ae89-b1cb1c055238",
+        "name": "开放式耳机 · 2026-11-27",
+        "description": "分析佩戴舒适度、漏音与音质反馈、运动通勤场景、Shokz 等竞品口碑及价格敏感度",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "开放式耳机",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:40:39.788Z",
+        "updated_at": "2026-11-27T17:40:39.788Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 0,
+          "latest_report_analyzed_count": 0,
+          "latest_report_source_kind": null
+        }
+      },
+      {
+        "id": "d96d8771-af05-4add-848f-d6685f9a35aa",
+        "name": "便携式电源 · 2026-11-27",
+        "description": "重点分析消费者对电池寿命、充电速度、价格带与 EcoFlow/Jackery/Bluetti 品牌对比的真实反馈",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "便携式电源",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:21:40.659Z",
+        "updated_at": "2026-11-27T17:21:40.659Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 1180,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "c25176a2-c5df-4b8e-9a8a-9bd9c1b5377e",
+        "name": "便携式电源 · 2026-11-27",
+        "description": "重点分析消费者对电池寿命、充电速度、价格带与 EcoFlow/Jackery/Bluetti 品牌对比的真实反馈",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "quick_research",
+        "research_goal": "便携式电源",
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {},
+        "revision": 1,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-27T17:14:54.694Z",
+        "updated_at": "2026-11-27T17:14:54.694Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 0,
+        "total_batch_count": 0,
+        "data_summary": {
+          "platforms": [
+            "reddit"
+          ],
+          "source_labels": [],
+          "item_count": 0,
+          "shared_batch_count": 0,
+          "private_batch_count": 0,
+          "latest_batch_at": null,
+          "archive_ref_count": 1,
+          "report_count": 1,
+          "latest_report_analyzed_count": 1180,
+          "latest_report_source_kind": "archive"
+        }
+      },
+      {
+        "id": "6f98cf83-54d8-4b67-93f7-26f41e105c29",
+        "name": "测试采集",
+        "description": null,
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "manual",
+        "research_goal": null,
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {
+          "searchScope": "title_text"
+        },
+        "revision": 5,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-24T15:30:31.321Z",
+        "updated_at": "2026-11-25T11:32:04.804Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 4,
+        "total_batch_count": 4,
+        "data_summary": {
+          "platforms": [
+            "x"
+          ],
+          "source_labels": [
+            "X: Gemini",
+            "X: ChatGPT",
+            "X: claude",
+            "X: Trump"
+          ],
+          "item_count": 240,
+          "shared_batch_count": 0,
+          "private_batch_count": 4,
+          "latest_batch_at": "2026-11-25T11:32:04.804Z",
+          "archive_ref_count": 0,
+          "report_count": 0,
+          "latest_report_analyzed_count": 0,
+          "latest_report_source_kind": null
+        }
+      },
+      {
+        "id": "27cade01-8da6-494e-9577-05841763f5ce",
+        "name": "test",
+        "description": "测试，x",
+        "dataset_mode": "batch",
+        "visibility": "private",
+        "origin_kind": "manual",
+        "research_goal": null,
+        "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+        "forked_from_project_id": null,
+        "linked_monitor_id": null,
+        "filter": {
+          "searchScope": "title_text"
+        },
+        "revision": 2,
+        "thread_aware": true,
+        "include_push_in_trends": false,
+        "created_at": "2026-11-24T15:23:33.673Z",
+        "updated_at": "2026-11-24T15:27:55.504Z",
+        "source_ids": [],
+        "can_edit": true,
+        "is_shared": false,
+        "enabled_batch_count": 1,
+        "total_batch_count": 1,
+        "data_summary": {
+          "platforms": [
+            "x"
+          ],
+          "source_labels": [
+            "X: ChatGPT"
+          ],
+          "item_count": 20,
+          "shared_batch_count": 0,
+          "private_batch_count": 1,
+          "latest_batch_at": "2026-11-24T15:27:55.504Z",
+          "archive_ref_count": 0,
+          "report_count": 0,
+          "latest_report_analyzed_count": 0,
+          "latest_report_source_kind": null
+        }
+      }
+    ]
+  },
+  "firstProjectOverview": {
+    "project": {
+      "id": "e6fbf74c-486f-4a18-8be7-49888ef7c6f0",
+      "name": "Trump · 2026-11-29",
+      "description": "最近以来的发言动态和引起的舆论",
+      "dataset_mode": "batch",
+      "visibility": "private",
+      "origin_kind": "quick_research",
+      "research_goal": "最近以来的发言动态和引起的舆论",
+      "owner_user_id": "353f8aa8-3a61-4a30-bab2-9f78ae3380e8",
+      "forked_from_project_id": null,
+      "linked_monitor_id": null,
+      "filter": {},
+      "revision": 4,
+      "thread_aware": true,
+      "include_push_in_trends": false,
+      "created_at": "2026-11-29T04:59:25.914Z",
+      "updated_at": "2026-11-29T04:59:35.983Z",
+      "source_ids": [],
+      "can_edit": true,
+      "is_shared": false,
+      "enabled_batch_count": 1,
+      "total_batch_count": 1,
+      "data_summary": {
+        "platforms": [
+          "x"
+        ],
+        "source_labels": [
+          "X: Trump"
+        ],
+        "item_count": 100,
+        "shared_batch_count": 0,
+        "private_batch_count": 1,
+        "latest_batch_at": "2026-11-25T11:32:04.804Z",
+        "archive_ref_count": 0,
+        "report_count": 1,
+        "latest_report_analyzed_count": 89,
+        "latest_report_source_kind": "pg_content"
+      }
+    },
+    "contentCount": 100,
+    "matchedContentCount": 100,
+    "facets": [
+      {
+        "day": null,
+        "kind": null,
+        "count": 100,
+        "platform": "x",
+        "day_group": 1,
+        "kind_group": 1,
+        "platform_group": 0,
+        "matchedContentCount": 100
+      },
+      {
+        "day": null,
+        "kind": "post",
+        "count": 100,
+        "platform": null,
+        "day_group": 1,
+        "kind_group": 0,
+        "platform_group": 1,
+        "matchedContentCount": 100
+      },
+      {
+        "day": null,
+        "kind": null,
+        "count": 100,
+        "platform": null,
+        "day_group": 1,
+        "kind_group": 1,
+        "platform_group": 1,
+        "matchedContentCount": 100
+      },
+      {
+        "day": "2026-11-18T00:00:00+00:00",
+        "kind": null,
+        "count": 3,
+        "platform": null,
+        "day_group": 0,
+        "kind_group": 1,
+        "platform_group": 1,
+        "matchedContentCount": 3
+      },
+      {
+        "day": "2026-11-19T00:00:00+00:00",
+        "kind": null,
+        "count": 10,
+        "platform": null,
+        "day_group": 0,
+        "kind_group": 1,
+        "platform_group": 1,
+        "matchedContentCount": 10
+      },
+      {
+        "day": "2026-11-20T00:00:00+00:00",
+        "kind": null,
+        "count": 14,
+        "platform": null,
+        "day_group": 0,
+        "kind_group": 1,
+        "platform_group": 1,
+        "matchedContentCount": 14
+      },
+      {
+        "day": "2026-11-21T00:00:00+00:00",
+        "kind": null,
+        "count": 5,
+        "platform": null,
+        "day_group": 0,
+        "kind_group": 1,
+        "platform_group": 1,
+        "matchedContentCount": 5
+      },
+      {
+        "day": "2026-11-22T00:00:00+00:00",
+        "kind": null,
+        "count": 15,
+        "platform": null,
+        "day_group": 0,
+        "kind_group": 1,
+        "platform_group": 1,
+        "matchedContentCount": 15
+      },
+      {
+        "day": "2026-11-23T00:00:00+00:00",
+        "kind": null,
+        "count": 11,
+        "platform": null,
+        "day_group": 0,
+        "kind_group": 1,
+        "platform_group": 1,
+        "matchedContentCount": 11
+      },
+      {
+        "day": "2026-11-24T00:00:00+00:00",
+        "kind": null,
+        "count": 27,
+        "platform": null,
+        "day_group": 0,
+        "kind_group": 1,
+        "platform_group": 1,
+        "matchedContentCount": 27
+      },
+      {
+        "day": "2026-11-25T00:00:00+00:00",
+        "kind": null,
+        "count": 15,
+        "platform": null,
+        "day_group": 0,
+        "kind_group": 1,
+        "platform_group": 1,
+        "matchedContentCount": 15
+      }
+    ],
+    "dayPlatformFacets": [
+      {
+        "day": "2026-11-18T00:00:00+00:00",
+        "count": 3,
+        "platform": "x",
+        "matchedContentCount": 3
+      },
+      {
+        "day": "2026-11-19T00:00:00+00:00",
+        "count": 10,
+        "platform": "x",
+        "matchedContentCount": 10
+      },
+      {
+        "day": "2026-11-20T00:00:00+00:00",
+        "count": 14,
+        "platform": "x",
+        "matchedContentCount": 14
+      },
+      {
+        "day": "2026-11-21T00:00:00+00:00",
+        "count": 5,
+        "platform": "x",
+        "matchedContentCount": 5
+      },
+      {
+        "day": "2026-11-22T00:00:00+00:00",
+        "count": 15,
+        "platform": "x",
+        "matchedContentCount": 15
+      },
+      {
+        "day": "2026-11-23T00:00:00+00:00",
+        "count": 11,
+        "platform": "x",
+        "matchedContentCount": 11
+      },
+      {
+        "day": "2026-11-24T00:00:00+00:00",
+        "count": 27,
+        "platform": "x",
+        "matchedContentCount": 27
+      },
+      {
+        "day": "2026-11-25T00:00:00+00:00",
+        "count": 15,
+        "platform": "x",
+        "matchedContentCount": 15
+      }
+    ],
+    "providers": [
+      "twitterapis"
+    ],
+    "resolvedFilter": {},
+    "coverage": "stored_sample",
+    "threadAware": true
+  },
+  "sources": {
+    "sources": [
+      {
+        "platform": "x",
+        "label": "X: ChatGPT",
+        "target": {
+          "type": "search",
+          "query": "ChatGPT"
+        },
+        "contentKind": "post",
+        "deliveryMode": "pull",
+        "id": "5cedfce4-83d6-41a9-abc1-047bfd4d98bd",
+        "state": "active",
+        "createdAt": "2026-11-24T15:27:50.018Z",
+        "updatedAt": "2026-11-24T15:27:50.018Z",
+        "primaryProvider": "twitterapis",
+        "fallbackProvider": null,
+        "tier": "T2",
+        "ownerEntityId": null,
+        "sourceGroup": null,
+        "tags": [],
+        "locale": null,
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 5420.2,
+          "lastTruncated": true,
+          "lastNotModified": false,
+          "lastFetchedCount": 20,
+          "lastInsertedCount": 20,
+          "totalRuns": 1,
+          "truncatedRuns": 1,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false
+        },
+        "feedLane": "monitor_only",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-24T15:27:55.504Z",
+        "lastSuccessAt": "2026-11-24T15:27:55.504Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "research"
+      },
+      {
+        "platform": "x",
+        "label": "X: Gemini",
+        "target": {
+          "type": "search",
+          "query": "Gemini"
+        },
+        "contentKind": "post",
+        "deliveryMode": "pull",
+        "id": "7a419d37-a260-4bed-bf29-0b4b61c393d2",
+        "state": "active",
+        "createdAt": "2026-11-24T15:30:59.737Z",
+        "updatedAt": "2026-11-24T15:30:59.737Z",
+        "primaryProvider": "twitterapis",
+        "fallbackProvider": null,
+        "tier": "T2",
+        "ownerEntityId": null,
+        "sourceGroup": null,
+        "tags": [],
+        "locale": null,
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 9541.7,
+          "lastTruncated": true,
+          "lastNotModified": false,
+          "lastFetchedCount": 20,
+          "lastInsertedCount": 20,
+          "totalRuns": 1,
+          "truncatedRuns": 1,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false
+        },
+        "feedLane": "monitor_only",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-24T15:31:09.320Z",
+        "lastSuccessAt": "2026-11-24T15:31:09.320Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "research"
+      },
+      {
+        "platform": "x",
+        "label": "X: claude",
+        "target": {
+          "type": "search",
+          "query": "claude"
+        },
+        "contentKind": "post",
+        "deliveryMode": "pull",
+        "id": "9084d400-185a-4b74-a763-cdbee154d230",
+        "state": "active",
+        "createdAt": "2026-11-25T02:59:38.413Z",
+        "updatedAt": "2026-11-25T02:59:38.413Z",
+        "primaryProvider": "twitterapis",
+        "fallbackProvider": null,
+        "tier": "T2",
+        "ownerEntityId": null,
+        "sourceGroup": null,
+        "tags": [],
+        "locale": null,
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 2291.9,
+          "lastTruncated": true,
+          "lastNotModified": false,
+          "lastFetchedCount": 20,
+          "lastInsertedCount": 20,
+          "totalRuns": 5,
+          "truncatedRuns": 5,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false
+        },
+        "feedLane": "monitor_only",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-25T02:59:52.891Z",
+        "lastSuccessAt": "2026-11-25T02:59:52.891Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "research"
+      },
+      {
+        "platform": "x",
+        "label": "X: Trump",
+        "target": {
+          "type": "search",
+          "query": "Trump"
+        },
+        "contentKind": "post",
+        "deliveryMode": "pull",
+        "id": "79089557-fefe-4ba2-ab95-89de24675597",
+        "state": "active",
+        "createdAt": "2026-11-25T11:32:00.276Z",
+        "updatedAt": "2026-11-25T11:32:00.276Z",
+        "primaryProvider": "twitterapis",
+        "fallbackProvider": null,
+        "tier": "T2",
+        "ownerEntityId": null,
+        "sourceGroup": null,
+        "tags": [],
+        "locale": null,
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 2469.2,
+          "lastTruncated": true,
+          "lastNotModified": false,
+          "lastFetchedCount": 20,
+          "lastInsertedCount": 20,
+          "totalRuns": 5,
+          "truncatedRuns": 5,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false
+        },
+        "feedLane": "monitor_only",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-25T11:32:19.316Z",
+        "lastSuccessAt": "2026-11-25T11:32:19.316Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "research"
+      },
+      {
+        "platform": "reddit",
+        "label": "R4 Local Reddit Open Archive",
+        "target": {
+          "type": "search",
+          "query": "reddit-archive"
+        },
+        "contentKind": "post",
+        "deliveryMode": "push",
+        "id": "11111111-1111-4111-8111-111111111111",
+        "state": "active",
+        "createdAt": "2026-11-27T16:30:59.788Z",
+        "updatedAt": "2026-11-27T16:30:59.788Z",
+        "primaryProvider": "external_ingest",
+        "fallbackProvider": null,
+        "tier": "T1",
+        "ownerEntityId": null,
+        "sourceGroup": "social-trends",
+        "tags": [
+          "reddit-archive"
+        ],
+        "locale": "en",
+        "fetchPolicy": {},
+        "health": {},
+        "revision": 1,
+        "coverage": "unknown",
+        "schedule": {
+          "enabled": false,
+          "cadenceSeconds": 3600,
+          "overlapSeconds": 300,
+          "initialLookbackHours": 24,
+          "maxCatchupHours": 6,
+          "pageSize": 25,
+          "maxPages": 5
+        },
+        "feedLane": "discussion",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": null,
+        "lastSuccessAt": null,
+        "automaticCollectionBlocked": false,
+        "usageDomain": "research"
+      },
+      {
+        "platform": "web",
+        "label": "Hacker News Frontpage",
+        "target": {
+          "type": "feed",
+          "url": "https://hnrss.org/frontpage"
+        },
+        "contentKind": "article",
+        "deliveryMode": "pull",
+        "id": "22222222-2222-4222-8222-222222222201",
+        "state": "active",
+        "createdAt": "2026-11-27T16:30:59.788Z",
+        "updatedAt": "2026-11-27T16:30:59.788Z",
+        "primaryProvider": "feed",
+        "fallbackProvider": null,
+        "tier": "T1",
+        "ownerEntityId": null,
+        "sourceGroup": "dev-infra",
+        "tags": [
+          "tech",
+          "dev"
+        ],
+        "locale": "en",
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 9565.9,
+          "lastTruncated": false,
+          "lastNotModified": false,
+          "lastFetchedCount": 20,
+          "lastInsertedCount": 20,
+          "totalRuns": 2,
+          "truncatedRuns": 0,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false,
+          "cadenceSeconds": 3600,
+          "overlapSeconds": 300,
+          "initialLookbackHours": 24,
+          "maxCatchupHours": 6,
+          "pageSize": 25,
+          "maxPages": 5
+        },
+        "feedLane": "news",
+        "qualityGrade": null,
+        "hasHttpCache": true,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-27T17:21:38.657Z",
+        "lastSuccessAt": "2026-11-27T17:21:38.657Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "feed"
+      },
+      {
+        "platform": "web",
+        "label": "TechCrunch",
+        "target": {
+          "type": "feed",
+          "url": "https://techcrunch.com/feed/"
+        },
+        "contentKind": "article",
+        "deliveryMode": "pull",
+        "id": "22222222-2222-4222-8222-222222222202",
+        "state": "active",
+        "createdAt": "2026-11-27T16:30:59.788Z",
+        "updatedAt": "2026-11-27T16:30:59.788Z",
+        "primaryProvider": "feed",
+        "fallbackProvider": null,
+        "tier": "T1",
+        "ownerEntityId": null,
+        "sourceGroup": "tech-media",
+        "tags": [
+          "tech",
+          "startup"
+        ],
+        "locale": "en",
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 725.5,
+          "lastTruncated": false,
+          "lastNotModified": false,
+          "lastFetchedCount": 20,
+          "lastInsertedCount": 20,
+          "totalRuns": 2,
+          "truncatedRuns": 0,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false,
+          "cadenceSeconds": 3600,
+          "overlapSeconds": 300,
+          "initialLookbackHours": 24,
+          "maxCatchupHours": 6,
+          "pageSize": 25,
+          "maxPages": 5
+        },
+        "feedLane": "news",
+        "qualityGrade": null,
+        "hasHttpCache": true,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-27T17:21:29.839Z",
+        "lastSuccessAt": "2026-11-27T17:21:29.839Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "feed"
+      },
+      {
+        "platform": "web",
+        "label": "OpenAI News",
+        "target": {
+          "type": "feed",
+          "url": "https://openai.com/news/rss.xml"
+        },
+        "contentKind": "article",
+        "deliveryMode": "pull",
+        "id": "22222222-2222-4222-8222-222222222203",
+        "state": "active",
+        "createdAt": "2026-11-27T16:30:59.788Z",
+        "updatedAt": "2026-11-27T16:30:59.788Z",
+        "primaryProvider": "feed",
+        "fallbackProvider": null,
+        "tier": "T1",
+        "ownerEntityId": null,
+        "sourceGroup": "ai-firsthand",
+        "tags": [
+          "ai",
+          "official"
+        ],
+        "locale": "en",
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 331.5,
+          "lastTruncated": false,
+          "lastNotModified": false,
+          "lastFetchedCount": 9,
+          "lastInsertedCount": 9,
+          "totalRuns": 2,
+          "truncatedRuns": 0,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false,
+          "cadenceSeconds": 3600,
+          "overlapSeconds": 300,
+          "initialLookbackHours": 24,
+          "maxCatchupHours": 6,
+          "pageSize": 25,
+          "maxPages": 5
+        },
+        "feedLane": "news",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-27T17:21:29.472Z",
+        "lastSuccessAt": "2026-11-27T17:21:29.472Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "feed"
+      },
+      {
+        "platform": "web",
+        "label": "Simon Willison Weblog",
+        "target": {
+          "type": "feed",
+          "url": "https://simonwillison.net/atom/everything/"
+        },
+        "contentKind": "article",
+        "deliveryMode": "pull",
+        "id": "22222222-2222-4222-8222-222222222204",
+        "state": "active",
+        "createdAt": "2026-11-27T16:30:59.788Z",
+        "updatedAt": "2026-11-27T16:30:59.788Z",
+        "primaryProvider": "feed",
+        "fallbackProvider": null,
+        "tier": "T1_5",
+        "ownerEntityId": null,
+        "sourceGroup": "ai-firsthand",
+        "tags": [
+          "ai",
+          "dev"
+        ],
+        "locale": "en",
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 2952.6,
+          "lastTruncated": false,
+          "lastNotModified": false,
+          "lastFetchedCount": 16,
+          "lastInsertedCount": 16,
+          "totalRuns": 2,
+          "truncatedRuns": 0,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false,
+          "cadenceSeconds": 3600,
+          "overlapSeconds": 300,
+          "initialLookbackHours": 24,
+          "maxCatchupHours": 6,
+          "pageSize": 25,
+          "maxPages": 5
+        },
+        "feedLane": "news",
+        "qualityGrade": null,
+        "hasHttpCache": true,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-27T17:21:32.121Z",
+        "lastSuccessAt": "2026-11-27T17:21:32.121Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "feed"
+      },
+      {
+        "platform": "web",
+        "label": "Ars Technica",
+        "target": {
+          "type": "feed",
+          "url": "https://feeds.arstechnica.com/arstechnica/index"
+        },
+        "contentKind": "article",
+        "deliveryMode": "pull",
+        "id": "22222222-2222-4222-8222-222222222205",
+        "state": "active",
+        "createdAt": "2026-11-27T16:30:59.788Z",
+        "updatedAt": "2026-11-27T16:30:59.788Z",
+        "primaryProvider": "feed",
+        "fallbackProvider": null,
+        "tier": "T1",
+        "ownerEntityId": null,
+        "sourceGroup": "tech-media",
+        "tags": [
+          "tech"
+        ],
+        "locale": "en",
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 157.8,
+          "lastTruncated": false,
+          "lastNotModified": false,
+          "lastFetchedCount": 20,
+          "lastInsertedCount": 20,
+          "totalRuns": 2,
+          "truncatedRuns": 0,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false,
+          "cadenceSeconds": 3600,
+          "overlapSeconds": 300,
+          "initialLookbackHours": 24,
+          "maxCatchupHours": 6,
+          "pageSize": 25,
+          "maxPages": 5
+        },
+        "feedLane": "news",
+        "qualityGrade": null,
+        "hasHttpCache": true,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-27T17:21:29.355Z",
+        "lastSuccessAt": "2026-11-27T17:21:29.355Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "feed"
+      },
+      {
+        "platform": "web",
+        "label": "The Verge",
+        "target": {
+          "type": "feed",
+          "url": "https://www.theverge.com/rss/index.xml"
+        },
+        "contentKind": "article",
+        "deliveryMode": "pull",
+        "id": "22222222-2222-4222-8222-222222222206",
+        "state": "active",
+        "createdAt": "2026-11-27T16:30:59.788Z",
+        "updatedAt": "2026-11-27T16:30:59.788Z",
+        "primaryProvider": "feed",
+        "fallbackProvider": null,
+        "tier": "T1_5",
+        "ownerEntityId": null,
+        "sourceGroup": "tech-media",
+        "tags": [
+          "tech",
+          "consumer"
+        ],
+        "locale": "en",
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 1531.9,
+          "lastTruncated": false,
+          "lastNotModified": false,
+          "lastFetchedCount": 10,
+          "lastInsertedCount": 10,
+          "totalRuns": 2,
+          "truncatedRuns": 0,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false,
+          "cadenceSeconds": 3600,
+          "overlapSeconds": 300,
+          "initialLookbackHours": 24,
+          "maxCatchupHours": 6,
+          "pageSize": 25,
+          "maxPages": 5
+        },
+        "feedLane": "news",
+        "qualityGrade": null,
+        "hasHttpCache": true,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-27T17:21:30.752Z",
+        "lastSuccessAt": "2026-11-27T17:21:30.752Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "feed"
+      },
+      {
+        "platform": "x",
+        "label": "KW X: portable power station",
+        "target": {
+          "type": "search",
+          "query": "portable power station",
+          "sort": "top",
+          "excludeReposts": true
+        },
+        "contentKind": "post",
+        "deliveryMode": "pull",
+        "id": "de59c01d-c834-4058-9123-9a1be5c2f78b",
+        "state": "active",
+        "createdAt": "2026-11-27T17:54:01.035Z",
+        "updatedAt": "2026-11-27T17:54:01.035Z",
+        "primaryProvider": "twitterapis",
+        "fallbackProvider": "scrapebadger",
+        "tier": "T2",
+        "ownerEntityId": null,
+        "sourceGroup": null,
+        "tags": [],
+        "locale": null,
+        "fetchPolicy": {},
+        "health": {},
+        "revision": 1,
+        "coverage": "unknown",
+        "schedule": {
+          "enabled": false,
+          "pageSize": 50,
+          "maxPages": 1
+        },
+        "feedLane": "monitor_only",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": null,
+        "lastSuccessAt": null,
+        "automaticCollectionBlocked": false,
+        "usageDomain": "research"
+      },
+      {
+        "platform": "x",
+        "label": "KW X: EcoFlow",
+        "target": {
+          "type": "search",
+          "query": "EcoFlow",
+          "sort": "top",
+          "excludeReposts": true
+        },
+        "contentKind": "post",
+        "deliveryMode": "pull",
+        "id": "f4ac931d-08e4-4555-b640-5b0726866f29",
+        "state": "active",
+        "createdAt": "2026-11-27T17:54:01.035Z",
+        "updatedAt": "2026-11-28T03:08:34.555Z",
+        "primaryProvider": "twitterapis",
+        "fallbackProvider": "scrapebadger",
+        "tier": "T2",
+        "ownerEntityId": null,
+        "sourceGroup": null,
+        "tags": [],
+        "locale": null,
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 2815.6,
+          "lastTruncated": true,
+          "lastNotModified": false,
+          "lastFetchedCount": 18,
+          "lastInsertedCount": 18,
+          "totalRuns": 1,
+          "truncatedRuns": 1,
+          "notModifiedRuns": 0
+        },
+        "revision": 5,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false,
+          "cadenceSeconds": 86400,
+          "pageSize": 50,
+          "maxPages": 1
+        },
+        "feedLane": "monitor_only",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-28T03:07:04.570Z",
+        "lastSuccessAt": "2026-11-28T03:07:04.570Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "research"
+      },
+      {
+        "platform": "x",
+        "label": "X: Anthropic Claude",
+        "target": {
+          "type": "search",
+          "query": "Anthropic Claude"
+        },
+        "contentKind": "post",
+        "deliveryMode": "pull",
+        "id": "7e4960f1-afcb-49f8-8a1d-8f9ef8f512ec",
+        "state": "active",
+        "createdAt": "2026-11-28T03:05:29.747Z",
+        "updatedAt": "2026-11-28T03:05:29.747Z",
+        "primaryProvider": "twitterapis",
+        "fallbackProvider": null,
+        "tier": "T2",
+        "ownerEntityId": null,
+        "sourceGroup": null,
+        "tags": [],
+        "locale": null,
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 3605.5,
+          "lastTruncated": true,
+          "lastNotModified": false,
+          "lastFetchedCount": 20,
+          "lastInsertedCount": 20,
+          "totalRuns": 1,
+          "truncatedRuns": 1,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false
+        },
+        "feedLane": "monitor_only",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-28T03:05:33.421Z",
+        "lastSuccessAt": "2026-11-28T03:05:33.421Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "research"
+      },
+      {
+        "platform": "x",
+        "label": "X: siftlineqz827nomatchxyz999",
+        "target": {
+          "type": "search",
+          "query": "siftlineqz827nomatchxyz999"
+        },
+        "contentKind": "post",
+        "deliveryMode": "pull",
+        "id": "9c829b8f-46fc-4cd4-aeb8-2b5cac02e671",
+        "state": "active",
+        "createdAt": "2026-11-28T03:08:34.609Z",
+        "updatedAt": "2026-11-28T03:08:34.609Z",
+        "primaryProvider": "twitterapis",
+        "fallbackProvider": null,
+        "tier": "T2",
+        "ownerEntityId": null,
+        "sourceGroup": null,
+        "tags": [],
+        "locale": null,
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 2804.2,
+          "lastTruncated": false,
+          "lastNotModified": false,
+          "lastFetchedCount": 0,
+          "lastInsertedCount": 0,
+          "totalRuns": 1,
+          "truncatedRuns": 0,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false
+        },
+        "feedLane": "monitor_only",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-28T03:08:37.474Z",
+        "lastSuccessAt": "2026-11-28T03:08:37.474Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "research"
+      },
+      {
+        "platform": "x",
+        "label": "X: Cursor IDE",
+        "target": {
+          "type": "search",
+          "query": "Cursor IDE"
+        },
+        "contentKind": "post",
+        "deliveryMode": "pull",
+        "id": "2452efd8-9959-4f37-a7f5-d83343516ac9",
+        "state": "active",
+        "createdAt": "2026-11-28T07:09:21.095Z",
+        "updatedAt": "2026-11-28T07:09:21.095Z",
+        "primaryProvider": "twitterapis",
+        "fallbackProvider": null,
+        "tier": "T2",
+        "ownerEntityId": null,
+        "sourceGroup": null,
+        "tags": [],
+        "locale": null,
+        "fetchPolicy": {},
+        "health": {
+          "consecutiveFailures": 0,
+          "lastError": null,
+          "lastStatus": "succeeded",
+          "lastDurationMs": 3409.8,
+          "lastTruncated": true,
+          "lastNotModified": false,
+          "lastFetchedCount": 15,
+          "lastInsertedCount": 15,
+          "totalRuns": 1,
+          "truncatedRuns": 1,
+          "notModifiedRuns": 0
+        },
+        "revision": 1,
+        "coverage": "partial",
+        "schedule": {
+          "enabled": false
+        },
+        "feedLane": "monitor_only",
+        "qualityGrade": null,
+        "hasHttpCache": false,
+        "nextDueAt": null,
+        "lastCheckedAt": "2026-11-28T07:09:24.583Z",
+        "lastSuccessAt": "2026-11-28T07:09:24.583Z",
+        "automaticCollectionBlocked": false,
+        "usageDomain": "research"
+      }
+    ],
+    "capabilities": [
+      {
+        "platform": "x",
+        "provider": "twitterapis",
+        "enabled": true,
+        "contentKinds": [
+          "post"
+        ],
+        "targetTypes": [
+          "account",
+          "search"
+        ],
+        "keywordSearch": "global",
+        "observationModel": "snapshot",
+        "automaticRequestReplay": false,
+        "refreshByIds": false,
+        "requestResourceUpperBound": 20,
+        "limitations": [
+          "Up to 20 posts per page; auto-slices windows > 7d into 7-day buckets"
+        ],
+        "metrics": [
+          {
+            "key": "x.likes",
+            "label": "likes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.reposts",
+            "label": "reposts",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.replies",
+            "label": "replies",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.quotes",
+            "label": "quotes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.views",
+            "label": "views",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.bookmarks",
+            "label": "bookmarks",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          }
+        ]
+      },
+      {
+        "platform": "x",
+        "provider": "scrapebadger",
+        "enabled": false,
+        "contentKinds": [
+          "post"
+        ],
+        "targetTypes": [
+          "search",
+          "account"
+        ],
+        "keywordSearch": "global",
+        "observationModel": "snapshot",
+        "automaticRequestReplay": false,
+        "refreshByIds": true,
+        "requestResourceUpperBound": 100,
+        "limitations": [
+          "Cursor-paginated search (up to 100 tweets per page) and up to 20 IDs per refresh"
+        ],
+        "metrics": [
+          {
+            "key": "x.likes",
+            "label": "likes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.reposts",
+            "label": "reposts",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.replies",
+            "label": "replies",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.quotes",
+            "label": "quotes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.views",
+            "label": "views",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "x.bookmarks",
+            "label": "bookmarks",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          }
+        ]
+      },
+      {
+        "platform": "web",
+        "provider": "newsnow",
+        "enabled": true,
+        "contentKinds": [
+          "article"
+        ],
+        "targetTypes": [
+          "search"
+        ],
+        "keywordSearch": "none",
+        "metrics": [
+          {
+            "key": "web.rank",
+            "label": "Board rank",
+            "unit": "rank",
+            "cumulative": false,
+            "signed": false,
+            "contentKinds": [
+              "article"
+            ],
+            "direction": "lower"
+          },
+          {
+            "key": "web.views",
+            "label": "Views",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "article"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "web.likes",
+            "label": "Likes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "article"
+            ],
+            "direction": "higher"
+          }
+        ],
+        "observationModel": "snapshot",
+        "limitations": [
+          "Current snapshot, up to 100 articles"
+        ]
+      },
+      {
+        "platform": "web",
+        "provider": "feed",
+        "enabled": true,
+        "contentKinds": [
+          "article"
+        ],
+        "targetTypes": [
+          "feed"
+        ],
+        "keywordSearch": "none",
+        "metrics": [],
+        "observationModel": "snapshot",
+        "limitations": [
+          "Current snapshot, up to 100 articles"
+        ]
+      },
+      {
+        "platform": "reddit",
+        "provider": "red_crawler",
+        "enabled": false,
+        "contentKinds": [
+          "post",
+          "comment"
+        ],
+        "targetTypes": [
+          "search",
+          "community",
+          "post"
+        ],
+        "keywordSearch": "global",
+        "observationModel": "snapshot",
+        "metrics": [
+          {
+            "key": "reddit.score",
+            "label": "Score",
+            "unit": "count",
+            "cumulative": false,
+            "signed": true,
+            "contentKinds": [
+              "post",
+              "comment"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "reddit.num_comments",
+            "label": "Comments",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "reddit.upvote_ratio",
+            "label": "Upvote ratio",
+            "unit": "ratio",
+            "cumulative": false,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          }
+        ],
+        "requestResourceUpperBound": 101,
+        "automaticRequestReplay": false,
+        "limitations": [
+          "One bounded search, community feed or post comment run per task"
+        ],
+        "refreshByIds": false
+      },
+      {
+        "platform": "reddit",
+        "provider": "kaix",
+        "enabled": false,
+        "contentKinds": [
+          "post",
+          "comment"
+        ],
+        "targetTypes": [
+          "community",
+          "account",
+          "post",
+          "search"
+        ],
+        "keywordSearch": "global",
+        "observationModel": "snapshot",
+        "metrics": [
+          {
+            "key": "reddit.score",
+            "label": "Score",
+            "unit": "count",
+            "cumulative": false,
+            "signed": true,
+            "contentKinds": [
+              "post",
+              "comment"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "reddit.num_comments",
+            "label": "Comments",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "reddit.upvote_ratio",
+            "label": "Upvote ratio",
+            "unit": "ratio",
+            "cumulative": false,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          }
+        ],
+        "requestResourceUpperBound": 101,
+        "automaticRequestReplay": false,
+        "limitations": [
+          "Bounded Kaix sample; no upstream continuation cursor. New sorting may fall back to relevance. Local date filtering does not establish complete coverage; native upstream query semantics are retained. Comment-only targets are accounts or individual posts.",
+          "Apify Actor build 0.2.25.",
+          "Source metric observation time is unknown. No automatic maturity refresh.",
+          "Requires live networking and private APIFY_API_TOKEN."
+        ]
+      },
+      {
+        "platform": "bluesky",
+        "provider": "bluesky_appview",
+        "enabled": true,
+        "contentKinds": [
+          "post"
+        ],
+        "targetTypes": [
+          "account"
+        ],
+        "keywordSearch": "none",
+        "observationModel": "snapshot",
+        "metrics": [
+          {
+            "key": "bluesky.likes",
+            "label": "Likes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "bluesky.replies",
+            "label": "Replies",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "bluesky.reposts",
+            "label": "Reposts",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          },
+          {
+            "key": "bluesky.quotes",
+            "label": "Quotes",
+            "unit": "count",
+            "cumulative": true,
+            "signed": false,
+            "contentKinds": [
+              "post"
+            ],
+            "direction": "higher"
+          }
+        ],
+        "limitations": [
+          "Public AppView account posts and authored replies only; reposts and pins are excluded. No search, thread expansion or deletion detection.",
+          "Opaque cursors page account history; date filtering does not terminate a scan early. Bounded jobs may remain partial even for recent windows.",
+          "DID targets follow a stable actor; handle targets use the current handle resolution.",
+          "AppView indexedAt is not an observation timestamp. Metrics use unknown sourceObservedAt and receipt fetchedAt.",
+          "Network access and an explicit provider request/resource budget are required. No continuous freshness or full coverage claim."
+        ]
+      }
+    ]
+  },
+  "queries": {
+    "queries": []
+  },
+  "annotations": {
+    "annotations": []
+  },
+  "assets": {
+    "assets": [],
+    "unavailable": 0,
+    "hasMore": false,
+    "offset": 0,
+    "limit": 30
+  },
+  "aiProviders": null,
+  "aiTasks": null,
+  "quota": null
+}
