@@ -5,10 +5,10 @@
 
 .app-shell {
   display: grid;
-  grid-template-columns: 72px 248px minmax(0, 1fr);
+  grid-template-columns: 76px 254px minmax(0, 1fr);
   height: 100vh;
   width: 100%;
-  background: var(--wb-canvas, #f4f6f4);
+  background: var(--wb-canvas, #f3f5ee);
   color: var(--ink);
   overflow: hidden;
   /* 侧栏展开/收起与主内容区联动过渡 */
@@ -16,7 +16,7 @@
 }
 
 .app-shell.side-collapsed {
-  grid-template-columns: 72px 0 minmax(0, 1fr);
+  grid-template-columns: 76px 0 minmax(0, 1fr);
 }
 
 .app-shell.side-collapsed .side {
@@ -26,42 +26,37 @@
   pointer-events: none;
 }
 
-/* ================= primary rail =================
-   品牌锚点：深墨底承载一级域切换。柠檬黄只用于当前域，
-   让「我在哪」在任意页面都能一眼确认，同时与浅色二级栏形成明确层级。 */
+/* ================= primary rail ================= */
 .app-shell .rail {
-  background: var(--dark-rail, #1b221a);
-  border-right: 0;
+  background: var(--wb-rail, var(--white));
+  border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 14px 8px 12px;
+  padding: 16px 8px 12px;
   gap: 4px;
   z-index: 40;
   overflow-y: auto;
-  scrollbar-width: none;
-}
-.app-shell .rail::-webkit-scrollbar {
-  display: none;
+  scrollbar-width: thin;
 }
 
 .app-shell .rail-logo {
   width: 100%;
-  height: 44px;
+  height: 40px;
   display: grid;
   place-items: center;
-  color: var(--wisteria, #dbf477);
-  margin-bottom: 14px;
-  border-radius: var(--ds-radius-control);
+  color: var(--ink);
+  margin-bottom: 16px;
+  border-radius: 8px;
   border: 0;
   background: none;
   cursor: pointer;
   flex-shrink: 0;
-  transition: background-color var(--motion-fast) var(--ds-ease-standard);
+  transition: background var(--t-fast);
 }
 
 .app-shell .rail-logo:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.05);
 }
 
 .app-shell .rail-logo:focus-visible,
@@ -76,11 +71,6 @@
   outline-offset: 2px;
 }
 
-.app-shell .rail-logo:focus-visible,
-.app-shell .rail-btn:focus-visible {
-  outline-color: var(--wisteria, #dbf477);
-}
-
 .app-shell .rail-group {
   display: flex;
   flex-direction: column;
@@ -90,10 +80,10 @@
 }
 
 .app-shell .rail-sep {
-  width: 28px;
+  width: 30px;
   height: 1px;
-  background: rgba(255, 255, 255, 0.12);
-  margin: 10px auto;
+  background: var(--line);
+  margin: 8px auto;
   flex-shrink: 0;
 }
 
@@ -105,7 +95,7 @@
   background: none;
   display: grid;
   place-items: center;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--ds-text-secondary);
   cursor: pointer;
   /* Hover 用 fast；选中态切换用 normal，保证一级导航选中平滑过渡 */
   transition:
@@ -114,49 +104,46 @@
 }
 
 .app-shell .rail-domain {
-  height: 56px;
+  height: 58px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   padding: 5px 2px;
 }
 
 .app-shell .rail-domain span {
-  font-size: 11px;
-  line-height: 14px;
+  font-size: 11.5px;
+  line-height: 15px;
   white-space: nowrap;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
 }
 
 .app-shell .rail-tool {
-  height: 38px;
+  height: 39px;
   width: 100%;
   border-radius: var(--ds-radius-control);
 }
 
 .app-shell .rail-btn:hover {
-  background: rgba(255, 255, 255, 0.09);
-  color: #ffffff;
+  background: color-mix(in srgb, var(--ds-text) 5%, transparent);
+  color: var(--ds-text);
 }
 
-/* 当前域：品牌浅青实底 + 深墨字。
-   品牌色纪律——矿物青系表示「我在哪」，柠檬黄只留给唯一的关键启动动作，
-   因此一级导航选中不使用柠檬黄，避免与侧栏「新建」入口争夺注意力。 */
 .app-shell .rail-btn.is-active {
-  background: var(--hero-top, #d4e9e5);
-  color: var(--ink, #20271f);
+  background: var(--ds-selected);
+  color: var(--ds-signal-strong);
   font-weight: 620;
 }
 
 .app-shell .rail-btn.is-active:hover {
-  background: var(--opal-expanded, #c7e4de);
-  color: var(--ink, #20271f);
+  background: var(--ds-selected);
+  color: var(--ds-signal-strong);
 }
 
 .app-shell .rail-btn.is-locked {
-  color: rgba(255, 255, 255, 0.28);
+  color: #b1b8ac;
 }
 
 .app-shell .rail-btn .lock-dot {
@@ -166,8 +153,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--apricot, #f5ae78);
-  box-shadow: 0 0 0 2px var(--dark-rail, #1b221a);
+  background: var(--apricot);
 }
 
 .app-shell .rail-foot {
@@ -180,19 +166,18 @@
 }
 
 .wb-rail-tooltip {
-  background: var(--ds-surface) !important;
-  color: var(--ds-text) !important;
-  font-size: 12px !important;
+  background: var(--ink) !important;
+  color: #ffffff !important;
+  font-size: 11.5px !important;
   font-weight: 500;
-  border-radius: var(--ds-radius-control) !important;
-  padding: 6px 10px !important;
-  box-shadow: var(--shadow-md) !important;
+  border-radius: 6px !important;
+  padding: 5px 9px !important;
 }
 
 /* ================= sidebar ================= */
 .app-shell .side {
-  background: var(--ds-surface);
-  border-right: 1px solid var(--ds-border);
+  background: var(--wb-side, #fbfcf7);
+  border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -510,8 +495,6 @@
   background: var(--ds-selected);
   color: var(--ds-signal-strong);
   font-weight: 600;
-  /* 左侧矿物青指示条：与深 rail 的柠檬黄选中态形成二级/一级的层级区分 */
-  box-shadow: inset 3px 0 0 0 var(--ds-signal);
 }
 
 .app-shell .nav-item.is-active .nav-ic {

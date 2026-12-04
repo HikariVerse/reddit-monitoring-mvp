@@ -924,7 +924,7 @@ export function StoriesPage({
         </div>
       ) : (
         <div className="story-stream" ref={listRef}>
-          {stories.map((story) => {
+          {stories.map((story, index) => {
             const item = story.representative;
             const title = decodeHtmlEntities(item.title);
             const excerpt = decodeHtmlEntities(story.excerpt);
@@ -950,13 +950,18 @@ export function StoriesPage({
                 related: story.related,
               });
 
+            // 首条作为头条：大标题 + 完整摘要，给页面一个明确的视觉重心。
+            // 其余条目保持紧凑，让一屏能读到更多资讯。
+            const isLead = index === 0 && density === 'comfortable';
+
             return (
               <article
                 key={story.storyKey}
-                className={`story-card ${density === 'compact' ? 'is-compact' : ''}`}
+                className={`story-card ${density === 'compact' ? 'is-compact' : ''}${isLead ? ' is-lead' : ''}`}
                 tabIndex={-1}
                 data-content-id={item.id}
               >
+                {/* 元数据合并为一行：等级 · 来源 · 作者 · 时间，用分隔符代替并列徽章 */}
                 <div className="story-meta">
                   <span className={`story-tier-pill tier-${item.tier.toLowerCase()}`}>
                     {TIER_SHORT[item.tier]}
@@ -970,24 +975,28 @@ export function StoriesPage({
                     {item.sourceLabel}
                   </button>
                   {item.author && item.author !== item.sourceLabel && (
-                    <span className="story-author">{item.author}</span>
+                    <>
+                      <span aria-hidden="true" className="story-dot">·</span>
+                      <span className="story-author">{item.author}</span>
+                    </>
                   )}
+                  <span aria-hidden="true" className="story-dot">·</span>
                   <time dateTime={timestamp} title={formatExactTime(timestamp)}>
                     {item.publishedAt ? '' : t('Found ', '发现于 ')}
                     {formatRelativeTime(timestamp)}
                   </time>
                   {story.sourceCount >= 2 && (
-                    <span className="tag tag--mint tabular-nums" style={{ height: 19, fontSize: 10 }}>
+                    <span className="story-flag story-flag--mint tabular-nums">
                       {story.sourceCount} {t('sources', '源印证')}
                     </span>
                   )}
                   {view === 'hot' && (
-                    <span className="tag tag--lilac tabular-nums" style={{ height: 19, fontSize: 10 }}>
+                    <span className="story-flag story-flag--heat tabular-nums">
                       {t('Heat', '热度')} {story.heat48h.toFixed(1)}
                     </span>
                   )}
                   {story.badges.map((b) => (
-                    <span key={b} className="tag tag--apricot" style={{ height: 19, fontSize: 10 }}>
+                    <span key={b} className="story-flag story-flag--apricot">
                       {BADGE_LABELS[b][lang]}
                     </span>
                   ))}
@@ -1026,6 +1035,8 @@ export function StoriesPage({
 
                 {showMicrocharts && <StoryMicrocharts story={story} />}
 
+                {/* 操作不占用固定的一行：常规条目在 hover/focus 时浮现，
+                    头条始终可见。键盘用户通过 focus-within 同样可达。 */}
                 <div className="story-actions">
                   <button type="button" className="story-act-btn" onClick={openDrawer}>
                     <BookOpen size={13} />
