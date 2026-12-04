@@ -580,71 +580,58 @@ function buildJobs() {
   const now = Date.now();
   const iso = (ms: number) => new Date(now + ms).toISOString();
   const src = (i: number) => memSources[i % Math.max(1, memSources.length)];
-  const rows = [
-    {
-      id: 'lab-job-queued',
-      sourceId: src(0)?.id ?? 'lab-source',
-      sourceLabel: src(0)?.label ?? 'X: ChatGPT',
-      status: 'queued',
-      requestedAt: iso(-120_000),
-      startedAt: null,
-      finishedAt: null,
-      collectedCount: 0,
-      insertedCount: 0,
-      error: null,
-      progress: null,
+
+  // 形状严格对齐正式 RecentJobDto：前端按 platform / status / recordsProcessed /
+  // recordsInserted / createdAt / projectId 读取，缺字段会直接导致页面崩溃。
+  const make = (
+    i: number,
+    status: 'queued' | 'running' | 'succeeded' | 'failed',
+    opts: { processed: number; inserted: number; createdMs: number; finishedMs: number | null; error: string | null },
+  ) => {
+    const s = src(i);
+    return {
+      id: `lab-job-${status}-${i}`,
+      sourceId: s?.id ?? 'lab-source',
+      sourceLabel: s?.label ?? `采集源 ${i}`,
+      platform: s?.platform ?? 'x',
+      status,
+      purpose: 'research',
+      operation: 'collect' as const,
+      provider: s?.primaryProvider ?? 'design-lab',
+      phase: status === 'running' ? 'reading' : status === 'succeeded' ? 'done' : status === 'failed' ? 'failed' : 'idle',
+      pageSize: 100,
+      recordsProcessed: opts.processed,
+      recordsInserted: opts.inserted,
+      recordsUpdated: 0,
+      requestCount: 1,
+      requestDurationMs: 5420,
+      error: opts.error,
+      createdAt: iso(opts.createdMs),
+      finishedAt: opts.finishedMs === null ? null : iso(opts.finishedMs),
+      requestedByUserId: `lab-${activeRole}`,
+      requestedByClientKind: 'browser' as const,
+      batchId: null,
+      projectId: null,
+      requesterEmail: `${activeRole}@siftline.local`,
       __lab: { synthetic: true },
-    },
-    {
-      id: 'lab-job-running',
-      sourceId: src(1)?.id ?? 'lab-source',
-      sourceLabel: src(1)?.label ?? 'Reddit: r/ChatGPT',
-      status: 'running',
-      requestedAt: iso(-600_000),
-      startedAt: iso(-540_000),
-      finishedAt: null,
-      collectedCount: 34,
-      insertedCount: 21,
-      error: null,
-      // 真实分母已知时才给确定进度；此处给出已采集/预估上限
-      progress: { collected: 34, expected: 120 },
-      __lab: { synthetic: true },
-    },
-    {
-      id: 'lab-job-completed',
-      sourceId: src(2)?.id ?? 'lab-source',
-      sourceLabel: src(2)?.label ?? 'News: AI Digest',
-      status: 'completed',
-      requestedAt: iso(-7_200_000),
-      startedAt: iso(-7_180_000),
-      finishedAt: iso(-7_120_000),
-      collectedCount: 120,
-      insertedCount: 96,
-      error: null,
-      progress: { collected: 120, expected: 120 },
-      __lab: { synthetic: true },
-    },
-    {
-      id: 'lab-job-failed',
-      sourceId: src(3)?.id ?? 'lab-source',
-      sourceLabel: src(3)?.label ?? 'Reddit: r/OpenEar',
-      status: 'failed',
-      requestedAt: iso(-14_400_000),
-      startedAt: iso(-14_380_000),
-      finishedAt: iso(-14_360_000),
-      collectedCount: 0,
-      insertedCount: 0,
-      error: {
-        code: 'provider_rate_limited',
-        message: '上游服务返回 429，已按退避策略中止本次采集。',
-        statusCode: 429,
-        retryable: true,
-      },
-      progress: null,
-      __lab: { synthetic: true },
-    },
-  ];
-  return { jobs: rows, __lab: { synthetic: true, note: '任务状态为实验室模拟，用于验证等待/运行/完成/失败四态' } };
+    };
+  };
+
+  return {
+    jobs: [
+      make(0, 'queued', { processed: 0, inserted: 0, createdMs: -120_000, finishedMs: null, error: null }),
+      make(1, 'running', { processed: 34, inserted: 21, createdMs: -600_000, finishedMs: null, error: null }),
+      make(2, 'succeeded', { processed: 120, inserted: 96, createdMs: -7_200_000, finishedMs: -7_120_000, error: null }),
+      make(3, 'failed', {
+        processed: 0,
+        inserted: 0,
+        createdMs: -14_400_000,
+        finishedMs: -14_360_000,
+        error: '上游服务返回 429，已按退避策略中止本次采集。',
+      }),
+    ],
+    __lab: { synthetic: true, note: '任务状态为实验室模拟，用于验证等待/运行/完成/失败四态' },
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -878,7 +878,7 @@ export function ResearchTasksView({ actor, onNavigate }: { actor: Actor; onNavig
           {runsQuery.isPending ? (
             <p className="collection-hint">{t('Loading report tasks…', '正在加载报告任务…')}</p>
           ) : runs.length === 0 ? (
-            <p className="collection-hint">{t('No report generation tasks yet.', '尚未发起过报告生成任务。')}</p>
+            <p className="task-empty">{t('No report generation tasks yet.', '尚未发起过报告生成任务。')}</p>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>
               {runs.map((run) => {
@@ -943,39 +943,69 @@ export function ResearchTasksView({ actor, onNavigate }: { actor: Actor; onNavig
           {jobsQuery.isPending ? (
             <p className="collection-hint">{t('Loading collection tasks…', '正在加载采集任务…')}</p>
           ) : jobs.length === 0 ? (
-            <p className="collection-hint">{t('No collection tasks recorded yet.', '暂无数据采集任务记录。')}</p>
+            <p className="task-empty">{t('No collection tasks recorded yet.', '暂无数据采集任务记录。')}</p>
           ) : (
-            <div style={{ display: 'grid', gap: 8 }}>
-              {jobs.map((job) => (
-                <div key={job.id} className="job-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <b style={{ fontSize: 12 }}>[{job.platform.toUpperCase()}] {job.sourceLabel}</b>
-                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                      {job.createdAt.slice(0, 16).replace('T', ' ')} UTC · {t('Processed / Added', '处理 / 新增')}: {job.recordsProcessed} / +{job.recordsInserted}
+            <ul className="task-list" role="list">
+              {jobs.map((job) => {
+                const tone =
+                  job.status === 'succeeded' || job.status === 'completed'
+                    ? 'done'
+                    : job.status === 'running' || job.status === 'retrying'
+                      ? 'running'
+                      : job.status === 'failed' || job.status === 'cancelled'
+                        ? 'failed'
+                        : 'queued';
+                const label =
+                  tone === 'done'
+                    ? t('Succeeded', '已完成')
+                    : tone === 'running'
+                      ? t('Running', '采集中')
+                      : tone === 'failed'
+                        ? t('Failed', '未完成')
+                        : t('Queued', '排队中');
+                return (
+                  <li key={job.id} className={`task-row task-row--${tone}`}>
+                    {/* 状态放在行首作为视觉锚点：先看状态，再看是什么任务。
+                        原先状态是右侧一枚灰色胶囊，与其他信息同权重，异常任务不显眼。 */}
+                    <span className="task-state" aria-label={label}>
+                      <span className="task-dot" aria-hidden="true" />
+                      {label}
+                    </span>
+                    <div className="task-main">
+                      <div className="task-title">
+                        <span className="task-platform">{job.platform.toUpperCase()}</span>
+                        <b>{job.sourceLabel}</b>
+                      </div>
+                      <div className="task-meta">
+                        <time dateTime={job.createdAt}>
+                          {job.createdAt.slice(0, 16).replace('T', ' ')} UTC
+                        </time>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          {t('Processed / Added', '处理 / 新增')}{' '}
+                          <b className="tabular-nums">{job.recordsProcessed}</b>
+                          {' / '}
+                          <b className="tabular-nums">+{job.recordsInserted}</b>
+                        </span>
+                      </div>
+                      {tone === 'failed' && job.error && (
+                        <p className="task-error">{job.error}</p>
+                      )}
                     </div>
-                  </div>
-                  <Badge className={`chip-state ${job.status === 'succeeded' ? 'active' : job.status === 'running' ? 'paused' : 'archived'}`}>
-                    {job.status === 'succeeded'
-                      ? t('Succeeded', '已完成')
-                      : job.status === 'running'
-                        ? t('Running', '采集中')
-                        : job.status === 'failed'
-                          ? t('Failed', '未完成')
-                          : t('Queued', '排队中')}
-                  </Badge>
-                  {job.projectId && (
-                    <button
-                      type="button"
-                      className="ds-btn ds-btn--ghost"
-                      style={{ height: 26, fontSize: 11 }}
-                      onClick={() => onNavigate(`/projects?view=batches&projectId=${encodeURIComponent(job.projectId!)}`)}
-                    >
-                      <span>{t('Open Study', '打开研究')}</span>
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
+                    {job.projectId && (
+                      <button
+                        type="button"
+                        className="ds-btn ds-btn--ghost"
+                        style={{ height: 26, fontSize: 11 }}
+                        onClick={() => onNavigate(`/projects?view=batches&projectId=${encodeURIComponent(job.projectId!)}`)}
+                      >
+                        <span>{t('Open Study', '打开研究')}</span>
+                      </button>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
       </div>

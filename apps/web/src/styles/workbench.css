@@ -4921,3 +4921,152 @@
     padding-top: 4px;
   }
 }
+
+
+/* ============================================================================
+   任务记录 — 状态驱动的行布局
+   状态放在行首作为视觉锚点并带颜色编码：异常任务一眼可见，
+   不再是右侧一枚与其它信息同权重的灰色胶囊。
+   ========================================================================== */
+.task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.task-row {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px;
+  padding: 11px 4px;
+  border-bottom: 1px solid var(--ds-border-soft);
+  border-left: 2px solid transparent;
+  transition: background-color var(--motion-fast) var(--ds-ease-standard);
+}
+.task-row:last-child {
+  border-bottom: 0;
+}
+.task-row:hover {
+  background: var(--ds-surface-hover);
+}
+
+/* 状态锚点：圆点 + 文字，颜色随状态变化 */
+.task-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.task-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: currentColor;
+}
+
+.task-row--queued {
+  color: var(--ds-text-muted);
+}
+.task-row--queued .task-state {
+  color: var(--ds-text-muted);
+}
+
+.task-row--running {
+  border-left-color: var(--ds-signal);
+}
+.task-row--running .task-state {
+  color: var(--ds-signal);
+}
+.task-row--running .task-dot {
+  animation: wb-pulse 1.6s var(--ds-ease-standard) infinite;
+}
+
+.task-row--done .task-state {
+  color: var(--ds-success);
+}
+
+.task-row--failed {
+  border-left-color: var(--ds-danger);
+  background: color-mix(in srgb, var(--ds-danger-surface) 45%, transparent);
+}
+.task-row--failed .task-state {
+  color: var(--ds-danger);
+}
+
+.task-main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.task-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  color: var(--ds-text);
+}
+.task-title b {
+  font-size: 13.5px;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-platform {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  color: var(--ds-text-muted);
+}
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ds-text-muted);
+}
+.task-meta b {
+  font-weight: 600;
+  color: var(--ds-text-secondary);
+}
+.task-error {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ds-danger);
+}
+
+@keyframes wb-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@media (max-width: 640px) {
+  .task-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+
+/* 空态压缩为单行，不占据完整卡片高度 */
+.task-empty {
+  margin: 0;
+  padding: 6px 4px;
+  font-size: 13px;
+  color: var(--ds-text-muted);
+}
