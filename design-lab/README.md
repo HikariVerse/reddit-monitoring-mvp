@@ -9,7 +9,17 @@ npm run design-lab
 ```
 
 - 默认访问：`http://localhost:5178`
-- 推荐工作流：在 `feat/design-lab-full-workbench`（或独立设计分支）修改 `apps/web/src/` 中的公共组件、页面或样式，通过页面右下角可收起/展开的浮动 **Design Lab 工具栏**实时验证各页面、角色、数据样本、主题与视口尺寸；正式生产构建 `npm run build:web` 不会打包 `design-lab/`。
+- 设计规范与令牌基准：[DESIGN.md](./DESIGN.md)
+- 正式生产构建 `npm run build:web` 不会打包 `design-lab/`。
+
+## 分支与 Design Lab 快速迭代工作流
+
+1. **建立隔离实验分支（保留回滚基线）**：从当前目标主线切出独立设计分支（如 `git checkout -b feat/ui-<topic>`）并记录基线提交 SHA，确保主线随时可回滚。
+2. **启动 Design Lab 并快速迭代**：运行 `npm run design-lab`，直接修改 `apps/web/src/` 中的公共组件、页面布局、样式或图表；利用 Vite HMR 与右下角 **Design Lab 工具栏**切换角色（`owner`/`admin`/`viewer`/`guest`）、数据样本、边界预设（如 `?labQuota=zero_cap|unlimited|disabled|error|empty`）、主题与视口尺寸即时预览。
+3. **契约对齐与静态/单测验证**：迭代定稿后，若涉及接口字段消费，先与真实后端 DTO 对齐并同步更新 `design-lab/src/adapters/mockFetch.ts`；随后执行 `npm run typecheck && npm run build && npm run lint:web && npm run test:unit`。
+4. **合并回主线或安全回滚**：
+   - **合并**：确认验收无误后，将实验分支合并回目标主线并按需重建部署镜像（如 Docker `app`/`proxy`）。
+   - **回滚**：若方案需放弃或重来，直接切回第 1 步记录的基线分支/SHA 即可无损恢复。
 
 ## 三种实验模式
 
