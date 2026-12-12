@@ -192,6 +192,23 @@ MONEY = re.compile(r"(?<![\w.])(?:(?P<pre>US\$|CA\$|AU\$|HK\$|NZ\$|USD|CAD|AUD|E
                    r"(?P<lower>\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d{1,7}(?:\.\d{1,2})?)"
                    r"(?:\s*(?:–|—|-(?=\s*[$\d])|\bto\b)\s*\$?\s*(?P<upper>\d{1,7}(?:\.\d{1,2})?))?"
                    r"(?:[ \t]*(?P<post>USD|CAD|AUD|EUR|GBP|CNY|JPY|dollars?|bucks|euros?|pounds?|元))?(?!\w|\.\d)", re.I)
+# Keep MONEY intact for frozen v1–3 studies. Regional formats and ranges
+# require matching the entire source span before normalizing its separators.
+_AMOUNT_V4 = r"(?:\d{1,3}(?:,\d{3}){1,2}(?:\.\d{1,2})?|\d{1,3}(?:\.\d{3}){1,2}(?:,\d{1,2})?|\d{1,7}(?:[.,]\d{1,2})?)"
+_UNIT_V4 = r"(?:US\$|CA\$|AU\$|HK\$|NZ\$|USD|CAD|AUD|EUR|GBP|CNY|JPY|HKD|NZD|RMB|人民币|[$€£¥￥])"
+MONEY_V4 = re.compile(
+    rf"(?<![A-Za-z0-9_.])(?:(?P<pre>{_UNIT_V4})\s*)?(?P<lower>{_AMOUNT_V4})"
+    rf"(?:\s*(?:–|—|-|\bto\b|至)\s*(?P<upper_unit>{_UNIT_V4})?\s*(?P<upper>{_AMOUNT_V4}))?"
+    r"(?:[ \t]*(?P<post>USD|CAD|AUD|EUR|GBP|CNY|JPY|HKD|NZD|RMB|dollars?|bucks|euros?|pounds?|人民币|美元|欧元|英镑|日元|元))?"
+    r"(?![A-Za-z0-9_]|[.,]\d)", re.I)
+
+
+def _local_amount(raw):
+    decimal = re.search(r"[.,](\d{1,2})$", raw)
+    whole = raw[:decimal.start()] if decimal else raw
+    return float(whole.replace(".", "").replace(",", "") + ("." + decimal[1] if decimal else ""))
+
+
 PRICE_KIND = {
     "预算": r"\b(?:budget|afford|under|maximum|max|up to|at most|willing to spend|no more than)\b|预算|以内",
     "实付": r"\b(?:paid|purchased|bought|spent|ordered|got (?:it|them) for)\b|实付|买了",
@@ -291,20 +308,20 @@ def _price_context(sentence, match, sentence_start, entities):
     return target, kind
 
 
-def prices(text, linguistic, entities, *, contextual=False):
-    if not re.search(r"[$€£¥]|(?i:\b(?:usd|cad|aud|eur|gbp|cny|jpy|dollars?|euros?|bucks)\b)|元", text):
+def prices(text, linguistic, entities, *, contextual=False, commerce=False):
+    if not (commerce and re.search(r"人民币|英镑|￥|rmb|hkd|nzd", text, re.I)) and not re.search(r"[$€£¥]|(?i:\b(?:usd|cad|aud|eur|gbp|cny|jpy|dollars?|euros?|bucks)\b)|元", text):
         return []
     output = []
     for start, end, sentence in sentences(text):
-        for m in MONEY.finditer(sentence):
+        for m in (MONEY_V4 if commerce else MONEY).finditer(sentence):
             indicator = m["post"] or m["pre"]
             if not indicator:
                 continue
             # Weight "pounds" is a measurement unless the clause has a financial cue.
             if indicator.lower().startswith("pound") and not any(rule.search(sentence) for rule in PRICE_RE.values()):
                 continue
-            amount = float(m["lower"].replace(",", ""))
-            upper = float(m["upper"]) if m["upper"] else None
+            amount = _local_amount(m["lower"]) if commerce else float(m["lower"].replace(",", ""))
+            upper = (_local_amount(m["upper"]) if commerce else float(m["upper"])) if m["upper"] else None
             if amount <= 0 or amount > 10_000_000 or (upper is not None and upper < amount):
                 continue
             left, right = start + m.start(), start + m.end()
@@ -315,10 +332,21 @@ def prices(text, linguistic, entities, *, contextual=False):
             period = "monthly" if re.search(r"/\s*mo\b|per month|monthly", suffix, re.I) else (
                 "annual" if re.search(r"/\s*yr\b|per year|yearly|annually", suffix, re.I) else "unspecified")
             currency = CURRENCIES.get(indicator.lower(), indicator.upper())
+            if commerce:
+                units = {**CURRENCIES, "rmb": "CNY", "人民币": "CNY", "美元": "USD", "欧元": "EUR",
+                         "英镑": "GBP", "日元": "JPY", "￥": "unknown_yen_yuan"}
+                codes = {units.get(code.lower(), code.upper()) for code in (m["pre"], m["upper_unit"], m["post"]) if code}
+                currency = next(iter(codes)) if len(codes) == 1 else "unknown_mixed"
+                if re.match(r"\s*(?:/\s*|per\s+)(?:week\b|周)", suffix, re.I):
+                    period = "weekly"
+                elif re.match(r"\s*(?:/\s*|per\s+)(?:day\b|天)", suffix, re.I):
+                    period = "daily"
             target = min((e for e in entities if e["t"] in SPAN_TYPES and start <= e["start"] < e["end"] <= end),
                          key=lambda e: abs(e["end"] - left), default=None)
             if contextual:
                 target, kind = _price_context(sentence, m, start, entities)
+                if commerce and kind == "未分类" and re.search(r"\b(?:costs?|list price|price is)\b|标价|售价|定价", sentence[:m.start()], re.I):
+                    kind = "标价"
                 if re.search(r'/\s*(?:month|mo)\b', suffix, re.I):
                     period = 'monthly'
                 elif re.search(r'/\s*(?:year|yr)\b', suffix, re.I):
@@ -331,7 +359,7 @@ def prices(text, linguistic, entities, *, contextual=False):
                            **({'target_label': text[target['start']:target['end']] +
                                ((' + ' + target['entity_id'].split(':bundle:', 1)[1]) if ':bundle:' in target['entity_id'] else '')}
                               if contextual and target else {}),
-                           "method": "money_clause_context_v36" if contextual else
+                           "method": "money_clause_context_v37" if commerce else "money_clause_context_v36" if contextual else
                            "price_clause_dependency" if dependency and kind == "实付" else "money_span_v4"})
     return output[:24]
 

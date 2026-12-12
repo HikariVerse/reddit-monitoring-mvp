@@ -495,7 +495,7 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     requested_panels = payload.get("panels")
     panel_ids = tuple(p for p in requested_panels if p in PANEL_IDS) if isinstance(requested_panels, list) and requested_panels else PANEL_IDS
     reddit_pool = payload.get("researchPool") == "reddit"
-    admission_ver = payload["admissionVersion"] if payload.get("admissionVersion") in (2, 3) else 1
+    admission_ver = payload["admissionVersion"] if payload.get("admissionVersion") in (2, 3, 4) else 1
     identity_only = reddit_pool or bool(payload.get("identityOnly"))
 
     # AUD-P1-08: LRU cache for document-payload analysis so multi-platform / PG / X / news repeats hit < 50ms

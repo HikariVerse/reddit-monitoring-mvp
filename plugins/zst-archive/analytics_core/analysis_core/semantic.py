@@ -12,6 +12,7 @@ from research.batching import ordered_map
 from .corpus import linguistics, support
 from .structure import _centroid_ids, _diagnostics, _topic_name
 from .study import groups_for, stable_id
+from .product_feedback import product_issues
 
 
 SENTIMENTS = {"非观点": "non_opinion", "未知": "unknown", "含混": "mixed", "中性": "neutral",
@@ -56,7 +57,7 @@ def _sentence_items(text, expression, label):
                    "label": label, "method": "bounded_sentence_cue", "coordinate_space": "focus"}
 
 
-def _semantic_batch(items, contextual_prices=False):
+def _semantic_batch(items, contextual_prices=False, commerce=False):
     output = []
     for text, parsed, entities in items:
         # Supply source sentences to the legacy intent extractor so it can
@@ -64,7 +65,7 @@ def _semantic_batch(items, contextual_prices=False):
         anchored = {**parsed, "sentences": parsed.get("sentences") or [sentence for _, _, sentence in semantics.sentences(text)]}
         row = features.semantic_document(text, anchored, entities)
         if contextual_prices:
-            row['prices'] = semantics.prices(text, anchored, entities, contextual=True)
+            row['prices'] = semantics.prices(text, anchored, entities, contextual=True, commerce=commerce)
         for fact in row["prices"]:
             clause = fact["context"]
             if fact["kind"] == "订阅" and not SUBSCRIPTION.search(clause):
@@ -87,8 +88,8 @@ def _semantic_batch(items, contextual_prices=False):
                 continue
             row["demand_states"].append({**hit, "state": state, "rule_id": hit["rule"], "method": "business_intent_v4",
                                          "coordinate_space": "focus"})
-        pains = []
-        for name, rx in lexicon.PAIN_RES:
+        pains = list(product_issues(text)) if commerce else []
+        for name, rx in (() if commerce else lexicon.PAIN_RES):
             for item in _sentence_items(text, rx, name):
                 sentence = item["sentence"]
                 if re.search(r"\b(?:no|never|not)\s+(?:really\s+)?(?:any\s+)?(?:problems?|issues?|noise|pain|"
@@ -170,7 +171,7 @@ def _signals(study):
     def build():
         parsed = linguistics(study)
         items = [(study.rows[i]["focus"], parsed.get(i, {}), study.v4_features.get(i, {}).get("entities", ())) for i in study.core]
-        chunks = ordered_map(_semantic_batch, items, study.config.admission_version >= 3,
+        chunks = ordered_map(_semantic_batch, items, study.config.admission_version >= 3, study.config.admission_version >= 4,
                              label="shared_semantic_rules", parallel=not parsed)
         result = dict(zip(study.core, chain.from_iterable(chunks), strict=True))
 
@@ -213,6 +214,9 @@ def replay_claim(study, index, predicate):
     if span:
         return {"start": span[0], "end": span[1], "excerpt": focus[span[0]:span[1]], "coordinate_space": "focus"}
     signals = _signals(study)[index]
+    if "pain_theme" in predicate:
+        return {"pain_theme": predicate["pain_theme"], "matches": [hit.copy() for hit in signals["pain_spans"]
+                                                                  if hit["label"] == predicate["pain_theme"]]}
     if "stage" in predicate:
         return {"stage": predicate["stage"], "matches": [hit.copy() for hit in signals["purchase"]
                                                         if hit["stage"] == predicate["stage"]]}
@@ -335,12 +339,25 @@ def _candidates(study, ids, mode):
             item for item in sig[i]["demand_states"] if item["state"] in ACTIVE]
         for hit in hits:
             sentence = hit.get("sentence", "").strip()
-            if len(sentence) < 16:
+            if len(sentence) < 16 and not (mode == 'pain' and study.config.admission_version >= 4):
                 continue
             key = (i, sentence.casefold())
             if key not in records or hit.get("state") == "unmet_need":
                 records[key] = (i, hit)
     return list(records.values())
+
+
+def _issue_groups(study, ids):
+    # A post can mention two different issues within one sentence. Keep both
+    # labels but count the post once per label, independently of embedding fit.
+    groups = defaultdict(dict)
+    signals = _signals(study)
+    for i in ids:
+        for hit in signals[i]["pain_spans"]:
+            groups[hit["label"]].setdefault(i, hit)
+    return [{"cluster_id": f"{study.id}:pain:{label}", "name": label, "document_overlap_possible": True,
+             **_coverage(study, members, len(ids), members.items(), role="pain", pain_theme=label)}
+            for label, members in sorted(groups.items(), key=lambda pair: -len(pair[1]))]
 
 
 def _clusters(study, ids, mode, filters):
@@ -352,7 +369,12 @@ def _clusters(study, ids, mode, filters):
         texts = [hit["sentence"][:300] for _, hit in sampled]
         data = {"support": {**all_support, "passages": len(candidates), "clustered_passages": len(sampled) if len(sampled) >= 8 else 0},
                 "clusters": [], "noise": None, "diagnostics": {"method": "insufficient_support"}}
+        if mode == "pain" and study.config.admission_version >= 4:
+            data["issue_groups"] = _issue_groups(study, ids)
         if len(sampled) < 8:
+            if data.get("issue_groups"):
+                data["diagnostics"] = {"method": "product_issue_rules"}
+                data["clusters"] = data.pop("issue_groups")
             return data
         vectors = study.embed(texts, 96)
         labels, names, info = topics.cluster_passages(vectors, texts, k=study.config.k_topics,
@@ -380,6 +402,10 @@ def _clusters(study, ids, mode, filters):
         noise = [sampled[j][0] for j in np.flatnonzero(labels < 0)]
         data["noise"] = {"passages": len(noise), "evidence_ref": study.evidence(noise, role=mode + "_noise")}
         data["diagnostics"] = {**_diagnostics(info), "selection_cap": 6000, "model": study.model()}
+        if not data["clusters"] and data.get("issue_groups"):
+            data["clusters"] = data.pop("issue_groups")
+            data["diagnostics"] = {"method": "product_issue_rules", "fit": data["diagnostics"]}
+            data["support"]["clustered_passages"] = 0
         return data
     return study._artifact(("passage_clusters", mode, filters), build)
 
@@ -406,6 +432,8 @@ def passages(study, mid, ids, filters):
         return ("exploratory" if need_or_pain else "insufficient_data", "" if need_or_pain else "No grounded need or pain",
                 {"need": need, "pain": pain, "contexts": contexts, "active_need": _coverage(
                     study, active_ids, len(ids), active, role="active_need"), "context_join": "same focus document"})
+    if value["diagnostics"].get("method") == "product_issue_rules":
+        return "exploratory", "按商品反馈规则归类，主题可能重叠，请核对原文。", value
     return ("exploratory" if value["clusters"] else "insufficient_data",
             "" if value["clusters"] else "Fewer than eight eligible passages or noise-only fit", value)
 
@@ -442,6 +470,9 @@ def price(study, mid, ids, filters):
         fact_kind = fact["kind"]
         if fact_kind == "未分类" and fact.get("period") in ("month", "year", "week", "day"):
             fact_kind = "订阅"
+        if study.config.admission_version >= 4 and _PRICE_UNRELATED_FEE_RE.search(str(fact.get("context") or "")):
+            omitted.append((i, fact))
+            continue
         if fact["currency"].startswith("unknown") or fact_kind == "未分类":
             omitted.append((i, fact))
             continue

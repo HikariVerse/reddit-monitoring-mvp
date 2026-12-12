@@ -53,7 +53,7 @@ import {
 export type ExploreStoredRequest = ExploreAnalyzeRequest & {
   researchAccess?: ResearchAccess;
   modelExpansion?: ResearchQueryExpansion | null;
-  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6";
+  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6" | "v3.7";
 };
 
 export interface ExploreOnlineInput {
@@ -721,9 +721,9 @@ export async function executeExploreAnalysis(
   if (redditPool || body.sourceMode === 'archive') validateArchiveExclusions(body.retrievalPlan);
   const useResearchPlan = redditPool || body.sourceMode === "info_stream" || body.sourceMode === "x_api";
   const originalQuery = body.query.trim();
-  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.6";
-  const contextualAdmission = selectionVersion === 'v3.5' || selectionVersion === 'v3.6';
-  const admissionVersion = selectionVersion === 'v3.6' ? 3 : contextualAdmission ? 2 : 1;
+  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.7";
+  const contextualAdmission = selectionVersion === 'v3.5' || selectionVersion === 'v3.6' || selectionVersion === 'v3.7';
+  const admissionVersion = selectionVersion === 'v3.7' ? 4 : selectionVersion === 'v3.6' ? 3 : contextualAdmission ? 2 : 1;
   const freezeInputs = selectionVersion === 'v3.4' || contextualAdmission;
   const alignedSelection = selectionVersion === 'v3.3' || freezeInputs;
   const currentSelection = Boolean(selectionVersion);
@@ -1181,6 +1181,7 @@ export async function executeExploreAnalysis(
     coreDocumentIds: supplementalTerms.length && booleanQuery ? loaded.primaryDocumentIds : undefined,
     qualifyOpinion: currentSelection,
     stableInputHash: freezeInputs,
+    legacyCommerce: admissionVersion < 4,
   });
   const sourceProfile = summarizeSourceProfile(
     body.sourceMode,

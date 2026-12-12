@@ -18,6 +18,7 @@ import {
 } from "../../shared/text/analysis";
 import { scoreBilingualSentiment } from "../../shared/text/sentiment";
 import { PANEL_SCENARIO_MAP } from "./explore-guidance";
+import { issueGroups, productPrices } from "./product-feedback";
 
 const SCHEMA_VERSION = "first-batch/1.0";
 const MAX_CACHED_STUDIES = 16;
@@ -189,9 +190,9 @@ export function resolveBuiltinEvidence(
 
 export function runBuiltinExploreAnalysis(
   rawDocs: readonly CanonicalExploreDoc[],
-  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[]; coreDocumentIds?: string[]; qualifyOpinion?: boolean; stableInputHash?: boolean },
+  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[]; coreDocumentIds?: string[]; qualifyOpinion?: boolean; stableInputHash?: boolean; legacyCommerce?: boolean },
 ) {
-  const studyId = stableHash([SCHEMA_VERSION, opts.ownerUserId ?? "anon", opts.dataVersion, opts.groupBy, opts.query,
+  const studyId = stableHash([opts.legacyCommerce ? SCHEMA_VERSION : "first-batch/1.1", opts.ownerUserId ?? "anon", opts.dataVersion, opts.groupBy, opts.query,
     rawDocs.map((doc) => [doc.document_id, doc.observed_at, doc.text, doc.engagement_channels])], opts.stableInputHash);
   const evidences = new Map<string, CachedEvidenceBucket>();
 
@@ -740,7 +741,8 @@ export function runBuiltinExploreAnalysis(
   });
 
   // --- P11: OD05, OD06, OD30 ---
-  const painBuckets = PAIN_PATTERNS.map((p) => {
+  const issues = opts.legacyCommerce ? undefined : issueGroups(allDocs, keptIndices, registerEvidence);
+  const painBuckets = issues?.clusters ?? PAIN_PATTERNS.map((p) => {
     const ids = keptIndices.filter((i) => p.rx.test(allDocs[i].focus));
     return {
       cluster_id: `pain:${p.label}`,
@@ -757,8 +759,8 @@ export function runBuiltinExploreAnalysis(
     "passages",
     "grounded_pain_passage_clusters",
     painBuckets.length > 0 ? "exploratory" : "insufficient_data",
-    painBuckets.length > 0 ? "由内置规则按典型痛点维度聚合；连接 Potion Worker 可解锁开放式语义聚类。" : "当前样本未命中典型痛点表达",
-    { clusters: painBuckets },
+    issues && painBuckets.length ? "按商品反馈规则归类，主题可能重叠，请核对原文。" : painBuckets.length > 0 ? "由内置规则按典型痛点维度聚合；连接 Potion Worker 可解锁开放式语义聚类。" : "当前样本未命中典型痛点表达",
+    issues ?? { clusters: painBuckets },
   );
   const od30 = makeMetric(
     "OD30",
@@ -767,42 +769,50 @@ export function runBuiltinExploreAnalysis(
     "separate_need_and_pain_and_explicit_context",
     activeNeedList.length > 0 || painBuckets.length > 0 ? "exploratory" : "insufficient_data",
     "",
-    { need: activeNeedList.length, pain: painBuckets.reduce((s, b) => s + b.documents, 0) },
+    { need: activeNeedList.length, pain: issues?.support.documents ?? painBuckets.reduce((s, b) => s + b.documents, 0) },
   );
 
   // --- P12: PR24, MI24, MI28 ---
   const priceAttentionSet = new Set<number>();
-  const priceCohorts = new Map<string, { currency: string; period: string; amounts: number[]; indices: number[] }>();
-  for (const i of keptIndices) {
-    const txt = allDocs[i].focus;
-    if (PRICE_ATTENTION_RX.test(txt)) priceAttentionSet.add(i);
-    for (const match of txt.matchAll(PRICE_AMOUNT_RX)) {
-      const currency = (match[1] || match[4] || "$").toUpperCase();
-      const rawVal = Number((match[2] || match[3] || "").replace(",", ""));
-      if (!Number.isFinite(rawVal) || rawVal <= 0) continue;
-      priceAttentionSet.add(i);
-      const period = (match[5] || "one_time").toLowerCase();
-      const key = `${currency}/${period}`;
-      const bucket = priceCohorts.get(key) ?? { currency, period, amounts: [], indices: [] };
-      bucket.amounts.push(rawVal);
-      bucket.indices.push(i);
-      priceCohorts.set(key, bucket);
-    }
+  const prices = opts.legacyCommerce ? undefined : productPrices(allDocs, keptIndices, opts.coreTerms?.length ? opts.coreTerms : [opts.query], registerEvidence, quantile);
+  if (prices) {
+    for (const i of keptIndices) if (PRICE_ATTENTION_RX.test(allDocs[i].focus)) priceAttentionSet.add(i);
+    for (const i of prices.factIds) priceAttentionSet.add(i);
   }
+  // Keep the exact amount and evidence calculation used by saved v3.1–v3.6 studies.
+  const cohortRows = prices?.data.cohorts ?? (() => {
+    const priceCohorts = new Map<string, { currency: string; period: string; amounts: number[]; indices: number[] }>();
+    for (const i of keptIndices) {
+      const txt = allDocs[i].focus;
+      if (PRICE_ATTENTION_RX.test(txt)) priceAttentionSet.add(i);
+      for (const match of txt.matchAll(PRICE_AMOUNT_RX)) {
+        const currency = (match[1] || match[4] || "$").toUpperCase();
+        const rawVal = Number((match[2] || match[3] || "").replace(",", ""));
+        if (!Number.isFinite(rawVal) || rawVal <= 0) continue;
+        priceAttentionSet.add(i);
+        const period = (match[5] || "one_time").toLowerCase();
+        const key = `${currency}/${period}`;
+        const bucket = priceCohorts.get(key) ?? { currency, period, amounts: [], indices: [] };
+        bucket.amounts.push(rawVal);
+        bucket.indices.push(i);
+        priceCohorts.set(key, bucket);
+      }
+    }
+    return [...priceCohorts.entries()].map(([key, c]) => {
+      const sorted = [...c.amounts].sort((a, b) => a - b);
+      return {
+        cohort: key,
+        currency: c.currency,
+        period: c.period,
+        mentions: sorted.length,
+        min: sorted[0],
+        median: quantile(sorted, 0.5),
+        max: sorted[sorted.length - 1],
+        evidence_ref: registerEvidence(c.indices, { price_cohort: key }),
+      };
+    });
+  })();
   const priceAttentionIds = [...priceAttentionSet];
-  const cohortRows = [...priceCohorts.entries()].map(([key, c]) => {
-    const sorted = [...c.amounts].sort((a, b) => a - b);
-    return {
-      cohort: key,
-      currency: c.currency,
-      period: c.period,
-      mentions: sorted.length,
-      min: sorted[0],
-      median: quantile(sorted, 0.5),
-      max: sorted[sorted.length - 1],
-      evidence_ref: registerEvidence(c.indices, { price_cohort: key }),
-    };
-  });
   const stageRows = PURCHASE_STAGES.map((st) => {
     const ids = keptIndices.filter((i) => st.rx.test(allDocs[i].focus));
     return {
@@ -825,7 +835,7 @@ export function runBuiltinExploreAnalysis(
     "separate_currency_period_target_amount_role",
     cohortRows.length > 0 ? "exploratory" : "insufficient_data",
     cohortRows.length > 0 ? "" : "当前样本中未提取出带明确币种的金额提及",
-    { cohorts: cohortRows },
+    prices?.data ?? { cohorts: cohortRows },
   );
   const mi28 = makeMetric("MI28", "购买决策阶段", "documents", "descriptive_grounded_multilabel_purchase_stage", n > 0 ? "ready" : "insufficient_data", "", {
     stages: stageRows,

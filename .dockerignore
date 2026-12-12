@@ -5,6 +5,7 @@ dist
 apps/web/dist
 output
 plugins
+!plugins/zst-archive/analytics_core/analysis_core/product-feedback-v4.json
 .codex
 .workbuddy
 .tmp*

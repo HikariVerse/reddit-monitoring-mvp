@@ -334,7 +334,7 @@ class Study:
                 for i, item in zip(page, items, strict=True):
                     item["focus"] = claim_study.rows[i]["focus"]
                     item["focus_coordinates"] = claim_study.rows[i].get("focus_coordinates", ())
-            needs_features = any(name in predicate for name in ("amount_role", "stage", "sentiment", "state"))
+            needs_features = any(name in predicate for name in ("amount_role", "stage", "sentiment", "state", "pain_theme"))
             if items and (needs_features or "span" in predicate):
                 from .semantic import replay_claim
                 for i, item in zip(page, items, strict=True):
