@@ -1229,6 +1229,11 @@ test("browser: project switching and guided intake with real project and role bo
     await mkdir("output/validation/project-intake", { recursive: true });
     await page.screenshot({ path: `output/validation/project-intake/${name}.png`, fullPage: true });
   };
+  const renderingErrors: string[] = [];
+  page.on('pageerror', error => renderingErrors.push(error.message));
+  page.on('console', message => {
+    if (message.type() === 'error' && message.text().includes('same key')) renderingErrors.push(message.text());
+  });
   const selectProject = page.getByRole("button", { name: /^切换项目 ·/ });
   const switcher = page.getByRole("dialog", { name: "切换研究项目" });
   const search = switcher.getByRole("searchbox");
@@ -1285,11 +1290,46 @@ test("browser: project switching and guided intake with real project and role bo
   await page.getByText(/私有项目上限/).waitFor();
   await page.goto(origin + "/sources?tab=jobs");
   await page.waitForURL("**/projects?view=my-jobs");
-  await page.getByRole("heading", { name: "我的采集任务记录" }).waitFor();
+  await page.getByRole("heading", { name: "任务记录", exact: true }).waitFor();
+  await page.getByRole("tab", { name: /数据采集/ }).click();
+  await page.getByText("暂无数据采集任务记录。").waitFor();
   await page.goto(origin + "/sources");
   await page.getByRole("heading", { name: "需要管理员权限（403）" }).waitFor();
   const firstId = await project("私人研究一");
   const secondId = await project("私人研究二", "用于验证说明搜索");
+  await page.goto(origin + "/projects?view=list&projectId=" + firstId);
+  const targetStudy = page.getByRole("listitem").filter({ has: page.getByRole("button", { name: "私人研究二", exact: true }) });
+  await targetStudy.getByRole("button", { name: "更多操作" }).click();
+  await page.getByRole("menuitem", { name: "编辑研究设置" }).click();
+  const editor = page.getByRole("dialog");
+  assert.equal(await editor.getByLabel(/项目名称/).inputValue(), "私人研究二");
+  await editor.getByLabel(/研究主题与目标说明/).fill("用于验证说明搜索 · 已修改");
+  const edited = page.waitForResponse(response => response.url().includes("/api/v1/projects/") &&
+    ["PUT", "PATCH"].includes(response.request().method()));
+  await editor.getByRole("button", { name: "保存修改" }).click();
+  const saved = await edited;
+  assert.equal(new URL(saved.url()).pathname, "/api/v1/projects/" + secondId);
+  assert.equal(saved.status(), 200);
+  const records = (await (await page.request.get(origin + "/api/v1/projects")).json()).projects;
+  assert.equal(records.find((p: { id: string }) => p.id === firstId).name, "私人研究一");
+  assert.equal(records.find((p: { id: string }) => p.id === secondId).description, "用于验证说明搜索 · 已修改");
+  await editor.waitFor({ state: "hidden" });
+  await targetStudy.getByRole("button", { name: "更多操作" }).click();
+  await page.getByRole("menuitem", { name: "编辑研究设置" }).click();
+  await editor.getByLabel(/研究主题与目标说明/).fill("尚未保存的修改");
+  const competing = await page.request.patch(saved.url(), {
+    headers: { origin }, data: { ...saved.request().postDataJSON(), revision: (await saved.json()).revision, description: "另一窗口的验证说明搜索" },
+  });
+  assert.equal(competing.status(), 200);
+  await editor.getByRole("button", { name: "保存修改" }).click();
+  await editor.getByRole("alert").getByText(/此研究已被修改/).waitFor();
+  assert.equal(await editor.getByLabel(/研究主题与目标说明/).inputValue(), "尚未保存的修改");
+  assert.ok(await editor.getByRole("button", { name: "保存修改" }).isDisabled());
+  await editor.getByRole("button", { name: "放弃本次输入并载入最新设置" }).click();
+  await editor.getByRole("alert").waitFor({ state: "hidden" });
+  assert.equal(await editor.getByLabel(/研究主题与目标说明/).inputValue(), "另一窗口的验证说明搜索");
+  await page.keyboard.press("Escape");
+  await editor.waitFor({ state: "hidden" });
   await page.goto(origin + intakePath(firstId));
   await page.getByRole("heading", { name: "1. 定义要新采集的研究目标" }).waitFor();
   const redditCard = page.getByRole("radiogroup", { name: "选择采集平台" }).getByRole("radio", { name: /Reddit/ });
@@ -1330,6 +1370,7 @@ test("browser: project switching and guided intake with real project and role bo
   await page.reload();
   await selectProject.filter({ hasText: "系统共享研究" }).waitFor();
   await page.getByRole("button", { name: "复制到我的私有项目" }).waitFor();
+  await page.getByRole("button", { name: "数据看板与导出" }).click();
   await page.getByRole("button", { name: "按筛选导出 (CSV)" }).waitFor();
   await page.getByText(/自适应展示状态：/).first().waitFor();
   await page.getByRole("button", { name: /其他分析/ }).first().waitFor();
@@ -1341,6 +1382,8 @@ test("browser: project switching and guided intake with real project and role bo
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "打开菜单" }).click();
+  await page.getByRole("complementary", { name: "二级导航" }).getByText("任务记录", { exact: true }).first().waitFor();
+  await page.keyboard.press("Escape");
   await selectProject.click();
   assert.equal(await switcher.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth), true);
   await capture("switcher-390");
@@ -1405,6 +1448,7 @@ test("browser: project switching and guided intake with real project and role bo
   assert.equal(upstreamCalls, 1);
 
   await page.goto(origin + `/projects?view=overview&projectId=${secondId}`);
+  await page.getByRole("button", { name: "数据看板与导出" }).click();
   await page.getByText("去重内容总量").waitFor();
   await page.getByLabel("时间范围").selectOption("7");
   await page.getByRole("button", { name: "应用到分析" }).click();
@@ -1433,7 +1477,7 @@ test("browser: project switching and guided intake with real project and role bo
   await capture("switcher-theme-1440");
   await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "全部检索" }).click();
+  await page.getByRole("button", { name: "查看原文与讨论树" }).click();
   await page.waitForURL(/\/content\?/);
   const drilldown = new URL(page.url()).searchParams;
   assert.equal(drilldown.get("projectId"), secondId);
@@ -1441,6 +1485,7 @@ test("browser: project switching and guided intake with real project and role bo
   // Keep the page open while the account loses export permission. The button
   // must use the current policy, even when its previous summary allowed CSV.
   await page.goto(origin + `/projects?view=overview&projectId=${secondId}`);
+  await page.getByRole("button", { name: "数据看板与导出" }).click();
   const evidenceExport = page.getByRole("button", { name: "导出证据样本（CSV）" });
   await evidenceExport.click({ trial: true });
   let deniedDownloads = 0;
@@ -1513,6 +1558,8 @@ test("browser: project switching and guided intake with real project and role bo
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await capture("admin-target-390");
+  assert.deepEqual(renderingErrors, []);
+  await page.close();
 });
 
 test("browser: open-access stories, reader drawer, /product, anonymous content/facets, auth gate, workbench & responsive layouts", async (t) => {
@@ -1951,7 +1998,8 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
   const projectOverview = await (await overviewResponse).json();
   assert.equal(projectOverview.contentCount, 1);
   assert.ok(projectOverview.facets.some((facet: { platform?: string }) => facet.platform === "x"));
-  await followup.getByRole("button", { name: "全部检索", exact: true }).click();
+  await followup.getByRole("button", { name: "数据看板与导出" }).click();
+  await followup.getByRole("button", { name: "查看原文与讨论树", exact: true }).click();
   assert.equal(new URL(followup.url()).searchParams.get("projectId"), projectOverview.project.id);
   await followup.getByText(tweetText, { exact: true }).first().waitFor();
   await followup.close();
@@ -2489,7 +2537,19 @@ test("browser: Stage 2 V2 feed stream/hot, Semrush intelligence analytics & Ops 
   await page.getByLabel("工作邮箱").fill("owner@localhost");
   await page.getByLabel("密码", { exact: true }).fill("fixture-password-123");
   await page.getByRole("button", { name: "登录工作台" }).click();
-  await page.getByRole("button", { name: "新建研究项目" }).waitFor();
+  await page.getByRole("button", { name: "新建研究项目" }).click();
+  const createStudy = page.getByRole("dialog", { name: "新建研究项目" });
+  await createStudy.getByText(/不消耗采集额度/).waitFor();
+  assert.ok(await createStudy.getByRole("button", { name: "创建项目" }).isDisabled());
+  await createStudy.getByLabel(/项目名称/).fill("电源新品研究");
+  const creation = page.waitForResponse(r => r.url().endsWith("/v1/projects") && r.request().method() === "POST");
+  await createStudy.getByRole("button", { name: "创建项目" }).click();
+  const created = await creation;
+  assert.equal(created.status(), 200);
+  assert.equal(created.request().postDataJSON().datasetMode, 'batch');
+  assert.deepEqual(created.request().postDataJSON().sourceIds, []);
+  await page.waitForURL("**/projects?view=collect&projectId=" + (await created.json()).id);
+  await page.getByRole("heading", { name: "为项目自主采集新数据" }).waitFor();
 
   // Seed one public Reddit feed post and one keyword monitor evidence post via API + batch.
   const cookies = await page.context().cookies();

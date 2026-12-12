@@ -729,7 +729,7 @@ export function WorkbenchShell({
                   onClick={() => navigateAndClose('/explore')}
                 >
                   <Plus size={14} aria-hidden="true" />
-                  <span>{t('New Research Study', '新建研究')}</span>
+                  <span>{t('Explore samples', '先看样本')}</span>
                 </button>
               </div>
             )}

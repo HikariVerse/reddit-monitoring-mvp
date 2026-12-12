@@ -3620,6 +3620,44 @@
   gap: 5px;
   overflow-wrap: anywhere;
 }
+.crumb:has(.project-switcher-trigger) { flex-wrap: wrap; }
+.crumb button.project-switcher-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  max-width: min(50vw, 380px);
+  padding-inline: 6px;
+  border-radius: 6px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.crumb button.project-switcher-trigger:hover { background: var(--wb-tint); }
+.project-switcher-trigger > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-switcher-trigger > svg { flex-shrink: 0; }
+.project-analysis-toggle {
+  display: flex;
+  width: fit-content;
+  margin: 0 0 14px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--wb-tint);
+}
+.project-analysis-toggle button {
+  min-height: 34px;
+  padding: 0 14px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.project-analysis-toggle button[aria-pressed="true"] {
+  background: var(--bg, white);
+  color: var(--ink);
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 10%);
+}
 .project-switcher {
   position: fixed;
   inset: 0;

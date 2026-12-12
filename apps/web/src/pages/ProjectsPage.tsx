@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog';
 import { useQuery } from '@tanstack/react-query';
 import type { ExploreAnalyzeResponse } from '../../../../packages/contracts/src/explore';
 import {
@@ -8,7 +9,6 @@ import {
   Globe,
   Plus,
   RefreshCw,
-  X,
 } from 'lucide-react';
 import {
   formatApiError,
@@ -30,6 +30,7 @@ import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsW
 import { InlineMfaStepUp } from '../components/InlineMfaStepUp';
 import { IntelligenceAnalyticsView } from '../components/projects/IntelligenceAnalyticsView';
 import { ContentResearchWorkspace } from '../components/research/ContentResearchWorkspace';
+import { ProjectSwitcher } from '../components/ProjectSwitcher';
 import { ProjectCollectView } from '../components/ProjectCollectView';
 import { ReaderDrawer } from '../components/stories/ReaderDrawer';
 import type { ReaderPreview } from '../components/stories/readerTypes';
@@ -569,7 +570,10 @@ export function ProjectsPage({
 
   const [pageBanner, setPageBanner] = useState<string | null>(null);
 
-  const [modalMode, setModalMode] = useState<'create' | 'edit' | null>(null);
+  // The item being edited can differ from the study open in the sidebar.
+  const [editor, setEditor] = useState<{ mode: 'create' } | { mode: 'edit'; id: string } | null>(null);
+  const modalMode = editor?.mode;
+  const nameField = useRef<HTMLInputElement>(null);
   const [formName, setFormName] = useState('');
   const [formDescription, setFormDescription] = useState('');
   const [formDatasetMode, setFormDatasetMode] = useState<'batch' | 'source_filter'>('batch');
@@ -591,8 +595,12 @@ export function ProjectsPage({
   const updateMut = useUpdateProjectMutation();
   const deleteMut = useDeleteProjectMutation();
 
+  const [reloadingDraft, setReloadingDraft] = useState(false);
+  const saving = createMut.isPending || updateMut.isPending || reloadingDraft;
+
   const openCreate = useCallback((presetSource?: typeof requestedSource) => {
-    setModalMode('create');
+    setPageBanner(null);
+    setEditor({ mode: 'create' });
     setFormName('');
     setFormDescription('');
     setFormDatasetMode(presetSource ? 'source_filter' : 'batch');
@@ -609,19 +617,21 @@ export function ProjectsPage({
     setFormRevision(1);
     setFormError(null);
     setConflict409(false);
-  }, [setModalMode, setFormName, setFormDescription, setFormDatasetMode, setFormSourceIds,
+  }, [setEditor, setFormName, setFormDescription, setFormDatasetMode, setFormSourceIds,
     setFormAnyTerms, setFormAllTerms, setFormExclusions, setFormScope, setFormSignal,
     setFormPlatform, setFormKind, setFormThreadAware, setFormIncludePush, setFormRevision,
     setFormError, setConflict409]);
 
   const didHandleUrlNew = useRef(false);
   useEffect(() => {
+    if (!openNewFromUrl) didHandleUrlNew.current = false;
     if (openNewFromUrl && canCreateProject && !didHandleUrlNew.current) {
       if (requestedSourceId && sourcesQuery.isPending) return;
       const timer = setTimeout(() => {
         didHandleUrlNew.current = true;
         if (requestedSourceId && !requestedSource) {
           setPageBanner(t('The selected source is unavailable or belongs to Information Feed (excluded from Research Projects).', '所选来源当前不可用，或属于资讯信息流来源（不纳入研究项目）。'));
+          return;
         }
         openCreate(requestedSource);
       }, 0);
@@ -633,7 +643,7 @@ export function ProjectsPage({
   // Removed unused filter pop listener
 
   const openEdit = (p: Project) => {
-    setModalMode('edit');
+    setEditor({ mode: 'edit', id: p.id });
     setFormName(p.name);
     setFormDescription(p.description ?? '');
     setFormDatasetMode(p.dataset_mode ?? 'source_filter');
@@ -660,6 +670,7 @@ export function ProjectsPage({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || conflict409) return;
     setFormError(null);
     setConflict409(false);
 
@@ -702,38 +713,28 @@ export function ProjectsPage({
       if (modalMode === 'create') {
         const created = await createMut.mutateAsync(payload);
         onSelectProjectId(created.id);
-        setModalMode(null);
+        setEditor(null);
         go(`/projects?view=${created.dataset_mode === 'batch' ? 'collect' : 'overview'}&projectId=${encodeURIComponent(created.id)}`);
-      } else if (modalMode === 'edit' && selectedProject) {
+      } else if (editor?.mode === 'edit') {
         await updateMut.mutateAsync({
-          id: selectedProject.id,
+          id: editor.id,
           input: { ...payload, revision: formRevision },
         });
-        setModalMode(null);
+        setEditor(null);
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
+      if (editor?.mode === 'edit' && err instanceof ApiError && err.status === 409) {
         setConflict409(true);
+        setFormError(t('This study changed elsewhere. Copy any edits you want to keep before reloading.', '此研究已被修改。请先复制要保留的输入，再载入最新设置。'));
+      } else {
+        setFormError(formatApiError(err));
       }
-      setFormError(formatApiError(err));
     }
   };
 
   const [deleteDialogProject, setDeleteDialogProject] = useState<Project | null>(null);
   const [deleteKeepReports, setDeleteKeepReports] = useState(true);
   const [deleteKeepAssets, setDeleteKeepAssets] = useState(true);
-
-  useEffect(() => {
-    if (!modalMode && !deleteDialogProject) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setModalMode(null);
-        setDeleteDialogProject(null);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [modalMode, deleteDialogProject]);
 
   const handleDelete = (p: Project) => {
     setPageBanner(null);
@@ -781,18 +782,14 @@ export function ProjectsPage({
           <b>{t('All Studies', '全部研究')}</b>
         ) : (
           <>
-            <button
-              type="button"
-              onClick={() =>
-                go(
-                  selectedProject
-                    ? `/projects?view=summary&projectId=${encodeURIComponent(selectedProject.id)}`
-                    : '/projects?view=list',
-                )
-              }
-            >
-              {selectedProject?.name || t('All Studies', '全部研究')}
-            </button>
+            {selectedProject ? <ProjectSwitcher projects={projects} selected={selectedProject} onSelect={next => {
+              const view = activeView === 'collect' && !next.can_edit ? 'overview' : activeView;
+              const params = new URLSearchParams({ view, projectId: next.id });
+              if (legacyAnalysis && view === 'overview') params.set('legacy', '1');
+              onSelectProjectId(next.id);
+              setPageBanner(null);
+              go('/projects?' + params.toString());
+            }} /> : <span>{t('Study', '研究项目')}</span>}
             <span>/</span>
             <b>
               {activeView === 'summary'
@@ -816,6 +813,7 @@ export function ProjectsPage({
       {/* Fixed 5-Tab Project Context Header when inside a research study */}
       {!isSpaceLevelView && selectedProject && (
         <ProjectContextHeader
+          key={'header:' + selectedProject.id}
           project={selectedProject}
           activeTab={activeTab}
           monitors={monitors}
@@ -852,12 +850,31 @@ export function ProjectsPage({
         </div>
       )}
 
-      {pageBanner && <div className="wb-alert wb-alert--error" style={{ marginBottom: 14 }}>{pageBanner}</div>}
+      {pageBanner && <div role="alert" className="wb-alert wb-alert--error" style={{ marginBottom: 14 }}>{pageBanner}</div>}
+
+      {selectedProject && (activeView === 'summary' || activeView === 'overview') &&
+        <div role="group" className="project-analysis-toggle" aria-label={t('Study view', '研究视图')}>
+          <button type="button" aria-pressed={!legacyAnalysis}
+            onClick={() => go(`/projects?view=overview&projectId=${encodeURIComponent(selectedProject.id)}`)}>
+            {t('Explore insights', '洞察探索')}
+          </button>
+          <button type="button" aria-pressed={legacyAnalysis}
+            onClick={() => go(`/projects?view=overview&projectId=${encodeURIComponent(selectedProject.id)}&legacy=1`)}>
+            {t('Dashboard & export', '数据看板与导出')}
+          </button>
+        </div>}
 
       {activeView === 'my-jobs' ? (
         <ResearchTasksView actor={actor} onNavigate={go} />
       ) : activeView === 'resources' ? (
         <AvailableResourcesView onNavigate={go} />
+      ) : projectsQuery.isPending ? (
+        <p role="status">{t('Loading studies…', '正在加载研究项目…')}</p>
+      ) : projectsQuery.isError ? (
+        <div className="wb-alert wb-alert--error" role="alert">
+          {t('Could not load studies.', '无法读取研究项目。')}
+          <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void projectsQuery.refetch()}>{t('Retry', '重试')}</button>
+        </div>
       ) : activeView === 'list' ? (
         <ResearchListView
           projects={projects}
@@ -875,7 +892,7 @@ export function ProjectsPage({
           }}
           onEdit={(p) => openEdit(p)}
           onDelete={(p) => void handleDelete(p)}
-          onCreate={() => openCreate()}
+          onCreate={canCreateProject ? () => openCreate() : undefined}
           onNavigate={go}
         />
       ) : missingUrlProject ? (
@@ -928,7 +945,7 @@ export function ProjectsPage({
         </div>
       ) : activeView === 'jobs' && selectedProject ? (
         <div style={{ display: 'grid', gap: 16 }}>
-          <ReportSchedulesPanel key={selectedProject.id} projectId={selectedProject.id} projectName={selectedProject.name}
+          <ReportSchedulesPanel key={'schedules:' + selectedProject.id} projectId={selectedProject.id} projectName={selectedProject.name}
             projectTopic={projectStudyQuery.data?.study?.query}
             projectPlatforms={selectedProject.study_snapshot?.platforms
               .flatMap(({ platform }) => platform === 'web' || platform === 'reddit' || platform === 'x' ? [platform] : [])}
@@ -1047,31 +1064,18 @@ export function ProjectsPage({
         </>
       )}
 
-      {selectedProject && (activeView === 'summary' || activeView === 'overview') && <details className="mt-5 text-xs text-muted-foreground">
-        <summary>{t('Historical analysis and compatibility tools', '历史分析与兼容工具')}</summary>
-        <button type="button" className="ds-btn ds-btn--ghost" onClick={() => go(`/projects?view=overview&projectId=${encodeURIComponent(selectedProject.id)}&legacy=1`)}>
-          {t('Open previous analysis tools', '查看原有分析工具与历史结果')}
-        </button>
-      </details>}
       {/* AUD-P2-04: Granular Delete Project Dialog (choose whether to retain reports & bookmarks) */}
       {deleteDialogProject && (
-        <div className="sr-modal-backdrop" onClick={() => setDeleteDialogProject(null)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="project-delete-heading" className="sr-modal" style={{ width: 'min(480px, 100%)', padding: '22px 24px' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 id="project-delete-heading" style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 650, margin: 0 }}>
-                {t('Delete Research Project', '删除研究项目')}
-              </h3>
-              <button type="button" className="sr-btn sr-btn--subtle sr-btn--xs" onClick={() => setDeleteDialogProject(null)}>
-                <X size={15} />
-              </button>
-            </div>
-            <p style={{ fontSize: 13, color: 'var(--muted)', marginBottom: 14 }}>
+        <Dialog open onOpenChange={open => { if (!open && !deleteMut.isPending) setDeleteDialogProject(null); }}>
+          <DialogContent className="sm:max-w-lg max-h-[90dvh] overflow-y-auto" showCloseButton={!deleteMut.isPending}>
+            <DialogTitle>{t('Delete Research Project', '删除研究项目')}</DialogTitle>
+            <DialogDescription>
               {t(
                 `Delete "${deleteDialogProject.name}"? Shared public data and historical archives are never deleted. Choose what to keep:`,
                 `确定删除「${deleteDialogProject.name}」？公共采集数据与历史归档不会被删除。请选择关联资产处理方式：`,
               )}
-            </p>
-            <div style={{ display: 'grid', gap: 10, marginBottom: 16 }}>
+            </DialogDescription>
+            <div style={{ display: 'grid', gap: 10 }}>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
                 <input type="checkbox" checked={deleteKeepReports} onChange={(e) => setDeleteKeepReports(e.target.checked)} />
                 <span>{t('Keep generated reports in My Reports', '保留已生成的正式报告（保留在「我的报告」）')}</span>
@@ -1082,63 +1086,52 @@ export function ProjectsPage({
               </label>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setDeleteDialogProject(null)}>
+              <button type="button" className="ds-btn ds-btn--ghost" disabled={deleteMut.isPending} onClick={() => setDeleteDialogProject(null)}>
                 {t('Cancel', '取消')}
               </button>
               <button type="button" className="ds-btn ds-btn--danger" disabled={deleteMut.isPending} onClick={() => void confirmDeleteProject()}>
                 {deleteMut.isPending ? t('Deleting…', '正在删除…') : t('Confirm Delete', '确认删除')}
               </button>
             </div>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
 
-      {/* Create / Edit Project Modal (Real API + 409 Conflict Guard) */}
-      {modalMode && (
-        <div className="sr-modal-backdrop" onClick={() => setModalMode(null)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="project-editor-heading" className="sr-modal" style={{ width: 'min(640px, 100%)', padding: '22px 26px' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h3 id="project-editor-heading" style={{ fontFamily: 'var(--font-display)', fontSize: 19, fontWeight: 650 }}>
-                {modalMode === 'create' ? t('Create Monitoring Project', '新建监测项目') : t('Edit Project', '编辑监测项目')}
-              </h3>
-              <button type="button" className="sr-btn sr-btn--subtle sr-btn--xs" onClick={() => setModalMode(null)}>
-                <X size={15} />
-              </button>
-            </div>
-
-            <div className="wb-alert wb-alert--info" style={{ marginBottom: 14 }}>
+      {editor && (
+        <Dialog open onOpenChange={open => { if (!open && !saving) setEditor(null); }}>
+          <DialogContent className="sm:max-w-xl max-h-[90dvh] overflow-y-auto" showCloseButton={!saving} initialFocus={nameField}>
+            <DialogTitle>
+              {modalMode === 'edit' ? t('Edit study settings', '编辑研究设置') : formDatasetMode === 'source_filter'
+                ? t('Create Monitoring Project', '新建监测项目') : t('New research project', '新建研究项目')}
+            </DialogTitle>
+            <DialogDescription>
               {modalMode === 'create'
                 ? formDatasetMode === 'source_filter' && requestedSource
                   ? t('This project will use stored and future samples from the selected source.', '此项目将使用所选来源已入库和后续入库的样本。') + ' · ' + requestedSource.label
                   : t(
-                    'New research projects always start with 0 samples. You will define research targets and run a preflight check on the next screen.',
-                    '新建研究项目初始样本严格为 0，不会自动继承历史数据。创建后将直接进入「数据接入」配置研究目标与预检。',
+                    'The project starts empty. Next, link an archive, reuse batches or preview new collection. Creating the project costs nothing.',
+                    '项目创建后没有样本。下一步可关联归档、复用数据批次或预览新采集。创建项目不消耗采集额度。',
                   )
                 : t(
                     'Advanced analysis filters govern stored sample aggregation only — never rewrites source crawl targets or triggers paid runs.',
                     '高级分析过滤条件仅作用于已纳入本项目的样本聚合与钻取，不会改写来源采集词，也不会主动触发付费抓取。',
                   )}
-            </div>
+            </DialogDescription>
 
             {formError && (
-              <div className="wb-alert wb-alert--error" style={{ marginBottom: 14, flexDirection: 'column', alignItems: 'flex-start' }}>
+              <div role="alert" className="wb-alert wb-alert--error" style={{ marginBottom: 14, flexDirection: 'column', alignItems: 'flex-start' }}>
                 <div>{formError}</div>
-                {conflict409 && selectedProject && (
-                  <button
-                    type="button"
-                    className="ds-btn ds-btn--ghost"
-                    style={{ height: 28, fontSize: 11 }}
+                {conflict409 && editor.mode === 'edit' && (
+                  <button type="button" className="ds-btn ds-btn--ghost" disabled={projectsQuery.isFetching}
                     onClick={async () => {
-                      await projectsQuery.refetch();
-                      const fresh = projectsQuery.data?.projects.find((p) => p.id === selectedProject.id);
-                      if (fresh) {
-                        setFormRevision(fresh.revision);
-                        setConflict409(false);
-                        setFormError(t(`Reloaded revision ${fresh.revision}. Local draft preserved.`, `已拉取最新 rev ${fresh.revision}（保留本地输入）。`));
-                      }
-                    }}
-                  >
-                    <RefreshCw size={12} /> {t('Reload Latest Revision', '刷新最新 Revision')}
+                      setReloadingDraft(true);
+                      const latest = await projectsQuery.refetch();
+                      setReloadingDraft(false);
+                      const fresh = latest.data?.projects.find(p => p.id === editor.id);
+                      if (latest.isSuccess && fresh?.can_edit) openEdit(fresh);
+                      else setFormError(t('Unable to read the latest settings. Check access and retry.', '无法载入最新设置，请核对访问权限后重试。'));
+                    }}>
+                    <RefreshCw size={14} /> {t('Discard edits and reload', '放弃本次输入并载入最新设置')}
                   </button>
                 )}
               </div>
@@ -1146,8 +1139,8 @@ export function ProjectsPage({
 
             <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div className="wb-field">
-                <label htmlFor="monitoring-project-name">{t('Project Name (1..100 chars)', '项目名称（1..100 字符）')}</label>
-                <input id="monitoring-project-name" className="wb-input" value={formName} onChange={(e) => setFormName(e.target.value)} maxLength={100} required />
+                <label htmlFor="monitoring-project-name">{t('Project name (up to 100 characters)', '项目名称（最多 100 字）')}</label>
+                <input ref={nameField} id="monitoring-project-name" className="wb-input" value={formName} onChange={(e) => setFormName(e.target.value)} maxLength={100} required />
               </div>
 
               <div className="wb-field">
@@ -1207,22 +1200,17 @@ export function ProjectsPage({
                 />
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-                <span style={{ fontSize: 11, color: 'var(--faint)' }}>
-                  {modalMode === 'edit' ? `Optimistic lock rev ${formRevision}` : t('Terms require >= 3 alnum chars', '词项须含至少 3 个连续字母/数字')}
-                </span>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setModalMode(null)}>
-                    {t('Cancel', '取消')}
-                  </button>
-                  <button type="submit" className="ds-btn">
-                    {modalMode === 'create' ? t('Create Project', '创建项目') : t('Save Changes', '保存修改')}
-                  </button>
-                </div>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button type="button" className="ds-btn ds-btn--ghost" disabled={saving} onClick={() => setEditor(null)}>
+                  {t('Cancel', '取消')}
+                </button>
+                <button type="submit" className="ds-btn ds-btn--brand" disabled={saving || conflict409 || !formName.trim()}>
+                  {reloadingDraft ? t('Loading…', '载入中…') : saving ? t('Saving…', '保存中…') : modalMode === 'create' ? t('Create Project', '创建项目') : t('Save Changes', '保存修改')}
+                </button>
               </div>
             </form>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {readerPreview && (

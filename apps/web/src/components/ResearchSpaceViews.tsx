@@ -993,8 +993,6 @@ export function ResearchTasksView({ actor, onNavigate }: { actor: Actor; onNavig
   const jobsQuery = useRecentJobsQuery({ limit: 30 }, true);
   const runs = useMemo(() => runsQuery.data?.runs ?? [], [runsQuery.data?.runs]);
   const jobs = useMemo(() => jobsQuery.data?.jobs ?? [], [jobsQuery.data?.jobs]);
-  void actor;
-
   const [tab, setTab] = useState<'all' | 'collect' | 'report'>('all');
   const [status, setStatus] = useState<'all' | TaskTone>('all');
   const [query, setQuery] = useState('');
@@ -1110,7 +1108,9 @@ export function ResearchTasksView({ actor, onNavigate }: { actor: Actor; onNavig
         <div className="rs-head-text">
           <h1 className="rs-list-title">{t('Task records', '任务记录')}</h1>
           <p className="rs-list-sub">
-            {t('Track background collection and report generation progress.', '追踪后台数据采集任务和报告生成进度。')}
+            {actor.role === 'viewer'
+              ? t('Only your own collection and report tasks are shown.', '仅显示你自己提交的采集和报告任务。')
+              : t('Review collection and report progress within your access.', '查看权限范围内的采集和报告进度。')}
           </p>
         </div>
         <div className="rs-list-actions">
@@ -1190,9 +1190,14 @@ export function ResearchTasksView({ actor, onNavigate }: { actor: Actor; onNavig
             </span>
           </div>
 
+          {(runsQuery.isError || jobsQuery.isError) && <p role="alert" className="wb-alert wb-alert--error">
+            {jobsQuery.isError && t('Collection history is unavailable. ', '采集记录未能加载。')}
+            {runsQuery.isError && t('Report history is unavailable. ', '报告记录未能加载。')}
+            {t('Refresh to retry. Counts only include loaded tasks.', '请刷新任务重试。统计仅包含成功加载的记录。')}
+          </p>}
           {runsQuery.isPending || jobsQuery.isPending ? (
             <p className="collection-hint">{t('Loading tasks…', '正在加载任务…')}</p>
-          ) : filtered.length === 0 ? (
+          ) : filtered.length === 0 && (jobsQuery.isError || runsQuery.isError) ? null : filtered.length === 0 ? (
             <p className="task-empty">
               {items.length === 0
                 ? tab === 'report'

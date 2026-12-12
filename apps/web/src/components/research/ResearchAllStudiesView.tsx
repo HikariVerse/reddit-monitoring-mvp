@@ -7,6 +7,7 @@ import {
   Edit3,
   FileText,
   FolderKanban,
+  FolderPlus,
   FolderOpen,
   LayoutGrid,
   List,
@@ -70,7 +71,7 @@ export function ResearchAllStudiesView({
   onOpenAnalysis,
   onEdit,
   onDelete,
-  onCreate: _onCreate,
+  onCreate,
   onNavigate,
 }: {
   projects: Project[];
@@ -82,7 +83,7 @@ export function ResearchAllStudiesView({
   onOpenAnalysis: (project: Project) => void;
   onEdit?: (project: Project) => void;
   onDelete?: (project: Project) => void;
-  onCreate: () => void;
+  onCreate?: () => void;
   onNavigate: (path: string) => void;
 }) {
   const { lang, t } = useI18n();
@@ -93,7 +94,6 @@ export function ResearchAllStudiesView({
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [pageSize, setPageSize] = useState<number>(8);
   const [page, setPage] = useState<number>(1);
-  void _onCreate;
 
   const reportsQuery = useReportsListQuery({ limit: 100 }, true);
   const schedulesQuery = useReportSchedulesQuery(undefined, true);
@@ -385,8 +385,12 @@ export function ResearchAllStudiesView({
             <FileText size={14} />
             <span>{t('Generate Report', '直接生成报告')}</span>
           </Button>
-          {/* 「新建研究」是全局入口，已在左侧导航提供（品牌色）。
-              页面头不再重复同等主动作，避免同一页面出现两个语义相同的按钮。 */}
+          {onCreate && (
+            <Button type="button" size="sm" disabled={atLimit} onClick={onCreate}>
+              <FolderPlus size={15} />
+              <span>{t('New research project', '新建研究项目')}</span>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -480,12 +484,14 @@ export function ResearchAllStudiesView({
         {pageItems.length === 0 ? (
           <div className="rs-empty">
             <p className="rs-empty-title">
-              {search.trim() || statusFilter !== 'all'
+              {search.trim() || statusFilter !== 'all' || category !== 'all'
                 ? t('No studies match the current filters.', '没有符合当前筛选条件的研究记录。')
                 : t('No research studies yet.', '还没有研究记录。')}
             </p>
             <p className="rs-empty-sub">
-              {t('Start exploring topics in Explore and save results as a study, or create a report directly.', '你可以前往「智能探索」分析主题并保存为研究，或点击右上角「直接生成报告」。')}
+              {search.trim() || statusFilter !== 'all' || category !== 'all'
+                ? t('Try a different name or clear the filters.', '可更换搜索词，或重置筛选查看全部研究。')
+                : t('Explore samples first, or create a project to link an archive or reuse data.', '想先了解市场，可从探索查看样本。已有研究方向，可新建研究项目，关联归档或复用已有数据。')}
             </p>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 8 }}>
               <Button type="button" size="sm" onClick={() => onNavigate('/explore')}>
