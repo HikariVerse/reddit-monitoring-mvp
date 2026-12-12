@@ -165,6 +165,11 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   const page = await context.newPage();
   const browserErrors: string[] = [];
   page.on('pageerror', (error) => browserErrors.push(error.message));
+  page.on('response', response => {
+    if (response.status() >= 500 && new URL(response.url()).pathname === '/api/v1/auth/session') {
+      browserErrors.push(`Session refresh failed (${response.status()})`);
+    }
+  });
   t.after(() => assert.deepEqual(browserErrors, [], 'browser must not raise uncaught rendering errors'));
   if (withArchive) page.setDefaultTimeout(120_000);
   const login = await page.request.post(`${origin}/api/v1/auth/login`, { headers: { origin }, data: { email, password } });
@@ -172,18 +177,31 @@ test("browser: V3 explore shows separate platform results and reopens an explici
 
   await page.goto(`${origin}/explore`);
   await page.getByRole("textbox", { name: "研究关键词" }).fill("ChatGPT");
+  let analyses = 0;
+  page.on('request', r => { if (r.url().endsWith('/v1/explore/analyze') && r.method() === 'POST') analyses++; });
+  assert.equal(await page.locator('form form').count(), 0);
+  await page.getByRole('button', { name: /补充研究目标/ }).click();
   await page.getByRole("textbox", { name: "研究目的", exact: true }).fill("了解产品使用场景");
   if (!withArchive) await page.getByRole("checkbox", { name: "Reddit", exact: true }).uncheck();
+  await page.getByRole('button', { name: '高级设置', exact: true }).click();
+  assert.equal(await page.locator('form form').count(), 0);
   if (withArchive) {
-    await page.getByRole('button', { name: '高级筛选', exact: true }).click();
     await page.getByLabel('分析样本上限（25 至 10000）').fill('120');
   }
   const sampleDates = samples.map((item) => item.publishedAt.slice(0, 10)).sort();
   const firstDay = withArchive ? '2026-10-23' : sampleDates[0]!;
   const lastDay = sampleDates.at(-1)!;
+  await page.getByRole('button', { name: '近 7 天', exact: true }).click();
+  await page.getByRole('button', { name: '自定义', exact: true }).click();
+  const start = await page.getByLabel('开始日期（UTC）').inputValue();
+  const end = await page.getByLabel('结束日期（UTC）').inputValue();
+  assert.equal(Date.parse(end) - Date.parse(start), 6 * 86400000);
+  if (!withArchive) {
+    await page.getByRole('checkbox', { name: 'X', exact: true }).filter({ hasText: `最新 ${lastDay}` }).waitFor();
+  }
   await page.getByLabel("开始日期（UTC）").fill(firstDay);
   await page.getByLabel("结束日期（UTC）").fill(lastDay);
-  await page.getByText('审核检索条件', { exact: true }).click();
+  await page.getByText(/检索词与匹配规则/).click();
   await page.getByLabel('等价名称', { exact: true }).fill('OpenAI ChatGPT');
   await page.getByLabel('关联词', { exact: true }).fill('AI assistant');
   await page.getByLabel('排除词', { exact: true }).fill('nonexistent-browser-exclusion');
@@ -192,6 +210,8 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   await page.getByRole('button', { name: '预检可用资料', exact: true }).click();
   const preflightResponse = await preflight;
   assert.equal(preflightResponse.status(), 200);
+  assert.equal(analyses, 0, 'editing rules or checking coverage never starts an analysis');
+  assert.equal(preflightResponse.request().postDataJSON().useModelTerms, false);
   assert.deepEqual(preflightResponse.request().postDataJSON().retrievalPlan.exclusions, ['nonexistent-browser-exclusion']);
   if (!withArchive) {
     const handoff = page.waitForResponse((response) => response.url().endsWith('/v1/reports/drafts') && response.request().method() === 'POST');
@@ -207,11 +227,14 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     assert.equal(await page.getByRole('checkbox', { name: 'Reddit', exact: true }).isChecked(), false);
     await page.goto(`${origin}/explore`);
     await page.getByRole('textbox', { name: '研究关键词' }).fill('ChatGPT');
+    await page.getByRole('button', { name: /补充研究目标/ }).click();
+    await page.getByRole('button', { name: '自定义', exact: true }).click();
+    await page.getByRole('button', { name: '高级设置', exact: true }).click();
     await page.getByRole('textbox', { name: '研究目的', exact: true }).fill('了解产品使用场景');
     await page.getByRole('checkbox', { name: 'Reddit', exact: true }).uncheck();
     await page.getByLabel('开始日期（UTC）').fill(firstDay);
     await page.getByLabel('结束日期（UTC）').fill(lastDay);
-    await page.getByText('审核检索条件', { exact: true }).click();
+    await page.getByText(/检索词与匹配规则/).click();
     await page.getByLabel('等价名称', { exact: true }).fill('OpenAI ChatGPT');
     await page.getByLabel('关联词', { exact: true }).fill('AI assistant');
     await page.getByLabel('排除词', { exact: true }).fill('nonexistent-browser-exclusion');
@@ -233,23 +256,25 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   await page.getByText("研究查询已保存", { exact: true }).waitFor();
   const recalledQueryPage = await context.newPage();
   try {
-    await recalledQueryPage.goto(`${origin}/workspace`);
+    const savedUrl = await page.getByRole('link', { name: '查看已保存查询' }).getAttribute('href');
+    assert.equal(savedUrl, '/workspace?tab=queries');
+    await recalledQueryPage.goto(`${origin}${savedUrl}`);
     const saved = recalledQueryPage.locator(".query-card").filter({ hasText: "ChatGPT" });
     if (captureWorkbench) {
       await mkdir(workbenchEvidence, { recursive: true });
       await saved.waitFor();
       await recalledQueryPage.screenshot({ path: `${workbenchEvidence}/saved-research-query.png` });
     }
-    await saved.getByRole("button", { name: "运行", exact: true }).click();
+    await saved.getByRole("button", { name: "打开查询", exact: true }).click();
     await recalledQueryPage.waitForURL(/\/explore\?savedQuery=/);
     assert.equal(await recalledQueryPage.getByRole("textbox", { name: "研究关键词" }).inputValue(), "ChatGPT");
     assert.equal(await recalledQueryPage.getByRole("checkbox", { name: "Reddit", exact: true }).isChecked(), withArchive);
     assert.equal(await recalledQueryPage.getByRole("checkbox", { name: "X", exact: true }).isChecked(), true);
     assert.equal(await recalledQueryPage.getByLabel("开始日期（UTC）").inputValue(), firstDay);
     assert.equal(await recalledQueryPage.getByLabel("结束日期（UTC）").inputValue(), lastDay);
-    await recalledQueryPage.getByText('审核检索条件 · 已应用编辑方案', { exact: true }).click();
+    await recalledQueryPage.getByRole('button', { name: '高级设置', exact: true }).click();
+    await recalledQueryPage.getByText(/检索词与匹配规则.*已应用自定义规则/).click();
     assert.equal(await recalledQueryPage.getByLabel('排除词', { exact: true }).inputValue(), 'nonexistent-browser-exclusion');
-    await recalledQueryPage.getByRole('button', { name: '高级筛选', exact: true }).click();
     assert.equal(await recalledQueryPage.getByLabel('分析样本上限（25 至 10000）').inputValue(), withArchive ? '120' : '2000');
     const relativeQuery = await page.request.post(`${origin}/api/v1/workspace/queries`, { headers: { origin }, data: {
       name: 'Relative snapshot check', filter: { kind: 'research', query: 'ChatGPT relative', purpose: '', platforms: ['x'],
@@ -258,11 +283,15 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     assert.equal(relativeQuery.status(), 200);
     await recalledQueryPage.goto(`${origin}/explore?savedQuery=${(await relativeQuery.json()).id}`);
     const executionDay = new Date().toISOString().slice(0, 10);
+    await recalledQueryPage.getByRole('button', { name: '近 7 天', exact: true }).and(recalledQueryPage.locator('[aria-pressed="true"]')).waitFor();
+    await recalledQueryPage.getByRole('button', { name: '自定义', exact: true }).click();
     assert.equal(await recalledQueryPage.getByLabel('结束日期（UTC）').inputValue(), executionDay);
     assert.equal(await recalledQueryPage.getByLabel('开始日期（UTC）').inputValue(), new Date(Date.parse(`${executionDay}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10));
-    assert.equal(await recalledQueryPage.getByLabel('相对窗口天数').inputValue(), '7');
+    await recalledQueryPage.getByText('每次重跑使用最近 7 天（UTC）', { exact: true }).waitFor();
     await recalledQueryPage.goto(`${origin}/reports/new`);
     await recalledQueryPage.getByRole("textbox", { name: "研究关键词" }).fill("ChatGPT");
+    await recalledQueryPage.getByText('补充研究目标与分析深度', { exact: true }).click();
+    await recalledQueryPage.getByRole('button', { name: '自定义', exact: true }).click();
     await recalledQueryPage.getByRole("textbox", { name: "研究目的" }).fill("了解产品使用场景");
     if (!withArchive) await recalledQueryPage.getByRole("checkbox", { name: "Reddit", exact: true }).uncheck();
     await recalledQueryPage.getByLabel("开始日期（UTC）").fill(firstDay);
@@ -283,7 +312,7 @@ test("browser: V3 explore shows separate platform results and reopens an explici
       const result = research.platformStudies.find((item: { platform: string }) => item.platform === coverage.platform);
       assert.ok(coverage.onlineMatches + (coverage.archiveThreads ?? 0) >= result.study.sourceProfile.analyzedDocuments);
     }
-    await recalledQueryPage.getByText('审核检索条件', { exact: true }).click();
+    await recalledQueryPage.getByText(/检索词与匹配规则/).click();
     await recalledQueryPage.getByLabel('排除词', { exact: true }).fill('nonexistent-browser-exclusion');
     await recalledQueryPage.getByRole('button', { name: '应用检索条件', exact: true }).click();
     const editedDiscovery = recalledQueryPage.waitForResponse((response) => response.url().includes('/v1/research/resources/discover'));
@@ -330,7 +359,7 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   await xScope.and(page.locator('[aria-pressed="true"]')).waitFor();
   const topicTabs = page.getByRole('tablist', { name: '业务分析场景' });
   assert.equal(await topicTabs.getByRole('tab').count(), 6);
-  for (const label of ['研究总览', '市场与趋势', '主题与观点', '需求与体验', '品牌与竞争', '价格与机会']) {
+  for (const label of ['研究总览', '市场与趋势', '主题与表达', '需求与体验', '品牌与竞争', '价格与机会']) {
     await topicTabs.getByRole('tab', { name: new RegExp(label) }).click();
     await topicTabs.getByRole('tab', { name: new RegExp(label) }).and(page.locator('[aria-selected="true"]')).waitFor();
   }
@@ -353,6 +382,8 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   assert.equal(rootMembers.status(), 200);
   const originalMembers = (await rootMembers.json()).items as Array<{ document_id: string }>;
   const evidence = page.getByRole("dialog", { name: "证据原文回查" });
+  assert.ok(initialEvidence.total > 0 && originalMembers.length > 0, 'the default evidence action must open a non-empty group');
+  await evidence.getByRole('tab', { name: '交叉筛选', exact: true }).click();
   const refine = evidence.getByRole('combobox', { name: '在本次快照内继续细分' });
   await refine.waitFor();
   const filterOptions = await refine.locator('option').evaluateAll((options) => options.map((option) => ({ value: (option as HTMLOptionElement).value,
@@ -466,7 +497,7 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   await page.waitForURL(/\/projects\?view=overview&projectId=/);
   await page.getByRole("group", { name: "分平台查看结果" }).getByRole("button", { name: /^X ·/ }).waitFor();
   await page.reload();
-  await page.getByRole("button", { name: "将结果生成报告" }).waitFor();
+  await page.getByRole("button", { name: "生成研究报告" }).waitFor();
   await page.getByRole('button', { name: '更新分析', exact: true }).click();
   assert.equal(await page.getByLabel('开始日期（UTC）').inputValue(), firstDay);
   assert.equal(await page.getByLabel('结束日期（UTC）').inputValue(), lastDay);
@@ -479,7 +510,7 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   if (process.env.CAPTURE_V3_RESEARCH === "1") {
     await page.screenshot({ path: `${target}/project-reopened.png` });
   }
-  await page.getByRole("button", { name: "将结果生成报告" }).click();
+  await page.getByRole("button", { name: "生成研究报告" }).click();
   await page.waitForURL(/\/reports\/new/);
   assert.equal(new URL(page.url()).searchParams.get("studyId"), research.studyId);
   assert.equal(new URL(page.url()).searchParams.get("projectId"), projectId, 'report from project keeps its explicit association');
@@ -602,6 +633,8 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     for (const template of ["industry", "commerce", "social", "custom"]) {
       await page.goto(`${origin}/reports/new?template=${template}`);
       await page.getByRole("textbox", { name: "研究关键词" }).fill("ChatGPT");
+      await page.getByText('补充研究目标与分析深度', { exact: true }).click();
+      await page.getByRole('button', { name: '自定义', exact: true }).click();
       await page.getByRole("textbox", { name: "研究目的" }).fill("了解产品使用场景");
       if (template !== "industry" && !withArchive) await page.getByRole("checkbox", { name: "Reddit", exact: true }).uncheck();
       await page.getByLabel("开始日期（UTC）").fill(firstDay);
@@ -765,6 +798,8 @@ test("browser: V3 explore shows separate platform results and reopens an explici
           ({ id: panel.panel_id, metrics: panel.metrics.map(({ metric_id, state }) => ({ id: metric_id, state })) })) },
     }, null, 2), "utf8");
   }
+  // Stop background session refreshes before the temporary database is closed.
+  await context.close();
 });
 
 test("browser: source operations by domain, scheduling, paid block and role boundaries", async (t) => {

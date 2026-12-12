@@ -34,8 +34,8 @@ function findMetric(panel: ExplorePanelResult, id: string): ExploreMetricResult 
 
 function extractEvidenceId(obj: unknown): string | undefined {
   if (!obj || typeof obj !== 'object') return undefined;
-  const ref = (obj as { evidence_ref?: { id?: string } }).evidence_ref;
-  return typeof ref?.id === 'string' ? ref.id : undefined;
+  const ref = (obj as { evidence_ref?: { id?: string; member_count?: number } }).evidence_ref;
+  return typeof ref?.id === 'string' && ref.member_count !== 0 ? ref.id : undefined;
 }
 
 function buildAdapterBlock(
@@ -262,7 +262,9 @@ export function ExplorePanelCard({
       const sl02Note = sl02?.state === 'ready' && typeof sl02.data?.per_million === 'number'
         ? `；归档检索命中率 ${(sl02.data.per_million as number).toFixed(1)} / 百万线程`
         : '';
-      const summary = `共分析 ${sourceProfile.analyzedDocuments.toLocaleString()} 条去重文档（覆盖 ${seriesRows.length} 个${p01Grain === 'days' ? '日期' : p01Grain === 'weeks' ? '周' : '月'}分桶），有效讨论率 ${meaningfulRate}${threads ? `，独立线程 ${Number(threads).toLocaleString()}` : ''}${authors ? `，独立作者 ${Number(authors).toLocaleString()}` : ''}${sl02Note}。`;
+      const summary = sourceProfile.analyzedDocuments === 1
+        ? t('A single item cannot establish a trend. Check the source and date.', '本次只有 1 条有效样本，可查看来源与日期，暂不判断趋势。')
+        : `共分析 ${sourceProfile.analyzedDocuments.toLocaleString()} 条去重文档（覆盖 ${seriesRows.length} 个${p01Grain === 'days' ? '日期' : p01Grain === 'weeks' ? '周' : '月'}分桶），有效讨论率 ${meaningfulRate}${threads ? `，独立线程 ${Number(threads).toLocaleString()}` : ''}${authors ? `，独立作者 ${Number(authors).toLocaleString()}` : ''}${sl02Note}。`;
 
       return {
         option,
@@ -281,7 +283,7 @@ export function ExplorePanelCard({
           collection: r.collection ?? '—',
         })),
         summary,
-        primaryEvidenceId: extractEvidenceId(sl03?.data),
+        primaryEvidenceId: extractEvidenceId(sl03?.data) ?? seriesRows.find(row => row.documents)?.evidence_ref?.id,
         rowEvidenceIds: seriesRows.map((r) => r.evidence_ref?.id),
       };
     }
@@ -778,7 +780,7 @@ export function ExplorePanelCard({
       const sl07 = findMetric(panel, 'SL07');
       const sl09 = findMetric(panel, 'SL09');
       const sl08 = findMetric(panel, 'SL08');
-      const labels = asList<{ label: string; documents: number; share: number; evidence_ref?: { id?: string } }>(sl07?.data?.labels);
+      const labels = asList<{ label: string; documents: number; share: number; evidence_ref?: { id?: string } }>(sl07?.data?.labels ?? sl07?.data?.distribution).filter(row => row.documents > 0);
       const sentName = (lbl: string) =>
         ({
           positive: t('Positive', '正面评价'),
@@ -842,13 +844,18 @@ export function ExplorePanelCard({
           { key: 'share', label: t('Share of Corpus', '占总样本比') },
         ],
         rows: labels.map((l) => ({ label: sentName(l.label), documents: l.documents, share: pctStr(l.share) })),
-        summary: den > 0
+        summary: totalDocs === 1
+          ? t(`One item classified as ${sentName(labels[0].label)}. Check the source before interpreting it.`, `只有 1 条样本，系统归类为「${sentName(labels[0].label)}」。请核对原文，暂不判断整体口碑。`)
+          : den > 0 && den < 5
+          ? t(`${den} explicit opinions, ${negDocs} negative. Too few to infer overall sentiment.`,
+              `明确正负评价 ${den} 条，其中负面 ${negDocs} 条。评价较少，暂不判断整体口碑。`)
+          : den > 0
           ? t(
               `Of ${totalDocs.toLocaleString()} total docs, ${negDocs.toLocaleString()} are negative (${negFullShare}). Among ${den.toLocaleString()} explicit opinion docs, ${posRate} are positive and ${negRate} are negative${typeof sl08?.data?.net_sentiment === 'number' ? ` (net sentiment ${sl08.data.net_sentiment.toFixed(2)})` : ''}.`,
               `全部 ${totalDocs.toLocaleString()} 条核心样本中，负面 ${negDocs.toLocaleString()} 条（占总样本 ${negFullShare}）。在 ${den.toLocaleString()} 条明确正负评价中，正面占 ${posRate}，负面占 ${negRate}${typeof sl08?.data?.net_sentiment === 'number' ? `，净情感指数 ${sl08.data.net_sentiment.toFixed(2)}` : ''}。点击扇区可回查对应极性原文。`,
             )
           : t('Most samples are objective statements without strong positive or negative polarity.', '当前样本以客观陈述为主，未识别出足够明确的正负观点。'),
-        primaryEvidenceId: labels.find((l) => l.label === 'negative')?.evidence_ref?.id ?? labels[0]?.evidence_ref?.id,
+        primaryEvidenceId: extractEvidenceId(labels.find(l => l.label === 'negative')) ?? labels.map(extractEvidenceId).find(Boolean),
         rowEvidenceIds: labels.map((l) => l.evidence_ref?.id),
       };
     }

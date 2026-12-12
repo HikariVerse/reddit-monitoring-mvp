@@ -45,7 +45,10 @@ export function WorkspacePage({
   const urlTab = sp.get('tab') === 'queries' ? 'queries' : sp.get('tab') === 'annotations' ? 'annotations' : 'assets';
   const [tabOverride, setTabOverride] = useState<{ key: string; val: 'queries' | 'annotations' | 'assets' } | null>(null);
   const tab = tabOverride?.key === urlTab ? tabOverride.val : urlTab;
-  const setTab = (val: 'queries' | 'annotations' | 'assets') => setTabOverride({ key: urlTab, val });
+  const setTab = (val: 'queries' | 'annotations' | 'assets') => {
+    if (onNavigate) onNavigate(`/workspace?tab=${val}`);
+    else setTabOverride({ key: urlTab, val });
+  };
 
   const runQuery = (qObj: Record<string, unknown>) => {
     const out = new URLSearchParams();
@@ -137,7 +140,13 @@ export function WorkspacePage({
       )}
       {tab === 'assets' ? <ResearchAssetList onNavigate={onNavigate} /> : tab === 'queries' ? (
         <div className="query-grid">
-          {!queriesQuery.isPending && !matchingQueries.length && (
+          {queriesQuery.isPending && <p role="status">{t('Loading saved queries…', '正在读取已保存的查询…')}</p>}
+          {queriesQuery.isError && <div role="alert">
+            {t('Could not load queries.', '暂时无法加载查询。')}
+            <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void queriesQuery.refetch()}>{t('Retry', '重试')}</button>
+          </div>}
+          {deleteQueryMut.isError && <p role="alert">{t('Could not delete this query.', '删除失败，请刷新后重试。')}</p>}
+          {queriesQuery.isSuccess && !matchingQueries.length && (
             <Empty
               className="border-0 bg-transparent py-12"
               icon={<QueriesEmptyArt />}
@@ -162,6 +171,7 @@ export function WorkspacePage({
                 <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)' }}>rev {sq.revision}</span>
               </div>
 
+              {sq.query.kind === 'research' && sq.query.purpose && <p className="m-0 line-clamp-2 text-xs text-text-secondary">{sq.query.purpose}</p>}
               <div className="qc-chips">
                 {sq.query.query && <span className="t">q: {sq.query.query}</span>}
                 {sq.query.kind === 'research' ? (
@@ -192,12 +202,15 @@ export function WorkspacePage({
                       else runQuery(sq.query as Record<string, unknown>);
                     }}
                   >
-                    {t('Run', '运行')}
+                    {sq.query.kind === 'research' ? t('Open query', '打开查询') : t('Run', '运行')}
                   </button>
                   <button
                     type="button"
                     style={{ border: 0, background: 'none', fontWeight: 600, color: '#a8462f', cursor: 'pointer', fontSize: 11 }}
-                    onClick={() => deleteQueryMut.mutate(sq.id)}
+                    disabled={deleteQueryMut.isPending}
+                    onClick={() => {
+                      if (window.confirm(t(`Delete saved query “${sq.name}”?`, `删除已保存的查询「${sq.name}」？已有的研究快照和报告会保留。`))) deleteQueryMut.mutate(sq.id);
+                    }}
                   >
                     <Trash2 size={11} style={{ verticalAlign: 'middle', marginRight: 2 }} />
                     {t('Delete', '删除')}

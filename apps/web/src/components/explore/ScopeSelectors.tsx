@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Calendar, Check, MessageSquare, Newspaper } from 'lucide-react';
-import type { ExploreCapabilitiesResponse } from '../../../../../packages/contracts/src/explore';
+import { recentResearchWindow, type ExploreCapabilitiesResponse } from '../../../../../packages/contracts/src/explore';
 import { liveFetch } from '@/api/client';
 import { useI18n } from '@/i18n/translations';
 import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from './exploreSources';
@@ -29,32 +29,18 @@ const PRESETS = [
 ] as const;
 
 function platformCoverageLabel(
-  platformId: ExploreResearchPlatform,
-  capabilities: ExploreCapabilitiesResponse | undefined,
+  platform: ExploreResearchPlatform,
+  cap: ExploreCapabilitiesResponse | undefined,
   t: (en: string, zh: string) => string,
-): string {
-  if (platformId === 'web') {
-    return capabilities
-      ? t(
-          `${capabilities.liveContentCounts.infoStream.toLocaleString()} stored news items`,
-          `站内资讯 ${capabilities.liveContentCounts.infoStream.toLocaleString()} 条`,
-        )
-      : t('Stored news data', '站内资讯数据');
-  }
-  if (platformId === 'reddit') {
-    return capabilities?.archiveAvailable
-      ? t(
-          `${capabilities.archiveMonths.length} months archive · stored data`,
-          `${capabilities.archiveMonths.length} 个月历史归档 · 站内数据`,
-        )
-      : t('Stored Reddit data', '站内已采集数据');
-  }
-  return capabilities
-    ? t(
-        `${capabilities.liveContentCounts.x.toLocaleString()} stored posts`,
-        `站内已采集 ${capabilities.liveContentCounts.x.toLocaleString()} 条`,
-      )
-    : t('Stored X data', '站内已采集数据');
+) {
+  if (!cap) return t('Coverage not verified', '资料量待核实');
+  const count = cap.liveContentCounts[platform === 'web' ? 'infoStream' : platform].toLocaleString();
+  const latest = cap.poolCoverage?.find(item => item.platform === platform)?.latest?.slice(0, 10);
+  const archive = platform === 'reddit' && cap.archiveAvailable ? [...cap.archiveMonths].sort() : [];
+  return [
+    t(`${count} stored`, `站内 ${count} 条`) + (latest ? t(` · newest ${latest}`, ` · 最新 ${latest}`) : ''),
+    archive.length ? t(`${archive.length} archive months · latest ${archive.at(-1)}`, `归档 ${archive.length} 个月 · 最新 ${archive.at(-1)}`) : '',
+  ].filter(Boolean).join('\n');
 }
 
 /** 平台图标：资讯用报纸、Reddit 用对话气泡、X 用官方字形，三处共用一份映射。 */
@@ -90,6 +76,7 @@ export function PlatformCards({
     staleTime: 60_000,
   });
   const cap = capabilities ?? capabilitiesQuery.data;
+  const groupId = useId();
 
   return (
     <div className="explore-platform-grid">
@@ -100,7 +87,10 @@ export function PlatformCards({
             key={platformId}
             type="button"
             className={`explore-platform-card ${on ? 'is-on' : ''}`}
-            aria-pressed={on}
+            role="checkbox"
+            aria-checked={on}
+            aria-label={t(EXPLORE_PLATFORMS[platformId][0], EXPLORE_PLATFORMS[platformId][1])}
+            aria-describedby={`${groupId}-${platformId}-details ${groupId}-${platformId}-count`}
             disabled={disabled}
             onClick={() => onToggle(platformId)}
           >
@@ -109,8 +99,8 @@ export function PlatformCards({
             </span>
             <span className="explore-platform-copy">
               <strong>{t(EXPLORE_PLATFORMS[platformId][0], EXPLORE_PLATFORMS[platformId][1])}</strong>
-              <span className="explore-platform-desc">{t(PLATFORM_COPY[platformId][0], PLATFORM_COPY[platformId][1])}</span>
-              <span className="explore-platform-coverage">{platformCoverageLabel(platformId, cap, t)}</span>
+              <span id={`${groupId}-${platformId}-details`} className="explore-platform-desc">{t(PLATFORM_COPY[platformId][0], PLATFORM_COPY[platformId][1])}</span>
+              <span id={`${groupId}-${platformId}-count`} className="explore-platform-coverage">{platformCoverageLabel(platformId, cap, t)}</span>
             </span>
             <span className={`selection-chk ${on ? 'is-on' : ''}`} aria-hidden="true">
               {on && <Check size={12} strokeWidth={3} />}
@@ -140,12 +130,9 @@ export function TimeRangePicker({
   const { t } = useI18n();
   const [customOpen, setCustomOpen] = useState(false);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const presetFrom = (days: number) => {
-    const start = new Date();
-    start.setUTCDate(start.getUTCDate() - days);
-    return start.toISOString().slice(0, 10);
-  };
+  const now = new Date();
+  const todayIso = now.toISOString().slice(0, 10);
+  const presetFrom = (days: number) => recentResearchWindow(days, now).fromDate;
   const matchedPreset = !fromDate && !toDate
     ? 'all'
     : PRESETS.filter((preset) => preset.id !== 'all').find(
@@ -192,7 +179,7 @@ export function TimeRangePicker({
             disabled={disabled}
             onClick={() => {
               setCustomOpen(true);
-              if (!fromDate || !toDate) {
+              if (!fromDate && !toDate) {
                 onFromDateChange(presetFrom(30));
                 onToDateChange(todayIso);
               }
@@ -215,7 +202,9 @@ export function TimeRangePicker({
             <span className="explore-field-label">{t('End date (UTC)', '结束日期（UTC）')}</span>
             <Input type="date" value={toDate} max={todayIso} disabled={disabled} onChange={(e) => onToDateChange(e.target.value)} />
           </label>
-          <p className="explore-field-help">{t('Both dates are inclusive and interpreted as UTC days.', '起止日均包含在内，按 UTC 自然日计算。')}</p>
+          {fromDate && toDate && fromDate > toDate
+            ? <p role="alert" className="text-xs text-danger">{t('The end date must be on or after the start date.', '结束日期不能早于开始日期。')}</p>
+            : <p className="explore-field-help">{t('Both dates are inclusive and interpreted as UTC days.', '起止日均包含在内，按 UTC 自然日计算。')}</p>}
         </div>
       )}
     </>

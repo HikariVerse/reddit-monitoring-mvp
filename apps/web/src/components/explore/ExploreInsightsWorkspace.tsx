@@ -16,7 +16,7 @@ import type {
 } from '../../../../../packages/contracts/src/explore';
 import { resolveSavedResearchWindow } from '../../../../../packages/contracts/src/explore';
 import { liveFetch } from '@/api/client';
-import { reportsApi, type ResourceDiscoveryResponse } from '@/api/reports';
+import { reportsApi, useReportModulesQuery, type ResourceDiscoveryResponse } from '@/api/reports';
 import type { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
 import { ResearchTermEditor } from '../research/ResearchTermEditor';
 import { useProjectsQuery } from '@/api/hooks';
@@ -49,6 +49,22 @@ function createRunId(): string {
   return `run_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+type WorkspaceProps = {
+  initialProjectId?: string;
+  initialArchiveRefId?: string;
+  initialStudyId?: string;
+  initialEvidenceId?: string;
+  initialEvidenceOffset?: number;
+  initialIntersections?: string[];
+  savedProjectStudy?: ExploreAnalyzeResponse;
+  initialRequest?: ExploreAnalyzeRequest;
+  initialQuery?: string;
+  initialSavedQuery?: SavedResearchQuery;
+  initialPlatforms?: ExploreResearchPlatform[];
+  returnTo?: string;
+  onNavigate?: (path: string) => void;
+};
+
 export function ExploreInsightsWorkspace({
   initialProjectId,
   initialArchiveRefId,
@@ -63,21 +79,7 @@ export function ExploreInsightsWorkspace({
   initialPlatforms,
   returnTo,
   onNavigate,
-}: {
-  initialProjectId?: string;
-  initialArchiveRefId?: string;
-  initialStudyId?: string;
-  initialEvidenceId?: string;
-  initialEvidenceOffset?: number;
-  initialIntersections?: string[];
-  savedProjectStudy?: ExploreAnalyzeResponse;
-  initialRequest?: ExploreAnalyzeRequest;
-  initialQuery?: string;
-  initialSavedQuery?: SavedResearchQuery;
-  initialPlatforms?: ExploreResearchPlatform[];
-  returnTo?: string;
-  onNavigate?: (path: string) => void;
-}) {
+}: WorkspaceProps) {
   const initialRequest = suppliedRequest ?? initialSavedQuery?.request;
   const savedWindow = initialSavedQuery ? resolveSavedResearchWindow(initialSavedQuery) : undefined;
   const [queryWindowMode, setQueryWindowMode] = useState<'fixed' | 'relative'>(initialSavedQuery?.timeWindow?.mode ?? 'fixed');
@@ -96,6 +98,8 @@ export function ExploreInsightsWorkspace({
   const hasOriginProject = Boolean(initialProjectId);
   const [inheritProjectScope, setInheritProjectScope] = useState(hasOriginProject && (!initialRequest || initialRequest.sourceMode === 'project_content' || Boolean(initialRequest.archiveRefId)));
   const [editResearch, setEditResearch] = useState(false);
+  const [lastScope, setLastScope] = useState(initialRequest);
+  const [rulesCleared, setRulesCleared] = useState(false);
   const defaultSourceMode: ExploreSourceMode =
     hasOriginProject && inheritProjectScope
       ? initialArchiveRefId
@@ -103,10 +107,11 @@ export function ExploreInsightsWorkspace({
         : 'project_content'
       : 'platforms';
 
-  const [queryText, setQueryText] = useState(initialSavedQuery?.query ?? initialQuery ?? savedProjectStudy?.query ?? '');
+  const [queryText, setQueryText] = useState(initialSavedQuery?.query ?? initialRequest?.query ?? initialQuery ?? savedProjectStudy?.query ?? '');
   const [purpose, setPurpose] = useState(initialSavedQuery?.purpose ?? initialRequest?.purpose ?? '');
   const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>(initialRequest?.retrievalWidth ?? 'balanced');
-  const [useModelTerms, setUseModelTerms] = useState(initialRequest?.useModelTerms ?? true);
+  const modelAvailable = useReportModulesQuery().data?.llm.configured === true;
+  const [useModelTerms, setUseModelTerms] = useState(initialRequest?.useModelTerms ?? false);
   const [retrievalPlan, setRetrievalPlan] = useState<ResearchRetrievalPlan | undefined>(initialRequest?.retrievalPlan);
   const [preview, setPreview] = useState<{ signature: string; value: ResourceDiscoveryResponse }>();
   const prepareReport = useMutation({
@@ -114,7 +119,7 @@ export function ExploreInsightsWorkspace({
       const request = buildResearchRequest();
       return reportsApi.upsertDraft({ template: 'commerce', title: request.query.slice(0, 160), input: {
         topic: request.query, focus: request.purpose ?? '', platforms: request.platforms, fromDate, toDate,
-        subredditsText, profile: request.profile, sampleLimit: request.limit, retrievalWidth: request.retrievalWidth,
+        subredditsText: request.subreddits?.join(', ') ?? '', profile: request.profile, sampleLimit: request.limit, retrievalWidth: request.retrievalWidth,
         useModelTerms: request.useModelTerms, retrievalPlan: request.retrievalPlan,
         sourceIds: request.sourceIds, batchIds: request.batchIds, archiveRefId: request.archiveRefId,
         includeComments: request.includeComments, supplementalMaterial: request.supplementalMaterial,
@@ -132,16 +137,20 @@ export function ExploreInsightsWorkspace({
         platforms: request.platforms, from: request.from, to: request.to, subreddits: request.subreddits, includeSamples: true });
       return { signature: JSON.stringify(request), value };
     },
-    onSuccess: setPreview,
+    retry: false,
+    onSuccess: (data) => {
+      setPreview(data);
+      requestAnimationFrame(() => document.getElementById('explore-preflight')?.scrollIntoView({ block: 'nearest' }));
+    },
   });
   const [sourceMode, setSourceMode] = useState<ExploreSourceMode | null>(
     initialRequest?.sourceMode ?? (hasOriginProject ? (initialArchiveRefId ? 'archive' : 'project_content') : null),
   );
   const [platforms, setPlatforms] = useState<ExploreResearchPlatform[]>(() =>
-    initialSavedQuery?.platforms ?? savedProjectStudy?.platformStudies?.map(({ platform }) => platform) ?? initialPlatforms ?? ['web', 'reddit', 'x']);
+    initialSavedQuery?.platforms ?? initialRequest?.platforms?.filter(p => p !== 'bluesky') ?? savedProjectStudy?.platformStudies?.map(({ platform }) => platform) ?? initialPlatforms ?? ['web', 'reddit', 'x']);
   const [activePlatform, setActivePlatform] = useState<ExploreResearchPlatform | 'compare' | null>(null);
-  const [projectId, setProjectId] = useState(initialProjectId ?? '');
-  const [archiveRefId, setArchiveRefId] = useState(initialArchiveRefId ?? '');
+  const [projectId, setProjectId] = useState(initialRequest?.projectId ?? initialProjectId ?? '');
+  const [archiveRefId, setArchiveRefId] = useState(initialRequest?.archiveRefId ?? initialArchiveRefId ?? '');
   const [subredditsText, setSubredditsText] = useState(initialRequest?.subreddits?.join(', ') ?? '');
   const [fromDate, setFromDate] = useState(savedWindow?.fromDate ?? initialRequest?.from?.slice(0, 10) ?? '');
   const [toDate, setToDate] = useState(savedWindow?.toDate ?? (initialRequest?.to ? new Date(Date.parse(initialRequest.to) - 86_400_000).toISOString().slice(0, 10) : ''));
@@ -168,22 +177,12 @@ export function ExploreInsightsWorkspace({
 
   const [displayedResult, setDisplayedResult] = useState<ExploreAnalyzeResponse | null>(null);
 
-  // Restore persisted study when studyId is present in URL
-  const restoredStudyQuery = useQuery({
-    queryKey: ['explore-study', initialStudyId],
-    queryFn: async ({ signal }) => (await liveFetch<{ response: ExploreAnalyzeResponse }>(
-      `/explore/studies/${encodeURIComponent(initialStudyId!)}`, { signal },
-    )).response,
-    enabled: Boolean(initialStudyId),
-    retry: false,
-  });
-
   const originProject = useMemo(
     () => (initialProjectId ? projects.find((p) => p.id === initialProjectId) : undefined),
     [initialProjectId, projects],
   );
 
-  const effectiveRestored = displayedResult ? null : savedProjectStudy ?? restoredStudyQuery.data ?? null;
+  const effectiveRestored = displayedResult ? null : savedProjectStudy ?? null;
   const resolvedSourceMode = sourceMode ?? effectiveRestored?.sourceProfile.sourceMode ?? defaultSourceMode;
   const effectiveProjectId = projectId || projects[0]?.id || '';
 
@@ -193,10 +192,16 @@ export function ExploreInsightsWorkspace({
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: async (study) => {
+    retry: false,
+    onSuccess: async (study, request) => {
+      setLastScope(request);
       setDisplayedResult(study);
+      setActivePlatform(null);
+      setActiveScenario('overview');
+      setPreview(undefined);
+      saveQuery.reset();
       setEditResearch(false);
-      if (initialProjectId && projects.find((project) => project.id === initialProjectId)?.can_edit) {
+      if (initialProjectId && (inheritProjectScope || savedProjectStudy) && projects.find((project) => project.id === initialProjectId)?.can_edit) {
         await liveFetch(`/explore/studies/${encodeURIComponent(study.studyId)}/project`, {
           method: 'POST', body: JSON.stringify({ name: (originProject?.name ?? (study.query || 'Research')).slice(0, 80), projectId: initialProjectId }),
         });
@@ -277,6 +282,7 @@ export function ExploreInsightsWorkspace({
     const nextMode = overridesReq?.sourceMode ?? resolvedSourceMode;
     const nextQuery = (overridesReq?.query ?? queryText).trim();
     const resolvedLimit = overridesReq?.limit ?? parseSampleLimit(sampleLimitText);
+    const hasReddit = nextMode === 'platforms' && platforms.includes('reddit');
     const subreddits = subredditsText
       .split(/[,，\s]+/)
       .map((s) => s.trim().replace(/^r\//i, ''))
@@ -286,8 +292,9 @@ export function ExploreInsightsWorkspace({
       query: nextQuery,
       purpose: purpose.trim() || undefined,
       retrievalWidth,
-      useModelTerms: useModelTerms && retrievalWidth !== 'exact',
-      retrievalPlan,
+      useModelTerms: Boolean(nextQuery && useModelTerms && modelAvailable && !retrievalPlan &&
+        retrievalWidth !== 'exact' && (nextMode === 'platforms' || nextMode === 'reddit_pool')),
+      retrievalPlan: nextQuery && (nextMode === 'platforms' || nextMode === 'reddit_pool') ? retrievalPlan : undefined,
       sourceMode: nextMode,
       ...(initialRequest?.sourceMode === nextMode ? { sourceIds: initialRequest.sourceIds, batchIds: initialRequest.batchIds,
         supplementalMaterial: initialRequest.supplementalMaterial } : {}),
@@ -297,14 +304,14 @@ export function ExploreInsightsWorkspace({
           ? (overridesReq?.projectId ?? effectiveProjectId) || undefined
           : undefined,
       archiveRefId: inheritProjectScope && archiveRefId ? archiveRefId : undefined,
-      subreddits: (nextMode === 'archive' || nextMode === 'reddit_pool' || nextMode === 'reddit_api' || nextMode === 'platforms') && subreddits.length > 0 ? subreddits : undefined,
+      subreddits: (nextMode === 'archive' || nextMode === 'reddit_pool' || nextMode === 'reddit_api' || hasReddit) && subreddits.length > 0 ? subreddits : undefined,
       from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
       to: toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
       groupBy,
       profile,
       accelMode: initialRequest?.accelMode,
       useV2Sentiment: initialRequest?.useV2Sentiment,
-      includeComments: nextMode === 'archive' || nextMode === 'reddit_pool' || nextMode === 'platforms' ? includeComments : undefined,
+      includeComments: nextMode === 'archive' || nextMode === 'reddit_pool' || hasReddit ? includeComments : undefined,
       limit: resolvedLimit,
       ...overridesReq,
     };
@@ -324,6 +331,56 @@ export function ExploreInsightsWorkspace({
     setGroupBy('group');
     setProfile('fast');
     setSampleLimitText('2000');
+    setRetrievalWidth('balanced');
+    setRetrievalPlan(undefined);
+    setUseModelTerms(false);
+    setIncludeComments(false);
+    setPreview(undefined);
+    setRulesCleared(false);
+  };
+
+  const updateTopic = (value: string) => {
+    if (value.trim() !== queryText.trim() && retrievalPlan) {
+      setRetrievalPlan(undefined);
+      setUseModelTerms(false);
+      setRulesCleared(true);
+    }
+    setQueryText(value);
+  };
+
+  const cancelChanges = () => {
+    if (!lastScope) return;
+    setQueryText(lastScope.query);
+    setPurpose(lastScope.purpose ?? '');
+    setRetrievalPlan(lastScope.retrievalPlan);
+    setUseModelTerms(Boolean(lastScope.useModelTerms));
+    setRetrievalWidth(lastScope.retrievalWidth ?? 'balanced');
+    setPlatforms(lastScope.platforms?.filter(p => p !== 'bluesky') ?? ['web', 'reddit', 'x']);
+    setSourceMode(lastScope.sourceMode);
+    setProjectId(lastScope.projectId ?? initialProjectId ?? '');
+    setArchiveRefId(lastScope.archiveRefId ?? '');
+    setInheritProjectScope(Boolean(initialProjectId && (lastScope.archiveRefId || lastScope.sourceMode === 'project_content')));
+    setSubredditsText(lastScope.subreddits?.join(', ') ?? '');
+    setIncludeComments(Boolean(lastScope.includeComments));
+    setFromDate(lastScope.from?.slice(0, 10) ?? '');
+    setToDate(lastScope.to ? new Date(Date.parse(lastScope.to) - 86_400_000).toISOString().slice(0, 10) : '');
+    setGroupBy(lastScope.groupBy ?? 'group');
+    setProfile(lastScope.profile ?? 'fast');
+    setSampleLimitText(String(lastScope.limit ?? 2000));
+    setEditResearch(false);
+    setRulesCleared(false);
+    setPreview(undefined);
+    analyzeMut.reset();
+    previewMutation.reset();
+  };
+
+  const editScope = () => {
+    setEditResearch(true);
+    requestAnimationFrame(() => {
+      const field = document.querySelector<HTMLInputElement>('.explore-search-input');
+      field?.scrollIntoView({ block: 'center' });
+      field?.focus({ preventScroll: true });
+    });
   };
 
   const handleGuidedAction = (step: ExploreGuidedStep) => {
@@ -334,12 +391,12 @@ export function ExploreInsightsWorkspace({
       ? EXPLORE_SCENARIO_LIST.find(tab => tab.panels.includes(panelId))?.id ?? suggested : suggested;
     if (step.suggestedSourceMode) {
       setSourceMode(step.suggestedSourceMode);
-      runExplore({ sourceMode: step.suggestedSourceMode });
+      editScope();
       return;
     }
     if (step.suggestedQuery) {
-      setQueryText(step.suggestedQuery);
-      runExplore({ query: step.suggestedQuery });
+      updateTopic(step.suggestedQuery);
+      editScope();
       if (destination) setActiveScenario(destination);
       return;
     }
@@ -361,8 +418,8 @@ export function ExploreInsightsWorkspace({
   const handleRefineWithTerm = (term: string) => {
     const base = queryText.trim();
     const next = base ? (base.toLowerCase().includes(term.toLowerCase()) ? base : `${base} ${term}`) : term;
-    setQueryText(next);
-    runExplore({ query: next });
+    updateTopic(next.slice(0, 300));
+    editScope();
   };
 
   const returnTarget = returnTo || (initialProjectId ? `/projects?view=overview&projectId=${encodeURIComponent(initialProjectId)}` : null);
@@ -506,23 +563,27 @@ export function ExploreInsightsWorkspace({
           <div className="explore-query-actions">
             {!savedProjectStudy && resolvedSourceMode === 'platforms' && (
               <>
-                <Select controlSize="sm" value={queryWindowMode} onChange={(event) => setQueryWindowMode(event.target.value === 'relative' ? 'relative' : 'fixed')}>
+                <Select aria-label={t('Dates on rerun', '重跑日期')} controlSize="sm" value={queryWindowMode}
+                  onChange={(event) => { saveQuery.reset(); setQueryWindowMode(event.target.value === 'relative' ? 'relative' : 'fixed'); }}>
                   <option value="fixed">{t('Fixed dates', '固定当前日期')}</option>
                   <option value="relative">{t('Recent days on rerun', '重跑取最近天数')}</option>
                 </Select>
                 {queryWindowMode === 'relative' && (
                   <Input controlSize="sm" className="w-16" type="number" min={1} max={3650} value={queryRelativeDays}
                     aria-label={t('Relative window days', '相对窗口天数')}
-                    onChange={(event) => setQueryRelativeDays(Math.max(1, Math.min(3650, Math.trunc(Number(event.target.value) || 1))))} />
+                    onChange={(event) => { saveQuery.reset(); setQueryRelativeDays(Math.max(1, Math.min(3650, Math.trunc(Number(event.target.value) || 1)))); }} />
                 )}
                 <Button variant="outline" size="xs"
-                  disabled={!platforms.length || (fromDate !== '' && toDate !== '' && fromDate > toDate) || saveQuery.isPending}
+                  disabled={!platforms.length || (fromDate !== '' && toDate !== '' && fromDate > toDate) || saveQuery.isPending || saveQuery.isSuccess}
                   onClick={() => saveQuery.mutate({ kind: 'research', query: queryText.trim(), purpose: purpose.trim(),
                     platforms, fromDate, toDate, profile: profile === 'fast' ? 'fast' : 'deep', request: buildResearchRequest(),
                     timeWindow: queryWindowMode === 'relative' ? { mode: 'relative', days: queryRelativeDays } : { mode: 'fixed' } })}>
                   {t('Save query', '保存研究查询')}
                 </Button>
-                {saveQuery.isSuccess && <span role="status" className="text-[11px] font-medium text-success">{t('Saved', '已保存')}</span>}
+                {saveQuery.isSuccess && <div role="status" className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-medium text-success">{t('Research query saved', '研究查询已保存')}</span>
+                  <a className="underline underline-offset-2" href="/workspace?tab=queries">{t('View saved queries', '查看已保存查询')}</a>
+                </div>}
                 {saveQuery.isError && <span role="alert" className="text-[11px] text-danger">{formatExploreError(t, saveQuery.error)}</span>}
               </>
             )}
@@ -555,21 +616,36 @@ export function ExploreInsightsWorkspace({
                 <span>{t('Generate Report', '生成研究报告')}</span>
               </Button>
             )}
-            <Button type="button" size="xs" variant="outline" onClick={() => setEditResearch(true)}>
-              {t('Edit query & scope', '修改条件')}
+            <Button type="button" size="xs" variant="outline" onClick={editScope}>
+              {savedProjectStudy ? t('Update analysis', '更新分析') : t('Edit query & scope', '修改条件')}
             </Button>
           </div>
         </div>
       )}
 
       {/* Search, quick prompts and data scope */}
-      {(!result || editResearch) && <ExploreControlPanel
+      {editResearch && result && !analyzeMut.isPending && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span>{t('The previous result stays unchanged until you run again.', '重新探索前，原分析快照保持不变。')}</span>
+          <Button type="button" variant="outline" size="sm" onClick={cancelChanges}>
+            {t('Keep snapshot', '保留当前快照')}
+          </Button>
+        </div>
+      )}
+      {(!result || editResearch) && queryWindowMode === 'relative' && !analyzeMut.isPending && (
+        <p role="status" className="m-0 text-xs text-text-secondary">
+          {t(`Reruns use the last ${queryRelativeDays} days (UTC)`, `每次重跑使用最近 ${queryRelativeDays} 天（UTC）`)}
+        </p>
+      )}
+      {(!result || editResearch) && !analyzeMut.isPending && <ExploreControlPanel
         queryText={queryText}
-        onQueryChange={setQueryText}
+        onQueryChange={updateTopic}
         purpose={purpose}
         onPurposeChange={setPurpose}
         retrievalWidth={retrievalWidth}
         onRetrievalWidthChange={setRetrievalWidth}
+        modelAvailable={modelAvailable}
+        customRules={Boolean(retrievalPlan)}
         useModelTerms={useModelTerms}
         onUseModelTermsChange={setUseModelTerms}
         sourceMode={resolvedSourceMode}
@@ -583,9 +659,9 @@ export function ExploreInsightsWorkspace({
         subredditsText={subredditsText}
         onSubredditsChange={setSubredditsText}
         fromDate={fromDate}
-        onFromDateChange={setFromDate}
+        onFromDateChange={(value) => { setFromDate(value); setQueryWindowMode('fixed'); }}
         toDate={toDate}
-        onToDateChange={setToDate}
+        onToDateChange={(value) => { setToDate(value); setQueryWindowMode('fixed'); }}
         groupBy={groupBy}
         onGroupByChange={setGroupBy}
         profile={profile}
@@ -601,7 +677,9 @@ export function ExploreInsightsWorkspace({
         onResetFilters={resetFilters}
         capabilities={cap}
         isAnalyzing={analyzeMut.isPending}
-        onSubmit={(overrideQuery) => runExplore(overrideQuery !== undefined ? { query: overrideQuery } : undefined)}
+        onSubmit={() => runExplore()}
+        onPreview={resolvedSourceMode === 'platforms' ? () => { setPreview(undefined); previewMutation.mutate(); } : undefined}
+        previewBusy={previewMutation.isPending || prepareReport.isPending}
         advancedChildren={resolvedSourceMode === 'platforms' ? (
           <>
             <ResearchTermEditor
@@ -612,28 +690,39 @@ export function ExploreInsightsWorkspace({
                 related: preview.value.parsedQuery.expandedTerms,
                 archiveQuery: preview.value.parsedQuery.englishExactQuery ?? undefined,
               } : undefined}
-              onApply={(plan) => { setRetrievalPlan(plan); setPreview(undefined); }}
+              onApply={(plan) => { setRetrievalPlan(plan); setRulesCleared(false); setPreview(undefined); setUseModelTerms(false); }}
             />
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={!queryText.trim() || !platforms.length || previewMutation.isPending || analyzeMut.isPending}
-                onClick={() => previewMutation.mutate()}
-              >
-                {previewMutation.isPending ? t('Checking available material…', '正在检查可用资料…') : t('Check available material & sample count', '预检可用资料与样本量')}
-              </Button>
-              {retrievalPlan && <span className="text-text-secondary">{t('Custom search rules active', '已应用自定义检索规则')}</span>}
-            </div>
+          </>
+        ) : undefined}
+        previewContent={resolvedSourceMode === 'platforms' ? (
+          <>
+            {rulesCleared && <span role="status" className="text-xs text-text-secondary">{t('The topic changed. Review search terms again in advanced settings.', '主题已更改，已移除旧主题的检索规则。可在高级设置重新填写。')}</span>}
             {previewMutation.error && <Alert variant="destructive">{formatExploreError(t, previewMutation.error)}</Alert>}
             {preview?.signature === JSON.stringify(buildResearchRequest()) && (
-              <div className="grid gap-2 rounded-md border border-border bg-card p-3 text-xs" role="status">
-                <div>{t('Online material', '站内资料')}：{preview.value.pgChannel.matchedContentCount} · {({ exact: t('Matched', '已匹配'), empty: t('No matches', '未找到'), unavailable: t('Unavailable', '暂不可用'), error: t('Search failed', '检索失败') })[preview.value.pgChannel.status]}</div>
-                <div>{t('Archived threads', '归档帖子')}：{preview.value.archiveChannel.matchedThreads} · {preview.value.archiveChannel.status === 'exact' ? t('Verified', '已核实') : preview.value.archiveChannel.status === 'candidate' ? t('Candidates to verify', '候选，需复核') : preview.value.archiveChannel.message ?? t('Check archive availability', '请查看归档可用状态')}</div>
+              <div id="explore-preflight" className="grid gap-2 rounded-md border border-border bg-muted/30 p-3 text-xs" role="status">
+                <strong>{t('Available material before sample selection', '可用资料预检 · 筛选与去重前')}</strong>
+                {preview.value.platforms?.length ? (
+                  <div className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
+                    {preview.value.platforms.map(coverage => (
+                      <div key={coverage.platform} className="space-y-1">
+                        <div className="font-semibold">
+                          {t(EXPLORE_PLATFORMS[coverage.platform][0], EXPLORE_PLATFORMS[coverage.platform][1])}
+                          {' · '}{coverage.onlineMatches == null ? t('Online count unknown', '站内数量待核实')
+                            : t(`${coverage.onlineMatches.toLocaleString()} stored`, `站内命中 ${coverage.onlineMatches.toLocaleString()} 条`)}
+                        </div>
+                        {coverage.archiveThreads != null && <div>{t(`${coverage.archiveThreads.toLocaleString()} archive threads`, `归档命中 ${coverage.archiveThreads.toLocaleString()} 个讨论串`)}</div>}
+                        {coverage.latest && <div>{t('Latest match', '最新匹配')} {coverage.latest.slice(0, 10)} UTC</div>}
+                        {coverage.state !== 'ready' && <p className="m-0 text-text-secondary">{coverage.note}</p>}
+                      </div>
+                    ))}
+                  </div>
+                ) : <div>{t('Stored matches', '站内匹配')} {preview.value.pgChannel.status === 'exact' ? preview.value.pgChannel.matchedContentCount
+                  : preview.value.pgChannel.status === 'empty' ? '0' : t('Unknown', '待核实')}</div>}
+                {platforms.includes('reddit') && preview.value.archiveChannel.status !== 'exact' && preview.value.archiveChannel.message &&
+                  <p className="m-0 text-text-secondary">{preview.value.archiveChannel.message}</p>}
                 <p className="m-0 text-text-secondary">{preview.value.recommendation.rationale}</p>
                 {preview.value.parsedQuery.ambiguityWarnings.map((warning) => <p key={warning} className="m-0">{warning}</p>)}
-                {(!research || !research.sourceProfile.analyzedDocuments) && onNavigate && (
+                {onNavigate && (
                   <div>
                     <Button type="button" size="sm" variant="outline" disabled={prepareReport.isPending} onClick={() => prepareReport.mutate()}>
                       {t('Use this scope for a report or supplements', '用此范围生成报告或补充资料')}
@@ -661,13 +750,13 @@ export function ExploreInsightsWorkspace({
       {!result && !analyzeMut.isPending && (
         <ExploreCapabilityPreview
           onSelectTemplate={(q, p) => {
-            setQueryText(q);
+            updateTopic(q);
             setPurpose(p);
           }}
         />
       )}
 
-      {result && research && !analyzeMut.isPending && (
+      {result && research && !editResearch && !analyzeMut.isPending && (
         <>
           {savedProjectStudy && <h2 className="text-lg font-semibold">{t('Saved analysis', '已保存的分析')}</h2>}
     
@@ -777,7 +866,7 @@ export function ExploreInsightsWorkspace({
                           variant={activePlatform !== 'compare' && platformResult?.platform === platform ? 'default' : 'outline'}
                           aria-pressed={activePlatform !== 'compare' && platformResult?.platform === platform}
                           disabled={!study} onClick={() => setActivePlatform(platform)}>
-                          {t(EXPLORE_PLATFORMS[platform][0], EXPLORE_PLATFORMS[platform][1])}
+                          {t(EXPLORE_PLATFORMS[platform][0], EXPLORE_PLATFORMS[platform][1])} · {study?.sourceProfile.analyzedDocuments.toLocaleString() ?? '—'}
                         </Button>
                       ))}
                       {platformStudies.filter((p) => Boolean(p.study)).length >= 2 && (
@@ -787,11 +876,6 @@ export function ExploreInsightsWorkspace({
                         </Button>
                       )}
                     </div>
-                  )}
-                  {savedProjectStudy && (
-                    <Button type="button" size="xs" variant="outline" onClick={() => setEditResearch((previous) => !previous)}>
-                      {editResearch ? t('Keep snapshot', '保留当前快照') : t('Update analysis', '更新分析')}
-                    </Button>
                   )}
                   {result.semanticContext?.relatedEvidence && (
                     <Button type="button" size="xs" variant="outline" onClick={() => {
@@ -924,10 +1008,10 @@ export function ExploreInsightsWorkspace({
                       const nextFrom = `${firstMonth}-01`;
                       setFromDate(nextFrom);
                       setToDate(lastDay);
-                      runExplore({ from: nextFrom, to: lastDay });
+                      editScope();
                     }}
                   >
-                    {t('Switch to available archive range', '一键切换到已有归档范围')}
+                    {t('Use available archive dates', '填入可用归档日期')}
                   </Button>
                 </div>
               )}

@@ -764,6 +764,12 @@
   padding: 20px 22px 22px;
 }
 
+.explore-scope-form {
+  display: grid;
+  min-width: 0;
+  gap: 18px;
+}
+
 .explore-block {
   display: grid;
   gap: 10px;
@@ -1037,24 +1043,12 @@
 }
 
 .explore-platform-coverage {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  overflow: hidden;
   font-size: 12px;
-  color: var(--ds-text-muted);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.explore-platform-coverage::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ds-signal);
-  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+  color: var(--ds-text-secondary);
+  white-space: pre-line;
+  text-wrap: pretty;
 }
 
 .explore-single-source {
@@ -1209,6 +1203,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.explore-actions-right {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
 .explore-start-btn {
   height: 40px;
   margin-left: auto;
@@ -1271,6 +1273,14 @@
     flex-direction: column;
     align-items: stretch;
   }
+  .explore-actions-right {
+    width: 100%;
+  }
+
+  .explore-actions-right > button {
+    flex: 1 1 auto;
+  }
+
   .explore-start-btn {
     width: 100%;
     justify-content: center;

@@ -380,11 +380,16 @@ export const SavedResearchQuery = Type.Object({
 }, { additionalProperties: false });
 export type SavedResearchQuery = Static<typeof SavedResearchQuery>;
 
+/** Inclusive UTC dates for the UI. The API receives the next midnight as its exclusive end. */
+export function recentResearchWindow(days: number, now = new Date()) {
+  const toDate = now.toISOString().slice(0, 10);
+  const fromDate = new Date(Date.parse(`${toDate}T00:00:00Z`) - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+  return { fromDate, toDate };
+}
+
 export function resolveSavedResearchWindow(query: SavedResearchQuery, now = new Date()) {
   if (query.timeWindow?.mode !== 'relative') return { fromDate: query.fromDate, toDate: query.toDate };
-  const toDate = now.toISOString().slice(0, 10);
-  const fromDate = new Date(Date.parse(`${toDate}T00:00:00Z`) - (query.timeWindow.days - 1) * 86_400_000).toISOString().slice(0, 10);
-  return { fromDate, toDate };
+  return recentResearchWindow(query.timeWindow.days, now);
 }
 
 export type ExploreSourceMode = Static<typeof ExploreSourceMode>;

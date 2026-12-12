@@ -28,7 +28,7 @@ export function ExplorePage({ search, onNavigate }: { search: string; onNavigate
   if (savedId && saved?.kind !== 'research') return <div className="ds-page" role="alert">无法读取该研究查询。</div>;
   return (
     <ExploreInsightsWorkspace
-      key={savedId ?? params.get('studyId') ?? 'explore'}
+      key={search}
       initialSavedQuery={saved?.kind === 'research' ? saved : undefined}
       initialPlatforms={params.get('platform') === 'web' || params.get('platform') === 'reddit' || params.get('platform') === 'x' ? [params.get('platform') as 'web' | 'reddit' | 'x'] : undefined}
       savedProjectStudy={study.data?.response}

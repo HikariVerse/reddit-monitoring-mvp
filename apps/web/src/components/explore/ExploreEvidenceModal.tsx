@@ -286,8 +286,8 @@ export function ExploreEvidenceModal({
 
         <div className="flex items-center gap-1 border-b border-border px-5 py-2 text-xs" role="tablist" aria-label={t('Evidence drawer tabs', '证据抽屉标签')}>
           {([
-            ['evidence', t('Evidence & AI Summary', '证据与AI归纳')],
-            ['refine', t('Further Analysis', '进一步分析') + (intersections.length ? ` (${intersections.length})` : '')],
+            ['evidence', summaryEnabled ? t('Evidence & AI summary', '原文与 AI 归纳') : t('Source evidence', '原文证据')],
+            ['refine', t('Refine', '交叉筛选') + (intersections.length ? ` (${intersections.length})` : '')],
             ['methodology', t('Methodology & Scope', '统计口径')],
           ] as const).map(([key, label]) => (
             <Button
@@ -316,7 +316,7 @@ export function ExploreEvidenceModal({
               {Boolean(visibleGroups.length) && intersections.length < 8 && (
                 <div className="space-y-2.5 rounded-md border border-border bg-card p-3">
                   <div className="text-xs font-medium text-foreground">
-                    {t('Recommended intersection dimensions in current subset', '当前集合内可交叉维度')}
+                    {t('Filter by another metric. Counts refer to the original study.', '选择交叉条件，括号内为原研究中的条数。')}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {visibleGroups.flatMap((g) => g.items.slice(0, 3)).slice(0, 8).map((item) => (
@@ -394,15 +394,17 @@ export function ExploreEvidenceModal({
               </dl>
             </section>
           )}
-          {drawerTab === 'evidence' && Boolean(intersections.length) && (
-            <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-muted-foreground">{t('Active filters:', '当前细分：')}</span>
-              {intersections.map((id, index) => (
-                <Button key={id} size="xs" variant="outline" onClick={() => {
-                  setIntersections((previous) => previous.slice(0, index)); setOffset(0); summary.reset(); setPreviewSource(null);
-                }}>{allFilters.find((f) => f.id === id)?.label ?? id} ×</Button>
-              ))}
-              <ResearchAssetButton key={intersections.join(':')} input={{ kind: 'finding', studyId, evidenceId, intersectEvidenceIds: intersections, projectId }} />
+          {drawerTab === 'evidence' && (Boolean(intersections.length) || Boolean(query.data?.total)) && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {Boolean(intersections.length) && <>
+                <Button size="xs" variant="outline" onClick={() => {
+                  setIntersections(previous => previous.slice(0, -1)); setOffset(0); summary.reset(); setPreviewSource(null);
+                }}>{t('Back one level', '返回上一级')}</Button>
+                <span className="min-w-0 break-words text-text-secondary">
+                  {intersections.map((id, index) => allFilters.find(f => f.id === id)?.label ?? t(`Filter ${index + 1}`, `筛选 ${index + 1}`)).join(' × ')}
+                </span>
+              </>}
+              {Boolean(query.data?.total) && <ResearchAssetButton key={intersections.join(':')} input={{ kind: 'finding', studyId, evidenceId, intersectEvidenceIds: intersections, projectId }} />}
             </div>
           )}
           {drawerTab === 'evidence' && summaryEnabled && Boolean(query.data?.total) && (
@@ -472,7 +474,7 @@ export function ExploreEvidenceModal({
           ))}
         </DrawerBody>
 
-        {query.data && query.data.total > limit && (
+        {drawerTab === 'evidence' && query.data && query.data.total > limit && (
           <DrawerFooter className="text-xs">
             <Button
               type="button"

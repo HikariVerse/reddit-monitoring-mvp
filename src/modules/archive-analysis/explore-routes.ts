@@ -1282,9 +1282,9 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
         checkPythonWorkerHealth(bridge),
         (async () => {
           const compiled = compileContentFilter(actor, {}, undefined, {}, false, contentVisibility(actor));
-          const { rows } = await pool.query<{ code: string; cnt: string; earliest: string | null; latest: string | null }>(
-            `SELECT p.code, COUNT(DISTINCT c.id)::text AS cnt, MIN(c.created_at_source)::text AS earliest,
-               MAX(c.created_at_source)::text AS latest FROM ${contentSourceTables} WHERE ${compiled.text} GROUP BY p.code`,
+          const { rows } = await pool.query<{ code: string; cnt: string; earliest: Date | null; latest: Date | null }>(
+            `SELECT p.code, COUNT(DISTINCT c.id)::text AS cnt, MIN(c.created_at_source) AS earliest,
+               MAX(c.created_at_source) AS latest FROM ${contentSourceTables} WHERE ${compiled.text} GROUP BY p.code`,
             compiled.values,
           );
           return rows;
@@ -1302,7 +1302,7 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
         archiveAvailable: archiveStatus.available,
         archiveState: archiveStatus.state,
         archiveMonths: archiveStatus.months,
-        poolCoverage: countRows.map((row) => ({ platform: row.code, onlineDocuments: Number(row.cnt) || 0, earliest: row.earliest, latest: row.latest })),
+        poolCoverage: countRows.map((row) => ({ platform: row.code, onlineDocuments: Number(row.cnt) || 0, earliest: row.earliest?.toISOString() ?? null, latest: row.latest?.toISOString() ?? null })),
         pythonWorkerReady: workerHealth.pythonWorkerReady,
         potionModelReady: workerHealth.potionModelReady,
         balancedReady: workerHealth.balancedReady,

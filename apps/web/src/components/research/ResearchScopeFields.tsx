@@ -36,7 +36,7 @@ export function ResearchScopeFields({
     <div className="grid gap-[18px] text-sm">
       {/* 研究目标与分析深度是补充项，收进可展开区域，
           让首屏的视觉重心留在关键词输入与平台/时间范围上。 */}
-      <details className="explore-scope-more" open={false}>
+      <details className="explore-scope-more">
         <summary>
           <span>{t('Research goal & analysis depth', '补充研究目标与分析深度')}</span>
           <span className="explore-scope-more-hint">
@@ -50,6 +50,7 @@ export function ResearchScopeFields({
         <div className="grid gap-3 pt-3 sm:grid-cols-[1fr_180px]">
           <Field label={t('Research goal (optional)', '补充研究目标（可选）')}>
             <Input
+              aria-label={t('Research purpose', '研究目的')}
               value={purpose}
               onChange={(event) => onPurposeChange(event.target.value)}
               maxLength={600}
