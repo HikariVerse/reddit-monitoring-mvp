@@ -179,8 +179,8 @@ export function buildDynamicGuidance(
       id: "guide-anomaly",
       priority: "high",
       category: "anomaly",
-      title: `发现 ${anomalies.length} 个声量异常峰值（最高 ${top?.date ?? "近期"}）`,
-      description: `当日讨论量达到 ${top?.documents ?? "—"} 条（Z=${(top?.z ?? 0).toFixed(1)}），建议下钻查看异常区间主题与触发事件原帖。`,
+      title: `发现 ${anomalies.length} 个声量异常日（偏离最大 ${top?.date ?? "近期"}）`,
+      description: `当日讨论 ${top?.documents ?? "—"} 条。可核对前后日期的资料覆盖和讨论主题。`,
       actionLabel: "下钻异常事件",
       targetScenario: "pulse",
       targetPanelId: "P07",
@@ -192,13 +192,24 @@ export function buildDynamicGuidance(
   const sl09 = findMetric(panels, "SL09");
   const negRate = asNumber(sl09?.data?.negative_rate);
   const negCount = asNumber(sl09?.data?.negative);
-  if (negRate !== null && negCount !== null && negCount >= 3 && negRate >= 0.3) {
+  const opinions = asNumber(sl09?.data?.denominator);
+  const issueData = findMetric(panels, "OD06")?.data;
+  const themes = asArray<{ name?: string; documents?: number }>(issueData?.issue_groups ?? issueData?.clusters)
+    .filter(row => (row.documents ?? 0) > 0).sort((a,b) => (b.documents ?? 0) - (a.documents ?? 0));
+  if (themes[0]?.name && (themes[0].documents ?? 0) >= 2) {
+    steps.push({
+      id: "guide-issues", priority: "high", category: "pain",
+      title: `${themes[0].documents} 条反馈涉及「${themes[0].name}」`,
+      description: "核对原文中的使用条件和故障描述，再与退换货原因对照。",
+      actionLabel: "查看体验线索", targetScenario: "voice", targetPanelId: "P11",
+    });
+  } else if (negRate !== null && negCount !== null && opinions && opinions >= 5 && negCount >= 3 && negRate >= 0.3) {
     steps.push({
       id: "guide-negative-voice",
       priority: "high",
       category: "pain",
-      title: `负面口碑占比达 ${Math.round(negRate * 100)}%（${negCount} 条观点）`,
-      description: "讨论中存在较明显的吐槽或不满信号，建议立即切换到「口碑、需求与商业机会」排查高频痛点与未满足诉求。",
+      title: `${opinions} 条明确评价中有 ${negCount} 条负面`,
+      description: "查看负面评价原文，区分产品体验、配送和售后问题。",
       actionLabel: "查看口碑与痛点",
       targetScenario: "voice",
       targetPanelId: "P09",
@@ -216,7 +227,7 @@ export function buildDynamicGuidance(
       priority: "high",
       category: "demand",
       title: `识别到 ${demandHits} 条主动需求信号${featureHits > 0 ? `（含 ${featureHits} 条显式功能请求）` : ""}`,
-      description: "用户正在主动寻求方案、替代品或提出功能诉求，适合直接提炼产品机会与竞品切入点。",
+      description: "查看具体诉求，区分购买咨询、功能建议和使用障碍。",
       actionLabel: "查看需求与诉求",
       targetScenario: "voice",
       targetPanelId: "P10",
@@ -227,6 +238,8 @@ export function buildDynamicGuidance(
   const pr24 = findMetric(panels, "PR24");
   const priceDocs = asNumber(pr24?.data?.documents) ?? 0;
   const priceRate = asNumber(pr24?.data?.rate);
+  const priceData = findMetric(panels, "MI24")?.data;
+  const comparable = asArray(priceData?.cohorts).length;
   if (priceDocs >= 2) {
     const pct = priceRate !== null ? `（占比 ${(priceRate * 100).toFixed(1)}%）` : "";
     steps.push({
@@ -234,8 +247,8 @@ export function buildDynamicGuidance(
       priority: "medium",
       category: "price",
       title: `检测到 ${priceDocs} 条价格与消费讨论${pct}`,
-      description: "用户提到了预算、订阅定价或性价比评估，建议查看分币种价格分布与购买决策阶段漏斗。",
-      actionLabel: "拆解价格与转化",
+      description: comparable ? "分开查看预算、标价与实付描述，核对商品和计费周期。" : "暂无可比较的价格组。可回看原文中的金额和购买语境。",
+      actionLabel: "核对价格讨论",
       targetScenario: "voice",
       targetPanelId: "P12",
     });
@@ -248,7 +261,8 @@ export function buildDynamicGuidance(
   const topFreshTerm = terms.find(
     (item) =>
       typeof item.term === "string" &&
-      item.term.length >= 2 &&
+      item.term.length >= 2 && (item.documents ?? item.df ?? 0) >= 2 &&
+      trimmedQuery.length + item.term.length < 300 &&
       !queryLower.includes(item.term.toLowerCase()),
   );
   if (topFreshTerm?.term) {
@@ -257,9 +271,9 @@ export function buildDynamicGuidance(
       id: "guide-lexical-refine",
       priority: "medium",
       category: "lexical",
-      title: `高频特征词「${topFreshTerm.term}」显著共现`,
-      description: `该词在当前语料中频繁出现，可将其与当前主题组合为「${refined}」进行二次聚焦探索，挖掘更细分讨论。`,
-      actionLabel: `聚焦「${topFreshTerm.term}」`,
+      title: `${topFreshTerm.documents ?? topFreshTerm.df} 条样本提到「${topFreshTerm.term}」`,
+      description: `可尝试组合检索「${refined}」，先检查检索条件和可用样本。`,
+      actionLabel: `添加「${topFreshTerm.term}」`,
       suggestedQuery: refined,
       targetScenario: "audience",
       targetPanelId: "P04",
@@ -275,7 +289,7 @@ export function buildDynamicGuidance(
       priority: "medium",
       category: "topic",
       title: `语义聚类自动拆分出 ${topics.length} 个核心子话题`,
-      description: `头部话题「${topics[0]?.name ?? "Topic 0"}」包含 ${topics[0]?.documents ?? 0} 条讨论，点击浏览各主题代表内容与活跃时段热力图。`,
+      description: `最大话题「${topics[0]?.name ?? "未命名"}」包含 ${topics[0]?.documents ?? 0} 条讨论，可查看代表性原文。`,
       actionLabel: "查看主题分布",
       targetScenario: "topics",
       targetPanelId: "P05",
@@ -298,9 +312,9 @@ export function buildDynamicGuidance(
       id: "guide-switch-live",
       priority: "info",
       category: "source",
-      title: "对照站内最新实时资讯与社媒动态",
-      description: "离线归档反映历史切片；可一键切换至站内最新信息流 / Reddit / X 实时数据，对比近期口碑与话题演进。",
-      actionLabel: "对照实时数据源",
+      title: "对照站内已入库的资讯和讨论",
+      description: "先核对站内最新样本的发表日期，再比较不同时段的口碑与话题。",
+      actionLabel: "对照站内资料",
       suggestedSourceMode: "live_content",
     });
   }

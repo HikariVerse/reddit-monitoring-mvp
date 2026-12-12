@@ -18,7 +18,7 @@ import {
 } from "../../shared/text/analysis";
 import { scoreBilingualSentiment } from "../../shared/text/sentiment";
 import { PANEL_SCENARIO_MAP } from "./explore-guidance";
-import { issueGroups, productPrices } from "./product-feedback";
+import { activeRequestStates, issueGroups, productPrices, purchaseSignals } from "./product-feedback";
 
 const SCHEMA_VERSION = "first-batch/1.0";
 const MAX_CACHED_STUDIES = 16;
@@ -695,19 +695,26 @@ export function runBuiltinExploreAnalysis(
   // --- P10: PR02, PR03, OD03, OD04 ---
   const demandByState = new Map<string, number[]>();
   const activeNeedIds = new Set<number>();
+  const signals = new Map<number, ReturnType<typeof purchaseSignals>>();
   for (const i of keptIndices) {
     const txt = allDocs[i].focus;
-    for (const rule of DEMAND_PATTERNS) {
-      if (rule.rx.test(txt)) {
-        demandByState.set(rule.state, [...(demandByState.get(rule.state) ?? []), i]);
-        activeNeedIds.add(i);
-      }
+    const current = opts.legacyCommerce ? undefined : purchaseSignals(txt);
+    if (current) signals.set(i, current);
+    const requests = new Set(current?.requests);
+    if (!current) {
+      for (const rule of DEMAND_PATTERNS) if (rule.rx.test(txt)) requests.add(rule.state);
+    }
+    for (const state of requests) {
+      if (!demandByState.has(state)) demandByState.set(state, []);
+      demandByState.get(state)!.push(i);
+      activeNeedIds.add(i);
     }
   }
   const activeNeedList = [...activeNeedIds];
   const featureList = demandByState.get("feature_request") ?? [];
   const unmetList = demandByState.get("unmet_need") ?? [];
-  const stateBreakdown = DEMAND_PATTERNS.map((r) => {
+  const demandRules = opts.legacyCommerce ? DEMAND_PATTERNS : activeRequestStates.map(state => ({ state }));
+  const stateBreakdown = demandRules.map((r) => {
     const ids = demandByState.get(r.state) ?? [];
     return { state: r.state, documents: ids.length, rate: n > 0 ? ids.length / n : 0, evidence_ref: registerEvidence(ids, { state: r.state }) };
   });
@@ -813,8 +820,14 @@ export function runBuiltinExploreAnalysis(
     });
   })();
   const priceAttentionIds = [...priceAttentionSet];
-  const stageRows = PURCHASE_STAGES.map((st) => {
-    const ids = keptIndices.filter((i) => st.rx.test(allDocs[i].focus));
+  const stages = opts.legacyCommerce ? PURCHASE_STAGES : [...PURCHASE_STAGES, { stage: "return_intent", rx: null }];
+  const stageRows = stages.map((st) => {
+    const ids = keptIndices.filter(i => {
+      const current = signals.get(i);
+      if (current?.stages.has(st.stage)) return true;
+      if (current && ["intent", "purchased", "returned", "return_intent", "budget", "research", "need"].includes(st.stage)) return false;
+      return st.rx?.test(allDocs[i].focus);
+    });
     return {
       stage: st.stage,
       documents: ids.length,

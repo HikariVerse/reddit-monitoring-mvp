@@ -18,5 +18,23 @@
     "发热": "\\b(?:overheat\\w*|too hot|gets? (?:very )?hot|heat issues?)\\b|发热(?:严重|厉害)|发烫|过热",
     "功能缺失": "\\b(?:wish it had|missing (?:a |an |the )?(?:feature|option|mode|support|setting|function)|lacks? (?:a |an )?(?:feature|option|mode|support))\\b|缺少功能|缺失功能",
     "噪音与音质": "\\b(?:(?:volume|headphones?|earbuds?|speakers?|audio|motor|fans?|machine|vacuum|appliance|device|it) (?:is |are |was |were |gets? |sounds? |still |way |really |very |extremely ){0,3}(?:too loud|loud|noisy|humming|buzzing)|(?:too loud|too high) (?:even )?at (?:the )?(?:lowest|minimum)|static (?:crackle|hiss|noise)|(?:terrible|poor|bad|awful) (?:bluetooth |headphone |speaker |mic ){0,3}(?:audio|sound) quality)\\b|底噪大|噪音(?:太|很)?大|异响"
-  }
+  },
+  "requests": {
+    "purchase_inquiry": "\\b(?:where (?:can|could|do|should) (?:i|we|you) (?:buy|order|get)|where to (?:buy|order)|anyone know where (?:i can )?(?:buy|get))\\b|哪里(?:可以|能|有)?买|在哪(?:里|儿)?(?:能|可以)?买|哪里有卖|求购买链接",
+    "feature_request": "\\bplease (?:improve|fix|support|add|bring back|increase|extend)\\b|(?:建议|希望|请)(?:能|可以)?(?:提升|改善|改进|增加|支持|修复|优化)|\\b(?:wish (?:it|they|there) (?:had|was|were|could)|feature request|should (?:support|add|include)|would love (?:to see|if)|needs? (?:a|an) \\w+ (?:mode|option|feature))\\b|功能请求",
+    "recommendation_request": "\\b(?:(?:any|need|looking for|seeking|want|welcome|appreciate) (?:good |product |other )?(?:suggestions?|recommendations?)|(?:what (?:do|would)|can|could|would) (?:you|anyone|someone|anybody) recommend|what should i (?:buy|use|get)|should i buy|help me (?:choose|pick)|advice on (?:buying|choosing)|which one should i)\\b|求推荐|有什么推荐|能否推荐|请推荐|推荐一下|怎么选",
+    "alternative_search": "\\b(?:(?:looking for|need|seeking|are there|is there|what are|can anyone suggest|any|find|recommend) (?:an? |any |some |other )?(?:better |cheaper |good |reliable |similar )?(?:alternatives?|replacement|substitute)s?|switch(?:ing)? away from|want to (?:switch|migrate) from|what else (?:is|are) (?:there|out there))\\b|(?:求|找|推荐|有没有|有什么|请问|想要).{0,16}(?:平替|替代品|替代方案)",
+    "explicit_need": "\\b(?:i |we |i'm |we're |i am |we are )?(?:looking for|shopping for|in the market for|searching for) (?:a|an|some|the best|new|good|cheap|better|budget)\\b|\\b(?:i|we) (?:really )?(?:need|want) (?:a|an|some|new|better|good|cheap|budget|portable|reliable|quiet)\\b|想买|想入手|想找个|想找一款|需要买|需要一款|需要一个|求购",
+    "unmet_need": "\\b(?:still no way to|doesn't support|missing (?:a )?(?:feature|option)|lacks? (?:a |an )?(?:feature|option|mode|support)|still (?:need|looking for|can't find|cannot find|doesn't work)|nothing (?:has worked|works)|can't find (?:anything|one|a)|no (?:good|viable) (?:tool|way|option)s?)\\b|不支持|缺少功能|没法|无法满足|还没找到",
+    "solution_search": "\\b(?:how (?:do|can) (?:i|you) (?:solve|fix|stop)|how to fix|is there (?:a|any) (?:tool|way|app)|anyone know how|anyone (?:else )?(?:found|know) (?:a|any) (?:fix|way))\\b|怎么解决|有没有办法|求解决方案"
+  },
+  "stages": {
+    "intent": "\\b(?:i|we)(?:'m|'re| am| are)? (?:going to|planning to|plan to|about to|ready to|considering) (?:buy(?:ing)?|purchase|order|subscribe)\\b|(?:我|我们)?(?:准备|打算|计划)(?:买|入手|下单|购买|订阅)",
+    "purchased": "\\b(?:i|we)(?:'ve| have)? (?:just |already |recently )?(?:bought|ordered|purchased|subscribed|paid (?:for\\b|(?:usd|eur|cad|gbp|cny|[$€£¥])\\s*\\d[\\d.,]*\\d?))\\b|\\b(?:just|recently) (?:bought|ordered|purchased)\\b|(?:我|我们|刚|已经|已)(?:刚刚|刚|已经|已)?(?:买了|买过|购买了|下单了|入手了|订阅了)|已购买|实付\\s*\\d",
+    "return_intent": "\\b(?:(?:i|we)(?:'m|'re| am| are)? (?:want to|going to|plan to|planning to|need to|considering) (?:return(?:ing)?|send(?:ing)? (?:it|them) back|request a refund)|returning (?:my|our|this|it|them))\\b|(?:想|准备|打算|计划|考虑)(?:要|申请)?(?:退货|退款|退掉|换货)",
+    "returned": "\\b(?:i|we)(?:'ve| have)? (?:just |already |recently )?(?:returned|sent (?:it|them) back|got (?:a |my |the )?refund|received (?:a |my |the )?refund|cancel(?:led|ed) (?:my|our) subscription|unsubscribed)\\b|(?:已|已经)(?:退货|退款|收到退款|取消订阅)|(?:退货|退掉)了|退款已到账",
+    "budget": "\\b(?:(?:my|our|a|the) budget (?:is|of|for)|budget (?:is|of)|(?:can|can't|cannot) afford|willing to spend|(?:budget|under|up to|at most)\\s*(?:usd|eur|cad|gbp|cny|[$€£¥])\\s*\\d[\\d.,]*\\d?)\\b|预算(?:为|是|在|不超过)?\\s*[¥￥]?\\d|买不起"
+  },
+  "stageExclusion": "\\b(?:if (?:i|we)|wish (?:i|we)|never|didn't|did not|haven't|have not|not yet|not sure|don't think|no longer)\\b|没有|从未|还没|没买|没退|不打算|不想|如果|要是",
+  "unrelatedCharge": "\\b(?:shipping|postage|delivery fees?|sales tax|customs)\\b|运费|快递费|税费"
 }

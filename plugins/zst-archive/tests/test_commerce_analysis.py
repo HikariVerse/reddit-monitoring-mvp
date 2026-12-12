@@ -54,6 +54,22 @@ def test_small_sets_show_rule_members_with_precise_evidence_and_replay_legacy_th
     assert {hit["raw"] for hit in amounts["omitted_examples"]} == {"$79", "$89", "$99"}
 
 
+def test_purchase_stages_use_first_person_and_keep_questions_out_of_completed_transactions():
+    cases = json.loads(Path(__file__).with_name("purchase-signals.json").read_text(encoding="utf-8"))
+    study, signals = analyze([row[0] for row in cases])
+    for i, row in zip(study.core, signals, strict=True):
+        text, expected, *requests = cases[int(study.rows[i]["source_document_id"])]
+        assert {hit["stage"] for hit in row["purchase"]} & {
+            "purchased", "intent", "returned", "research", "budget", "return_intent"} == set(expected), text
+        assert set(requests) == {hit["state"] for hit in row["demand_states"]} & {
+            "purchase_inquiry", "feature_request", "recommendation_request", "alternative_search", "bundled_need"}, text
+    _, _, result = price(study, "MI28", list(study.core), Filters())
+    for stage in result["stages"]:
+        ref = study.resolve_evidence(stage["evidence_ref"])
+        assert ref["total"] == stage["documents"]
+        assert all(item["claim"]["matches"] for item in ref["items"])
+
+
 def test_money_v4_keeps_currencies_roles_and_ranges_separate_without_changing_v3_replay():
     text = "I paid EUR 19,99 for Auraloop. Budget for Auraloop is €1.299,50–€1.500,25. Auraloop costs US$1,299.50."
     old = prices(text, {}, (), contextual=True)

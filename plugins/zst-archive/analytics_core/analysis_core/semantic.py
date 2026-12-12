@@ -12,7 +12,7 @@ from research.batching import ordered_map
 from .corpus import linguistics, support
 from .structure import _centroid_ids, _diagnostics, _topic_name
 from .study import groups_for, stable_id
-from .product_feedback import product_issues
+from .product_feedback import product_issues, purchase_signals
 
 
 SENTIMENTS = {"非观点": "non_opinion", "未知": "unknown", "含混": "mixed", "中性": "neutral",
@@ -20,7 +20,7 @@ SENTIMENTS = {"非观点": "non_opinion", "未知": "unknown", "含混": "mixed"
 PURCHASE = {"explicit_need": "need", "recommendation_request": "research", "alternative_considered": "compare",
             "purchase_intent": "intent", "purchased": "purchased", "solution_satisfied": "use",
             "solution_dissatisfied": "use", "solution_rejected": "use"}
-ACTIVE = states.ACTIVE | {"solution_search", "alternative_search", "bundled_need"}
+ACTIVE = states.ACTIVE | {"solution_search", "alternative_search", "bundled_need", "purchase_inquiry"}
 INTENT_STATES = {"寻找解决方案": "solution_search", "寻找替代品": "alternative_search", "组合需求": "bundled_need",
                  "求推荐": "recommendation_request", "功能请求": "feature_request"}
 USE = re.compile(r"\b(?:i|we|my|our)\b.{0,36}\b(?:use|using|own|owned|used|tested|tried|installed)\b|我用|用了", re.I)
@@ -80,7 +80,7 @@ def _semantic_batch(items, contextual_prices=False, commerce=False):
         row["demand_states"] = [item for item in row["demand_states"]
                                 if (item["state"], item["rule_id"]) != ("unmet_need", "partial_solution")]
         present = {item["state"] for item in row["demand_states"]}
-        for hit in row["intents"]:
+        for hit in (() if commerce else row["intents"]):
             state = INTENT_STATES.get(hit["intent"])
             if not state or state in present or "end" not in hit or semantics.NEGATE.search(hit["sentence"]):
                 continue
@@ -99,12 +99,33 @@ def _semantic_batch(items, contextual_prices=False, commerce=False):
                     continue
                 item["resolution_status"] = "resolved" if PAIN_RESOLVED_RE.search(sentence) else "unresolved"
                 pains.append(item)
+        explicit_stages = []
+        if commerce:
+            # The broad legacy intent lexicon treats "I recommend" and "and also"
+            # as requests. Rebuild active states from the shared, narrower rules.
+            replace = (ACTIVE - {"partial_solution"}) | {"purchased", "purchase_intent"}
+            row["demand_states"] = [hit for hit in row["demand_states"] if hit["state"] not in replace]
+            present.difference_update(replace)
+            for hit in purchase_signals(text):
+                if "state" in hit:
+                    if hit["state"] not in present:
+                        row["demand_states"].append(hit)
+                        present.add(hit["state"])
+                    if hit["state"] == "purchase_inquiry":
+                        explicit_stages.append({**hit, "stage": "research"})
+                    elif hit["state"] == "alternative_search":
+                        explicit_stages.append({**hit, "stage": "compare"})
+                elif hit["stage"] in {"intent", "purchased"}:
+                    row["demand_states"].append({**hit, "state": "purchased" if hit["stage"] == "purchased" else "purchase_intent"})
+                else:
+                    explicit_stages.append(hit)
         price = list(_sentence_items(text, PRICE_ATTENTION, "price_attention"))
         stages = [{**item, "stage": PURCHASE[item["state"]]} for item in row["demand_states"] if item["state"] in PURCHASE]
-        for label, rx in (("use", USE), ("returned", RETURN)):
+        stages.extend(explicit_stages)
+        for label, rx in ((("use", USE),) if commerce else (("use", USE), ("returned", RETURN))):
             stages.extend({**item, "stage": label} for item in _sentence_items(text, rx, label))
         for fact in row["prices"]:
-            if fact["kind"] == "预算":
+            if fact["kind"] == "预算" and not commerce:
                 stages.append({**fact, "stage": "budget"})
         opinion = list(_sentence_items(text, semantics.OPINION, "opinion_anchor"))
         if not opinion and row["sent"]["label"] != "非观点":

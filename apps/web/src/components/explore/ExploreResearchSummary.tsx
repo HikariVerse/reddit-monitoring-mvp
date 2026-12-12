@@ -1,4 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
+import { useReportModulesQuery } from '@/api/reports';
+import type { FindingStat } from './exploreFindings';
 import { useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import type { ExploreEvidenceSummaryResponse, ExplorePanelId } from '../../../../../packages/contracts/src/explore';
@@ -7,46 +9,45 @@ import { useI18n } from '@/i18n/translations';
 import { safeHttpUrl } from '@/lib/sourceLabels';
 import { Button } from '../ui/button';
 
-export interface FindingStat {
-  label: string;
-  value: string;
-  unit?: string;
-  lines: string[];
-  /** 语义色：负面/风险类数值用 warm，其余沿用正文色 */
-  tone?: 'warm' | 'plain';
-}
-
 export function ExploreResearchSummary({
   studyId,
   panelIds,
   title,
-  deterministicFindings = [],
+  onOpenEvidence,
   stats,
 }: {
   studyId: string;
   panelIds?: readonly ExplorePanelId[];
   title: string;
-  deterministicFindings?: readonly string[];
+  onOpenEvidence?: (id: string, label: string) => void;
   /** 有统计口径时用四列指标代替条目列表（原型的结果页做法） */
   stats?: readonly FindingStat[];
 }) {
   const { t, lang } = useI18n();
-  const [enabled, setEnabled] = useState(false);
+  const configured = useReportModulesQuery().data?.llm.configured === true;
   const [source, setSource] = useState<number | null>(null);
-  const summary = useQuery({ queryKey: ['research-summary', studyId, panelIds, lang], enabled,
-    queryFn: ({ signal }) => liveFetch<ExploreEvidenceSummaryResponse>('/explore/summary', {
-      method: 'POST', signal, body: JSON.stringify({ studyId, panelIds, language: lang }),
-    }), staleTime: 300_000, retry: false });
+  const summary = useMutation({
+    mutationKey: ['research-summary', studyId, panelIds, lang],
+    mutationFn: () => liveFetch<ExploreEvidenceSummaryResponse>('/explore/summary', {
+      method: 'POST', body: JSON.stringify({ studyId, panelIds, language: lang }),
+    }),
+    retry: false,
+  });
+  if (!configured && !stats) return null;
   const quote = summary.data?.sources?.find(({ number }) => number === source)?.item;
   const url = safeHttpUrl(quote?.url);
   return <section className="explore-findings-card" aria-label={title}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="m-0 inline-flex items-center gap-2 text-sm font-semibold text-foreground"><Sparkles size={14} className="text-signal" />{title}</h3>
-      <Button type="button" size="sm" variant="outline" loading={summary.isFetching} onClick={() => {
-        if (enabled) void summary.refetch(); else setEnabled(true);
-      }}>{summary.isFetching ? t('Summarizing…', '正在归纳…') : t('Generate AI summary', '生成 AI 深度归纳')}</Button>
+      {configured && <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs text-text-muted">{t('Sends excerpts to the configured model. Usage may be billed.', '将摘录发送至已配置的模型，可能产生费用。')}</span>
+        <Button type="button" size="sm" variant="outline" loading={summary.isPending} disabled={summary.isPending}
+          onClick={() => { setSource(null); summary.mutate(); }}>
+          {summary.isPending ? t('Summarizing…', '正在归纳…') : t('Generate AI summary', '生成 AI 归纳')}
+        </Button>
+      </div>}
     </div>
-    {!enabled && stats && stats.length > 0 && (
+    {stats && stats.length > 0 && (
       <div className="explore-finding-stats">
         {stats.map((stat) => (
           <div className="explore-finding-stat" key={stat.label}>
@@ -58,20 +59,16 @@ export function ExploreResearchSummary({
             {stat.lines.map((line) => (
               <span className="explore-finding-line" key={line}>{line}</span>
             ))}
+            {onOpenEvidence && stat.evidenceId && <button type="button" className="explore-finding-link"
+              aria-label={t('View sources for ', '查看原文 · ') + stat.label}
+              onClick={() => onOpenEvidence(stat.evidenceId!, stat.label)}>{t('View sources', '核对原文')} →</button>}
           </div>
         ))}
       </div>
     )}
-    {!enabled && (!stats || stats.length === 0) && deterministicFindings.length > 0 && (
-      <ul className="m-0 list-disc space-y-1.5 pl-4 text-foreground/90">
-        {deterministicFindings.map((item, idx) => (
-          <li key={idx}>{item}</li>
-        ))}
-      </ul>
-    )}
-    {!enabled && (!stats || stats.length === 0) && deterministicFindings.length === 0 && (
-      <p className="m-0 text-xs text-text-muted">{t('Charts are ready. Summarize this snapshot when needed.', '图表已就绪；可按需归纳当前快照，摘录将发送至已配置的模型服务。')}</p>
-    )}
+    {stats?.length === 0 && <p className="m-0 text-xs text-text-muted">
+      {t('No clear pattern yet. Review the underlying evidence or broaden the sample.', '当前资料尚未形成明确线索，可查看面板原文或扩大样本范围。')}
+    </p>}
     {(summary.isError || summary.data?.state === 'unavailable') && <p role="status">{t('Summary unavailable. Charts and evidence remain available.', '当前无法生成总结，可继续查看图表和原文，或重试。')}</p>}
     {summary.data?.state === 'empty' && <p role="status">{t('No grounded findings in the available excerpts.', '现有摘录暂无足够依据形成明确发现。')}</p>}
     {summary.data?.state === 'ready' && <>

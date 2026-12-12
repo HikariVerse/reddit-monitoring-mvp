@@ -1,3 +1,4 @@
+import { useReportModulesQuery } from '@/api/reports';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ExternalLink, FileText, X } from 'lucide-react';
@@ -66,7 +67,7 @@ function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId 
           <Badge variant="outline" className="font-mono text-xs">
             {sourceLabel}
           </Badge>
-          {item.group && (
+          {item.group && item.group.toLowerCase() !== sourceLabel.toLowerCase() && (
             <Badge variant="secondary" className="text-xs">
               {item.group}
             </Badge>
@@ -234,8 +235,10 @@ export function ExploreEvidenceModal({
       }),
     retry: false,
   });
+  const summaryEnabled = useReportModulesQuery().data?.llm.configured === true;
   const summaryScope = JSON.stringify([studyId, evidenceId, intersections, lang]);
   const summaryRequest = useMutation({
+    retry: false,
     mutationFn: async () => ({ scope: summaryScope, response: await liveFetch<ExploreEvidenceSummaryResponse>('/explore/evidence/summary', {
       method: 'POST',
       body: JSON.stringify({ studyId, evidenceId, intersectEvidenceIds: intersections, language: lang }),
@@ -402,12 +405,12 @@ export function ExploreEvidenceModal({
               <ResearchAssetButton key={intersections.join(':')} input={{ kind: 'finding', studyId, evidenceId, intersectEvidenceIds: intersections, projectId }} />
             </div>
           )}
-          {drawerTab === 'evidence' && Boolean(query.data?.total) && (
+          {drawerTab === 'evidence' && summaryEnabled && Boolean(query.data?.total) && (
             <section className="space-y-2 rounded-lg border border-border bg-card p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="m-0 font-semibold">{t('AI evidence summary', 'AI 证据归纳')}</h3>
-                  <p className="m-0 mt-1 text-muted-foreground">{t('Sends a few excerpts to the configured model.', '将少量摘录发送至管理员配置的模型服务。')}</p>
+                  <p className="m-0 mt-1 text-muted-foreground">{t('Sends a few excerpts to the configured model.', '将少量摘录发送至管理员配置的模型服务，可能产生费用。')}</p>
                 </div>
                 <Button type="button" variant="outline" size="xs" disabled={summary.isPending}
                   onClick={() => summary.mutate()}>{t('Summarize evidence', '生成证据归纳')}</Button>

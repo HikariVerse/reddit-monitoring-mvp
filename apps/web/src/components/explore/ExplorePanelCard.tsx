@@ -79,6 +79,8 @@ function buildAdapterBlock(
 }
 
 const DEMAND_LABELS: Record<string, string> = {
+  purchase_inquiry: '咨询购买渠道',
+  partial_solution: '仍有缺口',
   recommendation_request: '求推荐',
   alternative_search: '寻找替代品',
   feature_request: '显式功能请求',
@@ -96,7 +98,8 @@ const STAGE_LABELS: Record<string, string> = {
   intent: '购买意向',
   purchased: '已购买/订阅',
   use: '使用体验',
-  returned: '退货/取消',
+  return_intent: '考虑退换',
+  returned: '已退货/退款或取消',
 };
 
 const PAIN_LABELS: Record<string, string> = {
@@ -156,11 +159,13 @@ export function ExplorePanelCard({
   const [p04Tab, setP04Tab] = useState<'terms' | 'diff' | 'phrases'>('terms');
   const [p05Tab, setP05Tab] = useState<'topics' | 'reps'>('topics');
   const [p06Tab, setP06Tab] = useState<'weekhour' | 'calendar'>('weekhour');
-  const [p11Tab, setP11Tab] = useState<'pain' | 'need' | 'context'>(() =>
+  const [p11Tab, setP11Tab] = useState<'pain' | 'semantic' | 'need' | 'context'>(() =>
     asList(findMetric(panel, 'OD06')?.data?.clusters).length ? 'pain'
       : asList(findMetric(panel, 'OD05')?.data?.clusters).length ? 'need'
         : asList<{ documents?: number }>(findMetric(panel, 'OD30')?.data?.contexts).some((row) => (row.documents ?? 0) > 0) ? 'context' : 'pain');
-  const [p12Tab, setP12Tab] = useState<'stages' | 'prices'>('stages');
+  const [p12Tab, setP12Tab] = useState<'stages' | 'prices' | 'quotes'>(() =>
+    asList(findMetric(panel, 'MI24')?.data?.cohorts).length ? 'prices'
+      : asList(findMetric(panel, 'MI24')?.data?.omitted_examples).length ? 'quotes' : 'stages');
   const [priceCohortIndex, setPriceCohortIndex] = useState(0);
   const [p13Tab, setP13Tab] = useState<'sov' | 'compare' | 'cooccur'>('sov');
   const [p14Tab, setP14Tab] = useState<'matrix' | 'attr' | 'scenario' | 'workaround'>(topic === 'needs' || topic === 'related' ? 'scenario' : topic === 'opportunities' ? 'attr' : 'matrix');
@@ -850,7 +855,7 @@ export function ExplorePanelCard({
 
     if (pid === 'P10') {
       const pr02 = findMetric(panel, 'PR02');
-      const states = asList<{ state: string; documents: number; rate: number; evidence_ref?: { id?: string } }>(pr02?.data?.states);
+      const states = asList<{ state: string; documents: number; rate: number; evidence_ref?: { id?: string } }>(pr02?.data?.states).filter(row => row.documents > 0).sort((a, b) => b.documents - a.documents);
       const option: EChartOption | null = states.length > 0 ? {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
         grid: { left: 116, right: 48, top: 12, bottom: 24 },
@@ -869,8 +874,9 @@ export function ExplorePanelCard({
           { key: 'rate', label: t('Density', '占总样本密度') },
         ],
         rows: states.map((s) => ({ state: DEMAND_LABELS[s.state] ?? s.state, documents: s.documents, rate: pctStr(s.rate) })),
-        summary: `共识别到 ${hits.toLocaleString()} 条主动需求讨论（需求密度 ${rate}），涵盖求推荐、替代方案探索、显式功能请求与未满足诉求。点击柱条可直达原句证据。`,
-        primaryEvidenceId: extractEvidenceId(pr02?.data),
+        summary: hits > 0 ? `${hits.toLocaleString()} 条原文表达了主动需求（${rate}）。同一条可涉及多类诉求，点击条形查看具体场景。`
+          : '未识别到明确需求表达，可抽查用户咨询或扩大检索范围。',
+        primaryEvidenceId: hits ? extractEvidenceId(pr02?.data) : undefined,
         rowEvidenceIds: states.map((s) => s.evidence_ref?.id),
       };
     }
@@ -895,11 +901,16 @@ export function ExplorePanelCard({
       const od05 = findMetric(panel, 'OD05');
       const od06 = findMetric(panel, 'OD06');
       const activeMetric = p11Tab === 'need' ? od05 : od06;
-      const clusters = asList<{ name: string; documents?: number; passages?: number; support?: number; rate?: number; evidence_ref?: { id?: string } }>(
-        activeMetric?.data?.clusters,
-      );
+      const issueData = od06?.data;
+      const ruleBased = p11Tab === 'pain' && (asList(issueData?.issue_groups).length > 0 ||
+        (issueData?.diagnostics as { method?: string } | undefined)?.method === 'product_issue_rules');
       const valOf = (c: { documents?: number; passages?: number; support?: number }) =>
         asNum(c.documents ?? c.passages ?? c.support);
+      const clusters = asList<{ name: string; documents?: number; passages?: number; support?: number; rate?: number; evidence_ref?: { id?: string } }>(
+        ruleBased ? issueData?.issue_groups ?? issueData?.clusters : activeMetric?.data?.clusters,
+      ).filter(c => valOf(c) > 0).sort((a,b) => valOf(b) - valOf(a));
+      const tied = clusters.filter(c => valOf(c) === valOf(clusters[0]));
+      const topicLabel = p11Tab === 'need' ? '需求' : ruleBased ? '反馈' : '体验';
       const option: EChartOption | null = clusters.length > 0 ? {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
         grid: { left: 130, right: 48, top: 12, bottom: 24 },
@@ -911,7 +922,7 @@ export function ExplorePanelCard({
           axisLabel: { fontSize: 11, color: colors.muted, width: 118, overflow: 'truncate' },
         },
         series: [{
-          name: p11Tab === 'need' ? t('Need Passages', '需求片段数') : t('Pain Docs', '痛点文档数'),
+          name: p11Tab === 'need' ? t('Need documents', '需求文档数') : t('Pain Docs', '痛点文档数'),
           type: 'bar',
           barMaxWidth: 20,
           label: { show: true, position: 'right', fontSize: 11, color: colors.muted },
@@ -923,16 +934,16 @@ export function ExplorePanelCard({
         option,
         height: Math.max(190, Math.min(340, clusters.length * 30 + 54)),
         columns: [
-          { key: 'name', label: p11Tab === 'need' ? t('Need Cluster (OD05)', '需求语义簇 (OD05)') : t('Pain Cluster (OD06)', '痛点主题簇 (OD06)') },
+          { key: 'name', label: p11Tab === 'need' ? t('Need Cluster (OD05)', '需求语义簇 (OD05)') : ruleBased ? t('Feedback theme', '体验主题') : t('Pain cluster', '体验语义簇') },
           { key: 'documents', label: t('Support', '支撑文档/片段数') },
           { key: 'rate', label: t('Share', '占比') },
         ],
         rows: clusters.map((c) => ({ name: PAIN_LABELS[c.name] ?? c.name, documents: valOf(c), rate: pctStr(c.rate) })),
         summary: clusters.length > 0
-          ? (p11Tab === 'need'
-              ? `需求语义聚类（OD05）共归纳出 ${clusters.length} 个独立需求簇，最高频需求「${clusters[0].name}」（${valOf(clusters[0])} 条）。`
-              : `痛点聚类（OD06）共识别到 ${clusters.length} 个主要痛点簇，最高频痛点为「${PAIN_LABELS[clusters[0].name] ?? clusters[0].name}」（${valOf(clusters[0])} 条）。`)
-          : activeMetric?.reason || (p11Tab === 'need' ? '当前样本未形成显著需求语义簇。' : '当前样本未命中显著痛点簇。'),
+          ? `${ruleBased ? '按反馈用语归类' : '按语义相近的片段分组'}，共 ${clusters.length} 个${topicLabel}主题。${tied.length > 1
+            ? `${tied.length} 个主题并列，各有 ${valOf(clusters[0])} 条原文`
+            : `「${PAIN_LABELS[clusters[0].name] ?? clusters[0].name}」有 ${valOf(clusters[0])} 条原文`}。同篇可能涉及多个主题。`
+          : p11Tab === 'need' ? '当前样本不足以形成需求主题，可查看主动需求及原文。' : '当前未形成明确的体验主题，可抽查原文。',
         primaryEvidenceId: clusters[0]?.evidence_ref?.id,
         rowEvidenceIds: clusters.map((c) => c.evidence_ref?.id),
       };
@@ -943,6 +954,24 @@ export function ExplorePanelCard({
       const pr24 = findMetric(panel, 'PR24');
       const mi24 = findMetric(panel, 'MI24');
       const mi28 = findMetric(panel, 'MI28');
+      const omitted = asNum(mi24?.data?.omitted_mentions);
+      if (p12Tab === 'quotes') {
+        const quotes = asList<{ raw?: string; evidence_ref?: { id?: string } }>(mi24?.data?.omitted_examples)
+          .filter(row => row.raw);
+        return {
+          option: null,
+          columns: [
+            { key: 'amount', label: t('As written', '原文金额') },
+            { key: 'reason', label: t('What to verify', '待核实信息') },
+          ],
+          rows: quotes.map(row => ({ amount: row.raw, reason: /^[$¥￥]/.test(row.raw!)
+            ? t('Currency not specified', '货币符号无法确定币种') : t('Check item, currency and role', '商品、币种或金额用途不明确') })),
+          summary: t(`${omitted} mentions excluded from comparisons. Showing ${quotes.length} examples.`,
+            `${omitted} 次金额提及未纳入比价。列出 ${quotes.length} 条示例，请逐条核对原文。`),
+          primaryEvidenceId: (mi24?.data?.omitted_evidence as { id?: string } | undefined)?.id,
+          rowEvidenceIds: quotes.map(row => row.evidence_ref?.id),
+        };
+      }
       if (p12Tab === 'prices') {
         const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; target_label?: string; kind?: string; amount_role?: string;
           mentions?: number; observations?: number; min?: number; median?: number; max?: number; evidence_ref?: { id?: string };
@@ -952,7 +981,7 @@ export function ExplorePanelCard({
         const selected = cohorts[Math.min(priceCohortIndex, cohorts.length - 1)];
         const buckets = selected?.buckets ?? [];
         const cohortLabel = (cohort: typeof selected) => priceCohortLabel(cohort, lang);
-        const option: EChartOption | null = buckets.length > 0 ? {
+        const option: EChartOption | null = buckets.length > 1 ? {
           tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
           grid: { left: 48, right: 24, top: 36, bottom: 56 },
           xAxis: { type: 'category', name: selected.currency, data: buckets.map((bucket) => `[${bucket.lower.toFixed(2)}, ${bucket.upper.toFixed(2)}${bucket.inclusive_upper ? ']' : ')'}`), axisLabel: { fontSize: 10, rotate: buckets.length > 5 ? 20 : 0 } },
@@ -977,17 +1006,17 @@ export function ExplorePanelCard({
             max: c.max ?? '—',
           })),
           summary: cohorts.length > 0
-            ? `共提取 ${cohorts.length} 组独立币种/周期价格区间（严格分币种统计，不跨币种混算）。价格关注文档共 ${asNum(pr24?.data?.documents)} 条（占比 ${pctStr(pr24?.data?.rate)}）。`
-            : `价格关注讨论 ${asNum(pr24?.data?.documents)} 条，但未提取出带明确币种的金额数值。`,
+            ? `有 ${cohorts.length} 个价格组，按商品、币种、周期、用途与金额端点区分。另有 ${omitted} 次金额未计入。价格讨论不等同于成交。`
+            : `有 ${asNum(pr24?.data?.documents)} 条价格讨论，暂未形成可比较的金额组。`,
           primaryEvidenceId: selected?.evidence_ref?.id ?? extractEvidenceId(pr24?.data),
           rowEvidenceIds: cohorts.map((c) => c.evidence_ref?.id),
         };
       }
-      const stages = asList<{ stage: string; documents: number; rate: number; evidence_ref?: { id?: string } }>(mi28?.data?.stages);
+      const stages = asList<{ stage: string; documents: number; rate: number; evidence_ref?: { id?: string } }>(mi28?.data?.stages).filter(row => row.documents > 0);
       const option: EChartOption | null = stages.length > 0 ? {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        grid: { left: 96, right: 24, top: 16, bottom: 24 },
-        xAxis: { type: 'value', splitLine: { lineStyle: { color: colors.grid } } },
+        grid: { left: 118, right: 30, top: 16, bottom: 24 },
+        xAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: colors.grid } } },
         yAxis: { type: 'category', inverse: true, data: stages.map((s) => STAGE_LABELS[s.stage] ?? s.stage), axisLabel: { fontSize: 11, color: colors.muted } },
         series: [{ name: t('Documents', '命中文档数'), type: 'bar', barMaxWidth: 20, itemStyle: { color: colors.primary, borderRadius: [0, 4, 4, 0] }, data: stages.map((s) => s.documents) }],
       } : null;
@@ -999,8 +1028,8 @@ export function ExplorePanelCard({
           { key: 'rate', label: t('Share', '占总样本比') },
         ],
         rows: stages.map((s) => ({ stage: STAGE_LABELS[s.stage] ?? s.stage, documents: s.documents, rate: pctStr(s.rate) })),
-        summary: `价格关注文档 ${asNum(pr24?.data?.documents)} 条（${pctStr(pr24?.data?.rate)}）；购买决策阶段采用多标签识别（单条讨论可同时属于多个阶段），点击阶段条可直达原文。`,
-        primaryEvidenceId: extractEvidenceId(pr24?.data) ?? stages.find((s) => s.documents > 0)?.evidence_ref?.id,
+        summary: `价格讨论 ${asNum(pr24?.data?.documents)} 条（${pctStr(pr24?.data?.rate)}）。同一条原文可涉及多个阶段，各阶段数量不能用来估计转化率。`,
+        primaryEvidenceId: stages[0]?.evidence_ref?.id,
         rowEvidenceIds: stages.map((s) => s.evidence_ref?.id),
       };
     }
@@ -1338,10 +1367,11 @@ export function ExplorePanelCard({
     }
     if (panel.panel_id === 'P11') {
       return (
-        <ToggleGroup value={[p11Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'pain' || next === 'need' || next === 'context') setP11Tab(next); }}>
-          <ToggleGroupItem value="pain">{t('Pain Clusters (OD06)', '痛点簇')}</ToggleGroupItem>
-          <ToggleGroupItem value="need">{t('Need Clusters (OD05)', '需求语义簇')}</ToggleGroupItem>
-          <ToggleGroupItem value="context">{t('Usage & price context', '使用与价格语境')}</ToggleGroupItem>
+        <ToggleGroup value={[p11Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'pain' || next === 'semantic' || next === 'need' || next === 'context') setP11Tab(next); }}>
+          <ToggleGroupItem value="pain">{t('Product feedback', '体验线索')}</ToggleGroupItem>
+          {asList(findMetric(panel, 'OD06')?.data?.issue_groups).length > 0 && <ToggleGroupItem value="semantic">{t('Pain clusters', '语义聚类')}</ToggleGroupItem>}
+          {asList(findMetric(panel, 'OD05')?.data?.clusters).length > 0 && <ToggleGroupItem value="need">{t('Need clusters', '需求主题')}</ToggleGroupItem>}
+          {asList(findMetric(panel, 'OD30')?.data?.contexts).length > 0 && <ToggleGroupItem value="context">{t('Usage & price context', '使用与价格语境')}</ToggleGroupItem>}
         </ToggleGroup>
       );
     }
@@ -1349,9 +1379,10 @@ export function ExplorePanelCard({
       const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; target_label?: string; kind?: string; amount_role?: string }>(findMetric(panel, 'MI24')?.data?.cohorts);
       return (
         <div className="flex flex-wrap items-center gap-2">
-        <ToggleGroup value={[p12Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'stages' || next === 'prices') setP12Tab(next); }}>
+        <ToggleGroup value={[p12Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'stages' || next === 'prices' || next === 'quotes') setP12Tab(next); }}>
           <ToggleGroupItem value="stages">{t('Purchase Stages', '购买决策阶段')}</ToggleGroupItem>
-          <ToggleGroupItem value="prices">{t('Price Cohorts', '分币种价格带')}</ToggleGroupItem>
+          {cohorts.length > 0 && <ToggleGroupItem value="prices">{t('Price groups', '价格分组')}</ToggleGroupItem>}
+          {asList(findMetric(panel, 'MI24')?.data?.omitted_examples).length > 0 && <ToggleGroupItem value="quotes">{t('Unverified prices', '待核实金额')}</ToggleGroupItem>}
         </ToggleGroup>
         {p12Tab === 'prices' && cohorts.length > 0 && <Select controlSize="sm" aria-label={t('Independent price cohort', '独立价格分组')} className="max-w-full" value={Math.min(priceCohortIndex, cohorts.length - 1)} onChange={(event) => setPriceCohortIndex(Number(event.target.value))}>
           {cohorts.map((cohort, index) => <option key={index} value={index}>{priceCohortLabel(cohort, lang)}</option>)}

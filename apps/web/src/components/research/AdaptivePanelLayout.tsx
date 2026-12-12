@@ -257,7 +257,7 @@ export function AdaptiveLayerLayout({
               const colClass = panel.resolvedSpan === 'full' ? 'lg:col-span-2' : 'lg:col-span-1';
               if (panel.effectiveState === 'compact') {
                 return (
-                  <div key={panel.id} className={`${colClass} min-w-0 transition-all duration-200`}>
+                  <div key={panel.id} data-panel-id={panel.id} tabIndex={-1} className={`${colClass} min-w-0 scroll-mt-4 transition-all duration-200`}>
                     <CompactPanelCard
                       panel={panel}
                       onExpand={() => onSetOverride(panel.id, 'expanded')}
@@ -268,7 +268,7 @@ export function AdaptiveLayerLayout({
                 );
               }
               return (
-                <div key={panel.id} className={`${colClass} min-w-0 transition-all duration-200`}>
+                <div key={panel.id} data-panel-id={panel.id} tabIndex={-1} className={`${colClass} min-w-0 scroll-mt-4 transition-all duration-200`}>
                   {renderFullPanel(
                     panel,
                     <PanelAdaptiveHeaderExtras

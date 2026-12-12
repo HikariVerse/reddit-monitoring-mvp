@@ -1218,6 +1218,7 @@ export async function adaptExploreAnalysis(
   const p10State = mapMetricState(pr02?.state ?? od03?.state);
   const demandZh: Record<string, string> = {
     recommendation_request: "求推荐",
+    purchase_inquiry: "咨询购买渠道",
     alternative_search: "找替代/平替",
     feature_request: "功能诉求",
     unmet_need: "未满足需求",
@@ -1376,7 +1377,8 @@ export async function adaptExploreAnalysis(
     intent: "购买意向",
     purchased: "已购买/订阅",
     use: "使用体验",
-    returned: "退货/取消",
+    return_intent: "考虑退换",
+    returned: "已退货/退款或取消",
   };
   sectionsById.set("price_purchase", {
     id: "price_purchase",

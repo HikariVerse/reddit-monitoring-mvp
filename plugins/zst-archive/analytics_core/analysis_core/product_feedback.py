@@ -12,20 +12,47 @@ SKIP_CLAUSE = re.compile(RULES["skipClause"], re.I)
 THEMES = [(label, re.compile(pattern, re.I)) for label, pattern in RULES["themes"].items()]
 
 
-def product_issues(text):
+REQUESTS = [(key, re.compile(rx, re.I)) for key, rx in RULES["requests"].items()]
+STAGES = [(key, re.compile(rx, re.I)) for key, rx in RULES["stages"].items()]
+EXCLUDE = re.compile(RULES["stageExclusion"], re.I)
+UNRELATED_CHARGE = re.compile(RULES["unrelatedCharge"], re.I)
+
+
+def purchase_signals(text):
+    for start, sentence, left, clause in _clauses(text):
+        if EXCLUDE.search(clause):
+            continue
+        for field, patterns in (("state", REQUESTS), ("stage", STAGES)):
+            for name, rx in patterns:
+                if field == "stage" and name != "budget" and ("?" in sentence or "？" in sentence):
+                    continue
+                if name == "purchased" and UNRELATED_CHARGE.search(clause):
+                    continue
+                match = rx.search(clause)
+                if match:
+                    a, b = start + left + match.start(), start + left + match.end()
+                    yield {"start": a, "end": b, "raw": text[a:b], "sentence": sentence, field: name,
+                           "rule_id": name, "method": "purchase_signal_v4", "coordinate_space": "focus"}
+
+
+def _clauses(text):
     for start, _, sentence in sentences(text):
         normalized = sentence.replace("’", "'").replace("‘", "'")
-        if SKIP_SENTENCE.search(normalized):
-            continue
         offsets = [(0, 0), *(m.span() for m in BOUNDARIES.finditer(normalized)), (len(sentence), len(sentence))]
         for (_, left), (right, _) in zip(offsets, offsets[1:]):
             clause = normalized[left:right]
-            if not clause.strip() or SKIP_CLAUSE.search(clause):
+            if clause.strip():
+                yield start, sentence, left, clause
+
+
+def product_issues(text):
+    for start, sentence, left, clause in _clauses(text):
+        if SKIP_SENTENCE.search(sentence) or SKIP_CLAUSE.search(clause):
+            continue
+        for label, rx in THEMES:
+            match = rx.search(clause)
+            if not match:
                 continue
-            for label, rx in THEMES:
-                match = rx.search(clause)
-                if not match:
-                    continue
-                a, b = start + left + match.start(), start + left + match.end()
-                yield {"start": a, "end": b, "raw": text[a:b], "sentence": sentence, "label": label,
-                       "method": "product_issue_rules", "coordinate_space": "focus"}
+            a, b = start + left + match.start(), start + left + match.end()
+            yield {"start": a, "end": b, "raw": text[a:b], "sentence": sentence, "label": label,
+                   "method": "product_issue_rules", "coordinate_space": "focus"}

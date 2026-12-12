@@ -6,6 +6,32 @@ const skipSentence = new RegExp(rules.skipSentence, "iu");
 const skipClause = new RegExp(rules.skipClause, "iu");
 const themes = Object.entries(rules.themes).map(([name, source]) => ({ name, rx: new RegExp(source, "iu") }));
 
+export const activeRequestStates = Object.keys(rules.requests);
+const requestRules = Object.entries(rules.requests).map(([name, source]) => ({ name, rx: new RegExp(source, "iu") }));
+const stageRules = Object.entries(rules.stages).map(([name, source]) => ({ name, rx: new RegExp(source, "iu") }));
+const stageExclusion = new RegExp(rules.stageExclusion, "iu");
+const unrelatedCharge = new RegExp(rules.unrelatedCharge, "iu");
+
+export function purchaseSignals(text: string) {
+  const requests = new Set<string>();
+  const stages = new Set<string>();
+  for (const sentence of text.replace(/[’‘]/gu, "'").split(/(?<=[!?。！？])\s*|\.(?!\d)|\n+/u)) {
+    for (const clause of sentence.split(clauseBoundary)) {
+      if (stageExclusion.test(clause)) continue;
+      for (const { name, rx } of requestRules) if (rx.test(clause)) requests.add(name);
+      for (const { name, rx } of stageRules) {
+        if (name !== "budget" && /[?？]/.test(sentence)) continue;
+        if (name === "purchased" && unrelatedCharge.test(clause)) continue;
+        if (rx.test(clause)) stages.add(name);
+      }
+    }
+  }
+  if (requests.has("purchase_inquiry") || requests.has("recommendation_request")) stages.add("research");
+  if (requests.has("explicit_need")) stages.add("need");
+  if (requests.has("alternative_search")) stages.add("compare");
+  return { requests, stages };
+}
+
 export function productIssues(text: string): Set<string> {
   const issues = new Set<string>();
   for (const sentence of text.replace(/[’‘]/gu, "'").split(/(?<=[.!?。！？])\s*|\n+/u)) {

@@ -190,9 +190,9 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P11',
     scenario: 'voice',
     titleEn: 'Need & Pain Point Clusters',
-    titleZh: '未满足需求与痛点聚类',
+    titleZh: '需求与产品体验线索',
     subtitleEn: 'Grounded active-need clusters, recurring pain clusters, and usage/price contexts.',
-    subtitleZh: '归类高频痛点簇与未满足需求簇，并拆解关联的使用与价格讨论语境。',
+    subtitleZh: '查看体验问题和需求主题。按篇统计，同篇可涉及多个问题。',
     priority: 88,
     defaultSpan: 'half',
     fieldGlossary: [
@@ -203,9 +203,9 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     id: 'P12',
     scenario: 'voice',
     titleEn: 'Price Attention & Purchase Stages',
-    titleZh: '价格关注带与购买决策阶段',
+    titleZh: '价格与购买决策',
     subtitleEn: 'Price sensitivity, currency-isolated price cohorts, and purchase journey stages.',
-    subtitleZh: '统计价格敏感讨论占比，按币种与计费周期独立呈现价格分布与购买决策阶段。',
+    subtitleZh: '核对用户提到的金额、购买阶段和退换意向。',
     priority: 86,
     defaultSpan: 'half',
     fieldGlossary: [

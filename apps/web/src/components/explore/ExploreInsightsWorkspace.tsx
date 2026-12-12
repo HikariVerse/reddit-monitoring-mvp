@@ -37,7 +37,8 @@ import { ExploreControlPanel } from './ExploreControlPanel';
 import { ExploreEvidenceModal } from './ExploreEvidenceModal';
 import { ExplorePanelCard } from './ExplorePanelCard';
 import { ExploreProgressPanel } from './ExploreProgressPanel';
-import { ExploreResearchSummary, type FindingStat } from './ExploreResearchSummary';
+import { exploreFindings } from './exploreFindings';
+import { ExploreResearchSummary } from './ExploreResearchSummary';
 import { buildExplorePanelRules, EXPLORE_SCENARIO_LIST, GUIDED_TOPIC, type ExploreTopicId } from './explorePanelMeta';
 import { EXPLORE_PLATFORMS, EXPLORE_SOURCE_OPTIONS, formatExploreError, type ExploreResearchPlatform } from './exploreSources';
 
@@ -234,66 +235,8 @@ export function ExploreInsightsWorkspace({
     return map;
   }, [result?.panels]);
 
-  /* 核心发现四列统计：与条目列表取自同一批指标，保证「数字」和「句子」不会打架。
-     每一列都给出主数值 + 两行口径说明，避免只看到一个孤立的百分比。 */
-  const findingStats = useMemo(() => {
-    const items: FindingStat[] = [];
-    const total = result?.sourceProfile.analyzedDocuments ?? 0;
-    const sl09 = panelMap['P09']?.metrics.find((m) => m.metric_id === 'SL09');
-    const sl07 = panelMap['P09']?.metrics.find((m) => m.metric_id === 'SL07');
-    const negRow = Array.isArray(sl07?.data?.labels)
-      ? (sl07.data.labels as Array<{ label?: string; documents?: number }>).find((l) => l.label === 'negative')
-      : undefined;
-    if (typeof sl09?.data?.negative_rate === 'number' && typeof sl09.data.denominator === 'number' && sl09.data.denominator > 0) {
-      const negCount = negRow?.documents ?? Math.round(sl09.data.negative_rate * sl09.data.denominator);
-      items.push({
-        label: t('Sentiment', '情感口碑'),
-        tone: 'warm' as const,
-        value: (sl09.data.negative_rate * 100).toFixed(1),
-        unit: '%',
-        lines: [
-          `${t('Negative share of classified', '明确正负评价中负面')} · ${sl09.data.denominator.toLocaleString()}`,
-          `${t('Negative items', '负面条目')} ${negCount.toLocaleString()} / ${total.toLocaleString()}`,
-        ],
-      });
-    }
-    const sr08 = panelMap['P05']?.metrics.find((m) => m.metric_id === 'SR08');
-    const topTopic = Array.isArray(sr08?.data?.topics) ? (sr08.data.topics[0] as { name?: string; documents?: number } | undefined) : undefined;
-    if (topTopic?.name && typeof topTopic.documents === 'number') {
-      items.push({
-        label: t('Largest topic', '最大讨论主题'),
-        value: total > 0 ? ((topTopic.documents / total) * 100).toFixed(1) : '—',
-        unit: '%',
-        lines: [String(topTopic.name), `${topTopic.documents.toLocaleString()} ${t('items', '条相关讨论')}`],
-      });
-    }
-    const od06 = panelMap['P11']?.metrics.find((m) => m.metric_id === 'OD06');
-    const pains = Array.isArray(od06?.data?.clusters)
-      ? [...(od06.data.clusters as Array<{ label?: string; name?: string; documents?: number; size?: number; count?: number }>)].sort(
-          (a, b) => Number(b.documents ?? b.size ?? b.count ?? 0) - Number(a.documents ?? a.size ?? a.count ?? 0),
-        )
-      : [];
-    if (pains[0]) {
-      const pDocs = Number(pains[0].documents ?? pains[0].size ?? pains[0].count ?? 0);
-      items.push({
-        label: t('Top pain point', '首要产品痛点'),
-        value: pDocs.toLocaleString(),
-        unit: t('items', '条'),
-        lines: [String(pains[0].label ?? pains[0].name ?? '—'), t('Ranked by related discussion volume', '按相关讨论量排序')],
-      });
-    }
-    const mi05 = panelMap['P13']?.metrics.find((m) => m.metric_id === 'MI05');
-    const topBrand = Array.isArray(mi05?.data?.brands) ? (mi05.data.brands[0] as { brand?: string; documents?: number; sov_share?: number } | undefined) : undefined;
-    if (topBrand?.brand && typeof topBrand.documents === 'number') {
-      items.push({
-        label: t('Leading brand', '品牌声量领先'),
-        value: typeof topBrand.sov_share === 'number' ? (topBrand.sov_share * 100).toFixed(1) : '—',
-        unit: '%',
-        lines: [String(topBrand.brand), `${topBrand.documents.toLocaleString()} ${t('items', '篇')} · ${t('brand share', '品牌内份额')}`],
-      });
-    }
-    return items;
-  }, [panelMap, result?.sourceProfile.analyzedDocuments, t]);
+  const findingStats = useMemo(() => exploreFindings(panelMap, result?.sourceProfile.analyzedDocuments ?? 0, t),
+    [panelMap, result?.sourceProfile.analyzedDocuments, t]);
 
   /* 样本构成：以候选总量为分母，与「未判定」等分区一起可视化 */
   const composition = useMemo(() => {
@@ -384,6 +327,11 @@ export function ExploreInsightsWorkspace({
   };
 
   const handleGuidedAction = (step: ExploreGuidedStep) => {
+    // Legacy scenario names cover more than one current tab. Resolve the actual panel first.
+    const suggested = step.targetScenario ? GUIDED_TOPIC[step.targetScenario] : undefined;
+    const panelId = step.targetPanelId;
+    const destination = panelId && !EXPLORE_SCENARIO_LIST.find(tab => tab.id === suggested)?.panels.includes(panelId)
+      ? EXPLORE_SCENARIO_LIST.find(tab => tab.panels.includes(panelId))?.id ?? suggested : suggested;
     if (step.suggestedSourceMode) {
       setSourceMode(step.suggestedSourceMode);
       runExplore({ sourceMode: step.suggestedSourceMode });
@@ -392,14 +340,22 @@ export function ExploreInsightsWorkspace({
     if (step.suggestedQuery) {
       setQueryText(step.suggestedQuery);
       runExplore({ query: step.suggestedQuery });
-      if (step.targetScenario) setActiveScenario(GUIDED_TOPIC[step.targetScenario]);
+      if (destination) setActiveScenario(destination);
       return;
     }
     if (step.evidenceRefId && result) {
       setEvidenceState({ studyId: result.studyId, evidenceId: step.evidenceRefId, title: step.title });
       return;
     }
-    if (step.targetScenario) setActiveScenario(GUIDED_TOPIC[step.targetScenario]);
+    if (destination) setActiveScenario(destination);
+    if (!panelId) return;
+    const id = 'explore.' + panelId;
+    if (overrides[id] === 'collapsed') setOverride(id, 'expanded');
+    requestAnimationFrame(() => {
+      const target = document.querySelector<HTMLElement>('[data-panel-id="' + id + '"]');
+      target?.scrollIntoView({ block: 'start' });
+      target?.focus({ preventScroll: true });
+    });
   };
 
   const handleRefineWithTerm = (term: string) => {
@@ -766,7 +722,9 @@ export function ExploreInsightsWorkspace({
                           const sl09 = study?.panels.find((p) => p.panel_id === 'P09')?.metrics.find((m) => m.metric_id === 'SL09');
                           const pos = typeof sl09?.data?.positive_rate === 'number' ? `${(sl09.data.positive_rate * 100).toFixed(0)}%` : null;
                           const neg = typeof sl09?.data?.negative_rate === 'number' ? `${(sl09.data.negative_rate * 100).toFixed(0)}%` : null;
-                          return <td key={platform} className="px-3 py-2">{pos && neg ? `${pos} / ${neg}` : '—'}</td>;
+                          return <td key={platform} className="px-3 py-2">{pos && neg && typeof sl09?.data?.denominator === 'number' && sl09.data.denominator > 0
+                            ? sl09.data.denominator < 5 ? t(`${sl09.data.denominator} explicit opinions`, `仅 ${sl09.data.denominator} 条明确评价`) : `${pos} / ${neg} (n=${sl09.data.denominator})`
+                            : '—'}</td>;
                         })}
                       </tr>
                       <tr>
@@ -774,7 +732,9 @@ export function ExploreInsightsWorkspace({
                         {platformStudies.map(({ platform, study }) => {
                           const pr02 = study?.panels.find((p) => p.panel_id === 'P10')?.metrics.find((m) => m.metric_id === 'PR02');
                           const rate = typeof pr02?.data?.rate === 'number' ? `${(pr02.data.rate * 100).toFixed(1)}%` : null;
-                          return <td key={platform} className="px-3 py-2">{rate ?? '—'}</td>;
+                          return <td key={platform} className="px-3 py-2">{rate && Number(pr02?.data?.denominator) > 0
+                            ? Number(pr02?.data?.denominator) < 5 ? t(`${pr02?.data?.documents} of ${pr02?.data?.denominator}`, `${pr02?.data?.documents} / ${pr02?.data?.denominator} 条`)
+                              : `${rate} (n=${pr02?.data?.denominator})` : '—'}</td>;
                         })}
                       </tr>
                       <tr>
@@ -1055,43 +1015,7 @@ export function ExploreInsightsWorkspace({
               studyId={result.studyId}
               title={t('Core research findings', '本次研究的核心发现')}
               stats={findingStats}
-              deterministicFindings={(() => {
-                const items: string[] = [];
-                const total = result.sourceProfile.analyzedDocuments;
-                const sl09 = panelMap['P09']?.metrics.find((m) => m.metric_id === 'SL09');
-                const sl07 = panelMap['P09']?.metrics.find((m) => m.metric_id === 'SL07');
-                const negRow = Array.isArray(sl07?.data?.labels)
-                  ? (sl07.data.labels as Array<{ label?: string; documents?: number }>).find((l) => l.label === 'negative')
-                  : undefined;
-                if (typeof sl09?.data?.negative_rate === 'number' && typeof sl09?.data?.denominator === 'number' && sl09.data.denominator > 0) {
-                  const negCount = negRow?.documents ?? Math.round(sl09.data.negative_rate * sl09.data.denominator);
-                  const fullShare = total > 0 ? ((negCount / total) * 100).toFixed(1) : '—';
-                  items.push(
-                    `情感口碑：全部 ${total.toLocaleString()} 条核心样本中负面 ${negCount.toLocaleString()} 条（占总样本 ${fullShare}%）；在 ${sl09.data.denominator.toLocaleString()} 条明确正负评价中负面占 ${(sl09.data.negative_rate * 100).toFixed(1)}%。`,
-                  );
-                }
-                const sr08 = panelMap['P05']?.metrics.find((m) => m.metric_id === 'SR08');
-                const topTopic = Array.isArray(sr08?.data?.topics) ? (sr08.data.topics[0] as { name?: string; documents?: number } | undefined) : undefined;
-                if (topTopic?.name && typeof topTopic.documents === 'number') {
-                  items.push(`核心讨论话题：${topTopic.name}（${topTopic.documents.toLocaleString()} 条，占 ${total > 0 ? ((topTopic.documents / total) * 100).toFixed(1) : '—'}%）。`);
-                }
-                const od06 = panelMap['P11']?.metrics.find((m) => m.metric_id === 'OD06');
-                const pains = Array.isArray(od06?.data?.clusters)
-                  ? [...(od06.data.clusters as Array<{ label?: string; name?: string; documents?: number; size?: number; count?: number }>)].sort(
-                      (a, b) => Number(b.documents ?? b.size ?? b.count ?? 0) - Number(a.documents ?? a.size ?? a.count ?? 0),
-                    )
-                  : [];
-                if (pains[0]) {
-                  const pDocs = Number(pains[0].documents ?? pains[0].size ?? pains[0].count ?? 0);
-                  items.push(`首要产品痛点：${String(pains[0].label ?? pains[0].name ?? '未命名痛点')}（${pDocs.toLocaleString()} 条）。`);
-                }
-                const mi05 = panelMap['P13']?.metrics.find((m) => m.metric_id === 'MI05');
-                const topBrand = Array.isArray(mi05?.data?.brands) ? (mi05.data.brands[0] as { brand?: string; documents?: number; sov_share?: number } | undefined) : undefined;
-                if (topBrand?.brand && typeof topBrand.documents === 'number') {
-                  items.push(`品牌声量领先：${topBrand.brand}（${topBrand.documents.toLocaleString()} 篇，品牌内份额 ${typeof topBrand.sov_share === 'number' ? `${(topBrand.sov_share * 100).toFixed(1)}%` : '—'}）。`);
-                }
-                return items;
-              })()}
+              onOpenEvidence={(evidenceId, title) => setEvidenceState({ studyId: result.studyId, evidenceId, title })}
             />
           )}
           {/* Dynamic Guided Next Steps (filtered against stale tab names) */}
