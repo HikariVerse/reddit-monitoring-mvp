@@ -245,6 +245,11 @@ test("V3 study is temporary until saved and a reused result produces one immutab
     [["S1", 0], ["S2", 1]]);
   assert.equal(multiDetail.analyzedCount, null);
   assert.equal(multiDetail.scopeCount, 2);
+  assert.equal(multiDone.stepProgress.analyzedScopeCount, 2);
+  assert.equal(multiDone.stepProgress.analyzedDocuments, null);
+  assert.equal(multiDone.stepProgress.evidenceCount, multiDetail.evidence.length);
+  assert.match(multiDetail.summary, /个案/);
+  assert.doesNotMatch(multiDetail.summary, /n=0|0\.0%/);
   assert.match(multiDetail.sampleSummary, /0.*1/);
   assert.ok(multiDetail.evidence.length);
   assert.ok(multiDetail.evidence.every((entry: { scopeId: string }) => entry.scopeId === "S2"));

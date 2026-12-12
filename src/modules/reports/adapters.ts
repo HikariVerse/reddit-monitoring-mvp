@@ -1166,6 +1166,7 @@ export async function adaptExploreAnalysis(
         : []),
       ...sentDist.map((row) => ({
         id: `M_SENT_${String(row.label ?? "x").toUpperCase()}`,
+        evidenceIds: pointsFor("sentiment_reputation", [row], () => "")[0]?.savedEvidenceIds ?? [],
         label: sentLabelZh[String(row.label ?? "")] ?? String(row.label ?? ""),
         value: asNum(row.documents ?? row.count),
         formatted: fmtInt(asNum(row.documents ?? row.count)),
@@ -1303,6 +1304,8 @@ export async function adaptExploreAnalysis(
           formatted: fmtInt(topPainCount),
           unit: "条",
           note: tiedTopPains.join("、"),
+          evidenceIds: pointsFor("pain_points", painClusters.slice(0, tiedTopPains.length), () => "")
+            .flatMap(point => point?.savedEvidenceIds ?? []),
         }];
       })() : []),
     ],
@@ -1372,6 +1375,7 @@ export async function adaptExploreAnalysis(
         denominator: `价格指标合格样本（n=${priceN}）` },
       { id: "M_PRICE_COHORTS", label: "识别价位组", value: cohorts.length, formatted: fmtInt(cohorts.length), unit: "组" },
       ...cohorts.map((cohort, index) => ({ id: `M_PRICE_COHORT_${index + 1}`,
+        evidenceIds: pointsFor('price_purchase', [cohort], () => priceCohortLabel(cohort))[0]?.savedEvidenceIds ?? [],
         label: `${String(cohort.target_label ?? cohort.target ?? '未绑定目标')} · ${String(cohort.kind ?? '价格提及')}中位金额`,
         value: typeof cohort.median === 'number' ? cohort.median : null,
         formatted: typeof cohort.median === 'number' ? cohort.median.toFixed(1) : '—', unit: String(cohort.currency ?? ''),

@@ -217,7 +217,7 @@ export function ReportRunProgressView({
             <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{typeof sp.analyzedScopeCount === 'number' && sp.analyzedScopeCount > 1 ? '独立研究范围' : '有效分析样本'}</div>
             <div style={{ fontSize: 18, fontWeight: 700 }}>
               {typeof sp.analyzedScopeCount === 'number' && sp.analyzedScopeCount > 1 ? `${sp.analyzedScopeCount} 个（分开计算）`
-                : typeof sp.analyzedDocuments === 'number' ? sp.analyzedDocuments.toLocaleString() : '计算中'}
+                : typeof sp.analyzedDocuments === 'number' ? sp.analyzedDocuments.toLocaleString() : isTerminal || isNeedsAction ? '暂无统计' : '计算中'}
             </div>
           </div>
           <div style={{ padding: '10px 12px', border: '1px solid var(--line)', borderRadius: 8 }}>

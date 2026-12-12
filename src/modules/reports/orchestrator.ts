@@ -812,7 +812,7 @@ export async function executeReportRun(
         await updateRunState(pool, runId, {
           state: "needs_action", stageLabel: "当前范围暂无可分析资料", errorCode: "research_no_usable_material",
           errorMessage: "当前授权范围未找到有效样本，请调整关键词、时间或确认补充资料。",
-          stepProgress: progress,
+          stepProgress: { ...progress, analyzedDocuments: 0, evidenceCount: 0, stageIndex: hasCollection ? 3 : 2 },
         });
         return;
       }
@@ -821,16 +821,20 @@ export async function executeReportRun(
       dataVersion = bundle.dataVersion;
       orderedSections = assembleOrderedSections(plan, bundle);
 
+    }
+
+    // All later writes replace step_progress_json, including when resuming a frozen analysis.
+    Object.assign(progress, {
+      analyzedDocuments: summarizeReportScopes(scopes).analyzedCount,
+      analyzedScopeCount: scopes.length,
+      evidenceCount: evidence.length,
+      sectionsPlanned: orderedSections.length,
+    });
+    if (!hasExistingSnapshot) {
       await updateRunState(pool, runId, {
         dataVersion,
         snapshot: { scopes, sections: orderedSections, evidence },
-        stepProgress: {
-          ...progress,
-          analyzedDocuments: summarizeReportScopes(scopes).analyzedCount,
-          analyzedScopeCount: scopes.length,
-          evidenceCount: evidence.length,
-          sectionsPlanned: orderedSections.length,
-        },
+        stepProgress: progress,
       });
     }
 
@@ -1002,6 +1006,7 @@ export async function executeReportRun(
           question: plan.question || plan.topic,
           focus: options?.focusOverride || plan.focus || "",
           language: lang,
+          detailLevel: plan.detailLevel === "compact" ? "compact" : "full",
           scopes,
           verifiedSections: orderedSections,
           evidence,
@@ -1028,6 +1033,7 @@ export async function executeReportRun(
         question: plan.question || plan.topic,
         focus: options?.focusOverride || plan.focus || "",
         language: lang,
+        detailLevel: plan.detailLevel === "compact" ? "compact" : "full",
         scopes,
         verifiedSections: orderedSections,
         evidence,

@@ -1,3 +1,4 @@
+import { followUpChecks, headlineMetrics, selectExecutiveFindings } from "./summary-selection";
 import { createHash } from "node:crypto";
 import { lookup, Resolver } from "node:dns/promises";
 import type { ExploreEvidenceSummaryResponse } from "../../../packages/contracts/src/explore";
@@ -486,15 +487,7 @@ function parseJsonStrict(text: string): unknown {
 }
 
 export function buildPureDataNarrative(section: ReportSectionData, lang: "zh" | "en"): ReportNarrative {
-  const groups = section.scopeBreakdown;
-  const headlineIds = groups ? groups.flatMap((group) => group.metricIds.slice(0, 1)) : [];
-  const headline = [...headlineIds.map((id) => section.metrics.find((metric) => metric.id === id)),
-    ...section.metrics.filter((metric) => !headlineIds.includes(metric.id))]
-    .filter((metric) => metric !== undefined).slice(0, 4);
-  const attributed = headline.map((metric) => {
-    const scope = groups?.find((group) => group.metricIds.includes(metric.id));
-    return { metric, scope, name: scope ? `${scope.sourceLabel} · ${metric.label}` : metric.label };
-  });
+  const attributed = headlineMetrics(section);
   const metricSummary = attributed
     .map(({ name, metric: m }) => `${name}：${m.formatted}${m.unit ? ` ${m.unit}` : ""}${m.denominator ? `（分母：${m.denominator}）` : ""}${m.note ? `（${m.note}）` : ""}`)
     .join("；");
@@ -822,7 +815,7 @@ export async function summarizeExploreEvidence(
   }
 }
 
-export const REPORT_NARRATIVE_PROMPT_VERSION = 'v3.6-measured-facts-11';
+export const REPORT_NARRATIVE_PROMPT_VERSION = 'v3.7-scope-first-1';
 
 export async function synthesizeSectionNarrative(params: Parameters<typeof synthesizeSectionNarrativeImpl>[0]) {
   const result = await synthesizeSectionNarrativeImpl(params);
@@ -1110,44 +1103,27 @@ async function synthesizeExecutiveSummaryImpl(params: {
         sectionId: s.id,
         title: s.title,
         state: s.state,
-        metrics: s.metrics.slice(0, 4).map((m) => ({ id: m.id, label: m.label, formatted: m.formatted, unit: m.unit })),
+        metrics: headlineMetrics(s).map(({ metric: m }) => ({ id: m.id, label: m.label, formatted: m.formatted, unit: m.unit })),
         summary: s.narrative?.summary ?? s.stateMessage,
         findings: (s.narrative?.findings ?? []).slice(0, 3),
       })),
   };
 
-  const substantiveIds = new Set([
-    "sentiment_reputation",
-    "pain_points",
-    "topic_clusters",
-    "active_demand",
-    "brand_competition",
-    "brand_attribute_matrix",
-    "price_purchase",
-    "scenario_workaround",
-    "discussion_trend",
-  ]);
-  const rankedFindings: ReportFinding[] = [];
-  for (const sec of params.verifiedSections) {
-    if (!substantiveIds.has(sec.id)) continue;
-    if (sec.state !== "ready" && sec.state !== "exploratory") continue;
-    const first = sec.narrative?.findings?.[0];
-    if (first) rankedFindings.push(first);
-    if (rankedFindings.length >= 5) break;
-  }
-  const topFindings = rankedFindings.length
-    ? rankedFindings
-    : params.verifiedSections
-        .filter((s) => !["executive_summary", "business_actions", "sources_appendix"].includes(s.id))
-        .flatMap((s) => s.narrative?.findings ?? [])
-        .slice(0, 5);
+  const covered = params.scopes.filter(s => s.analyzedCount > 0);
+  const individual = covered.length > 0 && covered.every(s => s.analyzedCount === 1);
+  const selected = selectExecutiveFindings(params.template, params.verifiedSections, params.scopes);
+  const topFindings = individual ? [] : selected.slice(0, params.detailLevel === "compact" ? 3 : 5).map(item => item.finding);
   const headlinePoints = topFindings.slice(0, 3).map((f) => f.text).join(" ");
   const dataChapterCount = params.verifiedSections.filter((section) => !['executive_summary', 'business_actions', 'sources_appendix'].includes(section.id)).length;
-  const scopeSamples = params.scopes.map((scope) => `${scope.sourceLabel} ${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}`).join('；');
+  const scopeSamples = covered.map((scope) => `${scope.sourceLabel} ${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}`).join('；');
   const fallbackSummary: ReportNarrative = {
     sectionId: "executive_summary",
     heading: params.language === "zh" ? "核心研究摘要" : "Executive Summary",
-    summary: params.language === "zh"
+    summary: individual
+      ? (params.language === "zh"
+          ? `「${params.topic}」仅有个案线索（${scopeSamples}）。请先核对原文，暂不能据此推断总体口碑、需求规模或趋势。`
+          : `Individual observations only (${scopeSamples}). Check the source material before inferring sentiment, demand or trends.`)
+      : params.language === "zh"
       ? (headlinePoints
           ? `围绕「${params.topic}」的核心发现：${headlinePoints}（覆盖 ${scopeSamples}，共 ${dataChapterCount} 个分析章节、${params.evidence.length} 条可回查原文）。`
           : `本次围绕「${params.topic}」完成 ${dataChapterCount} 个数据章节（${scopeSamples}，${params.evidence.length} 条可回查原文）。`)
@@ -1165,18 +1141,7 @@ async function synthesizeExecutiveSummaryImpl(params: {
     summary: params.language === "zh"
       ? "以下建议基于当前已验证数据与原文证据整理，涉及策略落地请结合自身业务数据进一步核查。"
       : "Recommendations grounded in verified evidence below; validate against internal business metrics before execution.",
-    findings: [
-      {
-        title: params.language === "zh" ? "核查核心痛点与需求原文" : "Review Top Demand & Pain Evidence",
-        text: params.language === "zh"
-          ? "优先复核高赞讨论与高频诉求原文，区分真实使用障碍与偶发吐槽，形成产品改进优先级清单。"
-          : "Inspect representative evidence for recurring pain points and unmet needs before prioritizing product changes.",
-        kind: "recommendation",
-        scopeIds: params.scopes[0] ? [params.scopes[0].id] : [],
-        metricIds: [],
-        evidenceIds: params.evidence.slice(0, 3).map((e) => e.id),
-      },
-    ],
+    findings: followUpChecks(selected, covered, params.language, individual),
     limitations: [params.language === "zh" ? "所有建议均基于当前样本范围，属于待验证业务方向。" : "All recommendations are hypotheses grounded in the analyzed sample."],
     verified: true,
   };
@@ -1304,7 +1269,7 @@ async function synthesizeExecutiveSummaryImpl(params: {
     runOne(
       "executive_summary",
       fallbackSummary.heading,
-      "请综合各已验证章节，撰写高管可读的「核心研究摘要」：summary 只写凝练的定性总判断，统计依据通过 summaryFactIds 选择，正文不抄写任何数值或日期；findings 按实际支持提炼跨章节有决策价值的关键洞察，事实通过 factIds 选择并附真实证据引用，不为凑数扩写。",
+      "未命中样本的平台只用于说明资料覆盖，不能成为主要发现。单条样本只能作为个案，不推断总体。请综合各已验证章节，撰写高管可读的「核心研究摘要」：summary 只写凝练的定性总判断，统计依据通过 summaryFactIds 选择，正文不抄写任何数值或日期；findings 按实际支持提炼跨章节有决策价值的关键洞察，事实通过 factIds 选择并附真实证据引用，不为凑数扩写。",
       fallbackSummary,
     ),
     params.includeBusinessActions === false ? Promise.resolve(fallbackActions) : runOne(
@@ -1315,7 +1280,7 @@ async function synthesizeExecutiveSummaryImpl(params: {
     ),
   ]);
 
-  return { summaryNarrative, actionsNarrative, calls };
+  return { summaryNarrative: individual ? { ...summaryNarrative, summary: fallbackSummary.summary } : summaryNarrative, actionsNarrative, calls };
 }
 
 export async function probeReportLlm(options?: {

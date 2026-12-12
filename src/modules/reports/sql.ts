@@ -542,6 +542,14 @@ export async function formatRunForActor(
 }
 
 export function formatRun(row: ReportRunRow) {
+  // Older completed runs can lack counters. Read their own immutable snapshot without changing it.
+  const snapshot = row.report_id && row.snapshot_json;
+  const scopes = snapshot && Array.isArray(snapshot.scopes) ? snapshot.scopes as ReportScopeSummary[] : [];
+  const counters = snapshot && scopes.length && Array.isArray(snapshot.evidence) ? {
+    analyzedDocuments: scopes.length === 1 ? scopes[0].analyzedCount : null,
+    analyzedScopeCount: scopes.length,
+    evidenceCount: snapshot.evidence.length,
+  } : {};
   return {
     id: row.id,
     draftId: row.draft_id,
@@ -554,7 +562,7 @@ export function formatRun(row: ReportRunRow) {
     dataVersion: row.data_version,
     state: row.state,
     stageLabel: row.stage_label,
-    stepProgress: row.step_progress_json,
+    stepProgress: { ...counters, ...row.step_progress_json },
     llmUsage: row.llm_usage_json,
     errorCode: row.error_code,
     errorMessage: row.error_message,
