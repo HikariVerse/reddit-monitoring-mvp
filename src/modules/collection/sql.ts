@@ -9,6 +9,7 @@ import type {
   SourceListQuery,
   SourceTarget,
 } from "../../../packages/contracts/src/collection";
+import { collectionDiagnostic } from "./diagnostics";
 import { fail } from "../../shared/errors";
 import { writeAuditLog } from "../access/index";
 import { countDiscoveriesBySourceSince, hasSourceDiscoveries } from "../content/index";
@@ -39,7 +40,9 @@ export function sourceFromRow(row: import("pg").QueryResultRow): CollectionSourc
     fetchPolicy: row.fetch_policy ?? {},
     feedLane: row.feed_lane ?? "discussion",
     qualityGrade: row.quality_grade ?? null,
-    health: row.health ?? {},
+    health: typeof row.health?.lastError === "string"
+      ? { ...row.health, lastError: collectionDiagnostic(row.health.lastError) }
+      : row.health ?? {},
     hasHttpCache: Boolean(row.http_etag || row.http_last_modified),
     nextDueAt: row.next_due_at?.toISOString() ?? null,
     lastCheckedAt: row.last_checked_at?.toISOString() ?? null,

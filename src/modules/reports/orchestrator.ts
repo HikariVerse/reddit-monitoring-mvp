@@ -14,7 +14,7 @@ import { notifyChannel } from "../../platform/pg-notify";
 import { transaction } from "../../storage/db";
 import { getUserRoleStatus } from "../access/index";
 import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
-import { cancelUnstartedResearchCollection, enqueueOnDemandCollection, loadEffectivePolicyForUser } from "../collection/index";
+import { cancelUnstartedResearchCollection, collectionDiagnostic, enqueueOnDemandCollection, loadEffectivePolicyForUser } from "../collection/index";
 import { attachBatchToProject, projectSources, writeProject } from "../projects/index";
 import {
   adaptExploreAnalysis,
@@ -316,7 +316,7 @@ async function waitForCollectionJob(
         batchId: job.batch_id,
         insertedCount: job.records_inserted ?? 0,
         processedCount: job.records_processed ?? 0,
-        error: job.error,
+        error: collectionDiagnostic(job.error),
       };
     }
     if (await isRunCancelled(pool, runId)) {

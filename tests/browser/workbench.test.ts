@@ -943,6 +943,20 @@ test("browser: source operations by domain, scheduling, paid block and role boun
   assert.equal(await page.getByRole("button", { name: "确认并解除封锁" }).isDisabled(), true);
   assert.equal(await page.getByText("HTTP 502 fixture").first().isVisible(), false);
   await capture("research-blocked-1440");
+  const failureInfo = page.getByText("最近一次运行失败 · 查看诊断详情");
+  await failureInfo.click();
+  await page.getByText("HTTP 502 fixture", { exact: true }).waitFor();
+  await page.getByText(/请核对渠道账单，避免重复计费/).waitFor();
+  await failureInfo.click();
+  await db.pool.query(
+    "UPDATE collection_source SET health=jsonb_set(health,'{lastError}',to_jsonb($2::text)) WHERE id=$1",
+    [researchId, 'Provider returned HTTP 502 with Authorization: Bearer diagnostic-fixture-value'],
+  );
+  const diagnosticsResponse = await page.request.get(origin + "/api/v1/sources");
+  assert.equal(diagnosticsResponse.status(), 200);
+  const diagnostics = (await diagnosticsResponse.json()).sources.find((source: { id: string }) => source.id === researchId);
+  assert.match(diagnostics.health.lastError, /HTTP 502/);
+  assert.doesNotMatch(diagnostics.health.lastError, /diagnostic-fixture-value/);
   await page.getByText("试运行采集", { exact: true }).click();
   assert.equal(await page.getByRole("button", { name: "提交采集任务" }).isDisabled(), true);
 
@@ -1077,6 +1091,7 @@ test("browser: source operations by domain, scheduling, paid block and role boun
     target: { type: "feed", url: "https://example.test/feed.xml" }, label: "Forbidden preview",
   })).status(), 403);
   assert.equal((await page.request.get(origin + "/api/v1/sources/credentials")).status(), 403);
+  await page.close();
 });
 
 test("browser: mixed-target Deep Insight sends only supported per-source hints", async (t) => {

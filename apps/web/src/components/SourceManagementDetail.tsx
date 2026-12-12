@@ -40,6 +40,26 @@ function SourceDiagnostics({ source, section, diagnostics, jobHistory }: Pick<De
   </>;
 }
 
+function CollectionFailure({ error, blocked = false }: { error?: string | null; blocked?: boolean }) {
+  const { t } = useI18n();
+  if (!error) return null;
+  const status = error.match(/\bHTTP\s+(\d{3})\b/i)?.[1];
+  const help = blocked
+    ? t('Check the provider invoice before running again to avoid duplicate charges.', '请核对渠道账单，避免重复计费。在核实前请勿再次提交。')
+    : status === '401' || status === '403' || /invalid credential/i.test(error)
+      ? t('Check the provider credentials and account permissions.', '请检查渠道密钥是否有效，以及账号是否有访问权限。')
+      : status === '429'
+        ? t('The provider has limited requests. Check the quota and run interval.', '渠道已限制请求频率。请核对可用额度和运行间隔。')
+        : status?.startsWith('5')
+          ? t('The provider did not return a valid response. Check its status and recent jobs.', '渠道未正常响应。请检查服务状态和最近的任务记录。')
+          : t('Check recent jobs and the source configuration.', '请查看最近的任务记录并检查来源配置。');
+  return <details className="source-detail-disclosure">
+    <summary><AlertCircle size={15} />{t('Recent run failed · diagnostic details', '最近一次运行失败 · 查看诊断详情')}</summary>
+    <p>{help}</p>
+    <code className="source-error-detail">{error}</code>
+  </details>;
+}
+
 export function ResearchSourceDetail({ source, section, readiness, update, jobHistory, diagnostics, onRun, onJobs }: DetailProps) {
   const { t } = useI18n();
   const { timestamp, status } = useSourceStatus();
@@ -94,7 +114,7 @@ export function ResearchSourceDetail({ source, section, readiness, update, jobHi
         </div>
       </dl>
 
-      {source.health.lastError && <details className="source-detail-disclosure" open><summary><AlertCircle size={15} />{t('Recent run failed · diagnostic details', '最近一次运行失败 · 查看诊断详情')}</summary><p>{source.health.lastError}</p></details>}
+      <CollectionFailure error={source.health.lastError} blocked={source.automaticCollectionBlocked} />
       {readiness}
       <button type="button" className="collection-text-button" onClick={onJobs}>{t('View jobs for this source', '查看此来源的任务')}</button>
     </section>
@@ -131,6 +151,7 @@ export function FeedSourceDetail({ source, section, readiness, update, jobHistor
           )}
         </div>
       )}
+      <CollectionFailure error={source.health.lastError} blocked={source.automaticCollectionBlocked} />
       {readiness}
       {update}
       <button type="button" className="collection-text-button" onClick={onJobs}>{pull ? t('View jobs for this source', '查看此来源的任务') : t('View delivery records', '查看推送记录')}</button>

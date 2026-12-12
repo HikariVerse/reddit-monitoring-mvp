@@ -12,6 +12,7 @@ import { transaction } from "../../storage/db";
 import { commitContentBatch, prepareContentBatch } from "../content/index";
 import { budgetedSocialProviders, cancelHydrationOutsideBudget, deferSocialCollectionOutsideBudget, lockSocialDispatchBudget } from "./automatic-hydration";
 import { isViewerJobStillAuthorized, recordUserExecutedRequest, requestedCommentLimit } from "./policy";
+import { collectionDiagnostic } from "./diagnostics";
 import { scheduleDueSourcesOnce } from "./schedule";
 import { recordCommittedBatch, type BatchCommittedHook } from "./batches";
 import { lockSource, sourceFromRow } from "./sql";
@@ -532,7 +533,7 @@ async function handleJobError(
     );
     return;
   }
-  const errorMessage = error instanceof Error ? error.message : "Collection failed";
+  const errorMessage = error instanceof Error ? collectionDiagnostic(error.message) : "Collection failed";
   const nextPhase = plan.unknown ? "unknown" : plan.readRetryExhausted ? "reading"
     : phase === "running" || phase === "reading" ? phase : "failed";
   await client.query(

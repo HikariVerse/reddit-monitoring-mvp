@@ -13,6 +13,7 @@ export {
 } from "./config";
 export { createCredentialVault, credentialRoutes, type CredentialLookupName, type CredentialVault } from "./credentials";
 export { enqueueHydrationForScope } from "./hydrate";
+export { collectionDiagnostic } from "./diagnostics";
 export { jobRoutes } from "./jobs";
 export {
   cancelUnstartedResearchCollection,

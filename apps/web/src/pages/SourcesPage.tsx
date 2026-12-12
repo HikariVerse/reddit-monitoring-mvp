@@ -1101,7 +1101,6 @@ export function SourcesPage({
                         {selectedSource.target.type === 'feed' && selectedSource.target.list && <dl className="source-technical-details">
                           {Object.entries(selectedSource.target.list).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
                         </dl>}
-                        {sourceIsFeed && selectedSource.health.lastError && <p>{selectedSource.health.lastError}</p>}
                         <div className="collection-source-links"><a href={'/content?sourceId=' + selectedSource.id}>{t('Stored content', '查看已入库内容')}</a>
                           {canWrite && isRedditArchiveSource(selectedSource) && <a href={sourcePath(selectedSource.id, 'technical') + '#r4-archive-console'}>{t('Open R4 archive console', '跳转 R4 离线归档控制台')}</a>}
                         </div>

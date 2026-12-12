@@ -10,6 +10,7 @@ import { fail } from "../../shared/errors";
 import { transaction } from "../../storage/db";
 import { getUserEmailsByIds } from "../access/index";
 import { admitViewerCollection, viewerCollectionDemand } from "./policy";
+import { collectionDiagnostic } from "./diagnostics";
 import { assertSource, audit, lockSource } from "./sql";
 
 const RecentJobsQuery = Type.Object(
@@ -79,6 +80,7 @@ export async function jobRoutes(app: FastifyInstance, pool: Pool, listProjectBat
       : new Map<string, string>();
     const jobs = rows.map((r) => ({
       ...r,
+      error: collectionDiagnostic(r.error),
       requesterEmail: isAdmin && r.requestedByUserId ? (emails.get(r.requestedByUserId) ?? null) : null,
     }));
     return { jobs, scope: isAdmin ? "all" : "personal" };
@@ -94,7 +96,7 @@ export async function jobRoutes(app: FastifyInstance, pool: Pool, listProjectBat
          AND ($3 OR (requested_by_user_id=$4 AND requested_by_client_kind='browser'))`,
       [request.query.ids.split(","), request.actor!.allowedSourceIds, !isViewer, request.actor!.userId],
     );
-    return { jobs: rows };
+    return { jobs: rows.map(job => ({ ...job, error: collectionDiagnostic(job.error) })) };
   });
   api.get(
     "/v1/source-jobs/:id",
@@ -113,7 +115,7 @@ export async function jobRoutes(app: FastifyInstance, pool: Pool, listProjectBat
       ) {
         fail(403, "You can only inspect your own collection jobs");
       }
-      return { job };
+      return { job: { ...job, error: collectionDiagnostic(job.error) } };
     },
   );
   for (const action of ["cancel", "retry", "continue"] as const) {

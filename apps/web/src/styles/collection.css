@@ -603,6 +603,7 @@
 .source-detail-section p, .source-detail-stack .source-domain-section p { margin: 5px 0; color: var(--ink-3); }
 .source-section-heading, .source-schedule-summary { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .source-detail-disclosure { margin-top: 10px; }
+.source-error-detail { display: block; margin-block: 6px; font-size: 0.875rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 .source-detail-disclosure > summary, .source-directory-advanced > summary { min-height: 44px; align-content: center; cursor: pointer; font-weight: 650; color: var(--ink); }
 .source-detail-disclosure > summary svg { display: inline; margin-inline: 4px; vertical-align: middle; }
 .source-technical-details { display: grid; row-gap: 5px; }
