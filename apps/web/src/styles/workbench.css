@@ -4363,13 +4363,95 @@
     position: static;
   }
 }
+.rw-form-card {
+  min-width: 0;
+  padding: 20px;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+.rw-template-options {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+.rw-step-short { display: none; }
+.rw-snapshot {
+  min-width: 0;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-panel);
+  display: grid;
+  gap: 12px;
+  padding: 16px 20px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rw-snapshot h2 { font-size: 16px; margin: 3px 0 0; font-weight: 650; }
+.rw-snapshot p, .rw-snapshot li span, .rw-writing-choice small {
+  display: block;
+  margin: 0;
+  color: var(--ds-text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rw-snapshot header, .rw-submit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rw-snapshot ul {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--ds-surface-subtle);
+  border-radius: 8px;
+  display: grid;
+  list-style: none;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(208px, 100%), 1fr));
+}
+.rw-snapshot li { display: grid; align-content: start; gap: 2px; }
+.rw-writing-choice {
+  display: flex;
+  gap: 9px;
+  align-items: baseline;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rw-writing-choice small { font-weight: 400; margin-top: 3px; }
+.rw-submit-actions { padding-top: 6px; }
+.rw-module-picker {
+  padding: 12px;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.rw-module-picker summary { cursor: pointer; font-weight: 600; }
+.rw-module-picker[open] summary { margin-bottom: 10px; }
+.rw-form-card:focus { outline: none; }
+
 @media (max-width: 740px) {
-  .rw-steps-row {
-    grid-template-columns: 1fr;
-  }
-  .rw-step-arrow {
-    display: none;
-  }
+  .rw-stepper-card, .rw-form-card, .rw-snapshot { padding: 14px; }
+  .rw-stepper-head { gap: 6px; }
+  .rw-steps-row, .rw-template-options { gap: 6px; }
+  .rw-snapshot header, .rw-snapshot ul { gap: 8px; }
+  .rw-snapshot li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; }
+  .rw-step-illus, .rw-step-arrow, .rw-step-title, .rw-step-desc,
+  .rw-step-state, .rw-stepper-eyebrow, .rw-template-options .choice-card-desc { display: none; }
+  .rw-step-short { display: inline; font-size: 13px; color: var(--ds-text); }
+  .rw-step-card:disabled, .rw-step-card:disabled .rw-step-copy { opacity: 1; }
+  .rw-step-top { justify-content: center; gap: 4px; }
+  .rw-step-card { padding: 9px 5px; align-items: center; }
+  .rw-template-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rw-template-options .choice-card { padding: 10px 8px; min-width: 0; min-height: 44px; gap: 4px; }
+  .rw-template-options .choice-card strong { font-size: 12.5px; }
+  .rw-template-options .choice-card:not(.is-on) .selection-chk { visibility: hidden; }
+  .rw-submit-actions { gap: 6px; }
+  .rw-submit-actions .ds-btn { flex: 1 1 auto; min-height: 42px; }
 }
 
 /* ================= Research Space — All Studies Prototype Layout ================= */

@@ -1,10 +1,8 @@
 import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';
 import { useSavedQueriesQuery } from '../api/hooks';
-import { useQuery } from '@tanstack/react-query';
-import { liveFetch } from '../api/client';
+import { useExploreStudy } from '../api/exploreStudy';
 import { ApiError } from '../contracts/api';
 import { Button } from '../components/ui/button';
-import type { ExploreAnalyzeRequest, ExploreAnalyzeResponse } from '../../../../packages/contracts/src/explore';
 
 export function ExplorePage({ search, onNavigate }: { search: string; onNavigate: (path: string) => void }) {
   const params = new URLSearchParams(search);
@@ -12,8 +10,7 @@ export function ExplorePage({ search, onNavigate }: { search: string; onNavigate
   const queries = useSavedQueriesQuery(Boolean(savedId));
   const saved = queries.data?.queries.find(({ id }) => id === savedId)?.query;
   const studyId = params.get('studyId');
-  const study = useQuery({ queryKey: ['explore-study-full', studyId], enabled: Boolean(studyId), retry: false,
-    queryFn: ({ signal }) => liveFetch<{ response: ExploreAnalyzeResponse; request: ExploreAnalyzeRequest }>(`/explore/studies/${encodeURIComponent(studyId!)}`, { signal }) });
+  const study = useExploreStudy(studyId);
   if (studyId && study.isPending) return <div className="ds-page" role="status">正在读取研究快照…</div>;
   if (studyId && study.isError) {
     const status = study.error instanceof ApiError ? study.error.status : null;

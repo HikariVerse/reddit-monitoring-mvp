@@ -1310,6 +1310,8 @@ export function formatApiError(err: unknown): string {
       'forbidden': '当前账户无权执行此操作',
       'schedule_collection_admin_required': '普通研究用户暂不支持创建自动采集计划，请联系管理员配置',
       'schedule_interval_too_short': '自定义周期最短间隔为 60 分钟',
+      'study_id_required': '请选择要复用的研究快照。',
+      'study_no_material': '所选快照没有有效样本，请调整研究范围后重新探索。',
       'study_not_found': '该研究快照已过期或不存在，请重新发起分析',
       'archive_busy': '分析服务当前正忙，请稍候片刻重试',
       'query_timeout': '本次检索范围较大导致超时，建议缩小时间窗口或补充关键词',

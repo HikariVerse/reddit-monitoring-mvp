@@ -119,6 +119,13 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const submit = (title = "V3 standalone", headers = owner, action?: object) => app.inject({ method: "POST", url: "/v1/reports/runs", headers,
     payload: { idempotencyKey: "v3-standalone", template: "commerce", title, topic: study.query,
       primarySource: "explore_study", reuseStudyId: study.studyId, skipLlm: true, ...action } });
+  const invalidStudy = async (id: string | undefined, headers = owner) => submit("Invalid snapshot", headers, {
+    idempotencyKey: "invalid-study-" + (id ?? "absent"), reuseStudyId: id,
+  });
+  assert.equal((await invalidStudy(undefined)).statusCode, 400);
+  assert.equal((await invalidStudy("does-not-exist")).statusCode, 404);
+  assert.equal((await invalidStudy(study.studyId, viewer)).statusCode, 404);
+  assert.equal((await db.pool.query("SELECT COUNT(*)::int AS n FROM report_run WHERE idempotency_key LIKE 'invalid-study-%'")).rows[0].n, 0);
   const [first, again] = await Promise.all([submit(), submit()]);
   assert.equal(first.statusCode, 200, first.body);
   assert.equal(again.statusCode, 200, again.body);

@@ -1,3 +1,4 @@
+import type { ExploreAnalyzeResponse } from '../../../../../packages/contracts/src/explore';
 import type { ResourceDiscoveryResponse } from '../../api/reports';
 import type { ReportRunCreateInputType } from '../../../../../packages/contracts/src/reports';
 
@@ -8,8 +9,16 @@ export type Readiness = 'pending' | 'empty' | 'unavailable' | 'limited' | 'ready
 export function reportReadiness(
   source: ReportRunCreateInputType['primarySource'],
   result: ResourceDiscoveryResponse | null,
+  snapshot?: ExploreAnalyzeResponse,
 ): Readiness {
-  if (source === 'explore_study') return 'ready';
+  if (source === 'explore_study') {
+    if (!snapshot) return 'pending';
+    const counts = snapshot.platformStudies?.length
+      ? snapshot.platformStudies.map(({ study }) => study?.sourceProfile.analyzedDocuments ?? 0)
+      : [snapshot.sourceProfile.analyzedDocuments];
+    const largest = Math.max(...counts);
+    return !largest ? 'empty' : largest < 20 ? 'limited' : 'ready';
+  }
   if (!result) return 'pending';
   const { archiveChannel: archive, pgChannel: pg, storiesChannel: stories } = result;
   if (source === 'project' || source === 'monitor') return 'ready';

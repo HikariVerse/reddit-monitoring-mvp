@@ -37,6 +37,8 @@ import {
   type ResourceDiscoveryResponse,
 } from '../../api/reports';
 import { formatApiError, useProjectsQuery } from '../../api/hooks';
+import { useExploreStudy } from '../../api/exploreStudy';
+import { ReportStudyScope } from './ReportStudyScope';
 import { apiClient } from '../../api/client';
 import type { ResearchPlanPreviewResponse } from '../../contracts/api';
 import { ResearchKeywordsInput, ResearchScopeFields } from '../research/ResearchScopeFields';
@@ -102,7 +104,7 @@ const WIZARD_STEPS = [
     n: 3 as const,
     code: '03',
     title: '确认目录并开始研究',
-    desc: '核对报告章节结构，一键自动分析、AI 核验撰写并支持离线 HTML 导出。',
+    desc: '选择需要的章节，核对生成方式。完成后可查阅原文或导出离线 HTML。',
     accent: '#7463a5',
     tint: '#f0edf8',
   },
@@ -205,7 +207,6 @@ export function ReportWizardView({
   const initialTemplate = (['industry', 'commerce', 'social', 'custom'].includes(sp.get('template') || '')
     ? sp.get('template')
     : 'commerce') as ReportTemplateType;
-  const fromContext = sp.get('from') || '';
   const urlProjectId = sp.get('projectId') || '';
   const [urlStudyId, setStudyId] = useState(sp.get('studyId') || '');
   const [urlMonitorId, setMonitorId] = useState(sp.get('monitorId') || '');
@@ -230,12 +231,19 @@ export function ReportWizardView({
   const [step, setStep] = useState<1 | 2 | 3>(urlStudyId ? 3 : 1);
   const [draftId, setDraftId] = useState<string | undefined>(urlDraftId || undefined);
   const [template, setTemplate] = useState<ReportTemplateType>(initialTemplate);
-  const [topic, setTopic] = useState(urlTopic);
+  const studyQuery = useExploreStudy(urlStudyId || null);
+  const snapshot = studyQuery.data?.response;
+  const [topicInput, setTopic] = useState(urlTopic);
+  const topic = snapshot?.query ?? topicInput;
+  const [withAnalysis, setWithAnalysis] = useState(true);
+  const aiConfigured = modulesQuery.data?.llm.configured === true;
+  const writeWithAI = withAnalysis && aiConfigured;
   const [title, setTitle] = useState('');
   const [mode, setMode] = useState<'comprehensive' | 'recent' | 'continuous'>('comprehensive');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
-  const [focus, setFocus] = useState('');
+  const [focusInput, setFocus] = useState<string>();
+  const focus = focusInput ?? studyQuery.data?.request.purpose ?? '';
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Advanced & Context settings
@@ -309,10 +317,10 @@ export function ReportWizardView({
   const queryPlan = retrievalPlan ?? (englishQuery.trim() && (primarySource === 'platforms' || primarySource === 'reddit_pool')
     ? { aliases: [], related: [], exclusions: [], archiveQuery: englishQuery.trim() } : undefined);
   const canExpand = Boolean(modulesQuery.data?.llm.configured) && retrievalWidth !== 'exact' && !queryPlan && effectiveSource === 'platforms';
-  const availability = reportReadiness(effectiveSource, discovery);
+  const availability = reportReadiness(effectiveSource, discovery, snapshot);
   const detailLevel = detailChoice ?? (availability === 'limited' && !hasSelectedCollection ? 'compact' : 'full');
   const noMaterial = (availability === 'empty' || availability === 'unavailable') && !selectedCollectionItems.some(item => item.role === 'core');
-  const blocked = discovering || verifyingPhrase || availability === 'pending' || noMaterial;
+  const blocked = !modules.length || discovering || verifyingPhrase || availability === 'pending' || noMaterial;
   const availabilityHint = availability === 'unavailable'
     ? '部分来源未完成检查，其他来源也没有可用结果。请重新匹配或调整范围。'
     : '当前范围没有匹配资料。请修改关键词、扩大时间范围或保存草稿。';
@@ -353,6 +361,16 @@ export function ReportWizardView({
   );
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const lastStep = useRef(step);
+  useEffect(() => {
+    if (!submitErr && step === lastStep.current) return;
+    lastStep.current = step;
+    const target = submitErr ? errorRef.current : formRef.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'start' });
+  }, [step, submitErr]);
   const [idempotencyKey] = useState(() => `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const draftHydratedRef = useRef(false);
   const projectHydratedRef = useRef(false);
@@ -374,14 +392,15 @@ export function ReportWizardView({
     if (draftHydratedRef.current || !urlDraftId || !draftsQuery.data?.drafts.length) return;
     const found = draftsQuery.data.drafts.find((d) => d.id === urlDraftId);
     if (!found) return;
-    draftHydratedRef.current = true;
     const timer = window.setTimeout(() => {
+      draftHydratedRef.current = true;
       setDraftId(found.id);
       setTemplate(found.template);
       setTitle(found.title);
       const inp = found.input ?? {};
       if (typeof inp.topic === 'string') setTopic(inp.topic);
       if (typeof inp.focus === 'string') setFocus(inp.focus);
+      if (typeof inp.skipLlm === 'boolean') setWithAnalysis(!inp.skipLlm);
       if (inp.mode === 'recent' || inp.mode === 'comprehensive' || inp.mode === 'continuous') setMode(inp.mode);
       if (inp.scheduleCadence === 'weekly' || inp.scheduleCadence === 'daily') setScheduleCadence(inp.scheduleCadence);
       if (inp.detailLevel === 'compact' || inp.detailLevel === 'full') setDetailChoice(inp.detailLevel);
@@ -438,22 +457,22 @@ export function ReportWizardView({
 
   // Sync project name into topic if opened from a project
   useEffect(() => {
-    if (projectHydratedRef.current || !urlProjectId || topic || !projects.length) return;
+    if (projectHydratedRef.current || urlDraftId || urlStudyId || !urlProjectId || topic || !projects.length) return;
     const proj = projects.find((p) => p.id === urlProjectId);
     if (proj) {
-      projectHydratedRef.current = true;
       const timer = window.setTimeout(() => {
+        projectHydratedRef.current = true;
         setTopic(proj.name);
         setTitle(`${proj.name} · 研究报告`);
       }, 0);
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [urlProjectId, topic, projects]);
+  }, [urlProjectId, topic, projects, urlDraftId, urlStudyId]);
 
   const effectiveTitle = useMemo(() => {
     if (title.trim()) return title.trim();
-    const base = topic.trim() || (template === 'industry' ? '行业情报简报' : '专题研究报告');
+    const base = topic.trim().slice(0, 154) || (template === 'industry' ? '行业情报简报' : '专题研究报告');
     const suffix = template === 'industry' ? (storyView === 'digest' ? '日报' : '简报') : '研究报告';
     return base.includes('报告') || base.includes('简报') ? base : `${base}${suffix}`;
   }, [title, topic, template, storyView]);
@@ -547,7 +566,7 @@ export function ReportWizardView({
         id: draftId,
         template,
         title: effectiveTitle,
-        input: { topic, focus, mode, studyId: urlStudyId, monitorId: urlMonitorId, language, detailLevel: detailChoice, scheduleCadence, storyDate, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan,
+        input: { topic, focus, mode, studyId: urlStudyId, monitorId: urlMonitorId, language, skipLlm: !writeWithAI, detailLevel: detailChoice, scheduleCadence, storyDate, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan,
           extraCollect, coreCollectSelected, collectionRows, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays,
           sourceIds: scopeSourceIds, batchIds: scopeBatchIds, archiveRefId: scopeArchiveRefId, supplementalMaterial: scopeSupplementalMaterial, includeComments, ...scopeExecution },
         // Scope restrictions survive draft handoff and resume; association alone does not expand them.
@@ -615,6 +634,7 @@ export function ReportWizardView({
         question: focus.trim() || undefined,
         focus: focus.trim() || undefined,
         language,
+        skipLlm: !writeWithAI,
         detailLevel,
         mode,
         tracking: mode === 'continuous' && confirmPaidOrTracking ? { confirmed: true, cadence: scheduleCadence } : undefined,
@@ -659,6 +679,22 @@ export function ReportWizardView({
     return module ? [module] : [];
   }), ...modules.filter((module) => !selectedSections.includes(module.id))];
 
+  if (urlStudyId && studyQuery.isPending) return <p role="status" className="ds-page">正在核对研究快照…</p>;
+  if (urlStudyId && (studyQuery.isError || !snapshot || availability === 'empty')) return (
+    <div className="ds-page">
+      <section className="ds-card rw-snapshot">
+        <h2>{studyQuery.isError ? '无法读取研究快照' : '快照里没有有效样本'}</h2>
+        <p role="alert">{studyQuery.isError ? formatApiError(studyQuery.error)
+          : '请调整关键词或扩大日期范围后重新探索。也可先预检资料，再决定是否需要补采。'}</p>
+        <div className="flex flex-wrap gap-2">
+          {studyQuery.isError && <button className="ds-btn" type="button" onClick={() => void studyQuery.refetch()}>重新读取快照</button>}
+          <button className="ds-btn ds-btn--ghost" type="button" onClick={() => onNavigate(snapshot
+            ? `/explore?studyId=${encodeURIComponent(urlStudyId)}` : '/explore')}>返回探索</button>
+          <button className="ds-btn ds-btn--quiet" type="button" onClick={() => onNavigate('/reports')}>返回报告工作台</button>
+        </div>
+      </section>
+    </div>
+  );
   if (urlDraftId && draftsQuery.isPending) return <div className="ds-page" role="status">正在恢复研究条件…</div>;
   if (urlDraftId && !draftsQuery.data?.drafts.some(draft => draft.id === urlDraftId)) return (
     <div className="ds-page"><p role="alert">无法读取这份草稿。请刷新重试，或返回报告工作台选择其他草稿。</p>
@@ -674,14 +710,13 @@ export function ReportWizardView({
             <button type="button" className="ds-btn ds-btn--quiet" style={{ padding: 0, fontSize: 12 }} onClick={() => onNavigate('/reports')}>
               ← 返回报告工作台
             </button>
-            {fromContext && <span style={{ marginLeft: 10 }} className="tag">已继承上下文：{fromContext}</span>}
           </div>
           <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, margin: 0 }}>
             创建研究报告
           </h1>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="ds-btn ds-btn--ghost" disabled={upsertDraftMut.isPending} onClick={() => void handleSaveDraft()}>
+          <button type="button" className="ds-btn ds-btn--ghost" disabled={!modules.length || upsertDraftMut.isPending} onClick={() => void handleSaveDraft()}>
             <Save size={13} />
             <span>保存草稿</span>
           </button>
@@ -691,7 +726,12 @@ export function ReportWizardView({
         </div>
       </div>
 
-      {/* Horizontal 3-Step Visual Guide */}
+      {modulesQuery.isError && <div className="wb-alert wb-alert--error" role="alert">
+        章节与生成方式暂时无法加载。
+        <button className="ds-btn ds-btn--ghost" onClick={() => void modulesQuery.refetch()}>重试</button>
+      </div>}
+      {snapshot ? <ReportStudyScope snapshot={snapshot}
+        onOpen={() => onNavigate(`/explore?studyId=${encodeURIComponent(urlStudyId)}`)} /> :
       <section className="ds-card rw-stepper-card" aria-label="创建研究报告步骤">
         <div className="rw-stepper-head">
           <div className="rw-stepper-head-left">
@@ -706,8 +746,8 @@ export function ReportWizardView({
               <span className="rw-llm-dot" aria-hidden="true" />
               <span>
                 {modulesQuery.data.llm.configured
-                  ? 'AI 结论归纳引擎已就绪'
-                  : '纯数据统计模式（未配置 AI 引擎）'}
+                  ? '可选 AI 解读'
+                  : '纯数据统计模式'}
               </span>
             </span>
           )}
@@ -741,6 +781,7 @@ export function ReportWizardView({
                         {item.code}
                       </span>
                       <strong className="rw-step-title">{item.title}</strong>
+                      <strong className="rw-step-short">{['需求', '资料', '目录'][idx]}</strong>
                       <span className={`rw-step-state ${isActive ? 'is-active' : isDone ? 'is-done' : ''}`}>
                         {isDone ? '已完成' : isActive ? '进行中' : '待进行'}
                       </span>
@@ -757,20 +798,20 @@ export function ReportWizardView({
             );
           })}
         </div>
-      </section>
+      </section>}
 
-      {notice && <div className="wb-alert wb-alert--success">{notice}</div>}
-      {submitErr && <div role="alert" className="wb-alert wb-alert--error">{submitErr}</div>}
+      {notice && <div role="status" className="wb-alert wb-alert--success">{notice}</div>}
+      {submitErr && <div role="alert" tabIndex={-1} ref={errorRef} className="wb-alert wb-alert--error scroll-mt-24">{submitErr}</div>}
 
       {/* Main 2-column Wizard Layout: Form + Visual Sticky Outline */}
       <div className="rw-main-grid">
         {/* Left column: Step Content */}
-        <div className="ds-card" style={{ padding: 20, display: 'grid', gap: 16 }}>
+        <div className="ds-card rw-form-card scroll-mt-24" tabIndex={-1} ref={formRef}>
           {step === 1 && (
             <>
               <div>
-                <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>选择报告类型</label>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                <div className="mb-2 text-[13px] font-semibold">选择报告类型</div>
+                <div className="rw-template-options" role="group" aria-label="报告类型">
                   {TEMPLATE_OPTIONS.map((opt) => {
                     const on = template === opt.id;
                     return (
@@ -779,6 +820,7 @@ export function ReportWizardView({
                         type="button"
                         className={`choice-card ${on ? 'is-on' : ''}`}
                         aria-pressed={on}
+                        title={opt.desc}
                         onClick={() => {
                           if (opt.id === template) return;
                           setTemplate(opt.id);
@@ -809,7 +851,18 @@ export function ReportWizardView({
                   <ResearchKeywordsInput
                     id="report-research-keywords"
                     value={topic}
+                    readOnly={Boolean(snapshot)}
                     onChange={(e) => {
+                      if (e.target.value.trim() !== topic.trim()) {
+                        if (retrievalPlan || englishQuery) setNotice('主题已更改，已清除旧主题的自定义检索词。');
+                        setRetrievalPlan(undefined);
+                        setEnglishQuery('');
+                        setSelectedBatchIds([]);
+                        setExtraCollect(false);
+                        setConfirmedPlan(null);
+                        setCollectTargetValue('');
+                        setCollectionRows([]);
+                      }
                       setTopic(e.target.value);
                       setDiscovery(null);
                     }}
@@ -817,8 +870,8 @@ export function ReportWizardView({
                   />
                 </div>
                 <div className="wb-field">
-                  <label>报告名称（留空自动命名）</label>
-                  <input
+                  <label htmlFor="report-custom-title">报告名称（留空自动命名）</label>
+                  <input id="report-custom-title" maxLength={160}
                     className="wb-input"
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
@@ -831,15 +884,14 @@ export function ReportWizardView({
               {effectiveSource === 'platforms' && (
                 <div className="explore-inline-options">
                   <div className="explore-inline-left">
-                    <label className="explore-inline-check">
+                    {canExpand ? <><label className="explore-inline-check">
                       <Checkbox
                         className="size-[18px] rounded-[4px] data-checked:border-signal data-checked:bg-signal"
                         checked={canExpand && useModelTerms}
                         disabled={!canExpand}
                         onCheckedChange={(checked) => { setUseModelTerms(Boolean(checked)); setDiscovery(null); }}
                       />
-                      <span>{!modulesQuery.data?.llm.configured ? '使用本地检索词（AI 未连接）'
-                        : queryPlan ? '使用已确认的检索词' : retrievalWidth === 'exact' ? '精确匹配，不扩词' : '使用 AI 扩展研究词'}</span>
+                      <span>AI 扩展研究词（可能收费）</span>
                     </label>
                     <Popover>
                       <PopoverTrigger
@@ -852,13 +904,15 @@ export function ReportWizardView({
                         <p className="m-0 text-muted-foreground">
                           输入研究主题后，系统会补充同义词、常见别名与中英文译名，扩大检索覆盖范围；扩展词同时用于原文匹配。
                         </p>
-                        <p className="m-0 text-muted-foreground">需要严格精确匹配时请关闭；召回广度选择「精确」时该选项自动失效。</p>
+                        <p className="m-0 text-muted-foreground">启用后会将关键词和研究目的发送至模型。若只需原词，请选择精确匹配。</p>
                       </PopoverContent>
-                    </Popover>
+                    </Popover></> : <span className="text-xs text-text-secondary">
+                      {queryPlan ? '已应用自定义检索规则' : retrievalWidth === 'exact' ? '仅精确匹配原词' : '使用本地检索词 · AI 扩词未连接'}
+                    </span>}
                   </div>
 
                   <label className="explore-depth">
-                    <span>召回广度</span>
+                    <span>匹配范围</span>
                     <select
                       className="wb-select"
                       style={{ height: 32, minHeight: 32, padding: '0 8px', fontSize: 12.5 }}
@@ -871,6 +925,10 @@ export function ReportWizardView({
                 </div>
               )}
 
+              {snapshot ? <label className="wb-field">
+                <span>研究目的（可选）</span>
+                <input className="wb-input" maxLength={600} value={focus} onChange={event => setFocus(event.target.value)} />
+              </label> : <>
               <ResearchScopeFields purpose={focus} onPurposeChange={(value) => { setFocus(value); setDiscovery(null); }}
                 platforms={primarySource === 'platforms' ? platforms : undefined}
                 onTogglePlatform={(value) => {
@@ -1001,6 +1059,7 @@ export function ReportWizardView({
                 )}
               </div>
 
+              </>}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 6 }}>
                 <button type="button" className="ds-btn" onClick={() => void handleGoStep2()}>
                   <FileSearch size={14} />
@@ -1465,14 +1524,19 @@ export function ReportWizardView({
                 </div>
               </div>
 
+              {aiConfigured ? <label className="rw-writing-choice">
+                <input type="checkbox" checked={withAnalysis} onChange={event => setWithAnalysis(event.target.checked)} />
+                <span>使用 AI 撰写解读
+                  <small>将指标和代表性原文发送至 {modulesQuery.data?.llm.model || '已配置的模型'}，可能产生费用。取消勾选可直接生成纯数据报告。</small>
+                </span>
+              </label> : <p className="m-0 text-xs text-text-secondary">将生成纯数据报告，包含统计结果、可用图表和原文证据。</p>}
               {detailLevel === 'compact' && <p className="rw-material-notice" role="status">
                 {availability === 'limited' && '资料较少，建议先看原文与初步发现。'}精简版保留范围和证据，省略资料不足或无法计算的分析章节，并在范围说明中列出。
               </p>}
-              {/* Module Picker (interactive for custom, inspectable/customizable for all templates) */}
-              <div style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 12 }}>
+              <details className="rw-module-picker" open={template === 'custom' || undefined}>
+                <summary>调整报告章节与顺序 · 已选 {selectedSections.length} 章</summary>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                  <strong style={{ fontSize: 13 }}>报告分析模块（可勾选与上下调整顺序）</strong>
-                  <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>已选 {selectedSections.length} 章 · 范围与证据章固定</span>
+                  <span className="text-xs text-text-secondary">可增减或移动分析章节，摘要、范围和证据保留。</span>
                   <button type="button" className="ds-btn ds-btn--quiet" disabled={!recommendedSections.length}
                     onClick={() => setSelectedSections(recommendedSections)}>恢复推荐章节</button>
                 </div>
@@ -1529,17 +1593,17 @@ export function ReportWizardView({
                     );
                   })}
                 </div>
-              </div>
+              </details>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6 }}>
+              <div className="rw-submit-actions">
                 <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setStep(urlStudyId ? 1 : 2)}>
                   <ArrowLeft size={13} />
-                  <span>上一步</span>
+                  <span>{snapshot ? '修改报告设置' : '上一步'}</span>
                 </button>
                 <button
                   type="button"
                   className="ds-btn"
-                  disabled={createRunMut.isPending || blocked}
+                  disabled={createRunMut.isPending || blocked || !selectedSections.length}
                   onClick={() => void handleSubmitRun()}
                 >
                   <Sparkles size={14} />
@@ -1573,7 +1637,7 @@ export function ReportWizardView({
                 <div className="rw-outline-banner-copy">
                   <div className="rw-outline-eyebrow">
                     <span>预计报告目录</span>
-                    <span className="rw-outline-count">共 {selectedSections.length} 章</span>
+                    <span className="rw-outline-count">{detailLevel === 'compact' ? '最多' : '共'} {selectedSections.length} 章</span>
                   </div>
                   <div className="rw-outline-title">{effectiveTitle}</div>
                   <div className="rw-outline-source">
@@ -1617,7 +1681,7 @@ export function ReportWizardView({
 
                 <div className="rw-outline-footer">
                   <ShieldCheck size={14} color={tplVis.accent} style={{ flexShrink: 0, marginTop: 1 }} />
-                  <span>统计与图表由程序基于真实样本生成，AI 仅依据已验证指标与代表原文撰写解读。</span>
+                  <span>{detailLevel === 'compact' ? '资料不足的分析章节将省略，详见报告内的范围说明。' : '每个平台独立统计，可从报告中的证据编号查看原文。'}</span>
                 </div>
               </div>
             </aside>

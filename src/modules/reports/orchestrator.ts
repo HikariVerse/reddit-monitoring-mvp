@@ -1174,9 +1174,39 @@ export async function startOrReuseReportRun(
 ) {
   const { pool } = deps;
   if (input.tracking && input.mode !== "continuous") fail(400, "continuous_tracking_not_enabled");
-  validateReportCollectionItems(input);
+  const collection = validateReportCollectionItems(input);
+  const findExisting = async () => {
+    const { rows: [existing] } = await pool.query<ReportRunRow>(
+      `SELECT * FROM report_run
+       WHERE owner_user_id = $1 AND (idempotency_key = $2 OR (schedule_id = $3 AND schedule_slot = $4))
+       ORDER BY (schedule_id = $3 AND schedule_slot = $4) DESC NULLS LAST LIMIT 1`,
+      [actor.userId, input.idempotencyKey ?? null, extra?.scheduleId ?? null, extra?.scheduleSlot ?? null],
+    );
+    if (!existing) return null;
+    const sameSlot = extra?.scheduleId && extra.scheduleSlot && existing.schedule_id === extra.scheduleId && existing.schedule_slot === extra.scheduleSlot;
+    if (!sameSlot && !isDeepStrictEqual(existing.plan_json, JSON.parse(JSON.stringify(input)))) {
+      fail(409, "report_idempotency_key_conflict");
+    }
+    return formatRunForActor(pool, actor, existing, deps.archiveRuntime);
+  };
+
+  if (input.primarySource === "explore_study") {
+    // An idempotent retry returns its existing, access-filtered run even if access
+    // has changed since submission. A new run always needs an authorized snapshot.
+    if (input.idempotencyKey || extra?.scheduleSlot) {
+      const existing = await findExisting();
+      if (existing) return existing;
+    }
+    if (!input.reuseStudyId?.trim()) fail(400, "study_id_required");
+    if (!deps.archiveRuntime) fail(503, "analysis_unavailable");
+    const saved = await deps.archiveRuntime.loadStudy(actor, input.reuseStudyId);
+    if (!saved.response.sourceProfile.analyzedDocuments && !input.collectionAction?.enabled &&
+        !collection.some(item => item.role === "core")) fail(422, "study_no_material");
+  }
+
   const scopeHash = createHash("sha256")
     .update(JSON.stringify([actor.userId, input.template, input.primarySource, input.topic, input.englishQuery ?? "", input.projectId ?? null, input.from ?? null, input.to ?? null, input.batchIds ?? [], input.archiveRefId ?? null, input.sections ?? []]))
+    .update(input.primarySource === "explore_study" ? input.reuseStudyId! : "")
     .update(input.retrievalPlan ? JSON.stringify(input.retrievalPlan) : '')
     .digest("hex")
     .slice(0, 32);
@@ -1204,18 +1234,9 @@ export async function startOrReuseReportRun(
     ],
   );
   if (!inserted) {
-    const { rows: [existing] } = await pool.query<ReportRunRow>(
-      `SELECT * FROM report_run
-       WHERE owner_user_id = $1 AND (idempotency_key = $2 OR (schedule_id = $3 AND schedule_slot = $4))
-       ORDER BY (schedule_id = $3 AND schedule_slot = $4) DESC NULLS LAST LIMIT 1`,
-      [actor.userId, input.idempotencyKey ?? null, extra?.scheduleId ?? null, extra?.scheduleSlot ?? null],
-    );
+    const existing = await findExisting();
     if (!existing) fail(409, "report_run_conflict");
-    const sameSlot = extra?.scheduleId && extra.scheduleSlot && existing.schedule_id === extra.scheduleId && existing.schedule_slot === extra.scheduleSlot;
-    if (!sameSlot && !isDeepStrictEqual(existing.plan_json, JSON.parse(JSON.stringify(input)))) {
-      fail(409, "report_idempotency_key_conflict");
-    }
-    return formatRunForActor(pool, actor, existing, deps.archiveRuntime);
+    return existing;
   }
 
   if (input.draftId) {

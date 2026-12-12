@@ -288,6 +288,27 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     assert.equal(await recalledQueryPage.getByLabel('结束日期（UTC）').inputValue(), executionDay);
     assert.equal(await recalledQueryPage.getByLabel('开始日期（UTC）').inputValue(), new Date(Date.parse(`${executionDay}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10));
     await recalledQueryPage.getByText('每次重跑使用最近 7 天（UTC）', { exact: true }).waitFor();
+    if (!withArchive) {
+      await recalledQueryPage.goto(`${origin}/reports/new?studyId=absent-study-fixture`);
+      await recalledQueryPage.getByRole('heading', { name: '无法读取研究快照' }).waitFor();
+      assert.equal(await recalledQueryPage.getByRole('button', { name: '开始研究并生成报告' }).count(), 0);
+      await recalledQueryPage.goto(`${origin}/reports/new`);
+      await recalledQueryPage.setViewportSize({ width: 390, height: 844 });
+      const keyword = recalledQueryPage.getByRole('textbox', { name: '研究关键词' });
+      await keyword.waitFor();
+      assert.ok(await keyword.evaluate(node => node.getBoundingClientRect().bottom <= innerHeight), 'the first field fits above the fold');
+      assert.ok(await recalledQueryPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await keyword.fill('No-Such-Product-ZF4709');
+      await recalledQueryPage.getByRole('button', { name: '自动发现可用资料' }).click();
+      await recalledQueryPage.getByText(/部分来源未完成检查/).waitFor();
+      assert.ok(await recalledQueryPage.getByRole('button', { name: '确认资料方案' }).isDisabled());
+      await recalledQueryPage.getByRole('button', { name: '上一步', exact: true }).click();
+      await recalledQueryPage.getByRole('checkbox', { name: 'Reddit', exact: true }).uncheck();
+      await recalledQueryPage.getByRole('button', { name: '自动发现可用资料' }).click();
+      await recalledQueryPage.getByText(/当前范围没有匹配资料/).first().waitFor();
+      assert.ok(await recalledQueryPage.getByRole('button', { name: '确认资料方案' }).isDisabled());
+      await recalledQueryPage.setViewportSize({ width: 1440, height: 900 });
+    }
     await recalledQueryPage.goto(`${origin}/reports/new`);
     await recalledQueryPage.getByRole("textbox", { name: "研究关键词" }).fill("ChatGPT");
     await recalledQueryPage.getByText('补充研究目标与分析深度', { exact: true }).click();
@@ -514,7 +535,24 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   await page.waitForURL(/\/reports\/new/);
   assert.equal(new URL(page.url()).searchParams.get("studyId"), research.studyId);
   assert.equal(new URL(page.url()).searchParams.get("projectId"), projectId, 'report from project keeps its explicit association');
+  const reusedScope = page.getByRole('region', { name: '复用的研究快照' });
+  await reusedScope.getByText("ChatGPT", { exact: true }).waitFor();
+  assert.match(await reusedScope.innerText(), /X · [\d,]+ 条有效样本/);
+  const limited = research.platformStudies.every(({ study }: { study: { sourceProfile: { analyzedDocuments: number } } }) => study.sourceProfile.analyzedDocuments < 20);
+  assert.equal(await page.getByLabel('报告详略').inputValue(), limited ? 'compact' : 'full');
+  await page.getByRole('button', { name: '修改报告设置' }).click();
+  assert.equal(await page.getByRole('textbox', { name: '研究关键词' }).isEditable(), false);
+  assert.equal(await page.getByLabel('开始日期（UTC）').count(), 0);
+  await page.getByRole('button', { name: '确认报告目录' }).click();
+  if (await page.getByRole('checkbox', { name: /使用 AI 撰写解读/ }).isVisible()) {
+    await page.getByRole('checkbox', { name: /使用 AI 撰写解读/ }).uncheck();
+  }
+  const createFromStudy = page.waitForRequest(req => req.url().endsWith('/reports/runs') && req.method() === 'POST');
   await page.getByRole("button", { name: "开始研究并生成报告" }).click();
+  const submitted = (await createFromStudy).postDataJSON();
+  assert.equal(submitted.detailLevel, limited ? 'compact' : 'full');
+  assert.equal(submitted.reuseStudyId, research.studyId);
+  assert.equal(submitted.skipLlm, true);
   await page.getByRole("button", { name: "立即查看报告" }).click();
   await page.waitForURL(/\/reports\/[0-9a-f-]+$/);
   const reportId = new URL(page.url()).pathname.split("/").at(-1);
@@ -641,6 +679,7 @@ test("browser: V3 explore shows separate platform results and reopens an explici
       await page.getByLabel("结束日期（UTC）").fill(lastDay);
       await page.getByRole("button", { name: "自动发现可用资料" }).click();
       await page.getByRole("button", { name: "确认资料方案" }).click();
+      if (template !== 'custom') await page.getByText(/调整报告章节与顺序/).click();
       const restore = page.getByRole("button", { name: "恢复推荐章节" });
       await restore.waitFor();
       if (template === "custom") {
