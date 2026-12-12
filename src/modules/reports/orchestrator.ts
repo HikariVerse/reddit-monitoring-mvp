@@ -276,6 +276,15 @@ function assembleOrderedSections(
   const activeMid = assembled.filter((s) => !leadIds.has(s.id) && !tailIds.has(s.id) && !isDemoted(s));
   const demotedMid = assembled.filter((s) => isDemoted(s));
   const tail = assembled.filter((s) => tailIds.has(s.id));
+  if (plan.detailLevel === "compact") {
+    const supported = activeMid.filter(section => section.pinned || section.state === "ready" || section.state === "exploratory");
+    const omitted = [...activeMid, ...demotedMid].filter(section => !supported.includes(section));
+    const overview = lead.find(section => section.id === "scope_overview");
+    if (overview && omitted.length) {
+      overview.warnings = [...overview.warnings, `精简版省略资料不足或暂不可用的章节：${omitted.map(section => section.title).join("、")}。`];
+    }
+    return [...lead, ...supported, ...tail];
+  }
   return [...lead, ...activeMid, ...demotedMid, ...tail];
 }
 
@@ -917,7 +926,7 @@ export async function executeReportRun(
           return false;
         }
         if (sec.state === "unsupported_source" || sec.state === "unavailable_dependency") {
-          sec.narrative = buildPureDataNarrative(sec, lang);
+          sec.narrative = buildPureDataNarrative(sec, lang, plan.detailLevel === "compact");
           checkpoints[sec.id] = sec.narrative;
           return false;
         }
@@ -1024,7 +1033,7 @@ export async function executeReportRun(
     } else {
       // Pure-data report mode: synthesize substantive cross-section executive summary & actions
       for (const sec of orderedSections) {
-        sec.narrative = buildPureDataNarrative(sec, lang);
+        sec.narrative = buildPureDataNarrative(sec, lang, plan.detailLevel === "compact");
       }
       const pureSynth = await synthesizeExecutiveSummary({
         includeBusinessActions: orderedSections.some((section) => section.id === "business_actions"),
@@ -1291,6 +1300,9 @@ export async function handleReportRunAction(
   await assertRunAccessReverified(pool, actor, run, deps.archiveRuntime);
   if (activeRunIds.has(runId) || queuedRunIds.has(runId) || run.cancel_requested) return formatRunForActor(pool, actor, run, deps.archiveRuntime);
   const attempt = run.step_progress_json?.modelAttempt as { pending?: unknown[] } | undefined;
+  if (run.error_code === 'research_no_usable_material' && action.action === 'continue_with_partial') {
+    fail(409, 'research_no_usable_material');
+  }
   const hasUnconfirmedModelOutcome = run.error_code === 'llm_outcome_unconfirmed' || Boolean(attempt?.pending?.length);
   if (hasUnconfirmedModelOutcome && action.action !== 'deliver_pure_data' && !action.acknowledgeUnknownUsage) fail(409, 'llm_previous_request_unconfirmed');
 

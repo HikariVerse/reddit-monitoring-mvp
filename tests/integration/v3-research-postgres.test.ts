@@ -264,6 +264,24 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.equal(html.statusCode, 200, html.body);
   assert.match(html.body, /2026-01-01/);
   assert.ok(html.body.includes(multiDetail.scopes[0].sourceLabel) && html.body.includes(multiDetail.scopes[1].sourceLabel));
+  const noMatch = await app.inject({ method: 'POST', url: '/v1/reports/runs', headers: owner, payload: {
+    template: 'commerce', title: 'No material', topic: 'nothingmatchesthisword', from, to, platforms: ['x'],
+    primarySource: 'platforms', skipLlm: true, useModelTerms: false, detailLevel: 'compact',
+  } });
+  assert.equal(noMatch.statusCode, 200, noMatch.body);
+  const emptyId = noMatch.json().run.id;
+  const emptyRun = await awaitState(emptyId, 'needs_action');
+  assert.equal(emptyRun.errorCode, 'research_no_usable_material');
+  assert.equal(emptyRun.reportId, null);
+  assert.equal(emptyRun.stepProgress.analyzedDocuments, 0);
+  assert.equal(emptyRun.recoveryDraft.input.topic, 'nothingmatchesthisword');
+  assert.deepEqual(emptyRun.recoveryDraft.input.platforms, ['x']);
+  assert.equal(emptyRun.recoveryDraft.input.toDate, new Date(Date.parse(to) - 1).toISOString().slice(0, 10));
+  assert.equal(emptyRun.recoveryDraft.input.collectionActions, undefined);
+  assert.equal(emptyRun.recoveryDraft.input.tracking, undefined);
+  assert.equal((await app.inject({ url: '/v1/reports/runs/' + emptyId, headers: viewer })).statusCode, 404);
+  assert.equal((await app.inject({ method: 'POST', url: '/v1/reports/runs/' + emptyId + '/action', headers: owner,
+    payload: { action: 'continue_with_partial' } })).statusCode, 409);
   const discovery = await app.inject({ method: "POST", url: "/v1/research/resources/discover", headers: owner,
     payload: { topic: "Headphones", template: "commerce", platforms: ["web", "x"], from, to } });
   assert.equal(discovery.statusCode, 200, discovery.body);

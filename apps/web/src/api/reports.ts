@@ -313,6 +313,7 @@ export interface ReportDraftDto {
 }
 
 export interface ReportRunDto {
+  recoveryDraft?: ReportDraftUpsertInputType;
   dataAccess?: 'available' | 'revoked' | 'unavailable';
   id: string;
   draftId: string | null;

@@ -9,7 +9,7 @@ import {
   RefreshCw,
   XCircle,
 } from 'lucide-react';
-import { useReportRunActionMutation, useReportRunQuery } from '../../api/reports';
+import { useReportRunActionMutation, useReportRunQuery, useUpsertReportDraftMutation } from '../../api/reports';
 import { formatApiError } from '../../api/hooks';
 
 const STAGE_ORDER = [
@@ -41,13 +41,15 @@ export function ReportRunProgressView({
 }) {
   const runQuery = useReportRunQuery(runId);
   const actionMut = useReportRunActionMutation();
+  const draftMut = useUpsertReportDraftMutation();
   const [err, setErr] = useState<string | null>(null);
   const [modelAcknowledgement, setModelAcknowledgement] = useState<string | null>(null);
 
   const run = runQuery.data?.run;
   const isTerminal = Boolean(run && ['ready', 'pure_data_ready', 'failed', 'canceled'].includes(run.state));
   const isNeedsAction = run?.state === 'needs_action';
-  const curRank = run ? stateRank(run.state) : 0;
+  const empty = run?.errorCode === 'research_no_usable_material';
+  const curRank = empty ? stateRank('analyzing') : run ? stateRank(run.state) : 0;
   const attempt = run?.stepProgress?.modelAttempt as { pending?: unknown[]; updatedAt?: string } | undefined;
   const needsModelAcknowledgement = Boolean((isNeedsAction || run?.state === 'failed') &&
     (run?.errorCode === 'llm_outcome_unconfirmed' || attempt?.pending?.length));
@@ -196,7 +198,7 @@ export function ReportRunProgressView({
                 </span>
                 <span style={{ fontSize: 13, fontWeight: active || done ? 600 : 400, flex: 1 }}>{st.label}</span>
                 <span style={{ fontSize: 11.5, color: done ? '#0f766e' : active ? 'var(--wb-purple-deep)' : 'var(--faint)' }}>
-                  {done ? '已完成' : active ? '进行中…' : '待执行'}
+                  {done ? '已完成' : active ? '进行中…' : empty && st.key === 'analyzing' ? '无有效样本' : '待执行'}
                 </span>
               </div>
             );
@@ -256,7 +258,15 @@ export function ReportRunProgressView({
               上次模型请求可能已计费但结果未确认；我已核对，确认重试可能再次计费。
             </label>}
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {run.errorCode === 'llm_synthesis_failed' || run.errorCode === 'llm_outcome_unconfirmed' ? (
+              {empty ? (
+                run.recoveryDraft ? <button type="button" className="ds-btn" disabled={draftMut.isPending} onClick={async () => {
+                  try {
+                    const { draft } = await draftMut.mutateAsync(run.recoveryDraft!);
+                    onNavigate('/reports/new?draftId=' + encodeURIComponent(draft.id));
+                  } catch (error) { setErr(formatApiError(error)); }
+                }}>{draftMut.isPending ? '正在复制…' : '复制为草稿并调整条件'}</button>
+                  : <button type="button" className="ds-btn" onClick={() => onNavigate('/explore')}>重新探索资料</button>
+              ) : run.errorCode === 'llm_synthesis_failed' || run.errorCode === 'llm_outcome_unconfirmed' ? (
                 <>
                   <button type="button" className="ds-btn" disabled={actionMut.isPending || (needsModelAcknowledgement && !modelRetryApproved)} onClick={() => void triggerAction('retry_writing')}>
                     <RefreshCw size={13} />

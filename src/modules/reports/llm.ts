@@ -486,8 +486,8 @@ function parseJsonStrict(text: string): unknown {
   }
 }
 
-export function buildPureDataNarrative(section: ReportSectionData, lang: "zh" | "en"): ReportNarrative {
-  const attributed = headlineMetrics(section);
+export function buildPureDataNarrative(section: ReportSectionData, lang: "zh" | "en", compact = false): ReportNarrative {
+  const attributed = headlineMetrics(section).slice(0, compact ? Math.max(2, section.scopeBreakdown?.length ?? 0) : 4);
   const metricSummary = attributed
     .map(({ name, metric: m }) => `${name}：${m.formatted}${m.unit ? ` ${m.unit}` : ""}${m.denominator ? `（分母：${m.denominator}）` : ""}${m.note ? `（${m.note}）` : ""}`)
     .join("；");

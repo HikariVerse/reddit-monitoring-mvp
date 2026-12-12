@@ -49,6 +49,8 @@ import { Value } from '@sinclair/typebox/value';
 import { ReportCollectionPlanItem, ReportRunCreateInput } from '../../../../../packages/contracts/src/reports';
 import type { ReportRunCreateInputType } from '../../../../../packages/contracts/src/reports';
 import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/exploreSources';
+import { reportReadiness } from './reportReadiness';
+import '../../styles/explore.css';
 import { SOURCE_GROUPS } from '../../lib/sourceLabels';
 
 const TEMPLATE_OPTIONS: Array<{ id: ReportTemplateType; label: string; desc: string }> = [
@@ -205,8 +207,8 @@ export function ReportWizardView({
     : 'commerce') as ReportTemplateType;
   const fromContext = sp.get('from') || '';
   const urlProjectId = sp.get('projectId') || '';
-  const urlStudyId = sp.get('studyId') || '';
-  const urlMonitorId = sp.get('monitorId') || '';
+  const [urlStudyId, setStudyId] = useState(sp.get('studyId') || '');
+  const [urlMonitorId, setMonitorId] = useState(sp.get('monitorId') || '');
   const urlDraftId = sp.get('draftId') || '';
   const urlSourceGroup = sp.get('sourceGroup') || '';
   const urlStoryView = (['latest', 'hot', 'digest'].includes(sp.get('storyView') || '')
@@ -241,7 +243,7 @@ export function ReportWizardView({
   const [subredditsText, setSubredditsText] = useState('');
   const [sampleLimit, setSampleLimit] = useState(2000);
   const [profile, setProfile] = useState<'fast' | 'deep'>('fast');
-  const [useModelTerms, setUseModelTerms] = useState(true);
+  const [useModelTerms, setUseModelTerms] = useState(false);
   const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>('balanced');
   const [retrievalPlan, setRetrievalPlan] = useState<ResearchRetrievalPlan>();
   const [includeComments, setIncludeComments] = useState(false);
@@ -253,9 +255,9 @@ export function ReportWizardView({
   const [scopeExecution, setScopeExecution] = useState<Pick<ReportRunCreateInputType, 'groupBy' | 'accelMode' | 'useV2Sentiment'>>({});
   const [sourceGroup, setSourceGroup] = useState(urlSourceGroup);
   const [storyView, setStoryView] = useState<'latest' | 'hot' | 'digest'>(urlStoryView);
-  const [storyDate] = useState(urlStoryDate);
+  const [storyDate, setStoryDate] = useState(urlStoryDate);
   const [language, setLanguage] = useState<'zh' | 'en'>('zh');
-  const [detailLevel, setDetailLevel] = useState<'full' | 'compact'>('full');
+  const [detailChoice, setDetailChoice] = useState<'full' | 'compact'>();
 
   // Step 2: Real discovery state
   const [englishQuery, setEnglishQuery] = useState('');
@@ -298,12 +300,32 @@ export function ReportWizardView({
     extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence, useModelTerms, retrievalWidth, retrievalPlan, coreCollectSelected, collectionRows,
     primarySource, selectedBatchIds, scopeSourceIds, scopeBatchIds, scopeArchiveRefId, scopeSupplementalMaterial, scopeExecution]);
   const confirmPaidOrTracking = confirmedPlan === planSignature;
-  const selectedCollectionItems: ReportCollectionPlanItem[] = !extraCollect ? [] : [
+  const selectedCollectionItems: ReportCollectionPlanItem[] = !extraCollect || template === 'industry' ? [] : [
     ...(coreCollectSelected ? [{ id: 'core', role: 'core' as const, action: { enabled: true, confirmed: true, platform: collectPlatform,
       targetType: collectTargetType, targetValue: collectTargetValue.trim(), limit: collectLimit, lookbackDays: collectLookbackDays, includeComments } }] : []),
     ...collectionRows.filter((item) => item.action.enabled).map((item) => ({ ...item, action: { ...item.action, confirmed: true } })),
   ];
   const hasSelectedCollection = selectedCollectionItems.length > 0;
+  const queryPlan = retrievalPlan ?? (englishQuery.trim() && (primarySource === 'platforms' || primarySource === 'reddit_pool')
+    ? { aliases: [], related: [], exclusions: [], archiveQuery: englishQuery.trim() } : undefined);
+  const canExpand = Boolean(modulesQuery.data?.llm.configured) && retrievalWidth !== 'exact' && !queryPlan && effectiveSource === 'platforms';
+  const availability = reportReadiness(effectiveSource, discovery);
+  const detailLevel = detailChoice ?? (availability === 'limited' && !hasSelectedCollection ? 'compact' : 'full');
+  const noMaterial = (availability === 'empty' || availability === 'unavailable') && !selectedCollectionItems.some(item => item.role === 'core');
+  const blocked = discovering || verifyingPhrase || availability === 'pending' || noMaterial;
+  const availabilityHint = availability === 'unavailable'
+    ? '部分来源未完成检查，其他来源也没有可用结果。请重新匹配或调整范围。'
+    : '当前范围没有匹配资料。请修改关键词、扩大时间范围或保存草稿。';
+  const goBack = () => {
+    discoverAbortRef.current?.abort();
+    setDiscovery(null);
+    setDiscovering(false);
+    setVerifyingPhrase(false);
+    setConfirmedPlan(null);
+    setSubmitErr(null);
+    setStep(1);
+  };
+  useEffect(() => () => discoverAbortRef.current?.abort(), []);
   const updateCollectionRow = (id: string, patch: Partial<ReportCollectionPlanItem['action']>) => setCollectionRows((rows) =>
     rows.map((row) => row.id === id ? { ...row, action: { ...row.action, ...patch } } : row));
 
@@ -360,6 +382,15 @@ export function ReportWizardView({
       const inp = found.input ?? {};
       if (typeof inp.topic === 'string') setTopic(inp.topic);
       if (typeof inp.focus === 'string') setFocus(inp.focus);
+      if (inp.mode === 'recent' || inp.mode === 'comprehensive' || inp.mode === 'continuous') setMode(inp.mode);
+      if (inp.scheduleCadence === 'weekly' || inp.scheduleCadence === 'daily') setScheduleCadence(inp.scheduleCadence);
+      if (inp.detailLevel === 'compact' || inp.detailLevel === 'full') setDetailChoice(inp.detailLevel);
+      if (inp.language === 'en' || inp.language === 'zh') setLanguage(inp.language);
+      if (typeof inp.sampleLimit === 'number' && inp.sampleLimit >= 25 && inp.sampleLimit <= 10000) setSampleLimit(inp.sampleLimit);
+      if (typeof inp.subredditsText === 'string') setSubredditsText(inp.subredditsText);
+      if (typeof inp.sourceGroup === 'string') setSourceGroup(inp.sourceGroup);
+      if (inp.storyView === 'latest' || inp.storyView === 'hot' || inp.storyView === 'digest') setStoryView(inp.storyView);
+      if (typeof inp.storyDate === 'string') setStoryDate(inp.storyDate);
       if (typeof inp.englishQuery === 'string') setEnglishQuery(inp.englishQuery);
       if (typeof inp.fromDate === 'string') setFromDate(inp.fromDate);
       if (typeof inp.toDate === 'string') setToDate(inp.toDate);
@@ -389,9 +420,17 @@ export function ReportWizardView({
       setScopeExecution(execution);
       if (inp.retrievalWidth === 'exact' || inp.retrievalWidth === 'balanced' || inp.retrievalWidth === 'broad') setRetrievalWidth(inp.retrievalWidth);
       const savedMode = SOURCE_MODE_OPTIONS.find(({ id }) => id === found.plan?.primarySource)?.id;
-      if (savedMode) setPrimarySource(savedMode);
+      if (savedMode === 'explore_study' && typeof inp.studyId === 'string' && inp.studyId) {
+        setStudyId(inp.studyId);
+        setPrimarySource(savedMode);
+        setStep(3);
+      } else if (savedMode === 'monitor' && typeof inp.monitorId === 'string' && inp.monitorId) {
+        setMonitorId(inp.monitorId);
+        setPrimarySource(savedMode);
+      } else if (savedMode && savedMode !== 'monitor' && savedMode !== 'explore_study') setPrimarySource(savedMode);
+      else if (savedMode) setNotice('原草稿未保留分析标识，请重新核对研究范围。');
       if (found.projectId) setProjectId(found.projectId);
-      if (found.discovery) setDiscovery(found.discovery);
+      // Rediscover under current permissions.
       if (found.sections?.length) setSelectedSections(found.sections);
     }, 0);
     return () => window.clearTimeout(timer);
@@ -424,8 +463,11 @@ export function ReportWizardView({
     const ac = new AbortController();
     discoverAbortRef.current = ac;
     setDiscoveryErr(null);
-    if (opts?.verifyPhrase) setVerifyingPhrase(true);
-    else setDiscovering(true);
+    setSubmitErr(null);
+    setConfirmedPlan(null);
+    setDiscovery(null);
+    setVerifyingPhrase(Boolean(opts?.verifyPhrase));
+    setDiscovering(!opts?.verifyPhrase);
 
     const subs = subredditsText
       .split(/[,，\s]+/)
@@ -436,9 +478,11 @@ export function ReportWizardView({
       const res = await reportsApi.discoverResources(
         {
           topic: topic.trim(),
-          useModelTerms,
+          useModelTerms: canExpand && useModelTerms,
+          storyView: template === 'industry' ? storyView : undefined,
+          storyDate: template === 'industry' && storyView === 'digest' && storyDate ? storyDate : undefined,
           retrievalWidth,
-          retrievalPlan,
+          retrievalPlan: queryPlan,
           sourceIds: scopeSourceIds, batchIds: scopeBatchIds, archiveRefId: scopeArchiveRefId,
           question: focus.trim() || undefined,
           template,
@@ -455,24 +499,36 @@ export function ReportWizardView({
         },
         ac.signal,
       );
+      if (ac.signal.aborted) return;
       setDiscovery(res);
       setSelectedBatchIds(primarySource === 'pg_content' ? scopeBatchIds ?? res.recommendation.recommendedBatchIds : []);
       if (!collectTargetValue && (res.parsedQuery.englishQuery || topic.trim())) {
         setCollectTargetValue(res.parsedQuery.coreTerms[0] || topic.trim());
       }
     } catch (err) {
-      if ((err as { name?: string })?.name !== 'AbortError') {
+      if (!ac.signal.aborted && (err as { name?: string })?.name !== 'AbortError') {
         setDiscoveryErr(formatApiError(err));
       }
     } finally {
-      setDiscovering(false);
-      setVerifyingPhrase(false);
+      if (discoverAbortRef.current === ac) {
+        setDiscovering(false);
+        setVerifyingPhrase(false);
+      }
     }
   };
 
   const handleGoStep2 = async () => {
     if ((primarySource === 'platforms' && !platforms.length) || (fromDate && toDate && fromDate > toDate)) {
       setSubmitErr('请选择至少一个平台，并核对研究日期范围。');
+      return;
+    }
+    if (primarySource === 'project' && !projectId) {
+      setSubmitErr('请在高级研究设置中选择项目，或改为按平台研究。');
+      setShowAdvanced(true);
+      return;
+    }
+    if (urlStudyId) {
+      setStep(3);
       return;
     }
     if (template !== 'industry' && !topic.trim() && !projectId && !urlStudyId) {
@@ -491,11 +547,11 @@ export function ReportWizardView({
         id: draftId,
         template,
         title: effectiveTitle,
-        input: { topic, focus, mode, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan,
+        input: { topic, focus, mode, studyId: urlStudyId, monitorId: urlMonitorId, language, detailLevel: detailChoice, scheduleCadence, storyDate, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan,
           extraCollect, coreCollectSelected, collectionRows, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays,
           sourceIds: scopeSourceIds, batchIds: scopeBatchIds, archiveRefId: scopeArchiveRefId, supplementalMaterial: scopeSupplementalMaterial, includeComments, ...scopeExecution },
         // Scope restrictions survive draft handoff and resume; association alone does not expand them.
-        discovery: discovery ? (discovery as unknown as Record<string, unknown>) : null,
+        discovery: null,
         plan: { primarySource, selectedBatchIds, extraCollect, collectPlatform, collectTargetValue, collectLimit },
         sections: selectedSections,
         projectId: projectId || null,
@@ -532,6 +588,10 @@ export function ReportWizardView({
 
   const handleSubmitRun = async () => {
     setSubmitErr(null);
+    if (blocked) {
+      setSubmitErr(noMaterial ? availabilityHint : '请先完成资料匹配。');
+      return;
+    }
     if (selectedCollectionItems.some(({ action }) => !action.targetValue.trim() || !Number.isInteger(action.limit) || action.limit < 10 || action.limit > 5000 || !Number.isInteger(action.lookbackDays ?? 7) || (action.lookbackDays ?? 7) < 1)) {
       setSubmitErr('请核对每个已选补采项的检索词、获取上限和最近天数。');
       return;
@@ -551,7 +611,7 @@ export function ReportWizardView({
         idempotencyKey,
         template,
         title: effectiveTitle,
-        topic: topic.trim() || effectiveTitle,
+        topic: effectiveSource === 'stories' ? topic.trim() : topic.trim() || effectiveTitle,
         question: focus.trim() || undefined,
         focus: focus.trim() || undefined,
         language,
@@ -561,7 +621,7 @@ export function ReportWizardView({
         projectId: projectId || null,
         reuseStudyId: urlStudyId || undefined,
         primarySource: effectiveSource,
-        retrievalPlan,
+        retrievalPlan: queryPlan,
         englishQuery: englishQuery.trim() || undefined,
         subreddits: subs.length ? subs : undefined,
         from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
@@ -577,7 +637,7 @@ export function ReportWizardView({
         monitorId: urlMonitorId || null,
         sampleLimit,
         profile,
-        useModelTerms: useModelTerms && retrievalWidth !== 'exact' && effectiveSource === 'platforms',
+        useModelTerms: canExpand && useModelTerms,
         retrievalWidth: effectiveSource === 'platforms' ? retrievalWidth : undefined,
         includeComments,
         sections: selectedSections.length ? selectedSections : undefined,
@@ -598,6 +658,12 @@ export function ReportWizardView({
     const module = moduleMap.get(id);
     return module ? [module] : [];
   }), ...modules.filter((module) => !selectedSections.includes(module.id))];
+
+  if (urlDraftId && draftsQuery.isPending) return <div className="ds-page" role="status">正在恢复研究条件…</div>;
+  if (urlDraftId && !draftsQuery.data?.drafts.some(draft => draft.id === urlDraftId)) return (
+    <div className="ds-page"><p role="alert">无法读取这份草稿。请刷新重试，或返回报告工作台选择其他草稿。</p>
+      <button className="ds-btn" onClick={() => onNavigate('/reports')}>返回报告工作台</button></div>
+  );
 
   return (
     <div className="ds-page" style={{ display: 'grid', gap: 16 }}>
@@ -651,7 +717,7 @@ export function ReportWizardView({
           {WIZARD_STEPS.map((item, idx) => {
             const isActive = step === item.n;
             const isDone = step > item.n;
-            const canClick = item.n < step || (item.n === 2 && Boolean(discovery)) || item.n === 1;
+            const canClick = item.n < step && !(urlStudyId && item.n === 2);
             return (
               <div key={item.n} className="rw-step-slot">
                 <button
@@ -661,7 +727,9 @@ export function ReportWizardView({
                   disabled={!canClick && !isActive}
                   aria-current={isActive ? 'step' : undefined}
                   onClick={() => {
-                    if (canClick) setStep(item.n);
+                    if (!canClick) return;
+                    if (item.n === 1) goBack();
+                    else setStep(item.n);
                   }}
                 >
                   <div className="rw-step-illus" style={{ background: item.tint }}>
@@ -692,7 +760,7 @@ export function ReportWizardView({
       </section>
 
       {notice && <div className="wb-alert wb-alert--success">{notice}</div>}
-      {submitErr && <div className="wb-alert wb-alert--error">{submitErr}</div>}
+      {submitErr && <div role="alert" className="wb-alert wb-alert--error">{submitErr}</div>}
 
       {/* Main 2-column Wizard Layout: Form + Visual Sticky Outline */}
       <div className="rw-main-grid">
@@ -712,7 +780,12 @@ export function ReportWizardView({
                         className={`choice-card ${on ? 'is-on' : ''}`}
                         aria-pressed={on}
                         onClick={() => {
+                          if (opt.id === template) return;
                           setTemplate(opt.id);
+                          setConfirmedPlan(null);
+                          setExtraCollect(false);
+                          setMode('comprehensive');
+                          if (template === 'industry' && primarySource === 'platforms') setPlatforms(['web', 'reddit', 'x']);
                           setDiscovery(null);
                           if (opt.id === 'industry' && primarySource === 'platforms') setPlatforms(['web']);
                         }}
@@ -761,11 +834,12 @@ export function ReportWizardView({
                     <label className="explore-inline-check">
                       <Checkbox
                         className="size-[18px] rounded-[4px] data-checked:border-signal data-checked:bg-signal"
-                        checked={useModelTerms}
-                        disabled={retrievalWidth === 'exact'}
+                        checked={canExpand && useModelTerms}
+                        disabled={!canExpand}
                         onCheckedChange={(checked) => { setUseModelTerms(Boolean(checked)); setDiscovery(null); }}
                       />
-                      <span>使用已配置的 AI 扩展研究词</span>
+                      <span>{!modulesQuery.data?.llm.configured ? '使用本地检索词（AI 未连接）'
+                        : queryPlan ? '使用已确认的检索词' : retrievalWidth === 'exact' ? '精确匹配，不扩词' : '使用 AI 扩展研究词'}</span>
                     </label>
                     <Popover>
                       <PopoverTrigger
@@ -886,7 +960,7 @@ export function ReportWizardView({
                         <select id="report-advanced-source" className="wb-select" value={primarySource}
                           disabled={Boolean(urlStudyId)}
                           onChange={(event) => { setPrimarySource(event.target.value as typeof primarySource); setDiscovery(null); setSelectedBatchIds([]); }}>
-                          {SOURCE_MODE_OPTIONS.filter(({ id }) => id !== 'explore_study' || urlStudyId)
+                          {SOURCE_MODE_OPTIONS.filter(({ id }) => (id !== 'explore_study' || urlStudyId) && (id !== 'monitor' || urlMonitorId))
                             .map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
                         </select>
                       </div>
@@ -930,7 +1004,7 @@ export function ReportWizardView({
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 6 }}>
                 <button type="button" className="ds-btn" onClick={() => void handleGoStep2()}>
                   <FileSearch size={14} />
-                  <span>自动发现可用资料</span>
+                  <span>{urlStudyId ? '确认报告目录' : '自动发现可用资料'}</span>
                   <ArrowRight size={14} />
                 </button>
               </div>
@@ -965,7 +1039,8 @@ export function ReportWizardView({
                       <input
                         className="wb-input"
                         value={englishQuery}
-                        onChange={(e) => setEnglishQuery(e.target.value)}
+                        maxLength={256} disabled={discovering || verifyingPhrase}
+                        onChange={(e) => { setEnglishQuery(e.target.value); setDiscovery(null); }}
                         placeholder='例如：("open ear" OR shokz) AND headphones'
                       />
                     </div>
@@ -1005,7 +1080,7 @@ export function ReportWizardView({
 
               {discoveryErr && <div className="wb-alert wb-alert--error">{discoveryErr}</div>}
 
-              {discovery && !discovering && (
+              {discovery && !discovering && !verifyingPhrase && (
                 <div style={{ display: 'grid', gap: 12 }}>
                   {/* Recommendation Banner */}
                   <div
@@ -1329,15 +1404,21 @@ export function ReportWizardView({
                 </div>
               )}
 
+              {noMaterial && <div role="status" className="rw-material-notice">
+                <strong>{availability === 'empty' ? '暂时没有可分析的资料' : '暂未确认可用资料'}</strong>
+                <p>{availabilityHint}{template !== 'industry' && '如需补采，请选择核心研究词并核对额度。'}</p>
+              </div>}
+              {availability === 'pending' && !discovering && !verifyingPhrase && !discoveryErr &&
+                <p role="status">检索条件已更改，请重新匹配资料。</p>}
               <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6 }}>
-                <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setStep(1)}>
+                <button type="button" className="ds-btn ds-btn--ghost" onClick={goBack}>
                   <ArrowLeft size={13} />
                   <span>上一步</span>
                 </button>
                 <button
                   type="button"
                   className="ds-btn"
-                  disabled={discovering}
+                  disabled={blocked}
                   onClick={() => {
                     if ((hasSelectedCollection || mode === 'continuous') && !confirmPaidOrTracking) {
                       setSubmitErr('请先勾选确认补充采集或持续跟踪方案。');
@@ -1372,11 +1453,11 @@ export function ReportWizardView({
                 <div className="wb-field">
                   <label>报告语言与详略</label>
                   <div style={{ display: 'flex', gap: 8 }}>
-                    <select className="wb-select" value={language} onChange={(e) => setLanguage(e.target.value as 'zh' | 'en')}>
+                    <select aria-label="报告语言" className="wb-select" value={language} onChange={(e) => setLanguage(e.target.value as 'zh' | 'en')}>
                       <option value="zh">中文报告</option>
                       <option value="en">English Report</option>
                     </select>
-                    <select className="wb-select" value={detailLevel} onChange={(e) => setDetailLevel(e.target.value as 'full' | 'compact')}>
+                    <select aria-label="报告详略" className="wb-select" value={detailLevel} onChange={(e) => setDetailChoice(e.target.value as 'full' | 'compact')}>
                       <option value="full">完整版</option>
                       <option value="compact">精简版</option>
                     </select>
@@ -1384,6 +1465,9 @@ export function ReportWizardView({
                 </div>
               </div>
 
+              {detailLevel === 'compact' && <p className="rw-material-notice" role="status">
+                {availability === 'limited' && '资料较少，建议先看原文与初步发现。'}精简版保留范围和证据，省略资料不足或无法计算的分析章节，并在范围说明中列出。
+              </p>}
               {/* Module Picker (interactive for custom, inspectable/customizable for all templates) */}
               <div style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 12 }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -1455,7 +1539,7 @@ export function ReportWizardView({
                 <button
                   type="button"
                   className="ds-btn"
-                  disabled={createRunMut.isPending}
+                  disabled={createRunMut.isPending || blocked}
                   onClick={() => void handleSubmitRun()}
                 >
                   <Sparkles size={14} />

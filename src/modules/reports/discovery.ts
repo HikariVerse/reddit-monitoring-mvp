@@ -613,7 +613,8 @@ async function discoverStoriesChannel(
       actor,
       {
         channelScope: "info",
-        view: "latest",
+        view: req.storyView ?? "latest",
+        ...(req.storyView === "digest" && req.storyDate ? { date: req.storyDate } : {}),
         ...(req.sourceGroup ? { sourceGroup: req.sourceGroup } : {}),
         ...(req.languages?.[0] ? { language: req.languages[0] } : {}),
       },
@@ -623,7 +624,7 @@ async function discoverStoriesChannel(
     );
 
     const needles = discoveryTerms(parsed);
-    const allItems = win.latest;
+    const allItems = req.storyView === "hot" || req.storyView === "digest" ? win.hottest : win.latest;
     const filtered =
       req.template === "industry" && (!parsed.originalTopic || needles.length === 0)
         ? allItems
@@ -789,7 +790,12 @@ export async function discoverResearchResources(
       recent_gap: "较早资料可用于研究，窗口尾段的相关资料证据偏少，可按需补充。",
       empty: "当前授权范围内无匹配资料。可调整词或时间范围。",
       uncertain: platform === "reddit" && !archiveKnown
-        ? `历史归档检查状态为 ${archiveChannel.status}。已发现资料仍可使用。`
+        ? archiveChannel.status === 'candidate' ? '归档候选仍需核验，最终以有效样本为准。'
+          : archiveChannel.status === 'timeout' ? '归档检索超时，可缩短时间范围后重试。'
+          : archiveChannel.status === 'forbidden' ? '当前账号无权读取归档，仅显示已授权的站内结果。'
+          : archiveChannel.status === 'invalid_query' ? '归档检索式无效，请检查引号、括号与检索词。'
+          : archiveChannel.status === 'recall_limit' ? '归档候选过多，请缩短时间范围或增加限定词。'
+          : '历史归档暂不可用，当前只显示已查到的站内资料。'
         : "站内索引暂未完成检查，无法判断全部可用资料。",
     };
     const firstCore = parsed.coreTerms.find((term) => /[a-z0-9]{2,}/i.test(term)) ?? parsed.coreTerms[0];

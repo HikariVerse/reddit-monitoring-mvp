@@ -492,7 +492,32 @@ export async function getRunForActor(pool: Pool, actor: Actor, runId: string, ar
     [runId, actor.userId],
   );
   if (!rows[0]) fail(404, "Research run not found");
-  return formatRunForActor(pool, actor, rows[0], archiveRuntime);
+  const row = rows[0];
+  const run = await formatRunForActor(pool, actor, row, archiveRuntime);
+  if (run.dataAccess !== 'available' || row.error_code !== 'research_no_usable_material' || row.schedule_id) return run;
+
+  // Only editable inputs. Never copy an authorization decision, charges, a schedule or an execution key.
+  const plan = row.plan_json as unknown as ReportRunCreateInputType;
+  if (plan.reuseStudyId || plan.monitorId || !plan.primarySource || plan.primarySource === 'explore_study') return run;
+  const date = (value?: string | null, exclusive = false) => {
+    if (!value || !Number.isFinite(Date.parse(value))) return '';
+    return new Date(Date.parse(value) - (exclusive ? 1 : 0)).toISOString().slice(0, 10);
+  };
+  const recoveryDraft: ReportDraftUpsertInputType = {
+    template: row.template, title: row.title, projectId: plan.projectId, sections: plan.sections,
+    plan: { primarySource: plan.primarySource },
+    input: {
+      topic: plan.topic, focus: plan.focus ?? plan.question, language: plan.language, detailLevel: plan.detailLevel,
+      fromDate: date(plan.from), toDate: date(plan.to, true), platforms: plan.platforms,
+      sourceIds: plan.sourceIds, batchIds: plan.batchIds, archiveRefId: plan.archiveRefId,
+      supplementalMaterial: plan.supplementalMaterial, subredditsText: plan.subreddits?.join(', '),
+      storyDate: plan.storyDate, storyView: plan.storyView, sourceGroup: plan.sourceGroup,
+      englishQuery: plan.englishQuery, retrievalPlan: plan.retrievalPlan, retrievalWidth: plan.retrievalWidth,
+      sampleLimit: plan.sampleLimit, profile: plan.profile, groupBy: plan.groupBy, includeComments: plan.includeComments,
+      useModelTerms: false, accelMode: plan.accelMode, useV2Sentiment: plan.useV2Sentiment,
+    },
+  };
+  return { ...run, recoveryDraft };
 }
 
 export async function assertRunAccessReverified(

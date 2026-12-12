@@ -41,5 +41,5 @@ export function ReportsPage({
 import { ReportWizardView } from '../components/reports/ReportWizardView';
 
 function ReportWizardViewWrapper({ search, onNavigate }: { search: string; onNavigate: (path: string) => void }) {
-  return <ReportWizardView search={search} onNavigate={onNavigate} />;
+  return <ReportWizardView key={search} search={search} onNavigate={onNavigate} />;
 }

@@ -106,6 +106,8 @@ export const ResourceDiscoverRequest = Type.Object(
     platforms: Type.Optional(Type.Array(Platform, { maxItems: 6 })),
     subreddits: Type.Optional(Type.Array(Type.String({ maxLength: 64 }), { maxItems: 32 })),
     languages: Type.Optional(Type.Array(Type.String({ maxLength: 16 }), { maxItems: 8 })),
+    storyView: Type.Optional(Type.Union([Type.Literal("latest"), Type.Literal("hot"), Type.Literal("digest")])),
+    storyDate: Type.Optional(Type.Union([Type.String({ maxLength: 16 }), Type.Null()])),
     sourceGroup: Type.Optional(Type.String({ maxLength: 64 })),
     projectId: Type.Optional(Id),
     archiveRefId: Type.Optional(Id),
