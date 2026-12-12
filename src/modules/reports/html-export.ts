@@ -1,3 +1,4 @@
+import { evidenceExcerpt, evidenceSource, reportCoverageLine } from "../../../packages/contracts/src/report-presentation";
 import { formatReportWindow, summarizeReportScopes } from "../../../packages/contracts/src/reports";
 import type {
   ReportChartSpec,
@@ -287,7 +288,7 @@ export function renderStandaloneReportHtml(
   };
 
   const coverage = summarizeReportScopes(doc.scopes);
-  const requestedWindow = doc.scopes.find((s) => s.requestedWindow)?.requestedWindow;
+  const coverageLine = reportCoverageLine(doc.scopes) || doc.subtitle;
   const rangeLabel = coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : "无可用日期";
 
   const tocHtml = doc.sections
@@ -350,12 +351,12 @@ export function renderStandaloneReportHtml(
         })
         .join("");
 
-      const resultHtml = (sec.scopeBreakdown ?? [null]).map((scope) => {
+      const resultHtml = (sec.scopeBreakdown ?? [null]).filter(scope => !scope || scope.sampleCount > 0 || sec.id === "scope_overview").map((scope) => {
         const metrics = renderKpis(sec.metrics.filter((metric) => !scope || scope.metricIds.includes(metric.id)));
         const charts = renderCharts(sec.charts.filter((chart) => !scope || scope.chartIds.includes(chart.id)));
         if (!scope) return metrics + charts;
         return `<div class="scope-result"><h3>${esc(scope.sourceLabel)}</h3>
-          <p>${esc(scope.denominatorLabel)} · ${esc(scope.sampleCount.toLocaleString())} · ${esc(scope.stateMessage)}</p>
+          <p>${scope.sampleCount > 0 ? `${esc(scope.denominatorLabel)} · ${esc(scope.sampleCount.toLocaleString())} · ` : ""}${esc(scope.stateMessage)}</p>
           ${scope.evidenceIds.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(scope.evidenceIds.join(","))}" data-ev-title="${esc(scope.sourceLabel)}">查看来源证据</button>` : ""}
           ${metrics}${charts}</div>`;
       }).join("");
@@ -391,10 +392,10 @@ export function renderStandaloneReportHtml(
             <div class="ev-list">${secEvItems
               .map((ev) => {
                 const href = safeUrl(ev.url);
-                return `<div class="ev-item" id="ev-${esc(ev.id)}">
-                  <div class="ev-meta"><b>${esc(ev.id)}</b> · ${esc(ev.sourceLabel)}${ev.community ? ` · r/${esc(ev.community)}` : ""}${ev.publishedAt ? ` · ${esc(ev.publishedAt.slice(0, 16).replace("T", " "))} UTC` : ""}</div>
+                return `<div class="ev-item" id="ev-${esc(sec.id)}-${esc(ev.id)}">
+                  <div class="ev-meta"><b>${esc(ev.id)}</b> · ${esc(evidenceSource(ev))}${ev.publishedAt ? ` · ${esc(ev.publishedAt.slice(0, 16).replace("T", " "))} UTC` : ""}</div>
                   ${ev.title ? `<div class="ev-title">${esc(ev.title)}</div>` : ""}
-                  <p class="ev-excerpt">${esc(ev.excerpt)}</p>
+                  <p class="ev-excerpt">${esc(evidenceExcerpt(ev))}</p>
                   <div class="ev-foot"><span>${esc(ev.reason)}</span>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>` : ""}</div>
                 </div>`;
               })
@@ -459,11 +460,11 @@ export function renderStandaloneReportHtml(
       documentId: ev.documentId,
       threadId: ev.threadId ?? null,
       platform: ev.platform,
-      sourceLabel: ev.sourceLabel,
+      sourceLabel: evidenceSource(ev),
       community: ev.community ?? "",
       publishedAt: ev.publishedAt ? ev.publishedAt.slice(0, 16).replace("T", " ") + " UTC" : "",
       title: ev.title,
-      excerpt: ev.excerpt,
+      excerpt: evidenceExcerpt(ev),
       reason: ev.reason,
       url: safeUrl(ev.url),
       urlReason: ev.urlReason ?? null,
@@ -471,7 +472,7 @@ export function renderStandaloneReportHtml(
   );
 
   const plainExecSummary = safeJsonForScriptTag(
-    `${doc.title}\n${doc.subtitle}\n\n${doc.sections[0]?.narrative?.summary || doc.summary}`,
+    `${doc.title}\n${coverageLine}\n\n${doc.sections[0]?.narrative?.summary || doc.summary}`,
   );
 
   return `<!doctype html>
@@ -524,6 +525,9 @@ export function renderStandaloneReportHtml(
   .tag { font-size:12px; padding:2px 8px; border-radius:4px; background:var(--card-alt); color:var(--ink-2); border:1px solid var(--line); font-weight:500; }
   .hero h1 { margin:0 0 8px; font-size:32px; font-weight:700; line-height:1.35; letter-spacing:-.015em; }
   .hero-sub { margin:0 0 8px; color:var(--ink-2); font-size:15px; line-height:1.65; }
+  [hidden] { display:none !important; }
+  #copy-fallback { width:100%; color:var(--ink); background:var(--card); }
+  .hero-scope-line summary { color:var(--teal-dark); cursor:pointer; }
   .hero-scope-line { margin:0; font-size:13px; color:var(--muted); line-height:1.6; }
   .hero-kpis { display:flex; flex-wrap:wrap; gap:16px; margin-top:12px; padding-top:10px; border-top:1px solid var(--line); font-size:13px; color:var(--ink-2); }
   .hero-kpi { display:inline-flex; align-items:baseline; gap:6px; }
@@ -617,7 +621,7 @@ export function renderStandaloneReportHtml(
   .drawer-hd { padding:16px 20px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:10px; }
   .drawer-hd strong { font-size:15px; }
   .drawer-search { padding:10px 18px; border-bottom:1px solid var(--line); background:var(--card-alt); display:flex; gap:8px; }
-  .drawer-search input { flex:1; padding:6px 10px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:12.5px; }
+  .drawer-search input { min-width:0; flex:1; padding:6px 10px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:12.5px; }
   .drawer-bd { flex:1; overflow-y:auto; padding:16px 18px; display:grid; gap:10px; align-content:start; }
   #toast { position:fixed; bottom:22px; right:22px; z-index:95; background:var(--ink); color:var(--card); padding:9px 15px; border-radius:9px; font-size:12.5px; opacity:0; transform:translateY(8px); transition:all .2s; pointer-events:none; }
   #toast.show { opacity:1; transform:translateY(0); }
@@ -663,6 +667,7 @@ export function renderStandaloneReportHtml(
         </div>
         <button type="button" class="tool-btn tool-btn--primary" id="btn-all-ev">查看全部证据（${doc.evidence.length}）</button>
         <button type="button" class="tool-btn" id="btn-copy-summary">复制核心摘要</button>
+        <textarea hidden id="copy-fallback" aria-label="可复制的报告摘要" readonly rows="6"></textarea>
         <button type="button" class="tool-btn" id="btn-toggle-ev">展开 / 收起内联证据</button>
         <button type="button" class="tool-btn" onclick="window.print()">打印 / 导出 PDF</button>
       </div>
@@ -678,10 +683,13 @@ export function renderStandaloneReportHtml(
           <span class="tag">生成于 ${esc(doc.createdAt.slice(0, 16).replace("T", " "))} UTC</span>
         </div>
         <h1>${esc(doc.title)}</h1>
-        <p class="hero-sub">${esc(coverage.composition || doc.subtitle || doc.summary)}</p>
-        ${requestedWindow ? `<p>研究窗口（截止不含） · ${esc(formatReportWindow(requestedWindow))}</p>` : ""}
-        <ul>${doc.scopes.map((s) => `<li>${esc(s.sourceLabel)} · ${esc(s.analyzedCount)} ${esc(s.analyzedUnit)}
-          ${s.range.from || s.range.to ? ` · ${esc(formatReportWindow(s.range))}` : ""}</li>`).join("")}</ul>
+        <p class="hero-sub">${esc(coverageLine || doc.summary)}</p>
+        <details class="hero-scope-line">
+          <summary>查看各来源样本与研究范围</summary>
+          <ul>${doc.scopes.map((s) => `<li>${esc(s.sourceLabel)} · ${esc(s.analyzedCount)} ${esc(s.analyzedUnit)}
+            ${s.range.from || s.range.to ? ` · ${esc(formatReportWindow(s.range))}` : ""}
+            ${s.requestedWindow && (s.requestedWindow.from || s.requestedWindow.to) ? `<div>研究窗口（截止不含） ${esc(formatReportWindow(s.requestedWindow))}</div>` : ""}</li>`).join("")}</ul>
+        </details>
         <div class="hero-kpis">
           <div class="hero-kpi"><small>${coverage.analyzedCount === null ? '独立研究范围' : '核心有效样本'}</small><strong>${coverage.analyzedCount === null ? `${coverage.scopeCount} 个（分开计算）` : esc(coverage.analyzedCount.toLocaleString())}</strong></div>
           <div class="hero-kpi"><small>实际发表范围</small><strong>${esc(rangeLabel)}</strong></div>
@@ -701,7 +709,8 @@ export function renderStandaloneReportHtml(
       </div>
       <div class="search-box">
         <input type="search" id="report-search" placeholder="筛选报告观点与关键词…" aria-label="筛选报告观点" />
-        <span class="search-count" id="search-count"></span>
+        <span class="search-count" id="search-count" aria-live="polite"></span>
+        <button type="button" class="tool-btn" id="clear-filter" hidden>清空筛选</button>
       </div>
     </div>
 
@@ -734,7 +743,7 @@ export function renderStandaloneReportHtml(
       <button type="button" class="tool-btn" id="drawer-close">关闭 ✕</button>
     </div>
     <div class="drawer-search">
-      <input type="search" id="drawer-filter" placeholder="在当前证据中搜索关键词或社区…" />
+      <input type="search" id="drawer-filter" aria-label="搜索证据快照" placeholder="在当前证据中搜索关键词或社区…" />
       <button type="button" class="tool-btn" id="drawer-show-all">全部 (${doc.evidence.length})</button>
     </div>
     <div class="drawer-bd" id="drawer-body"></div>
@@ -766,7 +775,7 @@ export function renderStandaloneReportHtml(
     prog.style.width = h > 0 ? Math.min(100, Math.max(0, (window.scrollY / h) * 100)) + '%' : '0%';
     let activeId = secNodes[0]?.dataset.secId || '';
     for (const s of secNodes) {
-      if (s.getBoundingClientRect().top <= 130) activeId = s.dataset.secId;
+      if (!s.classList.contains('is-search-hidden') && s.getBoundingClientRect().top <= 130) activeId = s.dataset.secId;
     }
     tocLinks.forEach(a => a.classList.toggle('is-active', a.dataset.secId === activeId));
   }
@@ -787,7 +796,12 @@ export function renderStandaloneReportHtml(
       await navigator.clipboard.writeText(summaryText);
       showToast('已复制核心研究摘要到剪贴板');
     } catch {
-      showToast('当前环境不支持自动复制，请手动选择复制');
+      const field = document.getElementById('copy-fallback');
+      field.hidden = false;
+      field.value = summaryText;
+      field.focus();
+      field.select();
+      showToast('浏览器无法访问剪贴板，已选中摘要，请手动复制');
     }
   });
 
@@ -825,15 +839,13 @@ export function renderStandaloneReportHtml(
       if (vis) shownFindings++;
     });
     reportSecs.forEach(sec => {
-      if (!q) {
-        sec.classList.remove('is-search-hidden');
-        shownSecs++;
-      } else {
-        const hit = sec.textContent.toLowerCase().includes(q);
-        sec.classList.toggle('is-search-hidden', !hit);
-        if (hit) shownSecs++;
-      }
+      const hit = activeKind !== 'all' ? Boolean(sec.querySelector('.finding:not(.is-hidden)')) :
+        !q || sec.textContent.toLowerCase().includes(q);
+      sec.classList.toggle('is-search-hidden', !hit);
+      if (hit) shownSecs++;
     });
+    document.getElementById('clear-filter').hidden = activeKind === 'all' && !q;
+    onScroll();
     if (activeKind !== 'all' || q) {
       const parts = [];
       if (q) parts.push('命中 ' + shownSecs + '/' + reportSecs.length + ' 章');
@@ -843,17 +855,34 @@ export function renderStandaloneReportHtml(
       countEl.textContent = '';
     }
   }
-  document.querySelectorAll('#kind-filters .fpill').forEach(btn => {
-    btn.addEventListener('click', () => {
-      activeKind = btn.dataset.kind;
-      document.querySelectorAll('#kind-filters .fpill').forEach(b => b.classList.toggle('on', b === btn));
-      applyFilters();
+  const kindButtons = Array.from(document.querySelectorAll('#kind-filters .fpill'));
+  function changeKind(value) {
+    activeKind = value;
+    kindButtons.forEach(btn => {
+      btn.classList.toggle('on', btn.dataset.kind === activeKind);
+      btn.setAttribute('aria-pressed', String(btn.dataset.kind === activeKind));
     });
-  });
-  document.getElementById('report-search').addEventListener('input', e => {
+    applyFilters();
+  }
+  kindButtons.forEach(btn => btn.addEventListener('click', () => changeKind(btn.dataset.kind)));
+  const search = document.getElementById('report-search');
+  search.addEventListener('input', e => {
     searchQ = e.target.value || '';
     applyFilters();
   });
+  function resetFilters() {
+    search.value = searchQ = '';
+    changeKind('all');
+  }
+  document.getElementById('clear-filter').addEventListener('click', resetFilters);
+  tocLinks.forEach(link => link.addEventListener('click', () => {
+    resetFilters();
+    if (tocBody && tocToggleBtn && getComputedStyle(tocToggleBtn).display !== 'none') {
+      tocBody.classList.add('is-collapsed');
+      tocToggleBtn.setAttribute('aria-expanded', 'false');
+    }
+  }));
+  changeKind('all');
 
   // 6. Interactive SVG hover tooltips
   const tip = document.getElementById('svg-tooltip');
@@ -925,7 +954,7 @@ export function renderStandaloneReportHtml(
       meta.className = 'ev-meta';
       const b = document.createElement('b'); b.textContent = ev.id;
       meta.appendChild(b);
-      meta.appendChild(document.createTextNode(' · ' + ev.sourceLabel + (ev.community ? ' · r/' + ev.community : '') + (ev.publishedAt ? ' · ' + ev.publishedAt : '')));
+      meta.appendChild(document.createTextNode(' · ' + ev.sourceLabel + (ev.publishedAt ? ' · ' + ev.publishedAt : '')));
       card.appendChild(meta);
       if (ev.title) {
         const tl = document.createElement('div');
@@ -959,6 +988,7 @@ export function renderStandaloneReportHtml(
   let lastDrawerTrigger = null;
   function closeDrawer(){
     drawerWrap.classList.remove('open');
+    document.querySelector('.layout').inert = false;
     document.body.style.overflow = '';
     if (lastDrawerTrigger && typeof lastDrawerTrigger.focus === 'function') {
       lastDrawerTrigger.focus();
@@ -966,13 +996,14 @@ export function renderStandaloneReportHtml(
     }
   }
   function openDrawer(ids, title){
-    lastDrawerTrigger = document.activeElement;
+    if (!drawerWrap.classList.contains("open")) lastDrawerTrigger = document.activeElement;
     const picked = ids ? ids.split(',').map(id => evMap.get(id.trim())).filter(Boolean) : evidenceList;
     currentDrawerItems = picked;
     drawerTitle.textContent = title || '本报告全部原文证据';
     drawerFilter.value = '';
     renderDrawer(currentDrawerItems);
     drawerWrap.classList.add('open');
+    document.querySelector('.layout').inert = true;
     document.body.style.overflow = 'hidden';
     drawerFilter.focus();
   }

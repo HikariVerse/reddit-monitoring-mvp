@@ -153,8 +153,8 @@ export function ReportChartRenderer({
       const labels = [...chart.xLabels].reverse();
       return {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        grid: { left: 140, right: 28, top: 16, bottom: 28 },
-        xAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef2f6' } } },
+        grid: { left: 128, right: 40, top: 16, bottom: 28 },
+        xAxis: { type: 'value', minInterval: ['条', '次', '篇', '个'].includes(chart.unit) ? 1 : undefined, splitLine: { lineStyle: { color: '#eef2f6' } } },
         yAxis: {
           type: 'category',
           data: labels,
@@ -164,6 +164,7 @@ export function ReportChartRenderer({
           name: s.name,
           type: 'bar',
           barMaxWidth: 18,
+          label: { show: chart.series.length === 1, position: 'right', fontSize: 11, color: '#334155' },
           itemStyle: { color: s.color || PALETTE[idx % PALETTE.length], borderRadius: [0, 4, 4, 0] },
           data: [...s.data].reverse(),
         })),
@@ -271,7 +272,7 @@ export function ReportChartRenderer({
             } } : undefined}
             height={
               chart.kind === 'horizontal_bar'
-                ? Math.max(210, Math.min(360, chart.xLabels.length * 28 + 44))
+                ? Math.max(114, Math.min(440, chart.xLabels.length * 34 + 50))
                 : chart.kind === 'heatmap'
                   ? Math.max(270, Math.min(380, (chart.heatmap?.yLabels.length ?? 6) * 32 + 96))
                   : 240

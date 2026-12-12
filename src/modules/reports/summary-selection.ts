@@ -1,10 +1,11 @@
+import { reportSourceName } from "../../../packages/contracts/src/report-presentation";
 import type { ReportTemplateType } from "../../../packages/contracts/src/reports";
 import type { ReportFinding, ReportScopeSummary, ReportSectionData } from "./types";
 
 // Prefer something the reader can investigate over counts of clusters or chart categories.
 function priority(id: string) {
   if (/M_(TOP_PAIN|PRICE_COHORT_\d+|NEG_RATE|TOP_BRAND_SOV|TOP_GROUP)$/.test(id)) return 0;
-  return 1;
+  return /M_PRICE_UNGROUPED$/.test(id) ? 1 : 2;
 }
 
 export function headlineMetrics(section: ReportSectionData) {
@@ -14,7 +15,7 @@ export function headlineMetrics(section: ReportSectionData) {
     if (groups?.length && !scope) return [];
     if ((scope?.sampleCount ?? section.sampleCount) <= 0 || metric.value === null ||
         !metric.formatted.trim() || metric.formatted === "—" || /\bn\s*=\s*0\b/i.test(metric.denominator ?? "")) return [];
-    return [{ metric, scope, name: scope ? `${scope.sourceLabel} · ${metric.label}` : metric.label }];
+    return [{ metric, scope, name: scope ? `${reportSourceName(scope.sourceLabel)} · ${metric.label}` : metric.label }];
   }).sort((a, b) => priority(a.metric.id) - priority(b.metric.id));
   const firstBySource = candidates.filter((c, i) => candidates.findIndex(item => item.scope === c.scope) === i);
   return [...firstBySource, ...candidates.filter(item => !firstBySource.includes(item))].slice(0, 4);

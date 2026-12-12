@@ -1,5 +1,8 @@
 export function pricePeriodLabel(period?: string, language: 'zh' | 'en' = 'zh'): string {
-  const labels: Record<string, [string, string]> = { unspecified: ['计费周期未明确', 'Billing period unspecified'], monthly: ['每月', 'Monthly'], annual: ['每年', 'Annual'] };
+  const labels: Record<string, [string, string]> = {
+    one_time: ['计费周期未明确', 'Billing period unspecified'], weekly: ['每周', 'Weekly'], daily: ['每天', 'Daily'],
+    month: ['每月', 'Monthly'], year: ['每年', 'Annual'], week: ['每周', 'Weekly'], day: ['每天', 'Daily'],
+    mo: ['每月', 'Monthly'], yr: ['每年', 'Annual'], unspecified: ['计费周期未明确', 'Billing period unspecified'], monthly: ['每月', 'Monthly'], annual: ['每年', 'Annual'] };
   return labels[period ?? 'unspecified']?.[language === 'zh' ? 0 : 1] ?? period ?? '';
 }
 

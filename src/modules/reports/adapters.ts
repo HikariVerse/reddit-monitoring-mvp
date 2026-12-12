@@ -52,10 +52,10 @@ function mapMetricState(state: string | undefined): ModuleAvailabilityState {
 }
 
 function friendlyStateMessage(state: ModuleAvailabilityState, fallbackReason: string): string {
-  if (state === "ready") return "已完成真实数据统计与校验。";
+  if (state === "ready") return "已完成统计。";
   if (state === "exploratory") return "基于当前样本完成探索性统计，请结合代表原文解读。";
   if (state === "unavailable_dependency") return "当前分析模型尚未就绪，暂无法生成此模块，可先查看其他章节。";
-  if (state === "unsupported_source") return "当前数据源不提供该维度所需字段，已诚实略过。";
+  if (state === "unsupported_source") return "当前来源缺少本节所需字段。";
   if (state === "missing_fields") return "样本缺少该分析所需的完整字段。";
   if (state === "failed") return "该模块计算未完成，可稍后重试。";
   return /[\u3400-\u9fff]/u.test(fallbackReason) ? fallbackReason : "符合该指标条件的语料不足或未形成有效结果，可先查看原文和基础统计。";
@@ -436,8 +436,12 @@ export async function adaptExploreAnalysis(
       scope.rootStudyId = explore.studyId;
       for (const section of bundle.sectionsById.values()) {
         if (scope.analyzedUnit === "去重资讯事件" && !newsExploreModules.has(section.moduleId)) continue;
-        const metrics = section.metrics.map((metric) => ({ ...metric, id: `${scope.id}-${metric.id}` }));
-        const charts = section.charts.map((chart) => ({ ...chart, id: `${scope.id}-${chart.id}` }));
+        // Preserve coverage of empty sources once. Their placeholder metrics
+        // must not own another platform's calculation method or headline.
+        const empty = scope.analyzedCount === 0;
+        if (empty && section.id !== "scope_overview") continue;
+        const metrics = (empty ? [] : section.metrics).map((metric) => ({ ...metric, id: `${scope.id}-${metric.id}` }));
+        const charts = (empty ? [] : section.charts).map((chart) => ({ ...chart, id: `${scope.id}-${chart.id}` }));
         const group = {
           scopeId: scope.id, sourceLabel: scope.sourceLabel, stateMessage: section.stateMessage,
           sampleCount: section.sampleCount, denominatorLabel: section.denominatorLabel,
@@ -446,7 +450,7 @@ export async function adaptExploreAnalysis(
         const existing = sectionsById.get(section.id);
         if (!existing) {
           sectionsById.set(section.id, {
-            ...section, stateMessage: "以下按来源展示适用指标和有效分母。", unit: "",
+            ...section, warnings: empty ? [] : section.warnings, stateMessage: "各来源分别计算。", unit: "",
             denominatorLabel: "各来源独立计算", sampleCount: 0, metrics, charts, scopeBreakdown: [group],
           });
           continue;
@@ -455,7 +459,7 @@ export async function adaptExploreAnalysis(
         existing.metrics.push(...metrics);
         existing.charts.push(...charts);
         existing.evidenceIds = [...new Set([...existing.evidenceIds, ...section.evidenceIds])];
-        existing.warnings = [...new Set([...existing.warnings, ...section.warnings])];
+        if (!empty) existing.warnings = [...new Set([...existing.warnings, ...section.warnings])];
         existing.scopeBreakdown!.push(group);
       }
       evidence.push(...bundle.evidence.filter((item) =>
@@ -680,7 +684,10 @@ export async function adaptExploreAnalysis(
     queueRef("active_demand", row, `主动需求诉求代表原文（${stateLabel}）`, stateLabel, 2);
   }
   // P11 pain points (sorted descending by volume)
-  const sortedOd06 = [...asArray(findMetric(p11, "OD06")?.data.clusters)]
+  const issueData = findMetric(p11, "OD06")?.data;
+  const ruleGroups = asArray(issueData?.issue_groups);
+  const ruleBased = ruleGroups.length > 0 || (issueData?.diagnostics as { method?: string } | undefined)?.method === 'product_issue_rules';
+  const sortedOd06 = [...(ruleGroups.length ? ruleGroups : asArray(issueData?.clusters))]
     .sort((a, b) => asNum(b.documents ?? b.size ?? b.count) - asNum(a.documents ?? a.size ?? a.count));
   for (const row of sortedOd06.slice(0, 4)) {
     const clusterLabel = String(row.name ?? row.label ?? "");
@@ -696,8 +703,13 @@ export async function adaptExploreAnalysis(
   }
   // P12 price / stages
   for (const cohort of asArray(findMetric(p12, 'MI24')?.data.cohorts).slice(0, 8)) {
-    const label = [cohort.currency, cohort.target_label ?? cohort.target, cohort.period, cohort.kind, cohort.amount_role].filter(Boolean).join(' / ');
+    const label = priceCohortLabel(cohort);
     queueRef('price_purchase', cohort, `明确报价原文（${label}）`, label, 1);
+  }
+  const ungrouped = asArray(findMetric(p12, "MI24")?.data.omitted_examples)
+    .filter(row => typeof row.raw === "string" && row.raw.length <= 80).slice(0, 6);
+  for (const quote of ungrouped) {
+    queueRef("price_purchase", quote, "该金额的币种、用途或商品归属需核查，未纳入比价", String(quote.raw), 1);
   }
   queueRef("price_purchase", findMetric(p12, "PR24")?.data, "价格关注代表原文", "价格讨论", 3);
   for (const row of asArray(findMetric(p12, "MI28")?.data.stages).slice(0, 2)) {
@@ -1160,9 +1172,11 @@ export async function adaptExploreAnalysis(
     denominatorLabel: "有效去重样本",
     sampleCount: sl07?.selected_documents ?? sp.analyzedDocuments,
     metrics: [
-      { id: "M_NEG_RATE", label: "负面评价占比", value: negRate, formatted: negRate === null ? "—" : fmtPct(negRate), unit: "", denominator: polarityDenominator },
+      { id: "M_NEG_RATE", label: "负面评价占比",
+        evidenceIds: pointsFor("sentiment_reputation", sentDist.filter(row => row.label === "negative"), () => "")[0]?.savedEvidenceIds ?? [],
+        value: negRate, formatted: negRate === null ? "—" : fmtPct(negRate), unit: "", denominator: polarityDenominator },
       ...(netSent !== null
-        ? [{ id: "M_NET_SENTIMENT", label: "净情感指数 (SL08)", value: netSent, formatted: netSent >= 0 ? `+${netSent.toFixed(2)}` : netSent.toFixed(2), unit: "", denominator: polarityDenominator }]
+        ? [{ id: "M_NET_SENTIMENT", label: "净情感指数", value: netSent, formatted: netSent >= 0 ? `+${netSent.toFixed(2)}` : netSent.toFixed(2), unit: "", denominator: polarityDenominator }]
         : []),
       ...sentDist.map((row) => ({
         id: `M_SENT_${String(row.label ?? "x").toUpperCase()}`,
@@ -1197,11 +1211,11 @@ export async function adaptExploreAnalysis(
   const pr02 = findMetric(p10, "PR02");
   const od03 = findMetric(p10, "OD03");
   const od04 = findMetric(p10, "OD04");
-  const demandStates = asArray(pr02?.data.states ?? od03?.data.states ?? od04?.data.states);
+  const demandStates = asArray(pr02?.data.states ?? od03?.data.states ?? od04?.data.states).filter(row => asNum(row.documents ?? row.count) > 0);
   const activeDemandCount = asNum(pr02?.data.documents ?? pr02?.data.hits ?? pr02?.data.count);
   const demandN = asNum(pr02?.data.denominator ?? pr02?.selected_documents);
   const demandRate = demandN > 0 ? activeDemandCount / demandN : null;
-  const p10State = mapMetricState(od03?.state ?? pr02?.state);
+  const p10State = mapMetricState(pr02?.state ?? od03?.state);
   const demandZh: Record<string, string> = {
     recommendation_request: "求推荐",
     alternative_search: "找替代/平替",
@@ -1224,10 +1238,10 @@ export async function adaptExploreAnalysis(
     description: "求推荐、找平替、功能请求与未满足需求分布（多标签可重叠）",
     scopeId,
     state: p10State,
-    stateMessage: friendlyStateMessage(p10State, od03?.reason ?? ""),
+    stateMessage: friendlyStateMessage(p10State, pr02?.reason ?? od03?.reason ?? ""),
     engineSource: "Explore P10 (PR02/OD03/OD04)",
     unit: "条",
-    denominatorLabel: `需求指标合格样本 N=${demandN}`,
+    denominatorLabel: "需求指标合格样本",
     sampleCount: demandN,
     metrics: [
       { id: "M_DEMAND_DOCS", label: "主动需求文档", value: activeDemandCount, formatted: fmtInt(activeDemandCount), unit: "条" },
@@ -1256,9 +1270,8 @@ export async function adaptExploreAnalysis(
   const od06 = findMetric(p11, "OD06");
   const od05 = findMetric(p11, "OD05");
   const od30 = findMetric(p11, 'OD30');
-  const painClusters = [...asArray(od06?.data.clusters)]
-    .sort((a, b) => asNum(b.documents ?? b.size ?? b.count) - asNum(a.documents ?? a.size ?? a.count))
-    .slice(0, 10);
+  const painClusters = sortedOd06.slice(0, 10);
+  const painSampleCount = od06?.selected_documents ?? sp.analyzedDocuments;
   const needClusters = [...asArray(od05?.data.clusters)]
     .sort((a, b) => asNum(b.documents ?? b.size ?? b.count) - asNum(a.documents ?? a.size ?? a.count))
     .slice(0, 10);
@@ -1284,9 +1297,9 @@ export async function adaptExploreAnalysis(
     engineSource: "Explore P11 (OD05/OD06/OD30)",
     unit: "条",
     denominatorLabel: "有效去重样本",
-    sampleCount: od06?.selected_documents ?? sp.analyzedDocuments,
+    sampleCount: painSampleCount,
     metrics: [
-      { id: "M_PAIN_CLUSTERS", label: "识别痛点簇", value: painClusters.length, formatted: fmtInt(painClusters.length), unit: "类" },
+      { id: "M_PAIN_CLUSTERS", label: ruleBased ? "反馈主题" : "识别痛点簇", value: sortedOd06.length, formatted: fmtInt(sortedOd06.length), unit: "类" },
       { id: 'M_NEED_CLUSTERS', label: '识别需求语义簇', value: needClusters.length, formatted: fmtInt(needClusters.length), unit: '类' },
       ...contexts.map((row, index) => ({ id: `M_NEED_CONTEXT_${index + 1}`, label: contextLabels[String(row.context)] ?? String(row.context),
         value: asNum(row.documents), formatted: fmtInt(asNum(row.documents)), unit: '篇',
@@ -1299,11 +1312,13 @@ export async function adaptExploreAnalysis(
           .map((c) => painZh[String(c.label ?? "")] ?? String(c.label ?? c.name ?? "未命名痛点"));
         return [{
           id: "M_TOP_PAIN",
-          label: tiedTopPains.length > 1 ? "首要痛点规模（并列）" : "首要痛点规模",
+          label: (ruleBased ? "反馈线索" : "痛点主题") + (tiedTopPains.length > 1 ? "（并列）" : " · " + tiedTopPains[0]),
           value: topPainCount,
           formatted: fmtInt(topPainCount),
           unit: "条",
-          note: tiedTopPains.join("、"),
+          denominator: `本范围有效样本（n=${painSampleCount}）`,
+          note: [tiedTopPains.length > 1 ? tiedTopPains.join("、") + "分别计数，样本可能重叠" : "",
+            ruleBased ? "按反馈用语归类，需复核原文" : "按语义相近的片段归类"].filter(Boolean).join("，"),
           evidenceIds: pointsFor("pain_points", painClusters.slice(0, tiedTopPains.length), () => "")
             .flatMap(point => point?.savedEvidenceIds ?? []),
         }];
@@ -1313,7 +1328,7 @@ export async function adaptExploreAnalysis(
       ...(painClusters.length ? [
           {
             id: "C_P11_PAIN", pointEvidence: pointsFor('pain_points', painClusters, (row) => String(row.label ?? row.name ?? '痛点簇')),
-            title: "核心产品痛点分布",
+            title: ruleBased ? "产品体验线索（同一条可涉及多个主题）" : "核心产品痛点分布",
             kind: "horizontal_bar" as const,
             unit: "条",
             xLabels: painClusters.map((c) => painZh[String(c.label ?? "")] ?? String(c.label ?? c.name ?? "").slice(0, 32)),
@@ -1331,7 +1346,8 @@ export async function adaptExploreAnalysis(
         evidenceIds: evidenceByModule.get('pain_points') ?? [] }] : []),
     ],
     evidenceIds: evidenceByModule.get("pain_points") ?? [],
-    method: "分别聚类需求与痛点片段，并统计同篇文档的语境共现。使用/价格语境分母为需求或痛点合格文档；替代/变通为有效样本，不能混合分母。",
+    method: ruleBased ? "按中英文反馈用语识别体验线索，按主题分别去重。同一原文可涉及多个主题，不能由此推算缺陷率或退货率。"
+      : "分别聚类需求与痛点片段，并统计同篇文档的语境共现。使用/价格语境分母为需求或痛点合格文档；替代/变通为有效样本，不能混合分母。",
     warnings: [],
   });
 
@@ -1342,8 +1358,13 @@ export async function adaptExploreAnalysis(
   const priceDocs = asNum(pr24?.data.documents);
   const priceN = asNum(pr24?.data.denominator);
   const priceRate = priceN > 0 && typeof pr24?.data.rate === "number" ? pr24.data.rate : null;
-  const stages = asArray(mi28?.data.stages);
-  const cohorts = asArray(mi24?.data.cohorts).slice(0, 8);
+  const stages = asArray(mi28?.data.stages).filter(row => asNum(row.documents ?? row.count) > 0);
+  const allCohorts = asArray(mi24?.data.cohorts);
+  const cohorts = allCohorts.slice(0, 8);
+  const omitted = asNum(mi24?.data.omitted_mentions);
+  const ungroupedPoints = pointsFor('price_purchase', ungrouped, row => String(row.raw));
+  const quoteExamples = [...new Set(ungrouped.map(row => String(row.raw)))].slice(0, 3).join('、');
+  const pricePrecision = (amount: number) => Number.isInteger(amount * 10) ? amount.toFixed(1) : amount.toFixed(2);
   const priceStateMetric = [pr24, mi24, mi28].find((metric) => metric?.state === 'ready')
     ?? [pr24, mi24, mi28].find((metric) => metric?.state === 'exploratory') ?? mi28 ?? pr24 ?? mi24;
   const p12State = mapMetricState(priceStateMetric?.state);
@@ -1367,20 +1388,26 @@ export async function adaptExploreAnalysis(
     stateMessage: friendlyStateMessage(p12State, priceStateMetric?.reason ?? ""),
     engineSource: "Explore P12 (PR24/MI24/MI28)",
     unit: "条",
-    denominatorLabel: `有效去重样本 N=${sp.analyzedDocuments}`,
+    denominatorLabel: "有效去重样本",
     sampleCount: pr24?.selected_documents ?? sp.analyzedDocuments,
     metrics: [
       { id: "M_PRICE_DOCS", label: "价格关注文本", value: priceDocs, formatted: fmtInt(priceDocs), unit: "条" },
       { id: "M_PRICE_RATE", label: "价格关注占比", value: priceRate, formatted: priceRate === null ? "—" : fmtPct(priceRate), unit: "",
         denominator: `价格指标合格样本（n=${priceN}）` },
-      { id: "M_PRICE_COHORTS", label: "识别价位组", value: cohorts.length, formatted: fmtInt(cohorts.length), unit: "组" },
+      { id: "M_PRICE_COHORTS", label: "识别价位组", value: allCohorts.length, formatted: fmtInt(allCohorts.length), unit: "组" },
+      ...(omitted > 0 ? [{
+        id: "M_PRICE_UNGROUPED", label: "未纳入比价的金额提及", value: omitted, formatted: fmtInt(omitted), unit: "次",
+        note: [quoteExamples && "原文示例 " + quoteExamples, "币种、用途或商品归属需核实"].filter(Boolean).join("，"),
+        evidenceIds: ungroupedPoints.flatMap(p => p?.savedEvidenceIds ?? []),
+      }] : []),
       ...cohorts.map((cohort, index) => ({ id: `M_PRICE_COHORT_${index + 1}`,
         evidenceIds: pointsFor('price_purchase', [cohort], () => priceCohortLabel(cohort))[0]?.savedEvidenceIds ?? [],
         label: `${String(cohort.target_label ?? cohort.target ?? '未绑定目标')} · ${String(cohort.kind ?? '价格提及')}中位金额`,
         value: typeof cohort.median === 'number' ? cohort.median : null,
-        formatted: typeof cohort.median === 'number' ? cohort.median.toFixed(1) : '—', unit: String(cohort.currency ?? ''),
-        denominator: `该币种/目标/周期/价格语境/端点角色的金额提及（n=${asNum(cohort.observations ?? cohort.n ?? cohort.count ?? cohort.mentions)}）`,
-        note: `${pricePeriodLabel(String(cohort.period ?? 'unspecified'))}；${priceAmountRoleLabel(String(cohort.amount_role ?? ''))}；原文报价不等于实际成交价格`,
+        formatted: typeof cohort.median === 'number' ? pricePrecision(cohort.median) : '—', unit: String(cohort.currency ?? ''),
+        denominator: `同组金额提及（n=${asNum(cohort.observations ?? cohort.n ?? cohort.count ?? cohort.mentions)}）`,
+        note: [pricePeriodLabel(String(cohort.period ?? 'unspecified')), priceAmountRoleLabel(String(cohort.amount_role ?? '')),
+          '原文报价不等于实际成交价格'].filter(Boolean).join('，'),
       })),
     ],
     charts: [
@@ -1411,17 +1438,25 @@ export async function adaptExploreAnalysis(
                 rows: cohorts.map((c) => [
                   priceCohortLabel(c),
                   fmtInt(asNum(c.observations ?? c.n ?? c.count ?? c.mentions)),
-                  typeof c.median === "number" ? c.median.toFixed(1) : "—",
-                  typeof c.p25 === "number" && typeof c.p75 === "number" ? `${c.p25.toFixed(0)}–${c.p75.toFixed(0)}` : "—",
+                  typeof c.median === "number" ? pricePrecision(c.median) : "—",
+                  typeof c.p25 === "number" && typeof c.p75 === "number" ? `${pricePrecision(c.p25)}–${pricePrecision(c.p75)}` : "—",
                 ]),
               },
             },
           ]
         : []),
+      ...(ungrouped.length ? [{
+        id: "C_P12_UNGROUPED", kind: "table" as const, title: "原文金额示例 · 待核实，未纳入比价", unit: "次",
+        xLabels: [], series: [], pointEvidence: ungroupedPoints,
+        table: { columns: ["原文金额", "核查要点"], rows: ungrouped.map(row => [
+          String(row.raw), /^(?:\$|¥|￥)/u.test(String(row.raw)) ? "仅有货币符号，请核实币种" : "请核实商品、币种和价格用途",
+        ]) },
+        evidenceIds: ungroupedPoints.flatMap(p => p?.savedEvidenceIds ?? []),
+      }] : []),
     ],
     evidenceIds: evidenceByModule.get("price_purchase") ?? [],
     method: "分币种与计费周期抽取金额提及；购买阶段基于文本多标签表达，不代表实际交易转化率。",
-    warnings: ["文本中的价格与购买意向信号不等同于实际电商销量或成交价格。"],
+    warnings: ["文本中的价格与购买意向信号不等同于实际电商销量或成交价格。", ...(allCohorts.length > cohorts.length ? ["本节仅列出前 8 组金额，完整分组请回到探索结果查看。"] : [])],
   });
 
   // P13 Brand Competition & Direct Comparison (MI05, MI06, MI07, MI14, MI13)
@@ -1447,7 +1482,7 @@ export async function adaptExploreAnalysis(
     stateMessage: friendlyStateMessage(p13State, mi05?.reason ?? ""),
     engineSource: "Explore P13 (MI05/MI06/MI07/MI14/MI13)",
     unit: "篇",
-    denominatorLabel: `有效去重样本 N=${sp.analyzedDocuments}`,
+    denominatorLabel: "有效去重样本",
     sampleCount: mi05?.selected_documents ?? sp.analyzedDocuments,
     metrics: [
       { id: "M_BRAND_COUNT", label: "识别品牌数", value: asNum(mi07?.data.distinct_brands) || brandRows.length, formatted: fmtInt(asNum(mi07?.data.distinct_brands) || brandRows.length), unit: "个" },
@@ -1641,7 +1676,7 @@ export async function adaptExploreAnalysis(
     stateMessage: friendlyStateMessage(p14ScenState, pr13?.reason ?? ""),
     engineSource: "Explore P14 (PR13/OD16)",
     unit: "篇",
-    denominatorLabel: `有效去重样本 N=${sp.analyzedDocuments}`,
+    denominatorLabel: "有效去重样本",
     sampleCount: pr13?.selected_documents ?? sp.analyzedDocuments,
     metrics: [
       { id: "M_SCEN_COVERED", label: "命中场景文档", value: asNum(pr13?.data.covered_documents), formatted: fmtInt(asNum(pr13?.data.covered_documents)), unit: "篇" },

@@ -1,7 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { evidenceExcerpt, evidenceSource, reportCoverageLine } from "../../packages/contracts/src/report-presentation";
 import { buildPureDataNarrative, readReportLlmConfig, synthesizeExecutiveSummary } from "../../src/modules/reports/llm";
 import type { ReportScopeSummary, ReportSectionData } from "../../src/modules/reports/types";
+
+test('online and offline report readers keep source identity and context without technical markers', () => {
+  assert.equal(evidenceSource({platform:'x', community:'x', sourceLabel:'x'}), 'X');
+  assert.equal(evidenceSource({platform:'reddit', community:'/r/Headphones', sourceLabel:'reddit'}), 'Reddit · r/Headphones');
+  assert.equal(evidenceSource({platform:'web', community:'store', sourceLabel:'Web'}), 'Web · store');
+  assert.equal(evidenceExcerpt({title:'Headsets', excerpt:'[Title] Headsets\n[Opening context] Bought mine.\n[Matched passage] Too tight.'}), 'Bought mine.\n\n匹配段落\nToo tight.');
+  assert.equal(evidenceExcerpt({excerpt:'[Title] \n[Opening context] No problems.'}), 'No problems.');
+  assert.equal(evidenceExcerpt({excerpt:'[Title] Speaker\n[Opening context] My review.'}), 'Speaker\n\nMy review.');
+  assert.equal(evidenceExcerpt({excerpt:'A literal [Title] in an ordinary post.'}), 'A literal [Title] in an ordinary post.');
+  assert.equal(reportCoverageLine([{sourceLabel:'reddit',analyzedCount:0,analyzedUnit:'篇'},{sourceLabel:'x',analyzedCount:7,analyzedUnit:'条'}]),
+    'X 7 条 · Reddit 暂无有效样本');
+});
 
 function fixture(counts: number[]) {
   const scopes: ReportScopeSummary[] = counts.map((count, index) => ({

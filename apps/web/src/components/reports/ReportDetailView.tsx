@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { evidenceExcerpt, evidenceSource, reportCoverageLine } from '../../../../../packages/contracts/src/report-presentation';
+import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { formatReportWindow, summarizeReportScopes } from '../../../../../packages/contracts/src/reports';
 import {
   ArrowLeft,
@@ -7,6 +9,7 @@ import {
   Download,
   ExternalLink,
   FolderKanban,
+  ListTree,
   Printer,
   RefreshCw,
   Search,
@@ -75,6 +78,7 @@ export function ReportDetailView({
   const [regenNotice, setRegenNotice] = useState<string | null>(null);
   const [kindFilter, setKindFilter] = useState<'all' | 'observation' | 'interpretation' | 'hypothesis' | 'recommendation'>('all');
   const [findingQuery, setFindingQuery] = useState('');
+  const [copyFallback, setCopyFallback] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [tocOpen, setTocOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 960));
 
@@ -151,28 +155,28 @@ export function ReportDetailView({
     usage?: { totalTokens?: number; callCount?: number; requestIds?: string[]; hasUnknownUsage?: boolean };
   };
   const coverage = summarizeReportScopes(report.scopes);
-  const requestedWindow = report.scopes.find((scope) => scope.requestedWindow)?.requestedWindow;
+  const coverageLine = reportCoverageLine(report.scopes) || report.subtitle;
+  const copyText = [report.title, coverageLine, '', report.sections[0]?.narrative?.summary || report.summary].join('\n');
   const studyId = report.scopes.find((scope) => scope.rootStudyId)?.rootStudyId ?? report.scopes[0]?.studyId;
 
   const handleCopySummary = async () => {
-    const execText = report.sections[0]?.narrative?.summary || report.summary;
-    const text = `${report.title}\n${report.subtitle}\n\n${execText}`;
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(copyText);
+      setCopyFallback(false);
       setCopiedSummary(true);
       window.setTimeout(() => setCopiedSummary(false), 2000);
     } catch {
-      // ignore clipboard errors in restricted contexts
+      setCopyFallback(true);
     }
   };
 
   return (
-    <div className="ds-page" style={{ display: 'grid', gap: 16 }}>
+    <div className="ds-page rw-reader" style={{ display: 'grid', gap: 16 }}>
       {/* Top Action Bar */}
       <div
-        className="ds-card"
+        className="ds-card rw-reader-actions"
         style={{
-          padding: '12px 16px',
+          padding: '10px 14px',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -185,10 +189,9 @@ export function ReportDetailView({
             <ArrowLeft size={13} />
             <span>返回我的报告</span>
           </button>
-          <span className="tag">{TEMPLATE_LABELS[report.template] ?? report.template}</span>
-          <span className="tag tag--mint">
-            {report.mode === 'llm_verified' ? 'AI 归纳已校验' : report.mode === 'partial_llm' ? '部分章节已归纳' : '纯数据统计版'}
-          </span>
+          <button type="button" className="ds-btn ds-btn--ghost" aria-controls="report-toc" aria-expanded={tocOpen} onClick={() => setTocOpen(v => !v)}>
+            <ListTree size={14} />{tocOpen ? '收起目录' : '展开目录'}
+          </button>
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -231,32 +234,29 @@ export function ReportDetailView({
         </div>
       </div>
 
+      {copyFallback && <div className="wb-alert" role="status">
+        浏览器无法访问剪贴板。请选中以下摘要复制。
+        <textarea readOnly aria-label="可复制的报告摘要" value={copyText} onFocus={e => e.target.select()} className="wb-input" rows={5} />
+        <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setCopyFallback(false)}>收起摘要</button>
+      </div>}
       {regenNotice && <div className="wb-alert wb-alert--success">{regenNotice}</div>}
 
       {/* Main Layout: Sticky TOC + Editorial Research Document */}
-      <div className="rw-reader-grid">
-        <aside className="ds-card rw-reader-toc">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: tocOpen ? 8 : 0 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--muted)' }}>
-              报告目录 · CONTENTS
-            </div>
-            <button
-              type="button"
-              className="ds-btn ds-btn--ghost"
-              style={{ minHeight: 26, padding: '2px 8px', fontSize: 12 }}
-              aria-expanded={tocOpen}
-              onClick={() => setTocOpen((v) => !v)}
-            >
-              {tocOpen ? '收起' : '展开'}
-            </button>
-          </div>
-          {tocOpen && (
-            <>
-              <nav aria-label="报告目录" style={{ display: 'grid', gap: 3 }}>
+      <div className={tocOpen ? 'rw-reader-grid' : 'rw-reader-grid is-wide'}>
+        <aside id="report-toc" hidden={!tocOpen} className="ds-card rw-reader-toc">
+          <strong className="rw-reader-overline">报告目录</strong>
+          <nav aria-label="报告目录" style={{ display: 'grid', gap: 3 }}>
             {report.sections.map((sec, idx) => (
               <a
                 key={sec.id}
                 href={`#report-sec-${sec.id}`}
+                onClick={event => {
+                  event.preventDefault();
+                  if (window.innerWidth < 960) setTocOpen(false);
+                  setKindFilter('all');
+                  setFindingQuery('');
+                  requestAnimationFrame(() => document.getElementById('report-sec-' + sec.id)?.scrollIntoView({ block: 'start' }));
+                }}
                 style={{
                   display: 'flex',
                   gap: 8,
@@ -289,52 +289,35 @@ export function ReportDetailView({
                   查看全部证据清单 →
                 </button>
               </div>
-            </>
-          )}
         </aside>
 
         <article className="ds-card rw-reader-article">
           {/* Editorial Publication Header */}
-          <header
-            style={{
-              borderBottom: '2px solid var(--ink)',
-              paddingBottom: 18,
-            }}
-          >
-            <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 30, fontWeight: 700, lineHeight: 1.32, margin: '0 0 8px' }}>
-              {report.title}
-            </h1>
-            <p style={{ fontSize: 15, color: 'var(--ds-text-secondary, var(--ink-3))', margin: '0 0 10px', lineHeight: 1.65 }}>{report.subtitle}</p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', fontSize: 13, color: 'var(--ink-2)', paddingTop: 10, borderTop: '1px solid var(--line)' }}>
-              <span>
-                <span style={{ color: 'var(--muted)' }}>{coverage.analyzedCount === null ? '独立研究范围：' : '核心有效样本：'}</span>
-                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{coverage.analyzedCount === null ? `${coverage.scopeCount} 个（分开计算）` : `${coverage.analyzedCount.toLocaleString()} 条`}</strong>
-              </span>
-              <span>
-                <span style={{ color: 'var(--muted)' }}>发表范围：</span>
-                <strong>{coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : '无可用日期'}</strong>
-              </span>
-              <span>
-                <span style={{ color: 'var(--muted)' }}>章节：</span>
-                <strong>{report.sections.length} 章</strong>
-              </span>
-              <span>
-                <span style={{ color: 'var(--muted)' }}>可溯源证据：</span>
-                <strong>{report.evidence.length} 条</strong>
-              </span>
+          <header className="rw-cover">
+            <div className="rw-reader-overline">
+              <span>{TEMPLATE_LABELS[report.template] ?? report.template}</span>
+              <span>{report.mode === 'llm_verified' ? 'AI 归纳已校验' : report.mode === 'partial_llm' ? '部分章节已归纳' : '纯数据统计版'}</span>
+              <span>快照 v{report.reportVersion}</span>
             </div>
-            {requestedWindow && <p style={{ margin: '8px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>研究窗口（截止不含）：{formatReportWindow(requestedWindow)}</p>}
-            <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 13, color: 'var(--ink-2)' }}>
-              {report.scopes.map((scope) => <li key={scope.id}>{scope.sourceLabel} · {scope.analyzedCount.toLocaleString()} {scope.analyzedUnit}
-                {(scope.range.from || scope.range.to) && ` · ${formatReportWindow(scope.range)}`}</li>)}
-            </ul>
-            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 10, fontSize: 12, color: 'var(--muted)' }}>
-              <span>版本 v{report.reportVersion}</span>
-              <span>· 历史报告快照（项目后续变动不影响本报告内容）</span>
-              {typeof report.provenance.parentReportId === 'string' && <button type="button" className="ds-btn ds-btn--ghost"
-                onClick={() => onNavigate(`/reports/${encodeURIComponent(String(report.provenance.parentReportId))}`)}>查看原报告</button>}
-              {report.projectDeleted && <span>· 关联研究已删除，快照仍完整保留</span>}
-            </div>
+            <h1>{report.title}</h1>
+            <p className="rw-cover-sources">{coverageLine}</p>
+            <details>
+              <summary>
+                <span>发表时间 {coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : '未知'}</span>
+                <span>{report.sections.length} 章 · {report.evidence.length} 条原文快照</span>
+                <span className="rw-cover-link">范围与口径</span>
+              </summary>
+              <p>按来源独立计算。报告保留生成时的资料快照，后续项目变更不影响原报告。</p>
+              <ul>
+                {report.scopes.map(scope => <li key={scope.id}>{scope.sourceLabel} · {scope.analyzedCount.toLocaleString()} {scope.analyzedUnit}
+                  {(scope.range.from || scope.range.to) && ` · ${formatReportWindow(scope.range)}`}
+                  {scope.requestedWindow && (scope.requestedWindow.from || scope.requestedWindow.to) && <div>研究窗口（截止不含） {formatReportWindow(scope.requestedWindow)}</div>}
+                </li>)}
+              </ul>
+            </details>
+            {typeof report.provenance.parentReportId === 'string' && <button type="button" className="ds-btn ds-btn--ghost"
+              onClick={() => onNavigate(`/reports/${encodeURIComponent(String(report.provenance.parentReportId))}`)}>查看原报告</button>}
+            {report.projectDeleted && <span>关联研究已删除，快照仍完整保留</span>}
           </header>
 
           {/* Finding Filter & Search Toolbar */}
@@ -350,7 +333,7 @@ export function ReportDetailView({
                 borderBottom: '1px solid var(--line)',
               }}
             >
-              <div className="seg" role="tablist" aria-label="按观点类型筛选">
+              <div className="seg rw-reader-kinds" role="group" aria-label="按观点类型筛选">
                 {(
                   [
                     ['all', '全部观点'],
@@ -363,8 +346,7 @@ export function ReportDetailView({
                   <button
                     key={k}
                     type="button"
-                    role="tab"
-                    aria-selected={kindFilter === k}
+                    aria-pressed={kindFilter === k}
                     className={kindFilter === k ? 'on' : ''}
                     onClick={() => setKindFilter(k)}
                   >
@@ -380,11 +362,12 @@ export function ReportDetailView({
                   value={findingQuery}
                   onChange={(e) => setFindingQuery(e.target.value)}
                   placeholder="检索章节、摘要或观点…"
+                  aria-label="检索章节、摘要或观点"
                 />
                 {(kindFilter !== 'all' || findingQuery.trim()) && (
-                  <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                    {matchedFindingsCount} / {totalFindingsCount} 条
-                  </span>
+                  <button type="button" className="ds-btn ds-btn--ghost" onClick={() => { setKindFilter('all'); setFindingQuery(''); }}>
+                    清空筛选 · {matchedFindingsCount}/{totalFindingsCount}
+                  </button>
                 )}
               </div>
             </div>
@@ -408,7 +391,7 @@ export function ReportDetailView({
                   !q ||
                   `${sec.title} ${summaryText}`.toLowerCase().includes(q) ||
                   visibleFindings.length > 0;
-                const sectionMatches = sectionMatchesQuery && (kindFilter === 'all' || visibleFindings.length > 0 || isExec);
+                const sectionMatches = sectionMatchesQuery && (kindFilter === 'all' || visibleFindings.length > 0);
                 return { sec, idx, isExec, paragraphs, visibleFindings, sectionMatches };
               })
               .filter((item) => !isFiltering || item.sectionMatches);
@@ -419,7 +402,7 @@ export function ReportDetailView({
                   className="ds-card"
                   style={{ padding: '20px 18px', textAlign: 'center', display: 'grid', gap: 10, justifyItems: 'center', background: 'var(--wb-side)' }}
                 >
-                  <div style={{ fontSize: 13.5, color: 'var(--ink-2)' }}>未找到匹配「{findingQuery.trim() || kindFilter}」的章节或观点。</div>
+                  <div style={{ fontSize: 13.5, color: 'var(--ink-2)' }}>未找到匹配「{findingQuery.trim() || (kindFilter === "all" ? "全部观点" : KIND_LABELS[kindFilter].label)}」的章节或观点。</div>
                   <button
                     type="button"
                     className="ds-btn ds-btn--ghost"
@@ -539,11 +522,11 @@ export function ReportDetailView({
                   </div>
                 )}
 
-                {(sec.scopeBreakdown ?? [null]).map((group) => (
+                {(sec.scopeBreakdown ?? [null]).filter(group => !group || group.sampleCount > 0 || sec.id === 'scope_overview').map((group) => (
                   <div key={group?.scopeId ?? sec.id} style={{ display: 'grid', gap: 12, minWidth: 0 }}>
                     {group && <div>
                       <h3 style={{ marginBottom: 4 }}>{group.sourceLabel}</h3>
-                      <p style={{ margin: 0 }}>{group.denominatorLabel} · {group.sampleCount.toLocaleString()} · {group.stateMessage}</p>
+                      <p style={{ margin: 0 }}>{group.sampleCount > 0 && <>{group.denominatorLabel} · {group.sampleCount.toLocaleString()} · </>}{group.stateMessage}</p>
                       {!!group.evidenceIds.length && <button type="button" className="ds-btn ds-btn--ghost"
                         onClick={() => openEvidence(group.evidenceIds, group.sourceLabel)}>查看来源证据 ({group.evidenceIds.length})</button>}
                     </div>}
@@ -634,7 +617,7 @@ export function ReportDetailView({
                                   type="button"
                                   className="tag tag--mint"
                                   style={{ cursor: 'pointer', fontSize: 10.5, fontFamily: 'var(--font-mono)' }}
-                                  onClick={() => openEvidence(f.evidenceIds, f.title)}
+                                  onClick={() => openEvidence([eid], f.title)}
                                 >
                                   {eid}
                                 </button>
@@ -651,7 +634,7 @@ export function ReportDetailView({
                 {(sec.warnings.length > 0 || (sec.narrative?.limitations?.length ?? 0) > 0) && (
                   <div style={{ fontSize: 12, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', padding: '9px 13px', borderRadius: 8 }}>
                     <b>口径与局限：</b>
-                    {[...(sec.narrative?.limitations ?? []), ...sec.warnings].slice(0, 4).join('；')}
+                    {[...new Set([...(sec.narrative?.limitations ?? []), ...sec.warnings])].slice(0, 4).map(text => text.replace(/[；。]$/, '')).join('；')}
                   </div>
                 )}
               </section>
@@ -687,34 +670,14 @@ export function ReportDetailView({
         sampleCount={report.scopes.find((scope) => scope.studyId === pointEvidence.studyId)?.analyzedCount}
         onClose={() => setPointEvidence(null)} />}
       {drawerState && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.35)',
-            zIndex: 60,
-            display: 'flex',
-            justifyContent: 'flex-end',
-          }}
-          onClick={() => setDrawerState(null)}
-        >
-          <div
-            style={{
-              width: 'min(540px, 94vw)',
-              height: '100%',
-              background: '#fff',
-              boxShadow: '-8px 0 28px rgba(15,23,42,0.16)',
-              display: 'flex',
-              flexDirection: 'column',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
+        <Dialog open onOpenChange={open => { if (!open) setDrawerState(null); }}>
+          <DialogContent className="rw-evidence-panel" showCloseButton={false}>
             <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--wb-purple-deep)' }}>EVIDENCE SNAPSHOT · 原文证据快照</div>
-                <div style={{ fontWeight: 700, fontSize: 14, marginTop: 2 }}>{drawerState.title}</div>
+                <DialogTitle>{drawerState.title}</DialogTitle>
               </div>
-              <button type="button" className="ds-btn ds-btn--quiet" onClick={() => setDrawerState(null)}>
+              <button type="button" className="ds-btn ds-btn--quiet" aria-label="关闭证据快照" onClick={() => setDrawerState(null)}>
                 <X size={16} />
               </button>
             </div>
@@ -726,6 +689,7 @@ export function ReportDetailView({
                 value={drawerSearch}
                 onChange={(e) => setDrawerSearch(e.target.value)}
                 placeholder="在当前证据中搜索关键词或社区…"
+                aria-label="搜索证据快照"
               />
               <button
                 type="button"
@@ -751,14 +715,13 @@ export function ReportDetailView({
                     <div key={ev.id} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 12, display: 'grid', gap: 6 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--muted)' }}>
                         <span>
-                          <b style={{ fontFamily: 'var(--font-mono)', color: 'var(--wb-purple-deep)' }}>{ev.id}</b> · {ev.sourceLabel}
-                          {ev.community ? ` · r/${ev.community}` : ''}
+                          <b style={{ fontFamily: 'var(--font-mono)', color: 'var(--wb-purple-deep)' }}>{ev.id}</b> · {evidenceSource(ev)}
                         </span>
-                        <span>{ev.publishedAt ? ev.publishedAt.slice(0, 16).replace('T', ' ') : ''}</span>
+                        <span>{ev.publishedAt ? ev.publishedAt.slice(0, 16).replace('T', ' ') + ' UTC' : ''}</span>
                       </div>
                       {ev.title && <div style={{ fontWeight: 600, fontSize: 13 }}>{ev.title}</div>}
                       <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
-                        {ev.excerpt}
+                        {evidenceExcerpt(ev)}
                       </p>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--faint)' }}>
                         <span>{ev.reason}</span>
@@ -774,8 +737,8 @@ export function ReportDetailView({
                 })
               )}
             </div>
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

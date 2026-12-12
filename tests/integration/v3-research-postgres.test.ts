@@ -260,6 +260,10 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.equal(new Set(multiDetail.sections.map((section: { moduleId: string }) => section.moduleId)).size, multiDetail.sections.length);
   const overview = multiDetail.sections.find((section: { moduleId: string }) => section.moduleId === "scope_overview");
   assert.deepEqual(overview.scopeBreakdown.map((group: { scopeId: string }) => group.scopeId), ["S1", "S2"]);
+  assert.equal(overview.scopeBreakdown[0].metricIds.length, 0);
+  assert.ok(multiDetail.sections.filter((s: { id: string }) => s.id !== "scope_overview")
+    .every((s: {scopeBreakdown?: {scopeId: string}[]}) => !s.scopeBreakdown?.some(group => group.scopeId === "S1")),
+    'empty S1 belongs in coverage only, never in the metric breakdown of a populated chapter');
   const html = await app.inject({ url: `/v1/reports/${multiDone.reportId}/export`, headers: owner });
   assert.equal(html.statusCode, 200, html.body);
   assert.match(html.body, /2026-01-01/);

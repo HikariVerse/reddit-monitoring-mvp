@@ -1,3 +1,4 @@
+import { reportSampleLabel, reportSourceName } from "../../../packages/contracts/src/report-presentation";
 import { followUpChecks, headlineMetrics, selectExecutiveFindings } from "./summary-selection";
 import { createHash } from "node:crypto";
 import { lookup, Resolver } from "node:dns/promises";
@@ -486,17 +487,30 @@ function parseJsonStrict(text: string): unknown {
   }
 }
 
+function observationText({ name, metric: m, scope }: ReturnType<typeof headlineMetrics>[number], lang: "zh" | "en") {
+  const amount = m.formatted + (m.unit ? " " + m.unit : "");
+  const source = scope ? reportSourceName(scope.sourceLabel) + " " : "";
+  const notes = m.note ? "。" + m.note : "";
+  if (lang === "zh") {
+    if (m.id.endsWith("M_TOP_PAIN") && m.label.startsWith("反馈线索 · ")) {
+      return `${scope ? `${source}的 ${scope.sampleCount.toLocaleString()} 条有效样本` : m.denominator || "样本"}中，${amount}提到「${m.label.slice("反馈线索 · ".length)}」${notes}`;
+    }
+    if (m.id.endsWith("M_PRICE_UNGROUPED")) return `${source}有 ${amount}金额提及未纳入比价${notes}`;
+    if (m.id.endsWith("M_NEG_RATE") && m.denominator) {
+      return `${source}负面评价占 ${m.formatted}，分母为${m.denominator}`;
+    }
+    if (m.id.endsWith("M_DEMAND_DOCS") && m.value === 0) return `${source}本次未识别到明确的需求表达，建议抽查咨询和求助原文`;
+  }
+  return `${name}为 ${amount}${m.denominator ? "，按" + m.denominator + "计算" : ""}${notes}`;
+}
+
 export function buildPureDataNarrative(section: ReportSectionData, lang: "zh" | "en", compact = false): ReportNarrative {
   const attributed = headlineMetrics(section).slice(0, compact ? Math.max(2, section.scopeBreakdown?.length ?? 0) : 4);
-  const metricSummary = attributed
-    .map(({ name, metric: m }) => `${name}：${m.formatted}${m.unit ? ` ${m.unit}` : ""}${m.denominator ? `（分母：${m.denominator}）` : ""}${m.note ? `（${m.note}）` : ""}`)
-    .join("；");
-  const summary =
-    section.state === "ready" || section.state === "exploratory"
-      ? lang === "zh"
-        ? `${section.title}基于当前已授权样本自动统计完成。${metricSummary ? `核心指标：${metricSummary}。` : ""}${section.stateMessage}`
-        : `${section.title} computed from authorized data. ${metricSummary}.`
-      : section.stateMessage;
+  const summary = section.state === "ready" || section.state === "exploratory"
+    ? attributed.length
+      ? attributed.map(item => observationText(item, lang)).join(lang === "zh" ? "。" : ". ") + (lang === "zh" ? "。" : ".")
+      : section.stateMessage
+    : section.stateMessage;
 
   const findings: ReportFinding[] = attributed.map(({ name, metric: m, scope }) => {
     const resolvedEvidenceIds = m.evidenceIds !== undefined
@@ -504,7 +518,7 @@ export function buildPureDataNarrative(section: ReportSectionData, lang: "zh" | 
       : (scope?.evidenceIds ?? section.evidenceIds).slice(0, 2);
     return {
       title: name,
-      text: `${name}为 ${m.formatted}${m.unit ? ` ${m.unit}` : ""}${m.denominator ? `（口径：${m.denominator}）` : ""}${m.note ? `。${m.note}` : ""}`,
+      text: observationText({ name, metric: m, scope }, lang),
       kind: "observation",
       scopeIds: [scope?.scopeId ?? section.scopeId],
       metricIds: [m.id],
@@ -815,7 +829,7 @@ export async function summarizeExploreEvidence(
   }
 }
 
-export const REPORT_NARRATIVE_PROMPT_VERSION = 'v3.7-scope-first-1';
+export const REPORT_NARRATIVE_PROMPT_VERSION = 'v3.7-scope-first-2';
 
 export async function synthesizeSectionNarrative(params: Parameters<typeof synthesizeSectionNarrativeImpl>[0]) {
   const result = await synthesizeSectionNarrativeImpl(params);
@@ -1113,9 +1127,10 @@ async function synthesizeExecutiveSummaryImpl(params: {
   const individual = covered.length > 0 && covered.every(s => s.analyzedCount === 1);
   const selected = selectExecutiveFindings(params.template, params.verifiedSections, params.scopes);
   const topFindings = individual ? [] : selected.slice(0, params.detailLevel === "compact" ? 3 : 5).map(item => item.finding);
-  const headlinePoints = topFindings.slice(0, 3).map((f) => f.text).join(" ");
+  const headlinePoints = topFindings.slice(0, 3).map(f => f.text.trim().replace(/[。.]$/u, ""))
+    .join(params.language === "zh" ? "。" : ". ");
   const dataChapterCount = params.verifiedSections.filter((section) => !['executive_summary', 'business_actions', 'sources_appendix'].includes(section.id)).length;
-  const scopeSamples = covered.map((scope) => `${scope.sourceLabel} ${scope.analyzedCount.toLocaleString()} ${scope.analyzedUnit}`).join('；');
+  const scopeSamples = covered.map(reportSampleLabel).join('；');
   const fallbackSummary: ReportNarrative = {
     sectionId: "executive_summary",
     heading: params.language === "zh" ? "核心研究摘要" : "Executive Summary",
@@ -1125,13 +1140,16 @@ async function synthesizeExecutiveSummaryImpl(params: {
           : `Individual observations only (${scopeSamples}). Check the source material before inferring sentiment, demand or trends.`)
       : params.language === "zh"
       ? (headlinePoints
-          ? `围绕「${params.topic}」的核心发现：${headlinePoints}（覆盖 ${scopeSamples}，共 ${dataChapterCount} 个分析章节、${params.evidence.length} 条可回查原文）。`
+          ? `${covered.length && params.scopes.length === 1 ? `本次分析覆盖 ${scopeSamples}。` : ""}${headlinePoints}。报告保留 ${params.evidence.length} 条代表性原文，可逐条复核。`
           : `本次围绕「${params.topic}」完成 ${dataChapterCount} 个数据章节（${scopeSamples}，${params.evidence.length} 条可回查原文）。`)
       : (headlinePoints
           ? `Key findings for "${params.topic}": ${headlinePoints} (${scopeSamples}; ${dataChapterCount} chapters, ${params.evidence.length} evidence items).`
           : `Completed ${dataChapterCount} data chapters on "${params.topic}" (${scopeSamples}; ${params.evidence.length} evidence items).`),
     findings: topFindings,
-    limitations: params.scopes.map((s) => `${s.sourceLabel}：${s.samplingNote}`).filter(Boolean).slice(0, 4),
+    limitations: params.language === "zh" ? [
+      "仅反映本次取得的样本，不能推断市场规模、销量或退货率。",
+      ...(covered.length !== params.scopes.length ? ["未取得有效样本的来源不参与计算。各来源的覆盖情况见研究范围。"] : []),
+    ] : ["Findings reflect the available samples. They do not estimate market size, sales or return rates."],
     verified: true,
   };
 
