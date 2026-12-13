@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { archiveSearchPath } from '../lib/archiveRoutes';
 import { liveFetch } from '../api/client';
 import type { ExploreCapabilitiesResponse } from '../../../../packages/contracts/src/explore';
 import { formatProjectStudySamples } from '../../../../packages/contracts/src/projects';
@@ -152,6 +153,12 @@ export function ProjectContextHeader({
             <span>{t('Generate Report', '生成报告')}</span>
           </button>
 
+          {Boolean(project.data_summary?.archive_ref_count) && (
+            <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(archiveSearchPath(project.id))}>
+              <Database size={13} />
+              <span>{t('Archive posts', '检索归档原文')}</span>
+            </button>
+          )}
           <div style={{ position: 'relative' }}>
             <button
               type="button"

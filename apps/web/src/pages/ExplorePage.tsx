@@ -1,11 +1,23 @@
+import { lazy, Suspense } from 'react';
 import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';
 import { useSavedQueriesQuery } from '../api/hooks';
 import { useExploreStudy } from '../api/exploreStudy';
 import { ApiError } from '../contracts/api';
 import { Button } from '../components/ui/button';
 
+const ArchiveSearchPage = lazy(() => import('../components/ArchiveWorkspace').then(({ ArchiveSearchPage }) => ({ default: ArchiveSearchPage })));
+
 export function ExplorePage({ search, onNavigate }: { search: string; onNavigate: (path: string) => void }) {
   const params = new URLSearchParams(search);
+  if (params.get('view') === 'archive') {
+    return <Suspense fallback={<p className="ds-page" role="status">正在读取归档…</p>}>
+      <ArchiveSearchPage project={params.get('projectId') ?? ''} refId={params.get('archiveRefId')} onNavigate={onNavigate} />
+    </Suspense>;
+  }
+  return <ExploreStudy params={params} search={search} onNavigate={onNavigate} />;
+}
+
+function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams; search: string; onNavigate: (path: string) => void }) {
   const savedId = params.get('savedQuery');
   const queries = useSavedQueriesQuery(Boolean(savedId));
   const saved = queries.data?.queries.find(({ id }) => id === savedId)?.query;

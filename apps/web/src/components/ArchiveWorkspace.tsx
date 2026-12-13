@@ -6,7 +6,8 @@ import type {
   ArchiveSearch, ArchiveSelection, ArchiveStatus as Status, ArchiveThread,
 } from '../../../../packages/contracts/src/archive';
 import '../styles/collection.css';
-import { explorePath } from '../lib/archiveRoutes';
+import { useProjectsQuery } from '../api/hooks';
+import { archiveSearchPath, explorePath } from '../lib/archiveRoutes';
 import { liveFetch } from '../api/client';
 import { useI18n } from '../i18n/translations';
 import { Alert } from './ui/alert';
@@ -22,7 +23,7 @@ const defaultFields = { query: '', subreddits: '', from: '', to: '' };
 function toFilters(fields: typeof defaultFields): ArchiveSearch['filters'] {
   return {
     query: fields.query.trim(),
-    subreddits: fields.subreddits.split(/[,，\s]+/).filter(Boolean),
+    subreddits: [...new Set(fields.subreddits.split(/[,，\s]+/).map(sub => sub.replace(/^r\//i, '')).filter(Boolean))],
     from: fields.from ? new Date(fields.from + 'Z').toISOString() : null,
     to: fields.to ? new Date(fields.to + 'Z').toISOString() : null,
   };
@@ -53,7 +54,8 @@ function message(t: Translate, error: unknown): string {
     case 'invalid_query': return t('Check the Boolean expression. Each OR branch needs a positive indexed term.', '请检查布尔表达式，每个 OR 分支都需要可索引的正向关键词。');
     case 'invalid_time_range': return t('The start time must be earlier than the end time.', '起始时间必须早于结束时间。');
     case 'query_resource_limit': return t('The query exceeded the engine resource budget. Narrow the range.', '查询超过引擎资源预算，请收窄范围。');
-    default: return code;
+    case 'invalid_filters': return t('Check the communities and time range.', '请检查社区名称和时间范围。');
+    default: return t('Cannot read this archive. Check your access and try again.', '暂时无法读取归档，请核对访问权限后重试。');
   }
 }
 
@@ -82,7 +84,7 @@ function ArchiveStatus({ status }: { status: ReturnType<typeof useArchiveStatus>
   return (
     <div className="archive-actions">
       {error ? <Alert role="status">{message(t, error)}</Alert> : <span role="status">{t('DuckDB connected', 'DuckDB 已连接')}</span>}
-      <Button type="button" variant="outline" disabled={status.isFetching} onClick={() => void status.refetch()}>
+      <Button type="button" variant="outline" size="sm" disabled={status.isFetching} onClick={() => void status.refetch()}>
         {t('Check connection', '检测连接')}
       </Button>
     </div>
@@ -97,19 +99,23 @@ export function ArchiveChoice({ onClick }: { onClick: () => void }) {
   </button>;
 }
 
-function ArchiveFilters({ fields, update }: {
+function ArchiveFilters({ fields, update, searchBusy }: {
+  searchBusy?: boolean;
   fields: typeof defaultFields;
   update: (value: typeof defaultFields) => void;
 }) {
   const { t } = useI18n();
-  return <div className="archive-fields">
+  const keywords = (
     <label className="wb-field">
       {t('Keywords or Boolean query', '关键词或布尔检索')}
-      <Input maxLength={256} value={fields.query} placeholder={'DuckDB AND "coding agent"'}
+      <Input maxLength={256} value={fields.query}
+        placeholder={searchBusy === undefined ? 'headphones AND "battery life"' : t('Leave blank to browse linked posts', '留空查看已关联范围的全部帖子')}
         onChange={event => update({ ...fields, query: event.target.value })} />
     </label>
+  );
+  const filters = <>
     <label className="wb-field">
-      {t('Subreddits, separated by commas', 'Subreddit（逗号分隔）')}
+      {t('Subreddits, separated by commas', 'Reddit 社区（逗号分隔）')}
       <Input maxLength={1024} value={fields.subreddits} onChange={event => update({ ...fields, subreddits: event.target.value })} />
     </label>
     <label className="wb-field">
@@ -120,7 +126,19 @@ function ArchiveFilters({ fields, update }: {
       {t('To (UTC, exclusive)', '结束时间（UTC，不含）')}
       <Input type="datetime-local" value={fields.to} onChange={event => update({ ...fields, to: event.target.value })} />
     </label>
-  </div>;
+  </>;
+  if (searchBusy === undefined) return <div className="archive-fields">{keywords}{filters}</div>;
+  const count = [fields.subreddits.trim(), fields.from, fields.to].filter(Boolean).length;
+  return <>
+    <div className="archive-quick">
+      {keywords}
+      <Button type="submit" disabled={searchBusy}>{t('Search archive', '检索归档')}</Button>
+    </div>
+    <details className="archive-options">
+      <summary>{t('Community and date filters', '社区与时间筛选')}{count > 0 && t(` · ${count} set`, ` · 已设置 ${count} 项`)}</summary>
+      <div className="archive-fields">{filters}</div>
+    </details>
+  </>;
 }
 
 function PostMeta({ item }: { item: ArchivePost }) {
@@ -129,11 +147,11 @@ function PostMeta({ item }: { item: ArchivePost }) {
     {item.community ? `r/${item.community} · ` : ''}
     <time dateTime={new Date(item.created_utc * 1000).toISOString()}>{new Date(item.created_utc * 1000).toISOString().replace('T', ' ').slice(0, 16)} UTC</time>
     {item.score !== null && ` · ${t('Score', '分数')} ${item.score}`}
-    {item.reported_comments !== null && ` · ${t('Reported comments', '原帖报告评论')} ${item.reported_comments}`}
+    {item.reported_comments !== null && ` · ${t('Reported comments', '平台记录评论数')} ${item.reported_comments}`}
   </p>;
 }
 
-function ArchiveResults({ page, open }: { page: ArchivePage; open?: (item: ArchivePost) => void }) {
+function ArchiveResults({ page, open }: { page: ArchivePage; open?: (item: ArchivePost, trigger: HTMLButtonElement) => void }) {
   const { t } = useI18n();
   return <>
     <p role="status">
@@ -148,7 +166,7 @@ function ArchiveResults({ page, open }: { page: ArchivePage; open?: (item: Archi
         <h3>{item.title || t('Untitled post', '无标题帖子')}</h3>
         <PostMeta item={item} />
         {item.body && <p className="archive-original">{item.body}{item.is_truncated ? '…' : ''}</p>}
-        {open && <Button variant="outline" type="button" onClick={() => open(item)}>{t('View post and discussion', '查看原文与讨论串')}</Button>}
+        {open && <Button variant="outline" type="button" onClick={event => open(item, event.currentTarget)}>{t('View post and discussion', '查看原文与讨论串')}</Button>}
       </li>)}
     </ul>
   </>;
@@ -170,13 +188,19 @@ export function ArchiveIntake({ project, isAdmin, onNavigate }: {
   const months = catalog?.months.map(item => item.month) ?? [];
   const selected = monthSelection === null ? months : monthSelection.filter(month => months.includes(month));
   const preview = useMutation({ mutationFn: (selection: ArchiveSelection) => liveFetch<ArchivePage>(route + '/preview', post(selection)) });
+  const refreshLinks = async () => {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ['archive-references', project] }),
+      client.invalidateQueries({ queryKey: ['projects'] }),
+    ]);
+  };
   const link = useMutation({
     mutationFn: (selection: ArchiveSelection) => liveFetch<ArchiveReference>(route, post(selection)),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['archive-references', project] }),
+    onSuccess: refreshLinks,
   });
   const unlink = useMutation({
     mutationFn: (id: string) => liveFetch(route + '/' + encodeURIComponent(id), { method: 'DELETE' }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['archive-references', project] }),
+    onSuccess: refreshLinks,
   });
   const busy = preview.isPending || link.isPending || status.isFetching || unlink.isPending;
   const checked = preview.isSuccess && catalog?.version === preview.variables.version;
@@ -226,7 +250,7 @@ export function ArchiveIntake({ project, isAdmin, onNavigate }: {
       </fieldset>
       <div className="archive-actions">
         <Button type="submit" variant="outline" disabled={busy || selected.length === 0}>{preview.isPending ? t('Previewing…', '正在预览…') : t('Preview', '检查与预览')}</Button>
-        {checked && <Button type="button" disabled={busy} onClick={() => link.mutate(preview.variables)}>
+        {checked && !link.data && <Button type="button" disabled={busy} onClick={() => link.mutate(preview.variables)}>
           {link.isPending ? t('Linking…', '正在关联…') : t('Link to project', '确认关联当前项目')}
         </Button>}
         {link.data && <Button type="button" onClick={() => onNavigate(explorePath(project, link.data.id))}>{t('Open Explore', '进入探索')}</Button>}
@@ -238,13 +262,18 @@ export function ArchiveIntake({ project, isAdmin, onNavigate }: {
     <h3>{t('Linked archives', '已关联归档')}</h3>
     {references.isPending && <p role="status">{t('Loading links…', '正在读取归档关联…')}</p>}
     {references.data?.references.length === 0 && <p>{t('This project has no linked archives.', '当前项目尚未关联归档。')}</p>}
+    {link.data && <p role="status">{t('Archive linked. You can now search the original posts or explore this range.', '归档已关联，可以检索原文或探索此范围。')}</p>}
     {references.data?.references.map(ref => <div key={ref.id} className="archive-actions">
       <span>{ref.scope.months.join(', ')} · <code>{ref.version.slice(0, 12)}</code>{ref.scope.query && ` · ${ref.scope.query}`}
         {catalog && catalog.version !== ref.version && ` · ${t('Version changed', '归档版本已变更')}`}
       </span>
+      <Button type="button" variant="outline" onClick={() => onNavigate(archiveSearchPath(project, ref.id))}>{t('Search posts', '检索归档原文')}</Button>
       <Button type="button" variant="outline" onClick={() => onNavigate(explorePath(project, ref.id))}>{t('Open Explore', '进入探索')}</Button>
       <Button type="button" variant="outline" disabled={busy} onClick={() => {
-        if (window.confirm(t('Remove this project’s archive link?', '解除当前项目的归档关联？'))) unlink.mutate(ref.id);
+        if (window.confirm(t('Remove this project’s archive link?', '解除当前项目的归档关联？'))) {
+          if (link.data?.id === ref.id) resetPreview();
+          unlink.mutate(ref.id);
+        }
       }}>{t('Unlink', '解除关联')}</Button>
     </div>)}
     {isAdmin && <details>
@@ -293,6 +322,8 @@ export function ArchiveSearchPanel({ reference }: { reference: ArchiveReference 
   const [fields, setFields] = useState(defaultFields);
   const [run, setRun] = useState<{ filters: ArchiveSearch['filters']; cursors: (string | undefined)[] }>();
   const [target, setTarget] = useState<ArchiveEvidence>();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const [invalid, setInvalid] = useState(false);
   const page = useQuery({
     queryKey: ['archive-search', reference.id, run],
@@ -301,16 +332,26 @@ export function ArchiveSearchPanel({ reference }: { reference: ArchiveReference 
     }),
     enabled: Boolean(run),
     retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
   });
   const detail = useQuery({
     queryKey: ['archive-evidence', reference.id, target],
     queryFn: ({ signal }) => liveFetch<ArchiveThread>(route + '/evidence', { ...post(target!), signal }),
     enabled: Boolean(target),
     retry: false,
+    refetchOnWindowFocus: false,
     gcTime: 0,
   });
+  useEffect(() => {
+    if (run && page.isSuccess && !page.isFetching) {
+      results.current?.focus({ preventScroll: true });
+      results.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [run, page.isSuccess, page.isFetching]);
+
   return <div className="archive-stack">
-    <p className="collection-hint">
+    <p className="collection-hint archive-linked-scope">
       {t('Linked range', '已关联范围')} · {reference.scope.months.join(', ')} · {t('Version', '版本')} <code>{reference.version.slice(0, 12)}</code>
       {reference.scope.query && ` · ${reference.scope.query}`}
       {reference.scope.subreddits.length > 0 && ` · ${reference.scope.subreddits.map(sub => 'r/' + sub).join(', ')}`}
@@ -329,19 +370,30 @@ export function ArchiveSearchPanel({ reference }: { reference: ArchiveReference 
         setInvalid(true);
       }
     }}>
-      <ArchiveFilters fields={fields} update={setFields} />
-      <div><Button type="submit" disabled={page.isFetching}>{t('Search archive', '检索归档')}</Button></div>
+      <ArchiveFilters fields={fields} searchBusy={page.isFetching} update={value => {
+        setInvalid(false);
+        setTarget(undefined);
+        setRun(undefined);
+        setFields(value);
+      }} />
     </form>
     {run && page.isFetching && <p role="status">{t('Searching archive…', '正在查询归档…')}</p>}
     {invalid && <Alert role="alert" variant="destructive">{message(t, 'invalid_time_range')}</Alert>}
     {page.error && <Alert role="alert" variant="destructive">{message(t, page.error)}</Alert>}
-    {run && page.data && <ArchiveResults page={page.data} open={item => setTarget({ filters: run.filters, month: item.month, docId: item.doc_id })} />}
+    {run && page.isSuccess && !page.isFetching && <div className="archive-found" ref={results} tabIndex={-1}>
+      <ArchiveResults page={page.data} open={(item, button) => {
+        trigger.current = button;
+        if (target?.month === item.month && target.docId === item.doc_id && detail.isError) void detail.refetch();
+        setTarget({ filters: run.filters, month: item.month, docId: item.doc_id });
+      }} />
+    </div>}
     {run && <nav className="archive-actions" aria-label={t('Archive pages', '归档分页')}>
         <Button type="button" variant="outline" disabled={run.cursors.length < 2 || page.isFetching} onClick={() => {
           setTarget(undefined);
           setRun({ ...run, cursors: run.cursors.slice(0, -1) });
         }}>{t('Previous page', '上一页')}</Button>
-        <Button type="button" variant="outline" disabled={!page.data?.nextCursor || page.isFetching} onClick={() => {
+        <span>{t(`Page ${run.cursors.length}`, `第 ${run.cursors.length} 页`)}</span>
+        <Button type="button" variant="outline" disabled={page.isError || !page.data?.nextCursor || page.isFetching} onClick={() => {
           setTarget(undefined);
           setRun({ ...run, cursors: [...run.cursors, page.data!.nextCursor!] });
         }}>{t('Next page', '下一页')}</Button>
@@ -349,36 +401,81 @@ export function ArchiveSearchPanel({ reference }: { reference: ArchiveReference 
     {target && <div aria-live="polite">
       {detail.isFetching && <p>{t('Loading evidence…', '正在读取证据…')}</p>}
       {detail.error && <Alert role="alert" variant="destructive">{message(t, detail.error)}</Alert>}
-      {detail.data && <Thread thread={detail.data} onClose={() => setTarget(undefined)} />}
+      {detail.isSuccess && <Thread thread={detail.data} onClose={() => { setTarget(undefined); trigger.current?.focus(); }} />}
     </div>}
   </div>;
 }
 
-export function ProjectArchiveSearch({ project, refId, onNavigate }: {
+export function ArchiveSearchPage({ project, refId, onNavigate }: {
   project: string; refId: string | null; onNavigate: (path: string) => void;
+}) {
+  const { t } = useI18n();
+  const projects = useProjectsQuery(true);
+  const selected = projects.data?.projects.find(item => item.id === project);
+  return <section className="archive-explore archive-stack">
+    <header className="archive-actions archive-explore-header">
+      <div>
+        <h1 className="page-title">{t('Search archive posts', '归档原文检索')}</h1>
+      </div>
+      {selected && <Button type="button" variant="outline" onClick={() => onNavigate('/projects?view=overview&projectId=' + encodeURIComponent(selected.id))}>
+        {t('Project overview', '返回研究概览')}
+      </Button>}
+      <p className="collection-hint">{t('Read linked posts and replies without importing them into your project.', '在已关联范围内查阅帖子和评论。检索不会导入原文或改动项目样本。')}</p>
+    </header>
+    <div className="ds-card archive-explore-panel">
+      {projects.isPending ? <p role="status">{t('Loading projects…', '正在读取项目…')}</p> :
+        projects.isError ? <div className="archive-actions"><span role="alert">{t('Cannot load projects.', '暂时无法读取项目。')}</span>
+          <Button type="button" variant="outline" onClick={() => void projects.refetch()}>{t('Retry', '重试')}</Button></div> :
+          <label className="wb-field">
+            {t('Current project', '当前项目')}
+            <Select aria-label={t('Current project', '当前项目')} value={selected?.id ?? ''}
+              onChange={event => onNavigate(archiveSearchPath(event.target.value))}>
+              {!selected && <option value="" disabled>{t('Select a project', '选择项目')}</option>}
+              {projects.data.projects.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
+            </Select>
+          </label>}
+      {projects.isSuccess && !selected && <div className="archive-actions">
+        <span role="alert">{project ? t('Project unavailable. Check your access or select another project.', '无法读取该项目，请核对权限或切换到其他项目。') : t('Select a project with an archive.', '请选择已关联归档的项目。')}</span>
+        <Button variant="outline" onClick={() => onNavigate('/projects?view=list')}>{t('All studies', '全部研究')}</Button>
+      </div>}
+      {selected && <ProjectArchiveSearch key={selected.id} project={selected.id} canEdit={selected.can_edit} refId={refId} onNavigate={onNavigate} />}
+    </div>
+  </section>;
+}
+
+function ProjectArchiveSearch({ project, refId, canEdit, onNavigate }: {
+  project: string; canEdit?: boolean; refId: string | null; onNavigate: (path: string) => void;
 }) {
   const { t } = useI18n();
   const status = useArchiveStatus(project);
   const references = useArchiveReferences(project);
   const refs = references.data?.references ?? [];
   const reference = refId ? refs.find(ref => ref.id === refId) : refs[0];
-  const linked = reference && reference.version === status.data?.catalog?.version;
-  return <div className="archive-stack">
-    <ArchiveStatus status={status} />
-    {references.isPending && <p role="status">{t('Loading linked archives…', '正在读取归档关联…')}</p>}
-    {references.error && <Alert role="alert" variant="destructive">{message(t, references.error)}</Alert>}
+  const linked = reference && status.isSuccess && status.data.state === 'available' && reference.version === status.data.catalog?.version;
+  return <>
     {refs.length > 0 && <label className="wb-field">
       {t('Linked archive', '已关联归档')}
-      <Select value={reference?.id ?? ''} onChange={event => onNavigate(explorePath(project, event.target.value))}>
+      <Select value={reference?.id ?? ''} onChange={event => onNavigate(archiveSearchPath(project, event.target.value))}>
         {!reference && <option value="">{t('Select an archive', '选择归档')}</option>}
         {refs.map(ref => <option key={ref.id} value={ref.id}>
-          {ref.scope.months.join(', ')} · {ref.version.slice(0, 12)}{ref.scope.query ? ` · ${ref.scope.query}` : ''}
+          {ref.scope.months.join(', ')}{ref.scope.query ? ` · ${ref.scope.query}` : ''}{ref.scope.subreddits.length > 0 && ` · ${ref.scope.subreddits.join(', ')}`}{refs.length > 1 && ` · ${ref.id.slice(0, 8)}`}
         </option>)}
       </Select>
     </label>}
+    {references.isPending && <p role="status">{t('Loading linked archives…', '正在读取归档关联…')}</p>}
+    {references.error && <Alert role="alert" variant="destructive">{message(t, references.error)}</Alert>}
     {references.isSuccess && refs.length === 0 && <p>{t('Link an archive in Data Intake to start exploring.', '请先在数据接入关联归档，再开始探索。')}</p>}
     {refId && refs.length > 0 && !reference && <Alert>{t('This archive link is unavailable for the current project.', '当前项目无法访问此归档关联。')}</Alert>}
-    {reference && status.data?.catalog && !linked && <Alert>{message(t, 'archive_version_changed')}</Alert>}
+    {reference && status.isSuccess && status.data?.catalog && !linked && <Alert>{message(t, 'archive_version_changed')}</Alert>}
+    <div className="archive-actions archive-range-actions">
+      <ArchiveStatus status={status} />
+      {linked && <Button type="button" variant="outline" size="sm" onClick={() => onNavigate(explorePath(project, reference.id))}>
+        {t('Explore linked range', '探索已关联范围')}
+      </Button>}
+      {canEdit && <Button type="button" variant="ghost" size="sm" onClick={() => onNavigate('/projects?view=collect&archive=1&projectId=' + encodeURIComponent(project))}>
+        {t('Manage linked archives', '管理归档关联')}
+      </Button>}
+    </div>
     {linked && <ArchiveSearchPanel key={reference.id} reference={reference} />}
-  </div>;
+  </>;
 }

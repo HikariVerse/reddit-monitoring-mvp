@@ -15,6 +15,7 @@ import type {
   SavedResearchQuery,
 } from '../../../../../packages/contracts/src/explore';
 import { resolveSavedResearchWindow } from '../../../../../packages/contracts/src/explore';
+import { archiveSearchPath } from '@/lib/archiveRoutes';
 import { liveFetch } from '@/api/client';
 import { reportsApi, useReportModulesQuery, type ResourceDiscoveryResponse } from '@/api/reports';
 import type { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
@@ -471,6 +472,11 @@ export function ExploreInsightsWorkspace({
               <span>{t('Keep study scope', '沿用当前研究范围')}</span>
             </label>
           </div>
+          {inheritProjectScope && initialProjectId && archiveRefId && onNavigate && (
+            <Button type="button" size="sm" variant="outline" onClick={() => onNavigate(archiveSearchPath(initialProjectId, archiveRefId))}>
+              <Search size={14} />{t('Search archive posts', '检索归档原文')}
+            </Button>
+          )}
           {returnTarget && onNavigate && (
             <button
               type="button"
