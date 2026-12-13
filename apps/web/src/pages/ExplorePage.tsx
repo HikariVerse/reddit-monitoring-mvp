@@ -57,7 +57,7 @@ function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams;
       initialEvidenceId={params.get('evidenceId') ?? undefined}
       initialEvidenceOffset={Math.max(0, Math.min(50000, Number(params.get('evidenceOffset')) || 0))}
       initialIntersections={params.getAll('intersect')}
-      initialQuery={params.get('query') ?? undefined}
+      initialQuery={params.get('query') ?? params.get('q') ?? undefined}
       returnTo={/^\/(?:projects|reports|workspace)(?:[/?#]|$)/.test(params.get('returnTo') ?? '') ? params.get('returnTo')! : undefined}
       onNavigate={onNavigate}
     />

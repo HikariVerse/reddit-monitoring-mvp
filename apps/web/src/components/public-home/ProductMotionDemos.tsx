@@ -113,19 +113,9 @@ export function ExploreLiveDemoWidget({
   const { lang, t } = useI18n();
   const [idx, setIdx] = useState(0);
   const [stage, setStage] = useState(2);
-  const [paused, setPaused] = useState(false);
   const [showEvidence, setShowEvidence] = useState(false);
 
   const active = EXPLORE_SCENARIOS[idx];
-
-  useEffect(() => {
-    if (paused) return;
-    const timer = window.setInterval(() => {
-      setIdx((prev) => (prev + 1) % EXPLORE_SCENARIOS.length);
-      setShowEvidence(false);
-    }, 5200);
-    return () => window.clearInterval(timer);
-  }, [paused]);
 
   useEffect(() => {
     const t0 = window.setTimeout(() => setStage(0), 0);
@@ -147,21 +137,19 @@ export function ExploreLiveDemoWidget({
   return (
     <div
       className="hp-promo-widget hp-demo-explore"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+
     >
       <div className="hp-widget-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span className="hp-live-dot" aria-hidden="true" />
-          <h3>{t('One-Click Exploration', '一键智能洞察探索')}</h3>
+          <h3>{t('Exploration example · simulated data', '探索示例 · 模拟数据')}</h3>
         </div>
-        <div className="hp-widget-tabs" role="tablist" aria-label={t('Demo research topics', '演示研究主题')}>
+        <div className="hp-widget-tabs" role="group" aria-label={t('Demo research topics', '演示研究主题')}>
           {EXPLORE_SCENARIOS.map((sc, i) => (
             <button
               key={sc.key}
               type="button"
-              role="tab"
-              aria-selected={idx === i}
+              aria-pressed={idx === i}
               className={`hp-widget-tab ${idx === i ? 'active' : ''}`}
               onClick={() => {
                 setIdx(i);
@@ -252,9 +240,10 @@ export function ExploreLiveDemoWidget({
           <button
             type="button"
             className={`hp-demo-ev-btn ${showEvidence ? 'active' : ''}`}
+            aria-expanded={showEvidence}
             onClick={() => setShowEvidence((v) => !v)}
           >
-            {active.evidenceId} {t('Evidence', '原声证据')}
+            {active.evidenceId} {t('Example', '示例原文')}
           </button>
           <button
             type="button"
@@ -262,7 +251,7 @@ export function ExploreLiveDemoWidget({
             onClick={() => onExploreTopic(active.query)}
           >
             <Sparkles size={12} />
-            <span>{t('Run in Explore', '一键探索')}</span>
+            <span>{t('Explore topic', '带入探索')}</span>
           </button>
         </div>
       </div>
@@ -271,9 +260,9 @@ export function ExploreLiveDemoWidget({
         <div className="hp-demo-ev-popover" role="region" aria-label={t('Sample traceable evidence', '可溯源原声示例')}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--teal)' }}>
-              {active.evidenceId} · {active.evidenceCommunity} · {t('Illustrative excerpt', '真实结构示意')}
+              {active.evidenceId} · {active.evidenceCommunity} · {t('Fictional excerpt', '模拟摘录')}
             </span>
-            <button type="button" className="hp-demo-close" onClick={() => setShowEvidence(false)} aria-label="Close">
+            <button type="button" className="hp-demo-close" onClick={() => setShowEvidence(false)} aria-label={t('Close example', '关闭示例')}>
               <X size={12} />
             </button>
           </div>
@@ -301,7 +290,8 @@ interface ReportDemoTemplate {
   summaryEn: string;
   actionZh: string;
   actionEn: string;
-  htmlSize: string;
+  evTitleEn: string;
+  evQuoteEn: string;
   evTitleZh: string;
   evQuoteZh: string;
 }
@@ -322,7 +312,8 @@ const REPORT_TEMPLATES: ReportDemoTemplate[] = [
     summaryEn: 'Comfort and situational awareness drive demand (8.5% neg); opportunity lies in $100–200 comparison reviews.',
     actionZh: '【高优先级】详情页首屏改为长时舒适 + 环境感知，强化通勤隔音预期管理',
     actionEn: '[High Priority] Lead PDP with all-day comfort + ambient awareness messaging.',
-    htmlSize: '185 KB',
+    evTitleEn: 'E-01 · Running · Fit',
+    evQuoteEn: '“Open-ear headphones felt comfortable throughout my run. On the subway I could hear the background noise.”',
     evTitleZh: 'E-01 · r/running · Shokz 佩戴对比',
     evQuoteZh: '“相比入耳式耳机，开放式佩戴在半马训练中零胀痛，但地铁通勤时需接受轻微环境底噪。”',
   },
@@ -341,7 +332,8 @@ const REPORT_TEMPLATES: ReportDemoTemplate[] = [
     summaryEn: 'Deduplicated across 5 sources covering model launches, security risks, and weekly scheduled digests.',
     actionZh: '【高优先级】AI 能力对外传播配套可复现评测案例与安全链路核查清单',
     actionEn: '[High Priority] Pair capability releases with reproducible benchmark evidence.',
-    htmlSize: '99 KB',
+    evTitleEn: 'E-05 · Industry discussion',
+    evQuoteEn: '“People are asking how these systems perform on real tasks, beyond a score on a benchmark.”',
     evTitleZh: 'E-05 · Hacker News · 一手研发动态',
     evQuoteZh: '“社区讨论重心正从参数跑分转向真实复杂任务的端到端可验证能力。”',
   },
@@ -360,7 +352,8 @@ const REPORT_TEMPLATES: ReportDemoTemplate[] = [
     summaryEn: '54.5% single-day spike driven by coding workflows, API deprecations, and pricing debates.',
     actionZh: '【高优先级】以编程辅助作为跨模型监测主线，前置发布版本迁移倒计时清单',
     actionEn: '[High Priority] Track coding workflows as primary cross-model benchmark.',
-    htmlSize: '105 KB',
+    evTitleEn: 'E-02 · Developer feedback',
+    evQuoteEn: '“A migration guide a few weeks before a version is retired would help us plan.”',
     evTitleZh: 'E-02 · X 平台 · 实时补采样本',
     evQuoteZh: '“版本弃用前两周如果能给出清晰迁移对照表，开发者社区的负面情绪会下降一大半。”',
   },
@@ -379,7 +372,8 @@ const REPORT_TEMPLATES: ReportDemoTemplate[] = [
     summaryEn: '13 custom modules covering EcoFlow, Jackery & Bluetti share of voice, safety, and undecided buyers.',
     actionZh: '【高优先级】将端口带载兼容性设为售前红线，用整套系统成本替代单机比价',
     actionEn: '[High Priority] Make port load compatibility a pre-sales guardrail and bundle kit pricing.',
-    htmlSize: '184 KB',
+    evTitleEn: 'E-04 · Solar panel compatibility',
+    evQuoteEn: '“I want to check the solar panel compatibility chart before deciding which power station to buy.”',
     evTitleZh: 'E-04 · r/SolarDIY · 品牌扩容对比',
     evQuoteZh: '“近一半发帖者在预算区间内尚未锁定品牌，清晰的太阳板兼容表直接决定下单转化。”',
   },
@@ -395,19 +389,8 @@ export function ReportExportLiveDemo({
   const [stepIdx, setStepIdx] = useState(3);
   const [previewTheme, setPreviewTheme] = useState<'light' | 'sepia' | 'dark'>('light');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [exportPulse, setExportPulse] = useState(false);
-  const [paused, setPaused] = useState(false);
 
   const tpl = REPORT_TEMPLATES[tplIdx];
-
-  useEffect(() => {
-    if (paused) return;
-    const timer = window.setInterval(() => {
-      setTplIdx((prev) => (prev + 1) % REPORT_TEMPLATES.length);
-      setDrawerOpen(false);
-    }, 5600);
-    return () => window.clearInterval(timer);
-  }, [paused]);
 
   useEffect(() => {
     const t0 = window.setTimeout(() => setStepIdx(0), 0);
@@ -422,23 +405,66 @@ export function ReportExportLiveDemo({
     };
   }, [tplIdx]);
 
-  const handleSimulatedExport = () => {
-    setExportPulse(true);
-    window.setTimeout(() => setExportPulse(false), 1800);
+  const title = lang === 'zh' ? tpl.titleZh : tpl.titleEn;
+  const excerptTitle = lang === 'zh' ? tpl.evTitleZh : tpl.evTitleEn;
+  const excerpt = lang === 'zh' ? tpl.evQuoteZh : tpl.evQuoteEn;
+  const metrics = [
+    [t('Analyzed', '有效样本'), tpl.sampleKpi],
+    [t('Sections', '研究章节'), tpl.chaptersKpi],
+    [t('Evidence', '原文证据'), tpl.evidenceKpi],
+  ].map(([label, value]) => [label, lang === 'zh' ? value : value.split(' ')[0]]);
+  const downloadExample = () => {
+    const doc = document.implementation.createHTMLDocument(title);
+    doc.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    const charset = doc.createElement('meta');
+    charset.setAttribute('charset', 'utf-8');
+    doc.head.prepend(charset);
+    const viewport = doc.createElement('meta');
+    viewport.name = 'viewport';
+    viewport.content = 'width=device-width, initial-scale=1';
+    doc.head.append(viewport);
+    const style = doc.createElement('style');
+    const [paper, ink, accent] = previewTheme === 'dark' ? ['#182722', '#f3f6ef', '#d7f37f']
+      : previewTheme === 'sepia' ? ['#fbf4df', '#453829', '#846019'] : ['#ffffff', '#1f2a24', '#176658'];
+    style.textContent = `body{max-width:720px;margin:auto;padding:6vw;background:${paper};color:${ink};font:17px/1.8 system-ui,sans-serif;overflow-wrap:anywhere}
+      h1{line-height:1.3;font-size:clamp(26px,5vw,42px)}h2,header{font-size:16px;color:${accent};margin-top:2em}
+      blockquote,aside{margin:1rem 0;padding:1em;border-left:4px solid ${accent};background:#899d901a}footer{font-size:14px;border-top:1px solid;margin-top:2em;padding-top:1em}`;
+    doc.head.append(style);
+    const add = (tag: string, content: string) => {
+      const el = doc.createElement(tag);
+      el.textContent = content;
+      doc.body.append(el);
+    };
+    add('header', 'SIFTLINE · ' + t('Example excerpt · simulated data', '报告样例摘页 · 模拟数据'));
+    add('h1', title);
+    add('aside', t('This example illustrates the layout. The figures and quote are fictional. No account data is included.',
+      '本页演示报告结构。数字与引文均为模拟内容，不含账号数据，不可用于市场判断。'));
+    add('p', metrics.map(row => row.join(' ')).join('    ·    '));
+    add('h2', t('Example finding', '示例发现'));
+    add('p', lang === 'zh' ? tpl.summaryZh : tpl.summaryEn);
+    add('h2', t('Suggested check', '待验证的建议'));
+    add('p', lang === 'zh' ? tpl.actionZh : tpl.actionEn);
+    add('h2', excerptTitle);
+    add('blockquote', excerpt);
+    add('footer', t('Single-page example. Create a report in the workbench to review actual samples.', '此文件仅为单页示例。在工作台创建报告后，可核对实际样本。'));
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob(['<!doctype html>', doc.documentElement.outerHTML], { type: 'text/html;charset=utf-8' }));
+    link.download = `SIFTLINE-example-${tpl.id}-${lang}.html`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
   };
 
   const flowSteps = [
     t('Discover', '① 发现资料'),
-    t('Analyze', '② 真实分析'),
-    t('AI Synthesis', '③ AI 核验撰写'),
+    t('Analyze', '② 分析样本'),
+    t('Review', '③ 复核证据'),
     t('Export HTML', '④ 离线交互 HTML'),
   ];
 
   return (
     <div
       className="hp-enterprise-app hp-report-demo"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+
     >
       {/* Left dark rail matching original enterprise mock */}
       <div className="hp-ent-rail" aria-hidden="true">
@@ -451,13 +477,12 @@ export function ReportExportLiveDemo({
       <div className="hp-ent-body hp-report-demo-body">
         {/* Top Template Selector + Mini Theme Toggle */}
         <div className="hp-rd-topbar">
-          <div className="hp-rd-tpl-tabs" role="tablist" aria-label={t('Report templates', '报告场景模板')}>
+          <div className="hp-rd-tpl-tabs" role="group" aria-label={t('Report templates', '报告场景模板')}>
             {REPORT_TEMPLATES.map((item, i) => (
               <button
                 key={item.id}
                 type="button"
-                role="tab"
-                aria-selected={tplIdx === i}
+                aria-pressed={tplIdx === i}
                 className={`hp-rd-tpl-btn ${tplIdx === i ? 'active' : ''}`}
                 style={tplIdx === i ? { borderColor: item.accent, background: item.tint, color: item.accent } : undefined}
                 onClick={() => {
@@ -476,6 +501,7 @@ export function ReportExportLiveDemo({
                 key={th}
                 type="button"
                 className={`hp-rd-th-btn ${previewTheme === th ? 'active' : ''}`}
+                aria-pressed={previewTheme === th}
                 onClick={() => setPreviewTheme(th)}
               >
                 {th === 'light' ? t('Light', '浅色') : th === 'sepia' ? t('Sepia', '纸感') : t('Dark', '深色')}
@@ -499,39 +525,27 @@ export function ReportExportLiveDemo({
           <div className="hp-rd-paper-head">
             <div style={{ minWidth: 0 }}>
               <div className="hp-rd-eyebrow" style={{ color: tpl.accent }}>
-                {lang === 'zh' ? tpl.labelZh : tpl.labelEn} · {t('LLM Verified · Offline HTML', 'AI 归纳已校验 · 单文件离线交互')}
+                {lang === 'zh' ? tpl.labelZh : tpl.labelEn} · {t('Example · simulated data', '报告示例 · 模拟数据')}
               </div>
-              <h4 className="hp-rd-title">{lang === 'zh' ? tpl.titleZh : tpl.titleEn}</h4>
+              <h4 className="hp-rd-title">{title}</h4>
             </div>
             <button
               type="button"
-              className={`hp-rd-export-btn ${exportPulse ? 'pulsed' : ''}`}
+              className="hp-rd-export-btn"
               style={{ background: tpl.accent }}
-              onClick={handleSimulatedExport}
+              onClick={downloadExample}
             >
               <Download size={12} />
-              <span>
-                {exportPulse
-                  ? t(`Ready · ${tpl.htmlSize}`, `已就绪 · ${tpl.htmlSize}`)
-                  : t('Export HTML', '一键导出 HTML')}
-              </span>
+              <span>{t('Download sample page', '下载样例摘页')}</span>
             </button>
           </div>
 
           {/* KPI Ribbon */}
           <div className="hp-rd-kpis">
-            <div className="hp-rd-kpi">
-              <span>{t('Analyzed', '有效样本')}</span>
-              <strong>{tpl.sampleKpi}</strong>
-            </div>
-            <div className="hp-rd-kpi">
-              <span>{t('Sections', '研究章节')}</span>
-              <strong>{tpl.chaptersKpi}</strong>
-            </div>
-            <div className="hp-rd-kpi">
-              <span>{t('Evidence', '原文证据')}</span>
-              <strong>{tpl.evidenceKpi}</strong>
-            </div>
+            {metrics.map(([label, value]) => <div className="hp-rd-kpi" key={label}>
+              <span>{label}</span>
+              <strong>{value}</strong>
+            </div>)}
           </div>
 
           {/* BLUF Executive Summary Callout */}
@@ -548,9 +562,10 @@ export function ReportExportLiveDemo({
               <button
                 type="button"
                 className="hp-rd-ev-trigger"
+                aria-expanded={drawerOpen}
                 onClick={() => setDrawerOpen((v) => !v)}
               >
-                {t('Evidence Drawer', '证据抽屉')}
+                {t('View excerpt', '查看模拟摘录')}
               </button>
               <button
                 type="button"
@@ -566,12 +581,12 @@ export function ReportExportLiveDemo({
           {drawerOpen && (
             <div className="hp-rd-drawer" role="region" aria-label={t('Evidence drawer preview', '原文证据抽屉预览')}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                <strong style={{ fontSize: 11.5, color: tpl.accent }}>{tpl.evTitleZh}</strong>
-                <button type="button" className="hp-demo-close" onClick={() => setDrawerOpen(false)} aria-label="Close">
+                <strong style={{ fontSize: 11.5, color: tpl.accent }}>{excerptTitle}</strong>
+                <button type="button" className="hp-demo-close" onClick={() => setDrawerOpen(false)} aria-label={t('Close example', '关闭示例')}>
                   <X size={12} />
                 </button>
               </div>
-              <p style={{ margin: 0, fontSize: 11.5, lineHeight: 1.5 }}>{tpl.evQuoteZh}</p>
+              <p style={{ margin: 0, fontSize: 11.5, lineHeight: 1.5 }}>{excerpt}</p>
             </div>
           )}
         </div>

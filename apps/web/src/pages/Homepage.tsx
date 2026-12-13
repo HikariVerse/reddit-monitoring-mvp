@@ -16,181 +16,141 @@ import { SiftlineLogo } from '../components/BrandMark';
 import { useLogo } from '../components/brandContext';
 import { ExploreLiveDemoWidget, ReportExportLiveDemo } from '../components/public-home/ProductMotionDemos';
 import { useTheme } from '../components/themeContext';
-import { type Platform, validateSearchTerm } from '../contracts/api';
+import { validateSearchTerm } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
 
 interface HomepageProps {
   isAuthenticated: boolean;
   onOpenAuth: (tab?: 'login' | 'register') => void;
   onEnterWorkbench: (targetPath?: string) => void;
-  onGoFeed?: () => void;
+  onGoFeed?: (group?: string) => void;
   embedded?: boolean;
 }
 
-const PLATFORM_OPTIONS: Array<{ value: '' | Platform; label: string; labelZh: string }> = [
-  { value: '', label: 'All Sources', labelZh: '全渠道资料' },
-  { value: 'reddit', label: 'Reddit Archive & Live', labelZh: 'Reddit 归档与实时' },
-  { value: 'x', label: 'X (Twitter)', labelZh: 'X 平台' },
-  { value: 'bluesky', label: 'Bluesky', labelZh: 'Bluesky' },
-  { value: 'web', label: 'Signal Focus / RSS', labelZh: '信息聚焦 / 资讯源' },
-];
+const PLATFORM_OPTIONS = [
+  { value: '', label: 'All platforms', labelZh: '全部平台' },
+  { value: 'reddit', label: 'Reddit', labelZh: 'Reddit' },
+  { value: 'x', label: 'X', labelZh: 'X' },
+  { value: 'web', label: 'News', labelZh: '资讯' },
+] as const;
 
 const SOLUTIONS_DATA = [
   {
-    key: 'one-click-report-export',
-    tag: 'ONE-CLICK REPORT EXPORT',
-    titleEn: 'Generate grounded reports & export offline interactive HTML',
-    titleZh: '一键生成研究报告与零外链离线交互 HTML 导出',
-    descEn:
-      'Auto-discover authorized sources, run real statistical panels, synthesize BLUF executive conclusions with DeepSeek, and export a standalone interactive HTML file with light/sepia/dark themes, SVG hover tooltips, and an evidence drawer.',
-    descZh:
-      '自动发现已授权资料并跑通真实统计分析，经 DeepSeek 结论先行核验归纳后，一键导出单文件离线交互 HTML——自带浅色/纸感/深色三主题、SVG 悬停气泡、观点筛选与原文证据抽屉。',
-    route: '/reports',
-    metric: '4 Templates',
-    sub: 'Offline Interactive HTML',
+    key: 'reports',
+    tag: 'Reports',
+    titleZh: '生成带原文的研究报告',
+    titleEn: 'Reports with source material',
+    descZh: '选定品类与研究问题，预检资料后再决定是否生成。报告会保留范围、样本和可用证据。',
+    descEn: 'Check coverage before creating a report. Keep the research scope, sample counts and available evidence together.',
+    route: '/reports/new',
     chartType: 'bars',
   },
   {
-    key: 'one-click-explore',
-    tag: 'INTELLIGENT EXPLORE',
-    titleEn: 'One-click P01–P12 exploration across 31.5M+ archive & live posts',
-    titleZh: '一键智能洞察探索：秒级贯通 3,149 万+ 归档与实时社媒',
-    descEn:
-      'Query multi-month Reddit archives via DuckDB + FTS5 and Potion INT8 semantic clustering alongside live X and project batches, turning any discovery into a saved report with zero recomputation.',
-    descZh:
-      '基于 DuckDB + FTS5 与 Potion INT8 语义引擎，一键生成 P01–P12 声量趋势、痛点聚类、口碑情感与价格带面板，并支持将探索结果零重算直转研究报告。',
+    key: 'explore',
+    tag: 'Explore',
+    titleZh: '比较产品反馈与价格提及',
+    titleEn: 'Compare feedback and price mentions',
+    descZh: '按平台查看样本，核对重复出现的问题和具体金额。原帖提到的价格不一定是成交价。',
+    descEn: 'Review recurring issues and amounts by platform. Read the posts to distinguish budgets and list prices from purchases.',
     route: '/explore',
-    metric: 'P01–P12',
-    sub: 'DuckDB + Potion INT8',
     chartType: 'lines',
   },
   {
-    key: 'signal-focus',
-    tag: 'SIGNAL FOCUS',
-    titleEn: 'Focused multi-source news digests & AI release intelligence',
-    titleZh: '信息聚焦：多源去重聚合与 AI 一手发布情报',
-    descEn:
-      'Track T1/T2 tech media, official AI labs, and developer communities in one focused view with source-tier badges, rising terms, and one-click industry briefing generation.',
-    descZh:
-      '按频道追踪官方 AI 实验室、工程社区与 T1/T2 科技媒体，自动多源印证去重与热词升温识别，浏览时一键生成行业情报简报。',
+    key: 'focus',
+    tag: 'News',
+    titleZh: '跟踪行业消息的出处',
+    titleEn: 'Trace industry news',
+    descZh: '按频道看近期资讯，在关联报道中比较不同来源对同一事件的描述。',
+    descEn: 'Pick a news channel and compare how different sources cover the same event.',
     route: '/focus',
-    metric: 'Multi-Source',
-    sub: 'T1/T2 · Daily Digest',
     chartType: 'bubbles',
   },
   {
-    key: 'four-templates-schedule',
-    tag: 'WORKBENCH & SCHEDULES',
-    titleEn: 'Four business report templates & automated periodic runs',
-    titleZh: '四大业务场景模板与自动周期报告调度',
-    descEn:
-      'Choose Industry Briefing, E-Commerce Research, Social Listening, or Custom Modules, and schedule idempotent daily/weekly automated report generation.',
-    descZh:
-      '内置行业简报、电商研究、社媒舆情与自定义模块四大场景，支持幂等槽位约束的自动周期报告产出与随时暂停恢复。',
+    key: 'schedule',
+    tag: 'Reports',
+    titleZh: '定期复查同一研究主题',
+    titleEn: 'Revisit a question over time',
+    descZh: '用同一套条件定期生成报告。启用计划前查看可用来源、执行时间和费用设置。',
+    descEn: 'Reuse a scope for recurring reports. Check available sources, timing and costs before enabling a schedule.',
     route: '/reports',
-    metric: 'Auto Slot',
-    sub: 'Industry · Commerce · Social',
     chartType: 'gauge',
   },
   {
-    key: 'project-l1-l2-l3',
-    tag: 'RESEARCH SPACE',
-    titleEn: 'Five-tab project space with L1/L2/L3 competitive analysis',
-    titleZh: '项目五页签研究空间与 L1/L2/L3 竞品深度对比',
-    descEn:
-      'Organize overview, data pools, Explore/L1–L3 analytics, continuous monitors, and persisted reports in one workspace with Jaccard overlap and distinctive term comparisons.',
-    descZh:
-      '围绕概览、研究资料、分析与探索、采集与监测、研究报告五大页签沉淀课题，支持多品牌声量、Jaccard 重叠度与差异词量化对比。',
-    route: '/projects',
-    metric: '5 Tabs',
-    sub: 'L1 · L2 · L3 Analytics',
+    key: 'projects',
+    tag: 'Projects',
+    titleZh: '把同一品类的资料放在一起',
+    titleEn: 'Keep category research together',
+    descZh: '在项目里管理已有批次和归档关联，交接时可以重新查看分析范围与原文。',
+    descEn: 'Manage batches and archive links in one project. Revisit the scope and evidence during a handoff.',
+    route: '/projects?view=list',
     chartType: 'lines',
   },
   {
-    key: 'bounded-collect-monitor',
-    tag: 'LIVE COLLECTION & MONITORS',
-    titleEn: 'Preflight-budgeted live collection & continuous monitors',
-    titleZh: '预检限额实时补采与持续监测闭环',
-    descEn:
-      'Estimate provider quota before every crawl, run bounded TwitterAPIs/X keyword collection into auto-attached batches, and pause or resume monitors cleanly.',
-    descZh:
-      '所有外部采集强制预检配额与显式确认，限额拉取 X 等社媒新样本后自动挂接项目并续跑分析，监测计划支持一键暂停与恢复。',
-    route: '/sources',
-    metric: 'Budget Guard',
-    sub: 'Preflight · Pause / Resume',
+    key: 'collection',
+    tag: 'Sources',
+    titleZh: '检查数据缺口再补采',
+    titleEn: 'Check gaps before collecting',
+    descZh: '复用已授权的历史资料。需要补充新讨论时，先查看渠道配置、限额和采集范围。',
+    descEn: 'Reuse authorized material first. Review providers, limits and scope before adding new discussions.',
+    route: '/projects?view=resources',
     chartType: 'gauge',
   },
   {
-    key: 'thread-radar',
-    tag: 'THREAD RADAR',
-    titleEn: 'Inspect nested discussions up to 32 hops deep',
-    titleZh: '深层还原最高 32 跳嵌套评论树与原声检索',
-    descEn:
-      'Switch cleanly between top-scored replies, filter-matched branches, and original poster follow-ups without triggering paid crawls.',
-    descZh:
-      '在热评排序、条件命中分支与楼主回复三大只读视图间秒级切换，配合痛点筛选与个人批注快速核验原始语境。',
+    key: 'original',
+    tag: 'Posts',
+    titleZh: '回到评论里核对购买场景',
+    titleEn: 'Read the discussion behind a claim',
+    descZh: '查看原帖、已收录的评论和观测记录，区别购买前的咨询和使用后的反馈。',
+    descEn: 'Review stored replies and observations to separate pre-purchase questions from product experience.',
     route: '/content',
-    metric: '32 Hops',
-    sub: 'Top · Matches · OP',
     chartType: 'bubbles',
   },
   {
-    key: 'evidence-grounding',
-    tag: 'EVIDENCE GROUNDING',
-    titleEn: 'Zero-hallucination citation guard & traceable evidence drawer',
-    titleZh: '防虚构引用校验与可溯源原文证据抽屉',
-    descEn:
-      'Every AI finding is validated against computed metric IDs and real document IDs (E-01..E-xx), with pure-data fallback if an LLM call times out.',
-    descZh:
-      '每条 AI 结论严格绑定已算指标与真实原文编号（E-01..E-xx），自动剔除无依据引用并在模型超时时无缝降级交付纯数据报告。',
+    key: 'evidence',
+    tag: 'Evidence',
+    titleZh: '把分歧和反例带进评审',
+    titleEn: 'Bring counterexamples to review',
+    descZh: '查找支持和质疑结论的例子，检查样本覆盖，再导出可离线查看的报告。',
+    descEn: 'Check sample coverage and supporting or conflicting examples before exporting a report for offline review.',
     route: '/reports',
-    metric: '100% Grounded',
-    sub: 'E-xx Citation Check',
     chartType: 'bars',
   },
   {
-    key: 'workspace-rbac',
-    tag: 'SECURITY & RBAC',
-    titleEn: 'Role-isolated scopes, archive grants & instant revocation',
-    titleZh: '三角色权限矩阵、归档显式授权与实时撤权',
-    descEn:
-      'Isolate private batches and R4 archive grants across accounts, re-verifying permissions on report reads, evidence lookups, and HTML exports.',
-    descZh:
-      'Owner/Admin/Viewer 严格权限隔离，R4 归档与私有批次按账号显式授权，报告查阅、证据下钻与导出全程实时复核权限。',
+    key: 'workspace',
+    tag: 'Workspace',
+    titleZh: '保存查询、收藏和批注',
+    titleEn: 'Keep queries, bookmarks and notes',
+    descZh: '把常用条件和待复核的原文保存在个人工作区。资料可见范围由账户权限决定。',
+    descEn: 'Save frequent queries and examples in your workspace. Access depends on your account permissions.',
     route: '/workspace',
-    metric: '3 Roles',
-    sub: 'Scope-Level Isolation',
     chartType: 'gauge',
   },
 ];
 
 const STATS_DATA = [
   {
-    num: '12',
-    labelEn: 'Intelligent Explore Panels (P01–P12)',
-    labelZh: 'P01–P12 一键智能洞察分析面板',
-    descEn:
-      'Covers volume trends, community engagement, lexical features, Potion INT8 semantic topic clusters, sentiment, active demand, pain points, and price bands.',
-    descZh:
-      '一键覆盖声量趋势、社区互动、高区分度短语、Potion INT8 语义聚类、情感口碑、主动需求、产品痛点与价格带决策阶段。',
+    num: '01',
+    labelZh: '先确认哪些资料能用',
+    labelEn: 'Check coverage',
+    descZh: '核对时间、来源和样本量。单一平台的集中反馈只能说明这批样本中的情况。',
+    descEn: 'Check dates, sources and counts. A cluster of feedback from one platform describes that sample.',
+    route: '/explore',
   },
   {
-    num: '4',
-    labelEn: 'Business Report Templates & Offline HTML Export',
-    labelZh: '四大业务报告模板与零外链离线导出',
-    descEn:
-      'Industry Briefing, E-Commerce Research, Social Listening, and Custom Reports—exportable as standalone interactive HTML with zero external scripts.',
-    descZh:
-      '涵盖行业简报、电商研究、社媒舆情与自定义报告，一键导出自带主题切换、SVG 气泡、观点筛选与证据抽屉的单文件离线 HTML。',
+    num: '02',
+    labelZh: '逐条核对购买和退货线索',
+    labelEn: 'Review the context',
+    descZh: '查看原文与评论，把使用反馈、购买意向、询价和已退货的经历分开。',
+    descEn: 'Read the surrounding discussion to separate purchase intent, price questions, product use and returns.',
+    route: '/content',
   },
   {
-    num: '31.5M+',
-    labelEn: 'Offline Archive Posts + Live Multi-Source Fusion',
-    labelZh: '离线社区归档与实时多源融合底座',
-    descEn:
-      'Combine DuckDB + FTS5 archive discovery with live X collection, Signal Focus RSS digests, and strict role-based access controls.',
-    descZh:
-      '融合 DuckDB + FTS5 高速历史归档检索、实时社媒限额补采与信息聚焦多源日报，全程保留统计口径与权限边界。',
+    num: '03',
+    labelZh: '把发现交给团队复核',
+    labelEn: 'Share findings',
+    descZh: '在报告中说明覆盖缺口和需要验证的判断。导出文件会包含报告内的原文摘录，请按授权范围分享。',
+    descEn: 'Record gaps and next steps. The downloaded file can contain evidence excerpts, so share only with intended readers.',
+    route: '/reports',
   },
 ];
 
@@ -221,7 +181,7 @@ const CHANNEL_PREVIEW_GROUPS: ChannelShowcaseItem[] = [
     titleEn: 'AI Firsthand & Research',
     badgeZh: 'T1 一手信源',
     badgeEn: 'T1 Official',
-    descZh: '直连头部 AI 实验室官方博客与模型发布公告，实时追踪能力演进、评测数据与技术路线。',
+    descZh: '从已收录的官方博客与发布公告中跟踪模型能力、评测数据和技术路线。',
     descEn: 'Official AI lab blogs, model release notes, and benchmark updates tracked straight from the source.',
     tagsZh: ['官方博客', '模型发布', '研发笔记'],
     tagsEn: ['Official Blogs', 'Releases', 'Research'],
@@ -288,10 +248,10 @@ const CHANNEL_PREVIEW_GROUPS: ChannelShowcaseItem[] = [
     category: 'social',
     titleZh: '跨平台社媒与社区热榜',
     titleEn: 'Cross-Platform Social & Communities',
-    badgeZh: '归档 + 实时补采',
+    badgeZh: '历史归档与补采',
     badgeEn: 'Archive + Live API',
-    descZh: '打通 Reddit 3,149 万+ 历史归档与 X、Bluesky、HN 实时讨论，一站式洞察消费者痛点、口碑分化与突发声量峰值。',
-    descEn: 'Combine 31.5M+ Reddit archive posts with live X, Bluesky, and HN discussions to uncover buyer pain and momentum spikes.',
+    descZh: '对比 Reddit 历史讨论和已收录的社媒反馈。能查看的月份与数据量取决于本机归档和账号权限。',
+    descEn: 'Compare Reddit discussions and saved social posts. Coverage depends on the configured archive and your access.',
     tagsZh: ['Reddit 归档', 'X 平台', 'Bluesky', '消费者痛点'],
     tagsEn: ['Reddit Archive', 'X', 'Bluesky', 'Buyer Pain'],
     footZh: '一键进入智能洞察探索与报告生成',
@@ -356,42 +316,46 @@ function ChannelCardIllustration({ id, accent }: { id: string; accent: string })
 
 const RESOURCES_DATA = [
   {
-    titleEn: 'From One Question to an Offline Interactive HTML Report in Minutes',
-    titleZh: '从一个业务问题到单文件离线交互 HTML 报告：全自动研究闭环拆解',
-    descEn: 'See how resource discovery, DuckDB/Potion analytics, and BLUF synthesis eliminate manual copy-pasting.',
-    descZh: '详解自动资料发现、12 维统计分析与 BLUF 结论先行归纳如何省去人工搬运数据与拼接文案。',
-    tags: ['Report Export', 'BLUF Workflow'],
+    titleZh: '开放式耳机佩戴体验',
+    titleEn: 'Open-ear headphones',
+    descZh: '比较跑步和通勤场景中的舒适度、漏音和佩戴稳定性。',
+    descEn: 'Compare fit, comfort and sound leakage on runs and commutes.',
+    tags: ['Earphones','Reddit'],
     tone: 'opal',
-    route: '/reports',
+    route: '/explore?platform=reddit&query=open%20ear%20headphones',
   },
   {
-    titleEn: 'Inside One-Click Explore: P01–P12 Panels Powered by DuckDB + Potion INT8',
-    titleZh: '一键智能洞察探索：DuckDB 与 Potion INT8 如何秒级跑通 12 项业务分析',
-    descEn: 'Discover how phrase-verified FTS5 queries, stratified sampling, and semantic clustering surface real buyer pain.',
-    descZh: '拆解精准短语核验、分层抽样与语义聚类如何从海量讨论中提炼产品痛点、价位带与代表原声。',
-    tags: ['Explore P01–P12', 'Semantics'],
+    titleZh: '便携储能电源的购买顾虑',
+    titleEn: 'Portable power stations',
+    descZh: '关注续航、扩容、兼容性和总预算，逐条核对买家提供的金额。',
+    descEn: 'Look for runtime, expansion, compatibility and what buyers include in the budget.',
+    tags: ['Power stations','Commerce'],
     tone: 'dark',
-    route: '/explore',
+    route: '/reports/new?template=commerce&topic=portable%20power%20station',
   },
   {
-    titleEn: 'Zero-Hallucination Grounding & Pure-Data Fallback Architecture',
-    titleZh: '零虚构引用校验与纯数据降级：让每一条 AI 结论都有原声可查',
-    descEn: 'How strict scope/metric/evidence ID grounding protects decision quality and handles LLM faults gracefully.',
-    descZh: '解析服务端如何逐条核验指标与 E-xx 证据引用，并在模型超时时无缝保留快照交付纯数据报告。',
-    tags: ['Grounding', 'Trust & Safety'],
+    titleZh: '跑鞋退换货线索',
+    titleEn: 'Running shoe returns',
+    descZh: '查看尺码、支撑性与耐用性相关讨论，区分已退货和考虑退货。',
+    descEn: 'Check size, support and wear. Separate completed returns from potential ones.',
+    tags: ['Running shoes','Reddit'],
     tone: 'wisteria',
-    route: '/reports',
+    route: '/explore?platform=reddit&query=running%20shoes',
   },
   {
-    titleEn: 'Preflight Quotas & Scope Isolation for Multi-Role Research Teams',
-    titleZh: '限额预检与范围级撤权：多角色研究团队的数据安全与成本防线',
-    descEn: 'Keep paid external collection strictly bounded while enforcing instant permission checks across projects and exports.',
-    descZh: '介绍第三方采集预算预检、暂停恢复闭环以及跨账户报告与归档权限实时复核机制。',
-    tags: ['Collection Ops', 'RBAC'],
+    titleZh: '扫地机器人使用反馈',
+    titleEn: 'Robot vacuum feedback',
+    descZh: '找出清扫盲区、避障和后期维护中反复被提及的问题。',
+    descEn: 'Investigate missed spots, obstacle avoidance and maintenance.',
+    tags: ['Robot vacuums','Commerce'],
     tone: 'opal',
-    route: '/sources',
+    route: '/reports/new?template=commerce&topic=robot%20vacuum',
   },
 ];
+
+function activateCard(event: React.KeyboardEvent<HTMLElement>) {
+  if (event.key === 'Enter') event.currentTarget.click();
+}
 
 function MiniCardVisual({ type }: { type: string }) {
   if (type === 'gauge') {
@@ -490,10 +454,9 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
 
   // Hero query pill
   const [heroQuery, setHeroQuery] = useState('');
-  const [heroMode, setHeroMode] = useState<'explore' | 'report'>('report');
-  const [heroPlatform, setHeroPlatform] = useState<'' | Platform>('');
-  const [scopeOpen, setScopeOpen] = useState(false);
-  const [scopeFilter, setScopeFilter] = useState('');
+  const [heroMode, setHeroMode] = useState<'explore' | 'report'>('explore');
+  const [heroPlatform, setHeroPlatform] = useState('');
+  const heroInput = useRef<HTMLInputElement>(null);
   const [heroError, setHeroError] = useState<string | null>(null);
 
   // Solutions accordion + carousel
@@ -542,7 +505,8 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
     if (trimmed) {
       const err = validateSearchTerm(trimmed);
       if (err) {
-        setHeroError(err);
+        setHeroError(t(err, trimmed.normalize('NFKC').length > 200 ? '研究主题请控制在 200 个字符以内。' : '研究主题含有不可见的控制字符，请修改。'));
+        heroInput.current?.focus();
         return;
       }
     }
@@ -553,7 +517,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
       return;
     }
     const qs = new URLSearchParams();
-    if (trimmed) qs.set('q', trimmed);
+    if (trimmed) qs.set('query', trimmed);
     if (heroPlatform) qs.set('platform', heroPlatform);
     onEnterWorkbench(`/explore${qs.toString() ? `?${qs.toString()}` : ''}`);
   };
@@ -562,12 +526,8 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
     ref.current?.scrollBy({ left: dir * 430, behavior: 'smooth' });
   };
 
-  const filteredPlatforms = PLATFORM_OPTIONS.filter((p) =>
-    `${p.label} ${p.labelZh} ${p.value}`.toLowerCase().includes(scopeFilter.toLowerCase()),
-  );
-
   return (
-    <div ref={rootRef} className="hp-root" onClick={() => scopeOpen && setScopeOpen(false)}>
+    <div ref={rootRef} className="hp-root">
       {!embedded && (
         <>
           {/* Top Announcement Ribbon */}
@@ -702,7 +662,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
               <button
                 type="button"
                 className="sr-btn sr-btn--outline sr-btn--sm"
-                onClick={onGoFeed}
+                onClick={() => onGoFeed?.()}
               >
                 {t('Read Stories', '阅读信息流')}
               </button>
@@ -946,118 +906,60 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
         <section className="hp-hero">
           <div className="hp-hero-kicker">
             <span className="hp-live-dot" aria-hidden="true" />
-            <span>
-              {t(
-                'One-Click Intelligent Explore · Automated Report & Offline HTML Export',
-                '一键智能洞察探索 · 自动生成可溯源报告与离线交互 HTML 导出',
-              )}
-            </span>
+            <span>{t('Cross-border commerce research', '跨境电商 · 消费者研究')}</span>
           </div>
-          <h1>
-            {t(
-              'Explore social signals. Export evidence-backed reports in one click.',
-              '一键智能洞察探索，自动生成可溯源研究报告',
-            )}
-          </h1>
+          <h1>{t('What matters to your buyers?', '买家为什么选它，又为什么退货？')}</h1>
           <p className="hp-hero-sub">
             {t(
-              'Connect 31.5M+ archived community discussions, live social channels, and Signal Focus digests—run P01–P12 analytics, synthesize grounded insights, and export standalone offline interactive HTML reports.',
-              '贯通 3,149 万+ 历史社区归档、实时多源社媒与信息聚焦日报。输入研究问题，一键跑通 P01–P12 多维分析、DeepSeek 结论先行归纳与零外链离线交互 HTML 报告导出。',
+              'Look for recurring issues, purchase decisions and price mentions in Reddit, X and industry news. Check the original discussions and export your findings for offline review.',
+              '从 Reddit、X 和行业资讯中查找产品痛点、购买顾虑和价格线索。核对讨论原文，再导出可离线阅读的研究报告。',
             )}
           </p>
-
-          {/* Hero Mode Toggle + Pill Search Container */}
-          <div className="hp-hero-mode-bar" role="tablist" aria-label={t('Choose launch action', '选择快速启动方式')}>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={heroMode === 'report'}
-              className={`hp-hero-mode-btn ${heroMode === 'report' ? 'active' : ''}`}
-              onClick={() => setHeroMode('report')}
-            >
-              {t('One-Click Report & Export', '一键生成报告与导出')}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={heroMode === 'explore'}
-              className={`hp-hero-mode-btn ${heroMode === 'explore' ? 'active' : ''}`}
-              onClick={() => setHeroMode('explore')}
-            >
-              {t('One-Click Intelligent Explore', '一键智能洞察探索')}
-            </button>
+          <div className="hp-hero-mode-bar" role="group" aria-label={t('Research task', '研究方式')}>
+            <button type="button" aria-pressed={heroMode === 'explore'} className={`hp-hero-mode-btn ${heroMode === 'explore' ? 'active' : ''}`}
+              onClick={() => setHeroMode('explore')}>{t('Check samples', '先看样本')}</button>
+            <button type="button" aria-pressed={heroMode === 'report'} className={`hp-hero-mode-btn ${heroMode === 'report' ? 'active' : ''}`}
+              onClick={() => setHeroMode('report')}>{t('Create a report', '制作报告')}</button>
           </div>
 
-          <form className="hp-search-tray" onSubmit={handleHeroSubmit} onClick={(e) => e.stopPropagation()}>
+          <form className="hp-search-tray" onSubmit={handleHeroSubmit}>
             <div className="hp-search-input-wrap">
               <Search size={17} color="#7a847e" />
               <input
+                ref={heroInput}
+                aria-invalid={Boolean(heroError)}
+                aria-describedby={heroError ? 'home-topic-error' : 'home-topic-hint'}
                 value={heroQuery}
                 onChange={(e) => {
                   setHeroQuery(e.target.value);
                   setHeroError(null);
                 }}
-                placeholder={
-                  heroMode === 'report'
-                    ? t('Enter a business question (e.g. open ear headphones pain points)', '输入业务研究问题（如：开放式耳机用户痛点与口碑）')
-                    : t('Enter keyword or phrase to explore (e.g. power station, shokz)', '输入洞察关键词或短语（如：power station、shokz）')
-                }
-                aria-label="Search market signals"
+                placeholder={heroMode === 'report' ? t('What do you want to learn?', '例如，耳机退货的主要原因') : t('Product or brand', '输入品类、品牌或问题')}
+                aria-label={t('Research topic', '研究主题')}
               />
-              {heroMode === 'explore' && (
-                <button
-                  type="button"
-                  className="hp-scope-btn"
-                  onClick={() => setScopeOpen((v) => !v)}
-                >
-                  <span>
-                    {heroPlatform
-                      ? PLATFORM_OPTIONS.find((p) => p.value === heroPlatform)?.label
-                      : t('All', '全渠道')}
-                  </span>
-                  <ChevronDown size={13} />
-                </button>
-              )}
             </div>
-
-            {scopeOpen && (
-              <div className="hp-scope-popover">
-                <input
-                  placeholder={t('Filter platform...', '筛选渠道平台...')}
-                  value={scopeFilter}
-                  onChange={(e) => setScopeFilter(e.target.value)}
-                  autoFocus
-                />
-                {filteredPlatforms.map((opt) => (
-                  <button
-                    key={opt.value || 'all'}
-                    type="button"
-                    className={`hp-scope-option ${heroPlatform === opt.value ? 'active' : ''}`}
-                    onClick={() => {
-                      setHeroPlatform(opt.value);
-                      setScopeOpen(false);
-                    }}
-                  >
-                    <span>{lang === 'zh' ? opt.labelZh : opt.label}</span>
-                    <span style={{ fontSize: 11, color: 'var(--muted)' }}>{opt.value || '*'}</span>
-                  </button>
-                ))}
-              </div>
+            {heroMode === 'explore' && (
+              <select className="hp-scope-btn" aria-label={t('Research platform', '研究平台')} value={heroPlatform}
+                onChange={event => setHeroPlatform(event.target.value)}>
+                {PLATFORM_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>
+                  {lang === 'zh' ? opt.labelZh : opt.label}
+                </option>)}
+              </select>
             )}
-
             <button type="submit" className="sr-btn sr-btn--wisteria sr-btn--lg">
-              {heroMode === 'report' ? t('Generate Report', '一键生成报告') : t('Explore Insights', '一键智能探索')}
+              {heroMode === 'report' ? t('Set up report', '设置报告') : t('Explore samples', '查看可用样本')}
+              <ArrowRight size={16} aria-hidden="true" />
             </button>
           </form>
-
-          {heroError && (
-            <div style={{ marginTop: 10, fontSize: 12, color: 'var(--sem-red)', fontWeight: 600 }}>
-              {heroError}
-            </div>
-          )}
+          {heroError && <p id="home-topic-error" role="alert">{heroError}</p>}
+          <p id="home-topic-hint" className="hp-start-note">
+            {isAuthenticated
+              ? t('Review the scope before starting. Available sources depend on your access.', '可用资料取决于账号权限。下一步可核对研究范围。')
+              : t('Sign in to continue with this topic. Opening the workbench does not start a paid job.', '登录后保留研究主题。进入工作台不会启动付费任务。')}
+          </p>
 
           <div className="hp-hero-hint">
-            <span>{t('Try real scenarios:', '快捷体验研究方向：')}</span>
+            <span>{t('Try a topic', '试试这些主题')}</span>
             {(lang === 'zh'
               ? ['开放式耳机用户痛点', '便携式储能电源', 'Claude 编程助手口碑', 'AI 行业动态']
               : ['open ear headphones', 'power station', 'Claude coding workflow', 'AI releases']
@@ -1069,6 +971,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
                 onClick={() => {
                   setHeroQuery(sample);
                   setHeroError(null);
+                  heroInput.current?.focus();
                 }}
               >
                 {sample}
@@ -1083,14 +986,14 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
             <div className="hp-promo-hatch sem-hatch-wisteria" />
             <div className="hp-promo-copy">
               <div>
-                <div className="hp-promo-pill">{t('FEATURE 01 · P01–P12', '核心亮点 01 · P01–P12 全景面板')}</div>
-                <h2>{t('One-Click Intelligent Explore', '一键智能洞察探索')}</h2>
+                <div className="hp-promo-pill">{t('01 · Sample review', '01 · 样本核对')}</div>
+                <h2>{t('From issues to original posts', '从高频问题回到讨论原文')}</h2>
               </div>
               <div>
                 <p className="hp-promo-desc">
                   {t(
-                    'Run DuckDB + FTS5 retrieval and Potion INT8 semantic clustering over 31.5M+ historical threads and live social feeds. Inspect trends, pain clusters, sentiment, price bands, and turn results into a report in one click.',
-                    '贯通 3,149 万+ 离线社区归档与实时社媒，一键输出声量趋势、Potion 语义话题、产品痛点、口碑情感与价格带 12 维面板，任意发现直达原声证据并一键转研究报告。',
+                    'Compare product issues, purchases and price mentions across available discussions. Check the original words before reporting a finding.',
+                    '对比产品痛点、购买意向和价格提及。点开原文，检查不同平台的买家说的是不是同一个问题。',
                   )}
                 </p>
                 <button
@@ -1106,7 +1009,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
             {/* Embedded Animated One-Click Explore Showcase */}
             <div className="hp-promo-frame">
               <ExploreLiveDemoWidget
-                onExploreTopic={(q) => onEnterWorkbench(`/explore?q=${encodeURIComponent(q)}`)}
+                onExploreTopic={(q) => onEnterWorkbench(`/explore?query=${encodeURIComponent(q)}`)}
               />
             </div>
           </div>
@@ -1114,7 +1017,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
           <div className="hp-promo-card hp-promo-card--secondary">
             <div className="hp-promo-hatch sem-hatch-wisteria" />
             <div style={{ position: 'relative', zIndex: 2 }}>
-              <div className="hp-promo-pill hp-promo-pill--ink">{t('SIGNAL FOCUS', '实时聚合 · 每日精选')}</div>
+              <div className="hp-promo-pill hp-promo-pill--ink">{t('NEWS', '行业消息')}</div>
               <h2>{t('Signal Focus', '信息聚焦')}</h2>
             </div>
 
@@ -1123,7 +1026,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
               {[
                 { tag: 'T1', title: t('AI Labs & Model Releases', 'AI 一手发布与研发动态'), meta: t('Multi-source verified', '多源印证去重') },
                 { tag: 'HOT', title: t('Tech Media & Industry Pulse', '科技媒体与产业焦点'), meta: t('Rising terms tracked', '热词升温识别') },
-                { tag: 'BRIEF', title: t('1-Click Briefing Export', '按当前频道一键出简报'), meta: t('Auto daily/weekly', '支持周期自动生成') },
+                { tag: 'BRIEF', title: t('Daily summaries', '查看已生成的日报'), meta: t('Browse by date', '按日浏览') },
               ].map((row, idx) => (
                 <div key={row.tag} className="hp-focus-mini-row" style={{ animationDelay: `${idx * 160}ms` }}>
                   <span className="hp-focus-mini-tag">{row.tag}</span>
@@ -1138,14 +1041,14 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
             <div style={{ position: 'relative', zIndex: 2 }}>
               <p className="hp-promo-desc">
                 {t(
-                  'Read focused stories and daily digests by channel with transparent source tiers, and convert any channel into an industry briefing in one click.',
-                  '按频道浏览多源去重的精选事件、热门与日报，清晰呈现来源分级与关联报道，并可一键按当前频道生成行业情报简报。',
+                  'Browse recent stories and digests by channel, compare sources, and follow the links to the original reporting.',
+                  '按频道查看近期资讯和日报，比较同一事件的不同来源，回到原始报道核实细节。',
                 )}
               </p>
               <button
                 type="button"
                 className="sr-btn sr-btn--outline"
-                onClick={onGoFeed}
+                onClick={() => onGoFeed?.()}
               >
                 {t('Open Signal Focus', '进入信息聚焦')}
               </button>
@@ -1157,10 +1060,10 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
       {/* Engine & Supply Logo Strip */}
       <section className="hp-logos-band hp-reveal" data-hp-reveal aria-label="Supported engines and data channels">
         {[
-          { name: t('31.5M+ Reddit Archive', '3,149 万+ 离线归档'), dot: 'var(--purple)' },
-          { name: t('API Live Bounded Collect', 'API 实时限额补采'), dot: '#527bc5' },
+          { name: t('Linked Reddit archives', 'Reddit 历史归档'), dot: 'var(--purple)' },
+          { name: t('Budgeted collection', '按预算补采'), dot: '#527bc5' },
           { name: t('Signal Focus · RSS / HN', '信息聚焦 · RSS / HN'), dot: '#d68245' },
-          { name: t('LLM Grounded Synthesis', 'LLM 核验归纳'), dot: 'var(--purple)' },
+          { name: t('Optional AI summaries', '可选 AI 归纳'), dot: 'var(--purple)' },
           { name: t('Layered Topic Research', '智能分层专题研究'), dot: 'var(--teal)' },
           { name: t('Offline Interactive HTML', '单文件交互 HTML 导出'), dot: 'var(--ink)' },
         ].map((item) => (
@@ -1176,18 +1079,18 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
         <div className="hp-enterprise-card">
           <div className="hp-prism-backdrop" />
           <div className="hp-enterprise-copy">
-            <div className="hp-ent-badge">{t('FEATURE 02 · ONE-CLICK REPORT EXPORT', '核心亮点 02 · 一键报告生成与导出')}</div>
-            <h2>{t('One-click reports. Interactive offline HTML.', '一键生成报告，离线交互 HTML 随身交付。')}</h2>
+            <div className="hp-ent-badge">{t('02 · Research reports', '02 · 研究报告')}</div>
+            <h2>{t('Share a report your team can check', '带着样本和证据开评审会')}</h2>
             <p>
               {t(
-                'Cover Industry Briefings, E-Commerce Research, Social Listening, and Custom Modules. Auto-discover sources, run verified DeepSeek synthesis, and export a zero-dependency interactive HTML report with theme toggles, SVG hover tooltips, finding filters, and a traceable evidence drawer.',
-                '覆盖行业情报简报、电商市场研究、社媒舆情洞察与自定义模块四大场景。自动发现资料、完成统计与 DeepSeek 结论先行归纳，一键导出零外链离线交互 HTML——自带浅色/纸感/深色切换、SVG 悬停气泡、观点筛选与原文证据抽屉。',
+                'Choose a report template, review the material and export your findings as an offline HTML file. AI summaries are optional when a model is connected.',
+                '选择模板，确认研究范围和数据量，再生成带证据的报告。配置模型后可选用 AI 归纳。导出的单文件 HTML 支持断网阅读。',
               )}
             </p>
             <div className="hp-ent-chips">
               <span>{t('4 Business Templates', '4 大业务模板')}</span>
-              <span>{t('BLUF Conclusions', 'BLUF 结论先行')}</span>
-              <span>{t('Zero-CDN Single HTML', '零外链单文件 HTML')}</span>
+              <span>{t('Key findings', '重点发现')}</span>
+              <span>{t('Offline HTML', '离线 HTML')}</span>
               <span>{t('Traceable Evidence Drawer', '可溯源证据抽屉')}</span>
             </div>
             <button
@@ -1212,10 +1115,10 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
         <div className="hp-section-top">
           <div>
             <div className="hp-eyebrow">
-              {t('CAPABILITIES', '核心能力矩阵')} <span>( 9 )</span>
+              {t('CAPABILITIES', '研究工具')} <span>( 9 )</span>
             </div>
             <h2 className="hp-h2-upper">
-              {t('GET THE SIGNAL. FILTER THE NOISE. ACT FIRST.', '捕捉信号。过滤噪音。先人一步决策。')}
+              {t('What can you investigate?', '从找资料到复核结论')}
             </h2>
           </div>
           <div className="hp-circle-controls">
@@ -1256,7 +1159,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
                     type="button"
                     className="hp-sol-toggle"
                     onClick={() => setExpandedSol(isOpen ? null : sol.key)}
-                    aria-label={isOpen ? 'Collapse capability card' : 'Expand capability card'}
+                    aria-label={`${isOpen ? t('Close', '收起') : t('Details', '展开')} · ${lang === 'zh' ? sol.titleZh : sol.titleEn}`}
                     aria-expanded={isOpen}
                   >
                     <Plus size={18} />
@@ -1292,17 +1195,17 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
       <section id="stats" className="hp-section" style={{ paddingTop: 28 }}>
         <div className="hp-section-top">
           <div>
-            <div className="hp-eyebrow">{t('STATS AND FACTS', '系统基线与指标')}</div>
+            <div className="hp-eyebrow">{t('WORKFLOW', '研究步骤')}</div>
             <h2 className="hp-h2-upper">
-              {t('THE ARCHITECTURE BUILT FOR EVIDENCE-FIRST RESEARCH', '为高保真证据研究而生的工程底座')}
+              {t('Three checks before a decision', '做决策前，先核对这三件事')}
             </h2>
           </div>
           <button
             type="button"
             className="sr-btn sr-btn--outline"
-            onClick={() => onEnterWorkbench('/settings')}
+            onClick={() => onEnterWorkbench('/projects?view=list')}
           >
-            {t('Inspect Contracts', '查看系统契约')}
+            {t('Open projects', '打开研究项目')}
           </button>
         </div>
 
@@ -1312,7 +1215,10 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
               key={st.num + idx}
               className={`hp-stat-row ${activeStat === idx ? 'active' : ''}`}
               onMouseEnter={() => setActiveStat(idx)}
-              onClick={() => setActiveStat(idx)}
+              onFocus={() => setActiveStat(idx)}
+              onClick={() => onEnterWorkbench(st.route)}
+              onKeyDown={activateCard}
+              role="link" tabIndex={0}
             >
               <div className="hp-stat-box">
                 <div className="hp-stat-arrow">
@@ -1337,12 +1243,12 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
             <Sparkles size={38} color="var(--white)" />
           </div>
           <h2 className="hp-index-title">
-            {t('SIGNAL FOCUS CHANNELS', '信息聚焦与社媒阵地')}
+            {t('News and social discussions', '行业资讯与社媒讨论')}
           </h2>
           <p className="hp-index-sub">
             {t(
-              'Explore where industry breakthroughs, product pain points, and developer debates surface first—then turn any channel into a briefing.',
-              '实时追踪行业突破、产品痛点与社区热议最先浮现的阵地，并一键转化为研究简报。',
+              'Choose a topic to see the available sources and their most recent updates.',
+              '选择感兴趣的频道，查看当前已收录的内容、来源和最近更新时间。',
             )}
           </p>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -1351,12 +1257,12 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
               className="sr-btn sr-btn--wisteria"
               onClick={() => onEnterWorkbench('/explore')}
             >
-              {t('One-Click Explore', '一键智能洞察探索')} <ArrowUpRight size={16} />
+              {t('Explore discussions', '探索社媒讨论')} <ArrowUpRight size={16} />
             </button>
             <button
               type="button"
               className="sr-btn sr-btn--outline-light"
-              onClick={onGoFeed}
+              onClick={() => onGoFeed?.()}
             >
               {t('Browse Signal Focus', '进入信息聚焦')} <ArrowUpRight size={16} />
             </button>
@@ -1365,8 +1271,8 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
           <div className="hp-channel-showcase">
             <div className="hp-ch-head">
               <div>
-                <div className="hp-ch-eyebrow">{t('MULTI-SOURCE COVERAGE MATRIX', '全域信息聚焦与社媒阵地矩阵')}</div>
-                <h3>{t('5 Curated Signal Channels Ready for Instant Briefing & Exploration', '五大核心信息阵地，打通日常追踪与深度专题研究')}</h3>
+                <div className="hp-ch-eyebrow">{t('BROWSE SOURCES', '按内容类型浏览')}</div>
+                <h3>{t('Choose a channel', '选择想看的频道')}</h3>
               </div>
               <div className="hp-ch-filters" role="tablist" aria-label={t('Filter channels', '筛选信息阵地类型')}>
                 {[
@@ -1392,9 +1298,10 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
               {CHANNEL_PREVIEW_GROUPS.filter((g) => channelFilter === 'all' || g.category === channelFilter).map((item) => (
                 <article
                   key={item.id}
+                  role="link" tabIndex={0} onKeyDown={activateCard}
                   className={`hp-ch-card ${item.wide && channelFilter === 'all' ? 'hp-ch-card--wide' : ''}`}
                   style={{ '--ch-accent': item.accent, '--ch-tint': item.tint } as React.CSSProperties}
-                  onClick={() => (item.action === 'focus' && onGoFeed ? onGoFeed() : onEnterWorkbench('/explore'))}
+                  onClick={() => (item.action === 'focus' && onGoFeed ? onGoFeed(item.id === 'science-frontier' ? 'science' : item.id) : onEnterWorkbench('/explore?platform=reddit'))}
                 >
                   <div className="hp-ch-card-top">
                     <div className="hp-ch-illus" style={{ background: item.tint }}>
@@ -1407,7 +1314,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
                         </span>
                         <span className="hp-ch-status">
                           <i style={{ background: item.accent }} />
-                          {t('Active', '已接入')}
+                          {t('Browse', '查看范围')}
                         </span>
                       </div>
                       <h4>{lang === 'zh' ? item.titleZh : item.titleEn}</h4>
@@ -1442,7 +1349,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
                 <span>③ {t('One-click briefing or deep explore', '一键转行业简报或智能探索')}</span>
               </div>
               <span className="hp-ch-live-note">
-                {t('Live counts available inside Signal Focus', '实时更新条数与原文请进入「信息聚焦」查看')}
+                {t('Availability depends on your sources and access', '各频道的内容取决于已接入来源和访问权限')}
               </span>
             </div>
           </div>
@@ -1454,10 +1361,10 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
         <div className="hp-section-top">
           <div>
             <div className="hp-eyebrow">
-              {t('RESOURCES', '方法论与指南')} <span>( {RESOURCES_DATA.length} )</span>
+              {t('START WITH A QUESTION', '从示例开始')} <span>( {RESOURCES_DATA.length} )</span>
             </div>
             <h2 className="hp-h2-upper">
-              {t('STAY AHEAD OF WHAT MATTERS', '紧跟真实信号研究范式')}
+              {t('Try a category in the workbench', '选一个品类，带着问题进入工作台')}
             </h2>
           </div>
           <div className="hp-circle-controls">
@@ -1485,6 +1392,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
             <article
               key={idx}
               className="hp-res-card"
+              role="link" tabIndex={0} onKeyDown={activateCard}
               onClick={() => onEnterWorkbench(res.route)}
             >
               <div

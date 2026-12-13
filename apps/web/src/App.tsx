@@ -256,7 +256,7 @@ export function App() {
     const qPart = raw.split('?')[1];
     if (!qPart) return undefined;
     const sp = new URLSearchParams(qPart);
-    const q = sp.get('query');
+    const q = sp.get('query') ?? sp.get('topic') ?? sp.get('q');
     const p = sp.get('platform');
     if (q && p) return `${q} (${p})`;
     return q || p || undefined;
@@ -459,13 +459,15 @@ function isPublicSitePath(pathname: string): boolean {
                     isAuthenticated={Boolean(actor)}
                     onOpenAuth={(tab = 'login') => openAuth(tab, undefined, '/reports')}
                     onEnterWorkbench={handleEnterWorkbench}
-                    onGoFeed={() => navigate('/focus')}
+                    onGoFeed={group => navigate(group ? `/focus?channel=${encodeURIComponent(group)}` : '/focus')}
                   />
                 </Suspense>
               )}
 
               {loc.pathname === '/focus' && (
                 <PublicInfoHomePage
+                  key={loc.search}
+                  initialGroup={new URLSearchParams(loc.search).get('channel')}
                   actor={actor}
                   onNavigate={navigate}
                   onOpenAuth={(tab, reason) => openAuth(tab, reason, currentFullPath)}

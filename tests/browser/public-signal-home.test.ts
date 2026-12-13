@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:net";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -79,7 +80,7 @@ function resolveChromiumPath(): string | undefined {
   );
 }
 
-test("browser: editorial signal home (/), pagination, channels, reader, search, responsive & empty/private gates", async (t) => {
+test("browser: editorial signal home (/focus), pagination, channels, reader, search, responsive & empty/private gates", async (t) => {
   const db = await testDatabase();
   t.after(db.close);
   await bootstrapOwner(db.pool, "fixture-password-123", "owner@localhost");
@@ -208,8 +209,38 @@ test("browser: editorial signal home (/), pagination, channels, reader, search, 
     }
   });
 
-  // HOME-01: Initial render, editorial bands, single feature band
+  // HOME-01: Navigate from product home to the public editorial feed.
   await page.goto(origin, { waitUntil: "networkidle" });
+  const hero = page.locator('.hp-hero');
+  await hero.getByRole('heading', { name: '买家为什么选它，又为什么退货？' }).waitFor();
+  for (const width of [1440, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: width > 500 ? 900 : 844 });
+    const dimensions = await hero.evaluate(el => ({
+      overflow: document.documentElement.scrollWidth - innerWidth,
+      input: el.querySelector('input')!.getBoundingClientRect().width,
+      submit: el.querySelector('button[type=submit]')!.getBoundingClientRect().bottom,
+    }));
+    assert.ok(dimensions.overflow <= 1 && dimensions.input >= 160 && dimensions.submit <= 844,
+      'Research form at ' + width + 'px ' + JSON.stringify(dimensions));
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const example = page.locator('.hp-report-demo');
+  await example.getByRole('button', { name: '电商市场研究' }).click();
+  await example.getByRole('button', { name: '纸感' }).click();
+  const download = page.waitForEvent('download');
+  await example.getByRole('button', { name: '下载样例摘页' }).click();
+  const file = await download;
+  assert.equal(file.suggestedFilename(), 'SIFTLINE-example-commerce-zh.html');
+  const offline = await readFile(await file.path(), 'utf8');
+  assert.match(offline, /模拟数据/);
+  assert.match(offline, /E-01/);
+  assert.match(offline, /#fbf4df/);
+  assert.doesNotMatch(offline, /<script|https?:\\?\//);
+  await page.getByRole('link', { name: /工程与基础架构/ }).click();
+  await page.getByRole('heading', { name: '工程与基础', exact: true }).waitFor();
+  await page.goto(origin);
+  await page.getByLabel("公开导航", { exact: true }).getByRole("button", { name: "信息聚焦" }).click();
+  await page.waitForURL(origin + "/focus");
   await page.getByRole("heading", { name: "重要变化，先一步发现。" }).waitFor();
   await page.getByRole("heading", { name: "焦点信号" }).waitFor();
   await page.getByRole("heading", { name: "48小时热度" }).waitFor();
@@ -273,7 +304,7 @@ test("browser: editorial signal home (/), pagination, channels, reader, search, 
   await drawer.waitFor();
   await page.keyboard.press("Escape");
   await drawer.waitFor({ state: "detached" });
-  assert.equal(new URL(page.url()).pathname, "/");
+  assert.equal(new URL(page.url()).pathname, "/focus");
 
   // HOME-05: Search submits to /content with query & platform
   await page.getByLabel("检索公开内容").fill("信号测试");
@@ -285,7 +316,7 @@ test("browser: editorial signal home (/), pagination, channels, reader, search, 
   assert.equal(contentUrl.searchParams.get("platform"), "web");
   await page.getByText("信号测试报道 1：跨源可追溯情报样本", { exact: true }).waitFor();
   await page.goBack();
-  await page.waitForURL(`${origin}/`);
+  await page.waitForURL(`${origin}/focus`);
 
   // HOME-12: Responsive viewports (no horizontal overflow) + English toggle
   for (const vp of [
@@ -302,6 +333,29 @@ test("browser: editorial signal home (/), pagination, channels, reader, search, 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "English", exact: true }).click();
   await page.getByRole("heading", { name: "Spot what matters, one step ahead." }).waitFor();
+  await page.getByRole('button', { name: '中文', exact: true }).click();
+  await page.getByRole('button', { name: 'SIFTLINE 首页' }).click();
+  const topic = 'headphones & travel + 续航';
+  await hero.getByLabel('研究主题').fill(topic);
+  await hero.getByLabel('研究平台').selectOption('reddit');
+  await hero.getByRole('button', { name: '查看可用样本' }).click();
+  const dialog = page.getByRole('dialog', { name: /SIFTLINE/ });
+  await dialog.getByText(topic + ' (reddit)', { exact: true }).waitFor();
+  await dialog.getByLabel('工作邮箱').fill('owner@localhost');
+  await dialog.getByLabel('密码', { exact: true }).fill('fixture-password-123');
+  await dialog.getByRole('button', { name: '登录工作台' }).click();
+  await page.waitForURL('**/explore?*');
+  assert.equal(await page.locator('.explore-search-input').inputValue(), topic);
+  assert.equal(await page.getByRole('checkbox', { name: 'Reddit', exact: true }).getAttribute('aria-checked'), 'true');
+  assert.equal(await page.getByRole('checkbox', { name: 'X', exact: true }).getAttribute('aria-checked'), 'false');
+  await page.goto(origin);
+  await hero.getByRole('button', { name: '制作报告' }).click();
+  await hero.getByLabel('研究主题').fill(topic);
+  await hero.getByRole('button', { name: '设置报告' }).click();
+  await page.waitForURL('**/reports/new?*');
+  assert.equal(await page.locator('#report-research-keywords').inputValue(), topic);
+  assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM report_run")).rows[0].n, 0);
+  await page.context().close();
   assert.deepEqual(pageErrors, []);
 });
 

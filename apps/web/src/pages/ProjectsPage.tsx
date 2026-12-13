@@ -459,11 +459,11 @@ function ProjectAdvancedFilterFields({
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, paddingTop: 4 }}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
             <input type="checkbox" checked={formThreadAware} onChange={(e) => setFormThreadAware(e.target.checked)} />
-            <span>thread_aware ({t('fold comments to roots', '评论回溯根帖')})</span>
+            <span>{t('Group comments under their original post', '评论归入原帖讨论')}</span>
           </label>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
             <input type="checkbox" checked={formIncludePush} onChange={(e) => setFormIncludePush(e.target.checked)} />
-            <span>include_push_in_trends</span>
+            <span>{t('Include pushed samples in trends', '趋势中计入推流样本')}</span>
           </label>
         </div>
       </div>

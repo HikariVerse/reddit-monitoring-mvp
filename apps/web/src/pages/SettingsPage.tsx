@@ -100,7 +100,9 @@ function ActiveAccountColumn({
               [t('Client Kind', '客户端类型'), actor.clientKind],
               [t('Product Plan Tier', '产品权益层级'), actor.planTier ?? 'free'],
               [t('Session ID', '会话 ID'), actor.sessionId],
-              [t('Allowed Sources', '受限来源'), actor.allowedSourceIds ? actor.allowedSourceIds.join(', ') : 'null (all)'],
+              [t('Allowed sources', '可访问来源'), actor.allowedSourceIds
+                ? actor.allowedSourceIds.join(', ') || t('No sources granted', '暂未授权来源')
+                : t('All sources allowed by your role', '角色权限内的全部来源')],
             ].map(([k, v]) => (
               <div key={k} className="toggle-line" style={{ borderBottom: '1px solid #f4f6ef' }}>
                 <span>{k}</span>

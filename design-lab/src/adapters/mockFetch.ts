@@ -12,9 +12,9 @@
  * 4. 角色差异真实生效：guest 未认证、viewer 只读、admin/owner 可写。
  * 5. 边界场景（空数据、长标题、长文本、低样本、多平台、部分缺失）可通过样本切换覆盖。
  */
-import type { ExploreAnalyzeResponse } from '../../packages/contracts/src/explore';
+import type { ExploreAnalyzeResponse } from '../../../packages/contracts/src/explore';
 import workbenchSnapshot from '../data/snapshots/workbench-snapshot.json';
-import { getLabContentSet, type LabContentSetId } from '../data/labContent';
+import { getLabContentSet, type LabContentSetId, type LabContentRow as ContentRow } from '../data/labContent';
 
 export type LabRole = 'owner' | 'admin' | 'viewer' | 'guest';
 export type LabQuotaScenario = 'normal' | 'zero_cap' | 'unlimited' | 'disabled' | 'error' | 'empty';
@@ -35,17 +35,19 @@ let installed = false;
 // ---------------------------------------------------------------------------
 // 内存态（刷新页面即重置）
 // ---------------------------------------------------------------------------
-const wb = workbenchSnapshot as Record<string, any>;
+const wb = workbenchSnapshot;
+type LabProject = Pick<(typeof wb.projects.projects)[number], 'id' | 'owner_user_id' | 'is_shared' | 'thread_aware'> & { filter: unknown };
+type LabSource = { id: string; label: string; platform: string; tier: string | null; primaryProvider: string | null };
 
-const memProjects: any[] = Array.isArray(wb.projects?.projects) ? [...wb.projects.projects] : [];
-const memSources: any[] = Array.isArray(wb.sources?.sources) ? [...wb.sources.sources] : [];
-const memQueries: any[] = Array.isArray(wb.queries?.queries) ? [...wb.queries.queries] : [];
-const memAnnotations: any[] = Array.isArray(wb.annotations?.annotations) ? [...wb.annotations.annotations] : [];
-const memAssets: any[] = Array.isArray(wb.assets?.assets) ? [...wb.assets.assets] : [];
+const memProjects: LabProject[] = [...wb.projects.projects];
+const memSources: LabSource[] = [...wb.sources.sources];
+const memQueries: Array<{ id: string }> = [...wb.queries.queries];
+const memAnnotations = [...wb.annotations.annotations];
+const memAssets = [...wb.assets.assets];
 
 /** 当前内容样本集（真实脱敏样本或明确标识的合成边界样本）。 */
 let activeContentSetId: LabContentSetId = 'real';
-let memContent: any[] = getLabContentSet('real').items;
+let memContent = getLabContentSet('real').items;
 let activeQuotaScenario: LabQuotaScenario = 'normal';
 
 export function setLabQuotaScenario(scenario: LabQuotaScenario) {
@@ -235,8 +237,6 @@ const isAuthenticated = () => activeRole !== 'guest';
 // ---------------------------------------------------------------------------
 // 内容检索：严格按正式 ContentFilter / ListQuery 字段解析
 // ---------------------------------------------------------------------------
-type ContentRow = Record<string, any>;
-
 function textOf(row: ContentRow): string {
   return typeof row.text === 'string' ? row.text : '';
 }
@@ -262,7 +262,7 @@ function engagementOf(row: ContentRow): number {
 }
 
 function sourceIdsOf(row: ContentRow): string[] {
-  return (row.observations ?? []).map((o: any) => o?.sourceId).filter(Boolean);
+  return (row.observations ?? []).map((o) => o?.sourceId).filter(Boolean);
 }
 
 function matchesTerm(haystack: string, term: string): boolean {
@@ -321,7 +321,7 @@ function filterContent(rows: ContentRow[], q: URLSearchParams): ContentRow[] {
     }
     if (communities.size) {
       const group = row.platformDetails?.community ?? row.platformDetails?.group ?? null;
-      if (!group || !communities.has(group)) return false;
+      if (typeof group !== 'string' || !communities.has(group)) return false;
     }
     if (tier && row.tier !== tier) return false;
     if (sourceGroup && row.sourceGroup !== sourceGroup) return false;
@@ -395,7 +395,7 @@ function contentForProject(projectId: string): ContentRow[] {
   return out;
 }
 
-function projectOverview(project: any) {
+function projectOverview(project: LabProject) {
   const rows = contentForProject(project.id);
   const platforms = [...new Set(rows.map((r) => r.platform))];
   const byPlatform = platforms.map((platform) => ({
@@ -491,7 +491,7 @@ function buildStories(q: URLSearchParams) {
         title: titleOf(row),
         url: row.url ?? null,
         author: authorLabel(row),
-        thumbnail: row.media?.find((m: any) => m.type === 'image')?.previewUrl ?? null,
+        thumbnail: row.media?.find((m) => m.type === 'image')?.previewUrl ?? null,
         sourceId: sourceIdsOf(row)[0] ?? 'lab-source',
         sourceLabel: sourceRow?.label ?? row.platform,
         tier: rowTier,
@@ -648,7 +648,7 @@ function buildStoryInsights(q: URLSearchParams) {
     };
   });
 
-  const buckets: any[] = [];
+  const buckets = [];
   const now = Date.now();
   for (let i = 7; i >= 0; i -= 1) {
     const end = new Date(now - i * 6 * 3600_000);
@@ -868,7 +868,6 @@ export function installLabFetchInterceptor() {
 
     const notImplemented = (path: string) => {
       unimplemented.set(path, (unimplemented.get(path) ?? 0) + 1);
-      // eslint-disable-next-line no-console
       console.warn(`[Design Lab] 未实现的模拟 API: ${method} ${path}`);
       return json(
         {
@@ -1270,8 +1269,8 @@ export function installLabFetchInterceptor() {
         const body = parseBody();
         const created = {
           id: `lab-src-${Date.now()}`,
-          platform: body.platform ?? 'rss',
-          label: body.label || '新建采集源',
+          platform: typeof body.platform === 'string' ? body.platform : 'rss',
+          label: typeof body.label === 'string' && body.label ? body.label : '新建采集源',
           target: body.target ?? { type: 'search', query: '' },
           contentKind: body.contentKind ?? 'article',
           deliveryMode: body.deliveryMode ?? 'pull',
@@ -1280,7 +1279,7 @@ export function installLabFetchInterceptor() {
           updatedAt: new Date().toISOString(),
           primaryProvider: null,
           fallbackProvider: null,
-          tier: body.tier ?? 'T2',
+          tier: typeof body.tier === 'string' ? body.tier : 'T2',
           ownerEntityId: null,
           sourceGroup: null,
           tags: [],
@@ -1389,7 +1388,7 @@ export function installLabFetchInterceptor() {
       const currentUser = memLabUsers.find((u) => u.id === `lab-${activeRole}`) ?? memLabUsers[0];
       const basePlan = memPlanPolicies.find((p) => p.planTier === (currentUser?.planTier ?? 'free')) ?? memPlanPolicies[0];
       const override = currentUser?.quotaOverride ?? null;
-      const mergedPolicy: Record<string, any> = {
+      const mergedPolicy: Record<string, unknown> = {
         ...basePlan,
         ...(override ?? {}),
         planTier: currentUser?.planTier ?? 'free',
@@ -1405,7 +1404,7 @@ export function installLabFetchInterceptor() {
         mergedPolicy.manualCollectEnabled = false;
       }
       const caps = Array.isArray(wb.sources?.capabilities) ? wb.sources.capabilities : [];
-      const providerAvailability = caps.map((c: any) => {
+      const providerAvailability = caps.map((c) => {
         const b = memProviderBudgets.find((row) => row.provider === c.provider);
         return {
           provider: c.provider,

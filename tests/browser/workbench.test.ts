@@ -1725,22 +1725,24 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
   });
   page.on("pageerror", (error) => errors.push(error.message));
 
-  // 1. Public Info Home on / (public nav, zero 401s, live stories)
+  // 1. Reach the public stories from the product home, without authenticated queries.
   await page.goto(origin);
   assert.equal(await page.title(), "SIFTLINE · 信号研究");
   const publicNav = page.getByLabel("公开导航", { exact: true });
   await publicNav.waitFor();
   assert.deepEqual(
     await publicNav.getByRole("button").allInnerTexts(),
-    ["信息流", "研究分析", "产品介绍", "AI 资讯", "文档"],
+    ["产品介绍", "信息聚焦", "研究分析", "AI 资讯", "文档"],
   );
+  await publicNav.getByRole("button", { name: "信息聚焦" }).click();
+  await page.waitForURL(origin + "/focus");
   const initialCard = page.getByRole("article").filter({ hasText: storyTitle }).first();
   await initialCard.waitFor();
   assert.deepEqual(guestUnauthorized, []);
   await initialCard.getByRole("img", { name: /来源分布.*T1 1.*T1_5 1.*T2 1/ }).waitFor();
   await initialCard.getByRole("img", { name: /已采样热度/ }).waitFor();
 
-  // 2. Anonymous ReaderDrawer on / + bookmark triggers login modal (Escape closes both)
+  // 2. Anonymous ReaderDrawer on /focus + bookmark triggers login modal (Escape closes both)
   await initialCard.getByRole("button", { name: storyTitle }).click();
   const readerDrawer = page.getByLabel("内容阅读详情");
   await readerDrawer.getByText("新版工具支持中文短词检索，并公开了用于复现结果的评估样本。").waitFor();
@@ -1755,7 +1757,7 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
     await page.keyboard.press("Escape");
   }
 
-  // 2b. Channel filter & search box on / -> anonymous /content?query=...
+  // 2b. Channel filter & search box on /focus -> anonymous /content?query=...
   await page.getByLabel("按频道浏览").getByRole("button", { name: /AI 一手与研发/ }).click();
   await initialCard.waitFor();
   await page.getByLabel("检索公开内容").fill("多语言");
@@ -1774,8 +1776,10 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
   const productNav = page.getByLabel("公开导航", { exact: true });
   await productNav.waitFor();
   assert.equal(await page.locator("header").count(), 1, "Expected single PublicSiteShell header on /product");
-  await page.getByRole("heading", { name: "社媒研究分析", exact: true }).waitFor();
-  await page.getByRole("heading", { name: "高质量信息流", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "信息聚焦", exact: true }).waitFor();
+  await page.getByRole("button", { name: "进入信息聚焦", exact: true }).first().click();
+  await page.waitForURL(origin + "/focus");
+  await initialCard.waitFor();
   await productNav.getByRole("button", { name: "文档" }).click();
   await page.getByText("功能说明").first().waitFor();
   await productNav.getByRole("button", { name: "AI 资讯" }).click();
@@ -1827,10 +1831,11 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
   await page.getByLabel("密码", { exact: true }).fill("fixture-password-123");
   isAuthed = true;
   await page.getByRole("button", { name: "登录工作台" }).click();
-  await page.getByRole("heading", { name: "监测总览" }).waitFor();
+  await page.getByRole("heading", { name: "全部研究", exact: true }).waitFor();
+  await page.getByRole("button", { name: "新建研究项目", exact: true }).waitFor();
   assert.ok(page.url().includes("/projects?section=platform"), `Expected preserved target URL, got ${page.url()}`);
 
-  await page.goto(origin);
+  await page.goto(origin + "/focus");
   await initialCard.getByRole("button", { name: "收藏", exact: true }).click();
   await initialCard.getByRole("button", { name: "已收藏", exact: true }).waitFor();
   await page.reload();
@@ -1966,6 +1971,7 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
   await twitterKey.getByRole("button", { name: "保存密钥" }).click();
   await twitterKey.getByText(/密钥已保存/).waitFor();
   await page.goto(origin + "/sources");
+  await page.getByText("更多筛选", { exact: true }).click();
   const channel = page.getByLabel("采集渠道", { exact: true });
   await channel.selectOption("twitterapis");
   await page.getByText("此渠道还没有已配置的来源。").waitFor();
@@ -2015,13 +2021,16 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
   await projectModal.getByText(/此项目将使用所选来源.*X UI fixture/).waitFor();
   await projectModal.getByLabel(/项目名称/).fill("采集到分析验收");
   const createRequest = followup.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/v1/projects"));
-  const overviewResponse = followup.waitForResponse(res => /\/v1\/projects\/[^/]+\/overview$/.test(res.url()) && res.ok());
   await projectModal.getByRole("button", { name: "创建项目" }).click();
   const submittedProject = (await createRequest).postDataJSON();
   assert.equal(submittedProject.datasetMode, "source_filter");
   assert.deepEqual(submittedProject.sourceIds, [new URL(origin + monitoringLink).searchParams.get("sourceId")]);
   await followup.getByRole("heading", { name: "采集到分析验收" }).waitFor();
-  const projectOverview = await (await overviewResponse).json();
+  const createdId = new URL(followup.url()).searchParams.get("projectId");
+  assert.ok(createdId);
+  const overviewResponse = await followup.request.get(origin + "/api/v1/projects/" + createdId + "/overview");
+  assert.equal(overviewResponse.status(), 200);
+  const projectOverview = await overviewResponse.json();
   assert.equal(projectOverview.contentCount, 1);
   assert.ok(projectOverview.facets.some((facet: { platform?: string }) => facet.platform === "x"));
   await followup.getByRole("button", { name: "数据看板与导出" }).click();
@@ -2163,9 +2172,10 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
   await page.getByText("已保存查询至个人工作区。").waitFor();
 
   // 9. Personal Workspace verification
-  await nav.getByRole("button", { name: /我的研究/ }).click();
+  await nav.getByRole("button", { name: /收藏与查询/ }).click();
+  await page.getByRole("button", { name: /已保存查询/ }).click();
   await page.getByText("常用研究查询").waitFor();
-  await page.getByRole("button", { name: /批注与收藏/ }).click();
+  await page.getByRole("button", { name: /内容收藏与笔记/ }).click();
   await page.getByText("保留这条研究判断").waitFor();
 
   // 10. Settings -> Mint a source-scoped R4 ingest key
@@ -2212,15 +2222,18 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
   const { id: pushProjectId } = await pushProject.json();
   await page.goto(origin + "/projects?view=overview&projectId=" + pushProjectId);
   await page.getByRole("heading", { name: "工具使用反馈" }).waitFor();
+  await page.getByRole("button", { name: "数据看板与导出" }).click();
+  await page.getByText(/已排除推流样本/).waitFor();
   const dedupCard = page.locator("[data-research-workspace] .text-2xl").first();
   await dedupCard.waitFor();
   assert.equal(await dedupCard.innerText(), "0");
 
-  await page.getByRole("button", { name: "编辑" }).click();
-  await page.locator(".sr-modal").getByText(/高级分析过滤规则/).click();
-  await page.locator(".sr-modal").getByRole("checkbox", { name: "include_push_in_trends" }).check();
-  await page.locator(".sr-modal").getByRole("button", { name: "保存修改" }).click();
-  await page.getByText("趋势已计入推流/归档样本").waitFor();
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const projectEditor = page.getByRole("dialog", { name: "编辑研究设置" });
+  await projectEditor.getByText(/高级分析过滤规则/).click();
+  await projectEditor.getByRole("checkbox", { name: "趋势中计入推流样本" }).check();
+  await projectEditor.getByRole("button", { name: "保存修改" }).click();
+  await page.getByText(/已计入推流样本/).waitFor();
   await page.waitForFunction(() => document.querySelector("[data-research-workspace] .text-2xl")?.textContent?.trim() === "1");
   assert.equal(await dedupCard.innerText(), "1");
 
@@ -2233,6 +2246,8 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
   ];
   await page.locator(".rail").getByRole("button", { name: "资讯信息流", exact: true }).click();
   await page.locator(".rail").getByRole("button", { name: "返回公开信息首页" }).click();
+  await page.getByRole("heading", { name: "买家为什么选它，又为什么退货？" }).waitFor();
+  await publicNav.getByRole("button", { name: "信息聚焦" }).click();
   await page.getByRole("heading", { name: "重要变化，先一步发现。" }).waitFor();
   for (const viewport of viewports) {
     await page.setViewportSize(viewport);

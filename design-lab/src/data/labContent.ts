@@ -18,24 +18,42 @@ export type LabContentSetId =
   | 'low-sample'
   | 'empty';
 
+type SnapshotItem = (typeof workbenchSnapshot.contentList.items)[number];
+type Observation = SnapshotItem['observations'][number];
+
+// JSON 推断只覆盖现有 X 样本，补齐合成样本允许的空值和跨平台字段。
+export type LabContentRow = Omit<SnapshotItem, 'title' | 'author' | 'publishedAt' | 'media' | 'observations' | 'platformDetails'> & {
+  title: string | null;
+  author: {
+    externalId: string; handle: string; displayName: string; url: string | null;
+    location?: string | null; verified?: boolean; followersCount?: number; followingCount?: number;
+  } | null;
+  publishedAt: string | null;
+  sourceGroup?: string;
+  tier?: string;
+  media: Array<{ type: string; url: string | null; previewUrl: string | null; altText: string | null; durationSeconds: number | null }>;
+  observations: Array<Omit<Observation, 'metrics'> & { metrics: Record<string, number | null | undefined> }>;
+  platformDetails: Record<string, unknown>;
+  __lab?: { synthetic: true; note: string };
+};
+
 export interface LabContentSet {
   id: LabContentSetId;
   label: string;
   description: string;
   synthetic: boolean;
-  items: Record<string, any>[];
+  items: LabContentRow[];
 }
 
-const realItems: Record<string, any>[] = Array.isArray(
-  (workbenchSnapshot as any).contentList?.items,
-)
-  ? (workbenchSnapshot as any).contentList.items
-  : [];
+const realItems: LabContentRow[] = workbenchSnapshot.contentList.items;
 
-function labItem(partial: Record<string, any>, index: number): Record<string, any> {
+type LabInput = Partial<LabContentRow> & { sourceId?: string; metrics?: Record<string, number> };
+
+function labItem(partial: LabInput, index: number): LabContentRow {
   const id = partial.id ?? `lab-synthetic-${index}`;
-  const publishedAt = partial.publishedAt ?? new Date(Date.parse('2026-11-20T09:00:00Z') + index * 3600_000).toISOString();
-  const fetchedAt = new Date(Date.parse(publishedAt) + 600_000).toISOString();
+  const fallbackTime = Date.parse('2026-11-20T09:00:00Z') + index * 3600_000;
+  const { publishedAt = new Date(fallbackTime).toISOString() } = partial;
+  const fetchedAt = new Date((publishedAt ? Date.parse(publishedAt) : fallbackTime) + 600_000).toISOString();
   return {
     id,
     platform: partial.platform ?? 'reddit',
@@ -45,7 +63,7 @@ function labItem(partial: Record<string, any>, index: number): Record<string, an
     text: partial.text ?? '',
     url: partial.url ?? `https://example.invalid/lab/${id}`,
     language: partial.language ?? 'en',
-    author: partial.author ?? {
+    author: partial.author !== undefined ? partial.author : {
       externalId: `lab-author-${index}`,
       handle: `lab_author_${index}`,
       displayName: `[Design Lab 合成] 作者 ${index}`,
@@ -79,7 +97,7 @@ function labItem(partial: Record<string, any>, index: number): Record<string, an
   };
 }
 
-const MULTI_PLATFORM: Record<string, any>[] = [
+const MULTI_PLATFORM: LabContentRow[] = [
   labItem(
     {
       platform: 'reddit',
@@ -155,7 +173,7 @@ const MULTI_PLATFORM: Record<string, any>[] = [
   ),
 ];
 
-const LONG_TEXT: Record<string, any>[] = [
+const LONG_TEXT: LabContentRow[] = [
   labItem(
     {
       platform: 'reddit',
@@ -207,7 +225,7 @@ const LONG_TEXT: Record<string, any>[] = [
   ),
 ];
 
-const PARTIAL_MISSING: Record<string, any>[] = [
+const PARTIAL_MISSING: LabContentRow[] = [
   labItem(
     {
       platform: 'reddit',
@@ -274,7 +292,7 @@ const PARTIAL_MISSING: Record<string, any>[] = [
   ),
 ];
 
-const LOW_SAMPLE: Record<string, any>[] = [
+const LOW_SAMPLE: LabContentRow[] = [
   labItem(
     {
       platform: 'reddit',

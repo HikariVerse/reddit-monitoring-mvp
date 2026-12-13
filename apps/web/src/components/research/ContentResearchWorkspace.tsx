@@ -202,6 +202,14 @@ export function ContentResearchWorkspace({
         generatedAt={l1Query.data?.generatedAt}
         isFetching={l1Query.isFetching || l2Query.isFetching || scopeQuery.isFetching}
       />
+      {project.dataset_mode === 'source_filter' && !project.filter.deliveryMode && (
+        <p className="text-xs text-muted-foreground">
+          {project.include_push_in_trends
+            ? t('Trends include pushed samples.', '趋势已计入推流样本。')
+            : t('Trends exclude pushed samples.', '趋势已排除推流样本。')}
+          {project.can_edit && t(' Change this in project settings under advanced filters.', '可在项目编辑的高级分析过滤规则中调整。')}
+        </p>
+      )}
       {renderActions(filter, scopeNotice, () => handleTraceToSearch({}))}
 
       <Tabs

@@ -36,12 +36,14 @@ import { SOURCE_GROUPS, type SourceGroupKey } from '../lib/sourceLabels';
 import '../styles/signal-home.css';
 
 interface PublicInfoHomePageProps {
+  initialGroup?: string | null;
   actor: Actor | null;
   onNavigate: (path: string) => void;
   onOpenAuth: (tab?: 'login' | 'register', reason?: string) => void;
 }
 
 export function PublicInfoHomePage({
+  initialGroup,
   actor,
   onNavigate,
   onOpenAuth,
@@ -52,7 +54,7 @@ export function PublicInfoHomePage({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [homeScope, setHomeScope] = useState<'info' | 'social'>('info');
   const [socialPlatform, setSocialPlatform] = useState<'' | 'reddit' | 'x' | 'bluesky'>('');
-  const [selectedGroup, setSelectedGroup] = useState<string>('');
+  const [selectedGroup, setSelectedGroup] = useState<string>(initialGroup && Object.hasOwn(SOURCE_GROUPS, initialGroup) ? initialGroup : '');
   const [reader, setReader] = useState<ReaderPreview | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [cachedGlobalLatest, setCachedGlobalLatest] = useState<StoryItem[]>([]);
