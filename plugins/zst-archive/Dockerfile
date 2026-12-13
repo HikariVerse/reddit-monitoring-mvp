@@ -5,6 +5,7 @@ WORKDIR /opt/r4
 COPY pyproject.toml ./
 COPY zst_archive ./zst_archive
 COPY analytics_core ./analytics_core
+RUN test -s analytics_core/analysis_core/product-feedback-v4.json
 ARG INSTALL_ANALYTICS=false
 ARG INSTALL_BALANCED=false
 ARG REUSE_ANALYTICS_RUNTIME=false

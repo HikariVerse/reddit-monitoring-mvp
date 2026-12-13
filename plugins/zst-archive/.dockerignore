@@ -5,3 +5,4 @@
 !analytics_core/
 !analytics_core/**/*.py
 !analytics_core/*.py
+!analytics_core/analysis_core/product-feedback-v4.json
