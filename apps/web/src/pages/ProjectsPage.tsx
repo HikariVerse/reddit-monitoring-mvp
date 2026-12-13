@@ -900,14 +900,14 @@ export function ProjectsPage({
           </button>
         </div>
       ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.data?.study ? (
-        <ExploreInsightsWorkspace key={selectedProject.id} initialProjectId={selectedProject.id}
+        <ExploreInsightsWorkspace embedded key={selectedProject.id} initialProjectId={selectedProject.id}
           savedProjectStudy={projectStudyQuery.data.study} initialRequest={projectStudyQuery.data.request} onNavigate={go} />
       ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.isLoading ? (
         <p role="status">{t('Loading the saved research…', '正在读取已保存的研究…')}</p>
       ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.isError ? (
         <p role="alert">{formatApiError(projectStudyQuery.error)}</p>
       ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') ? (
-        <ExploreInsightsWorkspace key={selectedProject.id} initialProjectId={selectedProject.id}
+        <ExploreInsightsWorkspace embedded key={selectedProject.id} initialProjectId={selectedProject.id}
           initialQuery={selectedProject.research_goal ?? ''} onNavigate={go} />
       ) : activeView === 'summary' && selectedProject ? (
         <ProjectSummaryView project={selectedProject} monitors={monitors} onNavigate={go} />

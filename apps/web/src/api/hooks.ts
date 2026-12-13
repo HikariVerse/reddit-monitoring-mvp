@@ -18,7 +18,8 @@ import {
   type SourceImport,
   type StoryQuery,
 } from '../contracts/api';
-import { apiClient } from './client';
+import type { ArchiveReference } from '../../../../packages/contracts/src/archive';
+import { apiClient, liveFetch } from './client';
 
 export function useSessionQuery() {
   return useQuery({
@@ -80,6 +81,16 @@ export function useCapabilitiesQuery(enabled: boolean) {
     queryKey: ['capabilities'],
     queryFn: () => apiClient.getCapabilities(),
     enabled,
+  });
+}
+
+export function useArchiveReferences(project: string | undefined) {
+  return useQuery({
+    queryKey: ['archive-references', project],
+    queryFn: ({ signal }) => liveFetch<{ references: ArchiveReference[] }>('/projects/' + encodeURIComponent(project!) + '/archives', { signal }),
+    enabled: Boolean(project),
+    retry: false,
+    gcTime: 0,
   });
 }
 

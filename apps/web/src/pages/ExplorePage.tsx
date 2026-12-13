@@ -18,10 +18,10 @@ export function ExplorePage({ search, onNavigate }: { search: string; onNavigate
 }
 
 function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams; search: string; onNavigate: (path: string) => void }) {
-  const savedId = params.get('savedQuery');
+  const studyId = params.get('studyId');
+  const savedId = studyId ? null : params.get('savedQuery');
   const queries = useSavedQueriesQuery(Boolean(savedId));
   const saved = queries.data?.queries.find(({ id }) => id === savedId)?.query;
-  const studyId = params.get('studyId');
   const study = useExploreStudy(studyId);
   if (studyId && study.isPending) return <div className="ds-page" role="status">正在读取研究快照…</div>;
   if (studyId && study.isError) {
@@ -35,21 +35,30 @@ function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams;
   }
   if (savedId && queries.isPending) return <div className="ds-page" role="status">正在加载研究查询…</div>;
   if (savedId && saved?.kind !== 'research') return <div className="ds-page" role="alert">无法读取该研究查询。</div>;
+  // The stored request is authoritative, even when a copied link has extra parameters.
+  const savedQuery = saved?.kind === 'research' ? saved : undefined;
+  const request = study.data?.request ?? savedQuery?.request;
+  const projectId = request?.projectId ?? (studyId ? study.data?.projectId : !savedId ? params.get('projectId') : undefined);
+  const archiveRefId = studyId || savedId ? request?.archiveRefId : params.get('archiveRefId');
+  if (archiveRefId && !projectId) return <div className="ds-page space-y-3" role="alert">
+    <p>归档关联缺少所属项目。请从研究概览重新选择归档范围。</p>
+    <Button variant="outline" onClick={() => onNavigate('/projects?view=list')}>查看全部研究</Button>
+  </div>;
   return (
     <ExploreInsightsWorkspace
       key={search}
-      initialSavedQuery={saved?.kind === 'research' ? saved : undefined}
+      initialSavedQuery={savedQuery}
       initialPlatforms={params.get('platform') === 'web' || params.get('platform') === 'reddit' || params.get('platform') === 'x' ? [params.get('platform') as 'web' | 'reddit' | 'x'] : undefined}
       savedProjectStudy={study.data?.response}
       initialRequest={study.data?.request}
-      initialProjectId={params.get('projectId') ?? undefined}
-      initialArchiveRefId={params.get('archiveRefId') ?? undefined}
+      initialProjectId={projectId ?? undefined}
+      initialArchiveRefId={archiveRefId ?? undefined}
       initialStudyId={params.get('studyId') ?? undefined}
       initialEvidenceId={params.get('evidenceId') ?? undefined}
       initialEvidenceOffset={Math.max(0, Math.min(50000, Number(params.get('evidenceOffset')) || 0))}
       initialIntersections={params.getAll('intersect')}
       initialQuery={params.get('query') ?? undefined}
-      returnTo={params.get('returnTo') ?? undefined}
+      returnTo={/^\/(?:projects|reports|workspace)(?:[/?#]|$)/.test(params.get('returnTo') ?? '') ? params.get('returnTo')! : undefined}
       onNavigate={onNavigate}
     />
   );

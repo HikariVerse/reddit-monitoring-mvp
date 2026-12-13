@@ -20,7 +20,7 @@ import { liveFetch } from '@/api/client';
 import { reportsApi, useReportModulesQuery, type ResourceDiscoveryResponse } from '@/api/reports';
 import type { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
 import { ResearchTermEditor } from '../research/ResearchTermEditor';
-import { useProjectsQuery } from '@/api/hooks';
+import { useArchiveReferences, useProjectsQuery } from '@/api/hooks';
 import { useI18n } from '@/i18n/translations';
 import { AdaptiveLayerLayout } from '../research/AdaptivePanelLayout';
 import { resolvePanelGroup, usePanelPreferences } from '../research/panelRegistry';
@@ -51,6 +51,7 @@ function createRunId(): string {
 }
 
 type WorkspaceProps = {
+  embedded?: boolean;
   initialProjectId?: string;
   initialArchiveRefId?: string;
   initialStudyId?: string;
@@ -67,8 +68,9 @@ type WorkspaceProps = {
 };
 
 export function ExploreInsightsWorkspace({
-  initialProjectId,
-  initialArchiveRefId,
+  embedded = false,
+  initialProjectId: originId,
+  initialArchiveRefId: linkedId,
   initialStudyId,
   initialEvidenceId,
   initialEvidenceOffset,
@@ -82,6 +84,8 @@ export function ExploreInsightsWorkspace({
   onNavigate,
 }: WorkspaceProps) {
   const initialRequest = suppliedRequest ?? initialSavedQuery?.request;
+  const initialProjectId = initialRequest?.projectId ?? originId;
+  const initialArchiveRefId = initialRequest ? initialRequest.archiveRefId : linkedId;
   const savedWindow = initialSavedQuery ? resolveSavedResearchWindow(initialSavedQuery) : undefined;
   const [queryWindowMode, setQueryWindowMode] = useState<'fixed' | 'relative'>(initialSavedQuery?.timeWindow?.mode ?? 'fixed');
   const [queryRelativeDays, setQueryRelativeDays] = useState(initialSavedQuery?.timeWindow?.mode === 'relative' ? initialSavedQuery.timeWindow.days : 30);
@@ -150,8 +154,11 @@ export function ExploreInsightsWorkspace({
   const [platforms, setPlatforms] = useState<ExploreResearchPlatform[]>(() =>
     initialSavedQuery?.platforms ?? initialRequest?.platforms?.filter(p => p !== 'bluesky') ?? savedProjectStudy?.platformStudies?.map(({ platform }) => platform) ?? initialPlatforms ?? ['web', 'reddit', 'x']);
   const [activePlatform, setActivePlatform] = useState<ExploreResearchPlatform | 'compare' | null>(null);
-  const [projectId, setProjectId] = useState(initialRequest?.projectId ?? initialProjectId ?? '');
-  const [archiveRefId, setArchiveRefId] = useState(initialRequest?.archiveRefId ?? initialArchiveRefId ?? '');
+  const [projectId, setProjectId] = useState(initialProjectId ?? '');
+  const [archiveRefId, setArchiveRefId] = useState(initialArchiveRefId ?? '');
+  const archiveReferences = useArchiveReferences(archiveRefId ? initialProjectId : undefined);
+  const archiveScope = archiveReferences.data?.references.find(ref => ref.id === archiveRefId)?.scope;
+  const boundMonths = archiveScope?.months.join(', ');
   const [subredditsText, setSubredditsText] = useState(initialRequest?.subreddits?.join(', ') ?? '');
   const [fromDate, setFromDate] = useState(savedWindow?.fromDate ?? initialRequest?.from?.slice(0, 10) ?? '');
   const [toDate, setToDate] = useState(savedWindow?.toDate ?? (initialRequest?.to ? new Date(Date.parse(initialRequest.to) - 86_400_000).toISOString().slice(0, 10) : ''));
@@ -187,6 +194,21 @@ export function ExploreInsightsWorkspace({
   const resolvedSourceMode = sourceMode ?? effectiveRestored?.sourceProfile.sourceMode ?? defaultSourceMode;
   const effectiveProjectId = projectId || projects[0]?.id || '';
 
+  const projectForRequest = (request?: ExploreAnalyzeRequest) => request?.projectId ??
+    (embedded && savedProjectStudy && !initialRequest?.projectId ? initialProjectId : undefined);
+  const resultProjectId = projectForRequest(lastScope) ?? (!displayedResult && savedProjectStudy ? initialProjectId : undefined);
+  const retainProject = useMutation({
+    mutationFn: ({ studyId, id, name }: { studyId: string; id: string; name: string }) =>
+      liveFetch(`/explore/studies/${encodeURIComponent(studyId)}/project`, {
+        method: 'POST', body: JSON.stringify({ name, projectId: id }),
+      }),
+    retry: false,
+    onSuccess: (_, { id }) => {
+      void queryClient.invalidateQueries({ queryKey: ['project-explore-study', id] });
+      void queryClient.invalidateQueries({ queryKey: ['projects'] });
+    },
+  });
+
   const analyzeMut = useMutation({
     mutationFn: (payload: ExploreAnalyzeRequest) =>
       liveFetch<ExploreAnalyzeResponse>('/explore/analyze', {
@@ -194,7 +216,7 @@ export function ExploreInsightsWorkspace({
         body: JSON.stringify(payload),
       }),
     retry: false,
-    onSuccess: async (study, request) => {
+    onSuccess: (study, request) => {
       setLastScope(request);
       setDisplayedResult(study);
       setActivePlatform(null);
@@ -202,12 +224,10 @@ export function ExploreInsightsWorkspace({
       setPreview(undefined);
       saveQuery.reset();
       setEditResearch(false);
-      if (initialProjectId && (inheritProjectScope || savedProjectStudy) && projects.find((project) => project.id === initialProjectId)?.can_edit) {
-        await liveFetch(`/explore/studies/${encodeURIComponent(study.studyId)}/project`, {
-          method: 'POST', body: JSON.stringify({ name: (originProject?.name ?? (study.query || 'Research')).slice(0, 80), projectId: initialProjectId }),
-        });
-        void queryClient.invalidateQueries({ queryKey: ['project-explore-study', initialProjectId] });
-        void queryClient.invalidateQueries({ queryKey: ['projects'] });
+      retainProject.reset();
+      const destination = projectForRequest(request);
+      if (destination && destination === initialProjectId && originProject?.can_edit) {
+        retainProject.mutate({ studyId: study.studyId, id: destination, name: (originProject.name || study.query || 'Research').slice(0, 80) });
       }
     },
     onSettled: () => {
@@ -360,7 +380,8 @@ export function ExploreInsightsWorkspace({
     setSourceMode(lastScope.sourceMode);
     setProjectId(lastScope.projectId ?? initialProjectId ?? '');
     setArchiveRefId(lastScope.archiveRefId ?? '');
-    setInheritProjectScope(Boolean(initialProjectId && (lastScope.archiveRefId || lastScope.sourceMode === 'project_content')));
+    setInheritProjectScope(Boolean(initialProjectId && lastScope.projectId === initialProjectId &&
+      (lastScope.archiveRefId || lastScope.sourceMode === 'project_content')));
     setSubredditsText(lastScope.subreddits?.join(', ') ?? '');
     setIncludeComments(Boolean(lastScope.includeComments));
     setFromDate(lastScope.from?.slice(0, 10) ?? '');
@@ -391,7 +412,7 @@ export function ExploreInsightsWorkspace({
     const destination = panelId && !EXPLORE_SCENARIO_LIST.find(tab => tab.id === suggested)?.panels.includes(panelId)
       ? EXPLORE_SCENARIO_LIST.find(tab => tab.panels.includes(panelId))?.id ?? suggested : suggested;
     if (step.suggestedSourceMode) {
-      setSourceMode(step.suggestedSourceMode);
+      if (!inheritProjectScope) setSourceMode(step.suggestedSourceMode);
       editScope();
       return;
     }
@@ -428,7 +449,7 @@ export function ExploreInsightsWorkspace({
   return (
     <section className="explore-page-wrap">
       {/* Project Context Inheritance Banner (when entered from a research study) */}
-      {hasOriginProject && !savedProjectStudy && (
+      {hasOriginProject && (!result || editResearch || Boolean(archiveRefId)) && (!embedded || inheritProjectScope || !savedProjectStudy) && (
         <div
           className="wb-alert wb-alert--info"
           style={{
@@ -443,16 +464,20 @@ export function ExploreInsightsWorkspace({
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             {inheritProjectScope ? <Lock size={14} /> : <Unlock size={14} />}
             <span style={{ fontSize: 12.5 }}>
-              <b>{t('From Study:', '来自研究：')}</b>
-              {originProject?.name ?? t('Selected Study', '当前研究')}
-              {' · '}
+              {!embedded && <><b>{t('From Study:', '来自研究：')}</b>
+                {originProject?.name ?? t('Selected Study', '当前研究')}{' · '}</>}
               {inheritProjectScope
                 ? archiveRefId
                   ? t('Locked to this study archive scope', '已继承当前研究的归档范围')
                   : t('Locked to this study data scope', '已继承当前研究的数据范围')
                 : t('Independent free exploration mode', '已切换为独立自由探索模式')}
             </span>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+              {inheritProjectScope && archiveScope && (
+                <span className="break-words text-xs">{[boundMonths, archiveScope.query,
+                  archiveScope.subreddits.map(sub => 'r/' + sub).join(', '), archiveScope.from && '≥ ' + archiveScope.from,
+                  archiveScope.to && '< ' + archiveScope.to].filter(Boolean).join(' · ')}</span>
+              )}
+            {(!result || editResearch) && <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={inheritProjectScope}
@@ -462,7 +487,10 @@ export function ExploreInsightsWorkspace({
                   if (next) {
                     setProjectId(initialProjectId ?? '');
                     setArchiveRefId(initialArchiveRefId ?? '');
-                    setSourceMode(initialArchiveRefId ? 'archive' : 'project_content');
+                    setSourceMode(initialArchiveRefId ? initialRequest?.sourceMode ?? 'archive' : 'project_content');
+                    if (initialArchiveRefId && initialRequest?.sourceMode === 'platforms' && !platforms.includes('reddit')) {
+                      setPlatforms([...platforms, 'reddit']);
+                    }
                   } else {
                     setArchiveRefId('');
                     setSourceMode('platforms');
@@ -470,14 +498,14 @@ export function ExploreInsightsWorkspace({
                 }}
               />
               <span>{t('Keep study scope', '沿用当前研究范围')}</span>
-            </label>
+            </label>}
           </div>
-          {inheritProjectScope && initialProjectId && archiveRefId && onNavigate && (
+          {!embedded && inheritProjectScope && initialProjectId && archiveRefId && onNavigate && (
             <Button type="button" size="sm" variant="outline" onClick={() => onNavigate(archiveSearchPath(initialProjectId, archiveRefId))}>
               <Search size={14} />{t('Search archive posts', '检索归档原文')}
             </Button>
           )}
-          {returnTarget && onNavigate && (
+          {!embedded && returnTarget && onNavigate && (
             <button
               type="button"
               className="ds-btn ds-btn--ghost"
@@ -560,7 +588,7 @@ export function ExploreInsightsWorkspace({
             {fromDate || toDate ? (
               <span className="text-muted-foreground">{fromDate || t('Start', '起点')} ~ {toDate || t('Now', '至今')}</span>
             ) : (
-              <span className="text-muted-foreground">{t('All available dates', '全部可用日期')}</span>
+              <span className="text-muted-foreground">{archiveRefId ? t('Linked dates', '已关联的日期范围') : t('All available dates', '全部可用日期')}</span>
             )}
             <Badge variant="outline" className="text-[10.5px]">
               {profile === 'fast' ? t('Quick', '快速') : t('Deep', '深度')}
@@ -593,7 +621,7 @@ export function ExploreInsightsWorkspace({
                 {saveQuery.isError && <span role="alert" className="text-[11px] text-danger">{formatExploreError(t, saveQuery.error)}</span>}
               </>
             )}
-            {research && !hasOriginProject && onNavigate && research.sourceProfile.analyzedDocuments > 0 && (
+            {research && !resultProjectId && onNavigate && research.sourceProfile.analyzedDocuments > 0 && (
               <Button type="button" size="xs" variant="outline" disabled={saveProject.isPending}
                 aria-busy={saveProject.isPending} onClick={() => saveProject.mutate(research)}>
                 <FolderPlus size={12} />
@@ -608,13 +636,9 @@ export function ExploreInsightsWorkspace({
                   const sp = new URLSearchParams({
                     from: 'explore',
                     studyId: research.studyId,
-                    topic: research.query || originProject?.name || '',
+                    topic: research.query || archiveScope?.query || (resultProjectId === initialProjectId ? originProject?.name : undefined) || '',
                   });
-                  if (hasOriginProject && initialProjectId) {
-                    sp.set('projectId', initialProjectId);
-                  } else if (resolvedSourceMode === 'project_content' && effectiveProjectId) {
-                    sp.set('projectId', effectiveProjectId);
-                  }
+                  if (resultProjectId) sp.set('projectId', resultProjectId);
                   onNavigate(`/reports/new?${sp.toString()}`);
                 }}
               >
@@ -629,6 +653,14 @@ export function ExploreInsightsWorkspace({
         </div>
       )}
 
+      {archiveRefId && !archiveScope && <div role="status" className="flex flex-wrap items-center gap-2 text-xs">
+        {archiveReferences.isPending ? t('Checking archive scope…', '正在核对归档范围…') : <>
+          {t('Cannot confirm this archive link. Check the link and your access before rerunning.', '无法确认归档关联。请核对归档和权限后再分析。')}
+          <Button size="xs" variant="outline" disabled={archiveReferences.isFetching} onClick={() => void archiveReferences.refetch()}>
+            {t('Check again', '重新核对')}
+          </Button>
+        </>}
+      </div>}
       {/* Search, quick prompts and data scope */}
       {editResearch && result && !analyzeMut.isPending && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -675,6 +707,8 @@ export function ExploreInsightsWorkspace({
         includeComments={includeComments}
         onIncludeCommentsChange={setIncludeComments}
         scopeLocked={hasOriginProject && inheritProjectScope}
+        linkedArchive={archiveScope}
+        checkingArchive={Boolean(archiveRefId && !archiveScope)}
         sampleLimitText={sampleLimitText}
         onSampleLimitChange={setSampleLimitText}
         onSampleLimitBlur={handleSampleLimitBlur}
@@ -742,6 +776,12 @@ export function ExploreInsightsWorkspace({
         ) : undefined}
       />}
       {analyzeMut.error && <Alert variant="destructive">{formatExploreError(t, analyzeMut.error)}</Alert>}
+      {retainProject.isError && <Alert variant="destructive">
+        {t('Analysis completed, but saving to the project failed. Retry saving without rerunning analysis.', '分析已完成，但保存到项目失败。可以单独重试保存，无需重跑分析。')}
+        <Button size="sm" variant="outline" onClick={() => retainProject.mutate(retainProject.variables)}>
+          {t('Retry save', '重试保存')}
+        </Button>
+      </Alert>}
       {saveProject.error && <Alert variant="destructive">{formatExploreError(t, saveProject.error)}</Alert>}
 
       {/* Real-time Stage & Panel Progress Panel while running */}
@@ -1201,7 +1241,7 @@ export function ExploreInsightsWorkspace({
                     sourceProfile={result.sourceProfile}
                     generatedAt={result.generatedAt}
                     studyId={result.studyId}
-                    projectId={initialProjectId}
+                    projectId={resultProjectId}
                     headerExtras={headerExtras}
                     onOpenEvidence={(evidenceId, title) =>
                       setEvidenceState({ studyId: result.studyId, evidenceId, title })
@@ -1225,7 +1265,7 @@ export function ExploreInsightsWorkspace({
             ...(panelMap.P14 && result.semanticContext?.opportunityMetrics ? [{ ...panelMap.P14, metrics: result.semanticContext.opportunityMetrics }] : [])] : undefined}
           initialIntersections={initialIntersections}
           initialOffset={initialEvidenceId === evidenceState.evidenceId ? initialEvidenceOffset : undefined}
-          projectId={initialProjectId}
+          projectId={resultProjectId}
           sampleCount={result?.studyId === evidenceState.studyId ? result.sourceProfile.analyzedDocuments : undefined}
           onClose={() => setEvidenceState(null)}
         />

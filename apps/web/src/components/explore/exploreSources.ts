@@ -183,6 +183,12 @@ export function formatExploreError(t: ExploreTranslate, err: unknown): string {
         'The external analytics service encountered a temporary error. Please retry or narrow your query.',
         '外置分析引擎暂时异常，请重试或适当收窄查询范围。',
       );
+    case 'archive_reference_not_found':
+      return t('This archive link is no longer available. Choose another range in your project.', '归档关联已失效，请在当前项目中重新选择范围。');
+    case 'archive_version_changed':
+      return t('Archive changed. Preview and link the current version in Data intake.', '归档版本已更新，请在数据接入中重新预览并关联。');
+    case 'archive_scope_incompatible':
+      return t('Keep Reddit enabled to use the linked archive or remove the scope lock.', '使用已关联归档时请保留 Reddit 平台，或先取消沿用研究范围。');
     case 'project_id_required':
       return t('Please select a research project first.', '请先选择要分析的研究项目。');
     default:

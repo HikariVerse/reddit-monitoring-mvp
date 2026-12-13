@@ -58,11 +58,13 @@ export function PlatformCards({
   platforms,
   onToggle,
   capabilities,
+  lockReddit = false,
   disabled = false,
 }: {
   platforms: readonly ExploreResearchPlatform[];
   onToggle: (platform: ExploreResearchPlatform) => void;
   capabilities?: ExploreCapabilitiesResponse;
+  lockReddit?: boolean;
   disabled?: boolean;
 }) {
   const { t } = useI18n();
@@ -91,7 +93,7 @@ export function PlatformCards({
             aria-checked={on}
             aria-label={t(EXPLORE_PLATFORMS[platformId][0], EXPLORE_PLATFORMS[platformId][1])}
             aria-describedby={`${groupId}-${platformId}-details ${groupId}-${platformId}-count`}
-            disabled={disabled}
+            disabled={disabled || (lockReddit && platformId === 'reddit' && on)}
             onClick={() => onToggle(platformId)}
           >
             <span className="explore-platform-icon" aria-hidden="true">
@@ -119,6 +121,7 @@ export function TimeRangePicker({
   onToDateChange,
   disabled = false,
   allHint,
+  bounds,
 }: {
   fromDate: string;
   toDate: string;
@@ -126,11 +129,12 @@ export function TimeRangePicker({
   onToDateChange: (value: string) => void;
   disabled?: boolean;
   allHint?: string;
+  bounds?: { first: string; last: string };
 }) {
   const { t } = useI18n();
   const [customOpen, setCustomOpen] = useState(false);
 
-  const now = new Date();
+  const now = bounds ? new Date(bounds.last + 'T00:00:00Z') : new Date();
   const todayIso = now.toISOString().slice(0, 10);
   const presetFrom = (days: number) => recentResearchWindow(days, now).fromDate;
   const matchedPreset = !fromDate && !toDate
@@ -157,7 +161,7 @@ export function TimeRangePicker({
               type="button"
               className={`explore-time-btn ${activePreset === preset.id ? 'is-on' : ''}`}
               aria-pressed={activePreset === preset.id}
-              disabled={disabled}
+              disabled={disabled || Boolean(bounds && preset.id !== 'all' && presetFrom(Number(preset.id)) < bounds.first)}
               onClick={() => {
                 setCustomOpen(false);
                 if (preset.id === 'all') {
@@ -169,7 +173,9 @@ export function TimeRangePicker({
                 onToDateChange(todayIso);
               }}
             >
-              {t(preset.en, preset.zh)}
+              {bounds && preset.id !== 'all'
+                ? t(`Final ${preset.id} days`, `末 ${preset.id} 天`)
+                : t(preset.en, preset.zh)}
             </button>
           ))}
           <button
@@ -180,7 +186,7 @@ export function TimeRangePicker({
             onClick={() => {
               setCustomOpen(true);
               if (!fromDate && !toDate) {
-                onFromDateChange(presetFrom(30));
+                onFromDateChange(bounds && presetFrom(30) < bounds.first ? bounds.first : presetFrom(30));
                 onToDateChange(todayIso);
               }
             }}
@@ -196,11 +202,11 @@ export function TimeRangePicker({
         <div className="explore-date-fields">
           <label className="explore-field">
             <span className="explore-field-label">{t('Start date (UTC)', '开始日期（UTC）')}</span>
-            <Input type="date" value={fromDate} max={todayIso} disabled={disabled} onChange={(e) => onFromDateChange(e.target.value)} />
+            <Input type="date" value={fromDate} min={bounds?.first} max={todayIso} disabled={disabled} onChange={(e) => onFromDateChange(e.target.value)} />
           </label>
           <label className="explore-field">
             <span className="explore-field-label">{t('End date (UTC)', '结束日期（UTC）')}</span>
-            <Input type="date" value={toDate} max={todayIso} disabled={disabled} onChange={(e) => onToDateChange(e.target.value)} />
+            <Input type="date" value={toDate} min={bounds?.first} max={todayIso} disabled={disabled} onChange={(e) => onToDateChange(e.target.value)} />
           </label>
           {fromDate && toDate && fromDate > toDate
             ? <p role="alert" className="text-xs text-danger">{t('The end date must be on or after the start date.', '结束日期不能早于开始日期。')}</p>

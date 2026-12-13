@@ -739,6 +739,21 @@ export async function executeExploreAnalysis(
     Object.hasOwn(RESEARCH_PLATFORM_MODES, platform);
   const platforms = [...new Set(body.platforms ?? ["web", "reddit", "x"] as const)].filter(isResearchPlatform);
   if (body.sourceMode === "platforms" && (!platforms.length || body.platforms?.some((platform) => !isResearchPlatform(platform)))) fail(400, "invalid_research_platforms");
+  // Resolve linked scope before any term expansion, cache hit or platform fan-out.
+  // A missing project must never turn a bounded archive request into a global one.
+  if (body.archiveRefId && !body.projectId) fail(400, "project_id_required");
+  if (body.archiveRefId && body.sourceMode !== "archive" && !redditPool &&
+      !(body.sourceMode === "platforms" && platforms.includes("reddit"))) {
+    fail(400, "archive_scope_incompatible");
+  }
+  const linkedArchive = body.archiveRefId && body.projectId
+    ? await bridge.getProjectArchiveRef(actor, body.projectId, body.archiveRefId) : undefined;
+  const linkedStatus = linkedArchive ? await bridge.checkArchiveStatus(pool, actor) : undefined;
+  if (linkedArchive && linkedStatus) {
+    if (!linkedStatus.available) fail(linkedStatus.state === 'archive_forbidden' ? 403 : 503, linkedStatus.state || 'archive_offline');
+    if (linkedArchive.version !== linkedStatus.version) fail(409, "archive_version_changed");
+    intersectArchiveRefScope(linkedArchive.scope, body);
+  }
   setLocalProgress(runId, actor.userId, { stage: "retrieving", stageLabel: "正在准备检索条件", percent: 5 });
   const parsed = useResearchPlan || body.retrievalPlan || body.sourceMode === "platforms"
     ? parseResearchQuery({ topic: originalQuery, retrievalPlan: body.retrievalPlan })
@@ -953,7 +968,7 @@ export async function executeExploreAnalysis(
     return result;
   };
   const [archiveStatus, pooledPg] = await Promise.all([
-    bridge.checkArchiveStatus(pool, actor),
+    linkedStatus ?? bridge.checkArchiveStatus(pool, actor),
     redditPool ? readOnline({ ...body, cutoff, limit: onlineLimit }) : null,
   ]);
   let poolArchiveState: NonNullable<ExploreSourceProfile["coverage"]>["archive"] =
@@ -976,9 +991,8 @@ export async function executeExploreAnalysis(
     let from = body.from ?? null;
     let to = body.to ?? null;
 
-    if (body.projectId && body.archiveRefId) {
-      const ref = await bridge.getProjectArchiveRef(actor, body.projectId, body.archiveRefId);
-      const bounded = intersectArchiveRefScope(ref.scope, { ...body, query });
+    if (linkedArchive) {
+      const bounded = intersectArchiveRefScope(linkedArchive.scope, { ...body, query });
       months = bounded.months;
       query = bounded.query;
       subreddits = bounded.subreddits;

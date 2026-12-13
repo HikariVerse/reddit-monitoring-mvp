@@ -6,7 +6,7 @@ import type {
   ArchiveSearch, ArchiveSelection, ArchiveStatus as Status, ArchiveThread,
 } from '../../../../packages/contracts/src/archive';
 import '../styles/collection.css';
-import { useProjectsQuery } from '../api/hooks';
+import { useArchiveReferences, useProjectsQuery } from '../api/hooks';
 import { archiveSearchPath, explorePath } from '../lib/archiveRoutes';
 import { liveFetch } from '../api/client';
 import { useI18n } from '../i18n/translations';
@@ -63,15 +63,6 @@ function useArchiveStatus(project: string) {
   return useQuery({
     queryKey: ['archive-status', project],
     queryFn: ({ signal }) => liveFetch<Status>(archivePath(project) + '/status', { signal }),
-    retry: false,
-    gcTime: 0,
-  });
-}
-
-function useArchiveReferences(project: string) {
-  return useQuery({
-    queryKey: ['archive-references', project],
-    queryFn: ({ signal }) => liveFetch<{ references: ArchiveReference[] }>(archivePath(project), { signal }),
     retry: false,
     gcTime: 0,
   });

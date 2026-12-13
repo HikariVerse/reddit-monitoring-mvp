@@ -154,6 +154,22 @@ test("PG16 archive references enforce project and source grants without writing 
   assert.equal(discovery.json().archiveChannel.queryUsed, actualScope.query);
   const discoverCalls = () => calls.filter((call) => call.path === '/discover').length;
   const scopedCalls = discoverCalls();
+  const analyzeScope = (overrides: Record<string, unknown>) => app.inject({
+    method: 'POST', url: '/v1/explore/analyze', headers: viewer, payload: {
+      query: 'agent', sourceMode: 'archive', archiveRefId: refId, limit: 25, projectId: shared, ...overrides,
+    },
+  });
+  assert.equal((await analyzeScope({ projectId: undefined })).statusCode, 400);
+  assert.equal((await analyzeScope({ projectId: viewerProject })).statusCode, 404);
+  assert.equal((await analyzeScope({ sourceMode: 'platforms', platforms: ['x'] })).statusCode, 400);
+  assert.equal((await analyzeScope({ sourceMode: 'live_content' })).statusCode, 400);
+  assert.equal((await analyzeScope({ subreddits: ['outside-saved-community'] })).statusCode, 400);
+  await db.pool.query('UPDATE monitor_project_archive SET version=$1 WHERE id=$2', ['a'.repeat(64), refId]);
+  const changedVersion = await analyzeScope({});
+  assert.equal(changedVersion.statusCode, 409, changedVersion.body);
+  assert.equal(changedVersion.json().error.message, 'archive_version_changed');
+  await db.pool.query('UPDATE monitor_project_archive SET version=$1 WHERE id=$2', [selection.version, refId]);
+  assert.equal(calls.filter(call => call.path === '/analyze/archive').length, 0);
   await discoverScope(['outside-saved-community']);
   assert.equal(discoverCalls(), scopedCalls, 'out-of-bounds communities must never reach the archive engine');
   await db.pool.query('UPDATE app_user SET quota_override=$2 WHERE id=$1', [user, { allowedSourceIds: [] }]);

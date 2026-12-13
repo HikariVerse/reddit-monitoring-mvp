@@ -2898,6 +2898,7 @@ test("Archive intake links a project, opens Explore and resets the range on proj
   assert.equal(new URL(page.url()).searchParams.get("archiveRefId"), linkedRef);
   await page.reload();
   await page.getByRole("heading", { name: "归档原文检索", exact: true }).waitFor();
+  await page.getByRole("button", { name: "检索归档", exact: true }).waitFor();
   assert.equal(await page.getByLabel("当前项目").inputValue(), active);
   await page.getByRole("button", { name: "检索归档", exact: true }).click();
   const details = page.getByRole("button", { name: "查看原文与讨论串" });
@@ -2935,6 +2936,40 @@ test("Archive intake links a project, opens Explore and resets the range on proj
   assert.ok(overflow <= 2, `Explore overflowed mobile viewport by ${overflow}px`);
   assert.ok(await page.getByRole("button", { name: "检索归档", exact: true }).evaluate(button => button.getBoundingClientRect().bottom <= innerHeight));
   await capture("05-mobile-explore");
+
+  if (liveRoot) {
+    const r4 = await request('post', '/explore/analyze', { sourceMode: 'archive', query: 'duckdb', projectId: active, archiveRefId: linkedRef, profile: 'fast', limit: 50, useModelTerms: false });
+    const study = await r4.json();
+    assert.equal(r4.status(), 200, JSON.stringify(study.error || study.message || {}));
+    console.log('Archive study', study.sourceProfile.analyzedDocuments, study.sourceProfile.rawDocuments);
+    assert.ok(study.sourceProfile.analyzedDocuments > 0);
+    await page.setViewportSize({width:1300,height:850});
+    await page.goto(origin+'/explore?studyId='+encodeURIComponent(study.studyId));
+    await page.getByRole('button',{name:'更新分析',exact:true}).click();
+    await page.getByText(/已继承当前研究的归档范围/).waitFor();
+    await page.getByText(/归档时段 · 2026-10-01 至 2026-10-31/).waitFor();
+    await page.getByRole('button', { name: '末 7 天' }).click();
+    await page.getByText('2026-10-25 ~ 2026-10-31 (UTC)', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '全部可用', exact: true }).click();
+    await capture('06-restored-edit');
+    const seen = page.waitForRequest(req => req.url().endsWith('/explore/analyze') && req.method()==='POST');
+    const rerunResponse = page.waitForResponse(response => response.url().endsWith('/explore/analyze'));
+    const retained = page.waitForResponse(response => response.url().endsWith('/project') && response.request().method() === 'POST');
+    await page.getByRole('button',{name:'开始探索',exact:true}).click();
+    const rerun=(await seen).postDataJSON();
+    console.log('Archive restore',rerun.sourceMode,rerun.limit,rerun.projectId===active,rerun.archiveRefId===linkedRef);
+    assert.equal(rerun.projectId, active);
+    assert.equal(rerun.archiveRefId, linkedRef);
+    assert.equal((await rerunResponse).status(), 200);
+    assert.equal((await retained).status(), 200);
+    await page.goto(origin + '/projects?view=overview&projectId=' + active);
+    await page.getByRole('button', { name: '更新分析', exact: true }).click();
+    await page.getByText(/已继承当前研究的归档范围/).waitFor();
+    assert.equal(await page.getByRole('button', { name: '返回原研究' }).count(), 0);
+    await page.getByRole('button', { name: '保留当前快照', exact: true }).click();
+    await page.getByRole('button', { name: '检索归档原文', exact: true }).click();
+    await page.getByRole('button',{name:'检索归档',exact:true}).waitFor();
+  }
 
   const refs = await (await request("get", `/projects/${active}/archives`)).json();
   assert.equal(refs.references.length, 1);

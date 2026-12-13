@@ -7,7 +7,7 @@ export function useExploreStudy(studyId: string | null) {
     queryKey: ['explore-study-full', studyId],
     enabled: Boolean(studyId),
     retry: false,
-    queryFn: ({ signal }) => liveFetch<{ response: ExploreAnalyzeResponse; request: ExploreAnalyzeRequest }>(
+    queryFn: ({ signal }) => liveFetch<{ response: ExploreAnalyzeResponse; request: ExploreAnalyzeRequest; projectId?: string | null }>(
       `/explore/studies/${encodeURIComponent(studyId!)}`, { signal },
     ),
   });

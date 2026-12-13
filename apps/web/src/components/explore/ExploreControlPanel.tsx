@@ -21,6 +21,8 @@ import type {
   ExploreProfile,
   ExploreSourceMode,
 } from '../../../../../packages/contracts/src/explore';
+import type { ArchiveReference } from '../../../../../packages/contracts/src/archive';
+import { archiveWindows, overlapsArchive } from '@/lib/archiveRange';
 import { useI18n } from '@/i18n/translations';
 import { Alert } from '../ui/alert';
 import { Button } from '../ui/button';
@@ -84,6 +86,8 @@ export interface ExploreControlPanelProps {
   includeComments?: boolean;
   onIncludeCommentsChange?: (val: boolean) => void;
   scopeLocked?: boolean;
+  linkedArchive?: ArchiveReference['scope'];
+  checkingArchive?: boolean;
   sampleLimitText: string;
   onSampleLimitChange: (val: string) => void;
   onSampleLimitBlur: () => void;
@@ -130,6 +134,8 @@ export function ExploreControlPanel({
   includeComments = false,
   onIncludeCommentsChange,
   scopeLocked = false,
+  linkedArchive,
+  checkingArchive,
   sampleLimitText,
   onSampleLimitChange,
   onSampleLimitBlur,
@@ -148,11 +154,19 @@ export function ExploreControlPanel({
   );
 
   const currentMeta = EXPLORE_SOURCE_OPTIONS.find((s) => s.mode === sourceMode) ?? EXPLORE_SOURCE_OPTIONS[0];
-  const currentAvail = resolveSourceAvailability(sourceMode, capabilities, projects.length, t);
+  const available = resolveSourceAvailability(sourceMode, capabilities, projects.length, t);
+  const months = linkedArchive?.months ?? capabilities?.archiveMonths;
+  const windows = sourceMode === 'archive' && months?.length
+    ? archiveWindows(months, linkedArchive?.from, linkedArchive?.to) : null;
+  const bounds = windows?.length ? { first: windows[0].from, last: windows[windows.length - 1].to } : undefined;
+  const outsideArchive = windows && !overlapsArchive(windows, fromDate, toDate);
+  const linkedLabel = linkedArchive && windows && available.hasData
+    ? t(`${windows.length} linked month(s)`, `已关联 ${windows.length} 个月`) : undefined;
+  const currentAvail = { ...available, label: linkedLabel ?? available.label };
   const currentSourceEmpty = Boolean(capabilities) && !currentAvail.hasData;
   const projectMissing = sourceMode === 'project_content' && !projectId;
   const canExpand = modelAvailable && retrievalWidth !== 'exact' && !customRules;
-  const canSubmit = !isAnalyzing && !previewBusy && !currentSourceEmpty && !projectMissing && (sourceMode !== 'platforms' || platforms.length > 0)
+  const canSubmit = !checkingArchive && !outsideArchive && !isAnalyzing && !previewBusy && !currentSourceEmpty && !projectMissing && (sourceMode !== 'platforms' || platforms.length > 0)
     && (!fromDate || !toDate || fromDate <= toDate);
 
   const primarySourceModes = new Set<ExploreSourceMode>(['platforms', 'archive', 'live_content', 'project_content']);
@@ -166,7 +180,7 @@ export function ExploreControlPanel({
   const goalVisible = !goalDismissed && (goalOpen || purpose.trim().length > 0);
   const configSummary = sourceMode === 'platforms'
     ? t(`${platforms.length} platforms · current setup`, `${platforms.length} 个平台 · 当前配置`)
-    : `${currentMeta.shortZh} · ${currentAvail.label}`;
+    : `${t(currentMeta.shortEn, currentMeta.shortZh)} · ${currentAvail.label}`;
   return (
     <>
       <Card className="explore-surface-card gap-0 py-0 shadow-xs">
@@ -324,6 +338,7 @@ export function ExploreControlPanel({
                   <small>
                     {sourceMode === 'platforms'
                       ? t('Multi-select · data sources for this study', '可多选 · 选择本次研究的数据来源')
+                      : scopeLocked ? t('Limited to the selected study', '仅分析已选研究范围')
                       : t('Single source selected · change it in advanced settings', '已选单一来源 · 可在高级设置中更改')}
                   </small>
                 </h2>
@@ -333,6 +348,7 @@ export function ExploreControlPanel({
                 <PlatformCards
                   platforms={platforms}
                   onToggle={onTogglePlatform}
+                  lockReddit={Boolean(linkedArchive)}
                   capabilities={capabilities}
                   disabled={isAnalyzing}
                 />
@@ -343,9 +359,9 @@ export function ExploreControlPanel({
                     <strong>{t(currentMeta.titleEn, currentMeta.titleZh)}</strong>
                     <span className="explore-single-source-status">{currentAvail.label}</span>
                   </div>
-                  <Button type="button" variant="outline" size="xs" onClick={() => onSourceModeChange('platforms')} disabled={scopeLocked}>
+                  {!scopeLocked && <Button type="button" variant="outline" size="xs" onClick={() => onSourceModeChange('platforms')}>
                     {t('Back to platforms', '切回按平台')}
-                  </Button>
+                  </Button>}
                 </div>
               )}
             </section>
@@ -357,8 +373,13 @@ export function ExploreControlPanel({
                 toDate={toDate}
                 onFromDateChange={onFromDateChange}
                 onToDateChange={onToDateChange}
-                disabled={isAnalyzing}
+                disabled={isAnalyzing || checkingArchive}
+                bounds={bounds}
+                allHint={bounds ? t(`Archive window · ${bounds.first} – ${bounds.last} UTC`, `归档时段 · ${bounds.first} 至 ${bounds.last} UTC`) : undefined}
               />
+              {outsideArchive && <p className="m-0 text-xs text-danger" role="alert">
+                {t('These dates do not overlap the archive. Select an available month or clear the dates.', '所选日期不在可用归档时段内。请改选已关联月份或清除日期。')}
+              </p>}
             </section>
 
             {/* ④ 操作栏 —— 配置类动作靠左，唯一启动动作靠右 */}
@@ -456,7 +477,7 @@ export function ExploreControlPanel({
                           </div>
                           <div className={`explore-source-count ${avail.hasData ? 'explore-source-count--has' : 'explore-source-count--empty'}`}>
                             <span className={`explore-dot ${avail.hasData ? 'explore-dot--ready' : 'explore-dot--muted'}`} />
-                            <span>{avail.label}</span>
+                            <span>{opt.mode === sourceMode ? currentAvail.label : avail.label}</span>
                           </div>
                         </button>
                       );
@@ -490,7 +511,7 @@ export function ExploreControlPanel({
                             </div>
                             <div className={`explore-source-count ${avail.hasData ? 'explore-source-count--has' : 'explore-source-count--empty'}`}>
                               <span className={`explore-dot ${avail.hasData ? 'explore-dot--ready' : 'explore-dot--muted'}`} />
-                              <span>{avail.label}</span>
+                              <span>{opt.mode === sourceMode ? currentAvail.label : avail.label}</span>
                             </div>
                           </button>
                         );
