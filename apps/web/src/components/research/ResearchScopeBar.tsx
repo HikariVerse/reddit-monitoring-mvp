@@ -18,7 +18,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/colla
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { Select } from '../ui/select';
 import { Separator } from '../ui/separator';
-import type { ScopeDraftState } from './scopeUtils';
+import { invertedDateRange, type ScopeDraftState } from './scopeUtils';
 
 export type { ScopeDraftState };
 
@@ -69,6 +69,7 @@ export function ResearchScopeBar({
     [draft.selectedSourceIds, allSourceIds],
   );
 
+  const invalidRange = invertedDateRange(draft);
   const isDirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(applied), [draft, applied]);
 
   const selectedTargetSummary = useMemo(() => {
@@ -149,13 +150,8 @@ export function ResearchScopeBar({
             {t('Analysis Scope', '研究数据范围')}
           </span>
           {tree && (
-            <Badge variant="secondary" className="text-[11px]">
-              {tree.dateBounds.totalCount.toLocaleString()} {t('stored items in project', '条项目样本')}
-            </Badge>
-          )}
-          {dataVersion && (
-            <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground">
-              v:{dataVersion}
+            <Badge variant="secondary" className="text-[11px]" title={dataVersion ? t(`Version ${dataVersion}`, `数据版本 ${dataVersion}`) : undefined}>
+              {t('Project total', '项目总量')} · {tree.dateBounds.totalCount.toLocaleString()}
             </Badge>
           )}
           {generatedAt && (
@@ -180,7 +176,7 @@ export function ResearchScopeBar({
             type="button"
             size="xs"
             onClick={onApply}
-            disabled={isFetching}
+            disabled={isFetching || invalidRange || !tree}
             variant={isDirty ? 'default' : 'secondary'}
           >
             <span>{isFetching ? t('Updating…', '计算中…') : isDirty ? t('Apply Scope', '应用到分析') : t('Refresh', '刷新分析')}</span>
@@ -188,6 +184,9 @@ export function ResearchScopeBar({
         </div>
       </div>
 
+      {invalidRange && <p role="alert" className="mb-3 text-sm text-destructive">
+        {t('End date must be on or after start date.', '结束日期不能早于开始日期。')}
+      </p>}
       <Separator className="mb-2.5" />
 
       <div className="flex flex-wrap items-center gap-2">
@@ -313,7 +312,7 @@ export function ResearchScopeBar({
         </Popover>
 
         {/* 2. Content Time Range */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Calendar size={13} className="text-muted-foreground" />
           <Select
             aria-label={t('Date range preset', '时间范围')}
@@ -330,7 +329,7 @@ export function ResearchScopeBar({
             <option value="custom">{t('Custom dates', '自定义日期')}</option>
           </Select>
           {draft.presetDays === 'custom' && (
-            <div className="flex items-center gap-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-1">
               <input
                 type="date"
                 aria-label={t('From date', '开始日期')}

@@ -882,12 +882,12 @@ export function formatSourceTarget(target: SourceTarget | undefined): string {
   }
 }
 
-export function formatContentAuthor(author: ContentAuthor | null | undefined): string {
-  if (!author) return 'anonymous';
+export function formatContentAuthor(author: ContentAuthor | null | undefined, fallback = 'anonymous'): string {
+  if (!author) return fallback;
   if (author.handle) return `@${author.handle}`;
   if (author.displayName) return author.displayName;
   if (author.externalId) return `anon:${author.externalId.slice(0, 8)}`;
-  return 'anonymous';
+  return fallback;
 }
 
 export function normalizeSourceJob(raw: Record<string, unknown>): SourceJob {

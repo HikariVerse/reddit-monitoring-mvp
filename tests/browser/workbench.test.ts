@@ -1450,13 +1450,32 @@ test("browser: project switching and guided intake with real project and role bo
   await page.goto(origin + `/projects?view=overview&projectId=${secondId}`);
   await page.getByRole("button", { name: "数据看板与导出" }).click();
   await page.getByText("去重内容总量").waitFor();
+  await page.getByLabel("时间范围").selectOption("custom");
+  await page.getByLabel("开始日期", { exact: true }).fill("2026-12-05");
+  await page.getByLabel("结束日期", { exact: true }).fill("2026-12-04");
+  await page.getByText("结束日期不能早于开始日期。").waitFor();
+  assert.ok(await page.getByRole("button", { name: "应用到分析" }).isDisabled());
   await page.getByLabel("时间范围").selectOption("7");
+  assert.ok(await page.getByRole("button", { name: "导出证据样本（CSV）" }).isDisabled());
+  assert.ok(await page.getByRole("button", { name: "查看原文与讨论树" }).isDisabled());
+  const appliedL1 = page.waitForResponse(r => r.url().endsWith("/research/l1") && r.ok());
   await page.getByRole("button", { name: "应用到分析" }).click();
+  const dashboardScope = (await (await appliedL1).json()).scope;
+  assert.equal(Date.parse(dashboardScope.to) - Date.parse(dashboardScope.from), 7 * 86_400_000);
   await page.getByText("热门讨论与代表内容").waitFor();
   const downloadPromise = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出证据样本（CSV）" }).click();
   const csv = await readFile(await (await downloadPromise).path(), "utf8");
   assert.match(csv, /Evidence from guided research intake/);
+  const exportQuery = page.waitForRequest(req => req.url().includes("/api/v1/content/export?"));
+  const filteredDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "按筛选导出 (JSON)" }).click();
+  const exportedData = JSON.parse(await readFile(await (await filteredDownload).path(), "utf8"));
+  assert.equal(exportedData.items.length, 1);
+  const exportParams = new URL((await exportQuery).url()).searchParams;
+  assert.equal(exportParams.get('from'), dashboardScope.from);
+  assert.equal(exportParams.get('to'), dashboardScope.to);
+  assert.deepEqual(exportParams.getAll("batchIds"), [privateBatchId]);
 
   for (const width of [1440, 1280, 768, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
@@ -1481,6 +1500,13 @@ test("browser: project switching and guided intake with real project and role bo
   await page.waitForURL(/\/content\?/);
   const drilldown = new URL(page.url()).searchParams;
   assert.equal(drilldown.get("projectId"), secondId);
+  assert.equal(drilldown.get('from'), dashboardScope.from);
+  assert.equal(drilldown.get('to'), dashboardScope.to);
+  assert.deepEqual(drilldown.getAll('batchIds'), [privateBatchId]);
+  await page.getByRole("button", {name: "返回内容研究"}).click();
+  await page.waitForURL(/legacy=1&layer=l1/);
+  await page.getByText("去重内容总量").waitFor();
+  assert.equal(await page.getByLabel("时间范围").inputValue(), "7");
 
   // Keep the page open while the account loses export permission. The button
   // must use the current policy, even when its previous summary allowed CSV.

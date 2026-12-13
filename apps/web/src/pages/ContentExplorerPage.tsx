@@ -37,6 +37,7 @@ import { Alert } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Empty } from '../components/ui/empty';
+import { Dialog, DialogContent, DialogTitle } from '../components/ui/dialog';
 import { Input } from '../components/ui/input';
 import { Select } from '../components/ui/select';
 import { Skeleton } from '../components/ui/skeleton';
@@ -56,7 +57,7 @@ import {
 import { useI18n } from '../i18n/translations';
 import { safeHttpUrl, toSafeUtcIso, toUtcDatetimeLocal } from '../lib/sourceLabels';
 
-function ExportResultsButton({ actor, onClick }: { actor: Actor | null; onClick: () => void }) {
+function ExportResultsButton({ actor, onClick, disabled }: { actor: Actor | null; onClick: () => void; disabled: boolean }) {
   const { t } = useI18n();
   const viewer = actor?.clientKind === 'browser' && actor.role === 'viewer';
   const quota = useQuotasSummaryQuery(viewer);
@@ -68,7 +69,7 @@ function ExportResultsButton({ actor, onClick }: { actor: Actor | null; onClick:
         type="button"
         className="ds-btn ds-btn--ghost"
         onClick={onClick}
-        disabled={denied}
+        disabled={denied || disabled}
         aria-describedby={notice ? 'stream-export-notice' : undefined}
       >
         <Download size={14} />
@@ -83,8 +84,8 @@ function ExportResultsButton({ actor, onClick }: { actor: Actor | null; onClick:
   );
 }
 
-const PAIN_RE =
-  /\b(broken|bug|slow|expensive|pricing|sucks|frustrated|unusable|churn|blocked|timeout|hate|pain|issue|fail(?:ed|ing)?|refund|friction|overage)\b|崩溃|卡顿|太贵|难用|踩坑|报错|封号|吐槽|痛/i;
+// Same text cues as the server search. These are signals to inspect, not a sentiment verdict.
+const PAIN_RE = /frustrat|doesn.t work|broken|pain point|workaround|不好用|报错|卡住|痛点/i;
 
 /**
  * 判断正文是否基本只是一条链接。
@@ -95,7 +96,7 @@ function isMostlyUrl(text?: string | null): boolean {
   const trimmed = text.trim();
   if (!trimmed) return false;
   const withoutUrls = trimmed.replace(/https?:\/\/\S+/g, '').trim();
-  return withoutUrls.length < 12;
+  return !withoutUrls;
 }
 
 function parseTermsInput(raw: string): string[] {
@@ -105,12 +106,23 @@ function parseTermsInput(raw: string): string[] {
     .filter(Boolean);
 }
 
-function getScoreAndComments(item: PublicContent): { score: number; comments: number } {
-  const latest = item.observations[item.observations.length - 1];
-  const m = latest?.metrics || {};
-  const score = Number(m['reddit.score'] ?? m['x.likes'] ?? m['bluesky.likes'] ?? 0);
-  const comments = Number(m['reddit.num_comments'] ?? m['x.replies'] ?? m['bluesky.replies'] ?? 0);
-  return { score, comments };
+function kindLabel(kind: ContentKind, t: (en: string, zh: string) => string) {
+  switch (kind) {
+    case 'post': return t('Post', '帖文');
+    case 'comment': return t('Comment', '评论');
+    case 'article': return t('Article', '文章');
+    case 'video': return t('Video', '视频');
+    case 'image': return t('Image', '图片');
+  }
+}
+
+function getScoreAndComments(item: PublicContent) {
+  const m = item.observations.at(-1)?.metrics ?? {};
+  const metric = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+  return {
+    score: metric(m['reddit.score'] ?? m['x.likes'] ?? m['bluesky.likes']),
+    comments: metric(m['reddit.num_comments'] ?? m['x.replies'] ?? m['bluesky.replies']),
+  };
 }
 
 export function ContentExplorerPage({
@@ -161,6 +173,20 @@ export function ContentExplorerPage({
   const [sourceId, setSourceId] = useState(() => initialSp.get('sourceId') || '');
   const [sourceIdsParam, setSourceIdsParam] = useState<string[]>(() => initialSp.getAll('sourceIds'));
   const [batchIdsParam, setBatchIdsParam] = useState<string[]>(() => initialSp.getAll('batchIds'));
+  const [inherited, setInherited] = useState<Pick<ListQuery, 'platforms' | 'kinds' | 'communities' | 'languages' | 'deliveryMode'>>(() => {
+    const platforms = initialSp.getAll('platforms') as Platform[];
+    const kinds = initialSp.getAll('kinds') as ContentKind[];
+    const communities = initialSp.getAll('communities');
+    const languages = initialSp.getAll('languages');
+    const delivery = initialSp.get('deliveryMode');
+    return {
+      ...(platforms.length ? { platforms } : {}),
+      ...(kinds.length ? { kinds } : {}),
+      ...(communities.length ? { communities } : {}),
+      ...(languages.length ? { languages } : {}),
+      ...(delivery === 'pull' || delivery === 'push' ? { deliveryMode: delivery } : {}),
+    };
+  });
   const [platform, setPlatform] = useState<'' | Platform>(() => (initialSp.get('platform') as Platform) || '');
   const [kind, setKind] = useState<'' | ContentKind>(() => (initialSp.get('kind') as ContentKind) || '');
   const [community, setCommunity] = useState(() => initialSp.get('community') || '');
@@ -186,6 +212,7 @@ export function ContentExplorerPage({
     const ta = initialSp.get('threadAware');
     return ta === null ? true : ta === 'true';
   });
+  const [mobileFilters, setMobileFilters] = useState(false);
   const [advOpen, setAdvOpen] = useState(
     Boolean(
       initialSp.getAll('anyTerms').length ||
@@ -214,6 +241,7 @@ export function ContentExplorerPage({
     sourceId,
     sourceIdsParam,
     batchIdsParam,
+    inherited,
     platform,
     kind,
     community,
@@ -245,6 +273,7 @@ export function ContentExplorerPage({
       ...(sourceId ? { sourceId } : {}),
       ...(sourceIdsParam.length ? { sourceIds: sourceIdsParam } : {}),
       ...(batchIdsParam.length ? { batchIds: batchIdsParam } : {}),
+      ...inherited,
       ...(platform ? { platform } : {}),
       ...(kind ? { kind } : {}),
       ...(community.trim() ? { community: community.trim() } : {}),
@@ -267,6 +296,7 @@ export function ContentExplorerPage({
     sourceId,
     sourceIdsParam,
     batchIdsParam,
+    inherited,
     platform,
     kind,
     community,
@@ -284,7 +314,10 @@ export function ContentExplorerPage({
     cursor,
   ]);
 
-  const filterValidationMsg = useMemo(() => validateFilterInput(activeFilter), [activeFilter]);
+  const filterValidationMsg = useMemo(() =>
+    activeFilter.from && activeFilter.to && activeFilter.from >= activeFilter.to
+      ? t('End time must be later than start time.', '结束时间须晚于起始时间。')
+      : validateFilterInput(activeFilter), [activeFilter, t]);
   const threadScope = useMemo(() => {
     const clean = { ...activeFilter };
     delete clean.limit;
@@ -367,6 +400,7 @@ export function ContentExplorerPage({
   } | null>(null);
 
   const runExport = async (overrideCursor?: string) => {
+    if (filterValidationMsg || evidenceMode) return;
     setExporting(true);
     setExportFeedback(null);
     try {
@@ -410,6 +444,7 @@ export function ContentExplorerPage({
 
   const applyTimePreset = (preset: 'all' | '7' | '30' | '90' | 'custom') => {
     setTimePreset(preset);
+    if (preset === 'custom') setAdvOpen(true);
     if (preset === 'all') {
       setFromIso('');
       setToIso('');
@@ -434,6 +469,7 @@ export function ContentExplorerPage({
 
   const resetAll = () => {
     setSourceId('');
+    setInherited({});
     setSourceIdsParam([]);
     setBatchIdsParam([]);
     setPlatform('');
@@ -463,6 +499,11 @@ export function ContentExplorerPage({
       scopeTreeQuery.isSuccess &&
       scopeTreeQuery.data.dateBounds.totalCount === 0,
   );
+  const activeSummary = [
+    platform && platform.toUpperCase(), kind, community && 'r/' + community, signal && (signal === 'pain' ? t('Issue clues', '问题线索') : t('Discussions', '高互动')),
+    (fromIso || toIso) && `${timeBasis === 'collected' ? t('Collected', '采集') : t('Published', '发布')} · ${fromIso.replace('T', ' ') || '…'} – ${toIso.replace('T', ' ') || '…'} UTC${toIso ? t(' (end exclusive)', '（不含结束时间）') : ''}`,
+    (anyTermsText || allTermsText || exclusionsText) && t('Keyword rules', '关键词规则'),
+  ].filter(Boolean).join(' · ');
   const isForbiddenError =
     contentQuery.error instanceof ApiError && contentQuery.error.status === 403;
 
@@ -505,10 +546,11 @@ export function ContentExplorerPage({
           </p>
         </div>
 
-        <div className="page-actions" style={{ position: 'relative' }}>
+        <div className="page-actions" style={{ position: 'relative' }} hidden={evidenceMode}>
           <button
             type="button"
             className="ds-btn ds-btn--ghost"
+            disabled={Boolean(filterValidationMsg)}
             onClick={() => {
               if (!isAuthed) {
                 onOpenAuth?.('login', t('Sign in to save search queries.', '登录后可保存常用查询到我的研究。'));
@@ -523,6 +565,7 @@ export function ContentExplorerPage({
 
           <ExportResultsButton
             actor={actor}
+            disabled={Boolean(filterValidationMsg)}
             onClick={() => {
               if (!isAuthed) {
                 onOpenAuth?.('login', t('Sign in to export filtered results.', '登录后可导出筛选结果。'));
@@ -533,7 +576,7 @@ export function ContentExplorerPage({
           />
 
           {exportOpen && (
-            <div className="ds-pop" style={{ top: 'calc(100% + 6px)', right: 0, width: 295, padding: 12 }}>
+            <div className="ds-pop content-export-menu" style={{ top: 'calc(100% + 6px)', right: 0, width: 'min(295px, 85vw)', padding: 12 }}>
               <div className="pop-hd">
                 <span>{t('Export Search Results', '导出当前检索结果')}</span>
                 <span>50k max</span>
@@ -568,7 +611,7 @@ export function ContentExplorerPage({
                 type="button"
                 className="ds-btn"
                 style={{ width: '100%', height: 32, fontSize: 12 }}
-                disabled={exporting}
+                disabled={exporting || Boolean(filterValidationMsg) || evidenceMode}
                 onClick={() => runExport()}
               >
                 {exporting ? t('Exporting...', '正在导出...') : t('Download Results', '下载当前结果')}
@@ -589,7 +632,8 @@ export function ContentExplorerPage({
               ? t('Showing evidence matched by Deep Research task', '当前正在查看「深入研究」任务命中的证据样本')
               : t('Filtered from Content Research', '当前条件来自「内容研究」分析下钻')}
             {researchLabel ? `（${researchLabel}）` : ''}
-            {t(' — you can adjust filters below or return to the research view.', '，可继续微调下方条件，或返回原研究视图。')}
+            {evidenceMode ? t('. Exit this view to search or export other material.', '。退出此视图后可检索或导出其他资料。')
+              : t('. Refine the selection or return to the dashboard.', '。可调整筛选或返回数据看板。')}
           </span>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {evidenceMode && (
@@ -613,7 +657,7 @@ export function ContentExplorerPage({
               size="xs"
               onClick={() =>
                 onNavigate(
-                  `/projects?view=overview&projectId=${encodeURIComponent(projectId)}&layer=${encodeURIComponent(researchLayer)}`,
+                  `/projects?view=overview&projectId=${encodeURIComponent(projectId)}&legacy=1&layer=${encodeURIComponent(researchLayer)}`,
                 )
               }
             >
@@ -646,7 +690,7 @@ export function ContentExplorerPage({
           <input
             id="save-query-name"
             className="wb-input"
-            style={{ minWidth: 240, flex: 1 }}
+            style={{ minWidth: 'min(240px, 100%)', flex: 1 }}
             value={saveQueryName}
             onChange={(e) => setSaveQueryName(e.target.value)}
             placeholder={t('e.g. FinOps Billing Pain · 30d', '例如：账单波动痛点 · 近30天')}
@@ -688,15 +732,16 @@ export function ContentExplorerPage({
       )}
 
       {/* Search Card */}
-      <div className="search-card">
+      <div className="search-card" hidden={evidenceMode}>
         <form className="search-main" onSubmit={handleTermSubmit}>
           <Search size={15} color="var(--faint)" />
           <div className="term-chips">
             {queryText && (
               <span className="term-chip">
-                {queryText}
+                <span title={queryText}>{queryText}</span>
                 <button
                   type="button"
+                  aria-label={t('Clear search term', '清除检索词')}
                   onClick={() => {
                     setQueryText('');
                     setCursor(undefined);
@@ -709,6 +754,7 @@ export function ContentExplorerPage({
           </div>
           <input
             className="search-input"
+            aria-label={t('Search posts and comments', '检索原文和评论')}
             value={termDraft}
             onChange={(e) => setTermDraft(e.target.value)}
             placeholder={t(
@@ -721,6 +767,33 @@ export function ContentExplorerPage({
           </button>
         </form>
 
+        <div className="content-scope-filters" aria-label={t('Applied restrictions', '已应用的范围限制')}>
+          {Object.entries(inherited).map(([key, value]) => {
+            if (!value) return null;
+            const label = key === 'platforms' ? t('Platforms', '平台') : key === 'kinds' ? t('Content types', '内容类型')
+              : key === 'communities' ? t('Communities', '社区') : key === 'languages' ? t('Languages', '语言') : t('Delivery', '接入方式');
+            const summary = Array.isArray(value) ? value.join('、') : value === 'pull' ? t('Collected', '主动采集') : t('Push', '外部推送');
+            return <button key={key} type="button" className="term-chip" title={summary}
+              aria-label={t(`Remove ${label} filter`, `移除${label}限制`)}
+              onClick={() => setInherited(current => ({ ...current, [key]: undefined }))}>
+              <span>{label} · {summary}</span><X size={13} />
+            </button>;
+          })}
+          {language && <button type="button" className="term-chip" onClick={() => setLanguage('')}
+            aria-label={t('Remove language filter', '移除语言限制')}>{t('Language', '语言')} · {language}<X size={13} /></button>}
+          {sourceIdsParam.length > 0 && <button type="button" className="term-chip" onClick={() => setSourceIdsParam([])}
+            aria-label={t('Remove source restriction', '移除来源限制')}>{t('Sources', '来源')} · {sourceIdsParam.length}<X size={13} /></button>}
+          {batchIdsParam.length > 0 && <button type="button" className="term-chip" onClick={() => setBatchIdsParam([])}
+            aria-label={t('Remove batch restriction', '移除批次限制')}>{t('Batches', '批次')} · {batchIdsParam.length}<X size={13} /></button>}
+        </div>
+
+        <button type="button" className="content-filter-toggle" aria-expanded={mobileFilters} aria-controls="content-filters"
+          onClick={() => setMobileFilters(value => !value)}>
+          <Sliders size={14} />
+          <b>{mobileFilters ? t('Hide filters', '收起筛选') : t('Filters', '筛选条件')}</b>
+          <span>{activeSummary || t('All dates', '全部时间')}</span>
+        </button>
+        <div id="content-filters" data-expanded={mobileFilters}>
         {/* Primary Quick Filter Row (§5.10.3) */}
         <div
           style={{
@@ -737,6 +810,11 @@ export function ContentExplorerPage({
                 value={projectId}
                 onChange={(e) => {
                   setProjectId(e.target.value);
+                  setInherited({});
+                  setSourceId('');
+                  setAnalysisTaskId('');
+                  setTaskSentiment('');
+                  setTaskTopicIndex(undefined);
                   setBatchIdsParam([]);
                   setSourceIdsParam([]);
                   setCursor(undefined);
@@ -758,10 +836,11 @@ export function ContentExplorerPage({
               value={platform}
               onChange={(e) => {
                 setPlatform(e.target.value as '' | Platform);
+                setInherited(current => ({ ...current, platforms: undefined }));
                 setCursor(undefined);
               }}
             >
-              <option value="">{t('All platforms', '全部平台')}</option>
+              <option value="">{inherited.platforms?.join(' / ') || t('All platforms', '全部平台')}</option>
               <option value="reddit">Reddit</option>
               <option value="x">X</option>
               <option value="bluesky">Bluesky</option>
@@ -775,10 +854,11 @@ export function ContentExplorerPage({
               value={kind}
               onChange={(e) => {
                 setKind(e.target.value as '' | ContentKind);
+                setInherited(current => ({ ...current, kinds: undefined }));
                 setCursor(undefined);
               }}
             >
-              <option value="">{t('All types', '全部类型')}</option>
+              <option value="">{inherited.kinds?.join(' / ') || t('All types', '全部类型')}</option>
               <option value="post">{t('Posts', '帖文')}</option>
               <option value="comment">{t('Comments', '评论')}</option>
               <option value="article">{t('Articles', '文章')}</option>
@@ -833,8 +913,8 @@ export function ContentExplorerPage({
           )}
 
           <div className="wb-field">
-            <label>{t('Time Range', '发布时间')}</label>
-            <Select value={timePreset} onChange={(e) => applyTimePreset(e.target.value as typeof timePreset)}>
+            <label htmlFor="content-time-window">{timeBasis === 'collected' ? t('Collection time', '采集时间') : t('Published', '发布时间')} UTC</label>
+            <Select id="content-time-window" value={timePreset} onChange={(e) => applyTimePreset(e.target.value as typeof timePreset)}>
               <option value="all">{t('All time', '全部时间')}</option>
               <option value="7">{t('Last 7 days', '近 7 天')}</option>
               <option value="30">{t('Last 30 days', '近 30 天')}</option>
@@ -850,10 +930,12 @@ export function ContentExplorerPage({
             type="button"
             className="ds-btn ds-btn--quiet"
             style={{ fontSize: 11.5, height: 28 }}
+            aria-expanded={advOpen}
+            aria-controls="content-advanced"
             onClick={() => setAdvOpen((v) => !v)}
           >
             <Sliders size={13} />
-            <span>{t('Advanced Search & Filters', '高级检索（标题/正文匹配 · 布尔词组 · 社区 · 痛点信号 · 讨论折叠）')}</span>
+            <span>{t('Advanced Search & Filters', '高级检索与筛选')}</span>
           </button>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -868,7 +950,7 @@ export function ContentExplorerPage({
           </div>
         </div>
 
-        <div className={`adv-filters ${advOpen ? 'open' : ''}`}>
+        <div id="content-advanced" hidden={!advOpen} className={`adv-filters ${advOpen ? 'open' : ''}`}>
           <div className="adv-inner">
             <div className="adv-field">
               <label>{t('Match Position & Community', '匹配位置与社区')}</label>
@@ -889,6 +971,7 @@ export function ContentExplorerPage({
                   value={community}
                   onChange={(e) => {
                     setCommunity(e.target.value);
+                    setInherited(current => ({ ...current, communities: undefined }));
                     setCursor(undefined);
                   }}
                   placeholder={t('Community (e.g. ChatGPT)', '社区名称（如 ChatGPT / LocalLLaMA）')}
@@ -901,7 +984,7 @@ export function ContentExplorerPage({
                   }}
                 >
                   <option value="">{t('All Signals', '全部讨论信号')}</option>
-                  <option value="pain">{t('Pain Signals', '痛点与问题讨论')}</option>
+                  <option value="pain">{t('Issue terms or high reply ratio', '问题词或高评论占比')}</option>
                   <option value="discussion">{t('High-Reply Threads', '高互动讨论')}</option>
                 </Select>
               </div>
@@ -941,8 +1024,13 @@ export function ContentExplorerPage({
             </div>
 
             <div className="adv-field">
-              <label>{t('Custom Dates & Thread Folding', '自定义时间范围与讨论折叠')}</label>
+              <label htmlFor="content-time-basis">{t('Time basis and threads', '时间口径与讨论折叠')}</label>
               <div style={{ display: 'grid', gap: 6 }}>
+                <Select id="content-time-basis" value={timeBasis} onChange={event => setTimeBasis(event.target.value === 'collected' ? 'collected' : 'published')}>
+                  <option value="published">{t('Published', '按发布时间')}</option>
+                  <option value="collected">{t('Collected', '按采集时间')}</option>
+                </Select>
+                <small>{t('UTC · start inclusive, end exclusive', 'UTC · 包含起始时间，不含结束时间')}</small>
                 <input
                   type="datetime-local"
                   aria-label={t('Start date', '起始时间')}
@@ -970,6 +1058,8 @@ export function ContentExplorerPage({
                   <button
                     type="button"
                     className="ds-switch"
+                    role="switch"
+                    aria-label={t('Fold comments to thread root', '按讨论主题折叠评论')}
                     aria-checked={threadAware}
                     onClick={() => {
                       setThreadAware((v) => !v);
@@ -982,8 +1072,9 @@ export function ContentExplorerPage({
           </div>
         </div>
 
+        </div>
         {filterValidationMsg && (
-          <div className="wb-alert wb-alert--error" style={{ marginTop: 10 }}>
+          <div role="alert" className="wb-alert wb-alert--error" style={{ marginTop: 10 }}>
             {filterValidationMsg}
           </div>
         )}
@@ -1071,13 +1162,13 @@ export function ContentExplorerPage({
             </div>
           ) : (
             evidenceItems.map((item) => {
-              const primaryMetric = item.platform === 'reddit' ? (item.metricScore ?? 0) : (item.metricLikes ?? item.metricScore ?? 0);
+              const primaryMetric = item.platform === 'reddit' ? item.metricScore : item.metricLikes ?? item.metricScore;
               return (
                 <div key={item.id} className="res-row" onClick={() => setDetailId(item.id)}>
                   <div>
                     <div className="res-top">
                       <span className="tag tag--line res-tag">
-                        {item.platform} · {item.kind === 'post' ? t('Post', '帖文') : item.kind === 'comment' ? t('Comment', '评论') : item.kind}
+                        {item.platform} · {kindLabel(item.kind, t)}
                       </span>
                       {item.sentimentLabel && (
                         <span className="tag res-tag">
@@ -1090,14 +1181,14 @@ export function ContentExplorerPage({
                         </span>
                       )}
                     </div>
-                    <div className="res-title">
+                    <button type="button" className="res-title">
                       {item.title
                         || (isMostlyUrl(item.text)
                           ? t('Link post without a title', '链接帖（无标题）')
                           : item.text?.slice(0, 96))
                         || t('No title or body stored', '未保存标题与正文')}
-                    </div>
-                    {item.text && !isMostlyUrl(item.text) && <div className="res-excerpt">{item.text}</div>}
+                    </button>
+                    {item.text && !isMostlyUrl(item.text) && (item.title || item.text.length > 96) && <div className="res-excerpt">{item.title ? item.text : item.text.slice(96)}</div>}
                     {item.text && isMostlyUrl(item.text) && (
                       <div className="res-excerpt res-excerpt--url">{item.text}</div>
                     )}
@@ -1118,11 +1209,11 @@ export function ContentExplorerPage({
                     </div>
                   </div>
                   <div className="res-stat">
-                    {primaryMetric.toLocaleString()}
-                    <span>{item.platform === 'reddit' ? 'score' : 'likes'}</span>
+                    {primaryMetric?.toLocaleString() ?? '—'}
+                    <span>{item.platform === 'reddit' ? t('score', '得分') : t('likes', '点赞')}</span>
                   </div>
                   <div className="res-stat">
-                    {item.metricComments ?? 0}
+                    {item.metricComments ?? '—'}
                     <span>{t('replies', '评论')}</span>
                   </div>
                   <div style={{ textAlign: 'right' }}>
@@ -1198,7 +1289,7 @@ export function ContentExplorerPage({
                 title={t('No matching discussions found', '当前检索条件下没有匹配内容')}
                 description={t(
                   'Try adjusting keywords, widening the date window, or clearing filters.',
-                  '项目已有数据，但当前检索词或筛选条件未命中内容，可尝试更换词组、放宽时间范围或重置条件。',
+                  '可尝试更换关键词、放宽时间范围或重置筛选条件。',
                 )}
                 action={
                   <Button type="button" variant="outline" size="sm" onClick={resetAll}>
@@ -1212,14 +1303,15 @@ export function ContentExplorerPage({
           items.map((item) => {
             const { score, comments } = getScoreAndComments(item);
             const isPain = PAIN_RE.test(`${item.title || ''} ${item.text || ''}`);
-            const isDisc = comments >= 10;
+            const isDisc = comments !== null && (item.platform === 'x' ? comments >= 5 : item.platform === 'reddit' && comments >= 10);
+            const relativeReplies = item.platform === 'reddit' && score !== null && comments !== null && comments >= Math.max(score, 1);
 
             return (
               <div key={item.id} className="res-row" onClick={() => setDetailId(item.id)}>
                 <div>
                   <div className="res-top">
                     <span className="tag tag--line res-tag">
-                      {item.platform} · {item.kind === 'post' ? t('Post', '帖文') : item.kind === 'comment' ? t('Comment', '评论') : item.kind}
+                      {item.platform} · {kindLabel(item.kind, t)}
                     </span>
                     {item.contextMissing && (
                       <span className="tag res-tag res-tag--warn">
@@ -1234,19 +1326,19 @@ export function ContentExplorerPage({
                   </div>
                   {/* 标题降级：真实数据中 X 纯链接帖没有 title，正文可能就是一条 URL。
                       此时不把 URL 当标题展示，而是给出明确的缺失说明，URL 保留在「原文」入口。 */}
-                  <div className="res-title">
+                  <button type="button" className="res-title">
                     {item.title
                       || (isMostlyUrl(item.text)
                         ? t('Link post without a title', '链接帖（无标题）')
                         : item.text?.slice(0, 96))
                       || t('No title or body stored', '未保存标题与正文')}
-                  </div>
-                  {item.text && !isMostlyUrl(item.text) && <div className="res-excerpt">{item.text}</div>}
+                  </button>
+                  {item.text && !isMostlyUrl(item.text) && (item.title || item.text.length > 96) && <div className="res-excerpt">{item.title ? item.text : item.text.slice(96)}</div>}
                   {item.text && isMostlyUrl(item.text) && (
                     <div className="res-excerpt res-excerpt--url">{item.text}</div>
                   )}
                   <div className="res-meta">
-                    <span>{formatContentAuthor(item.author)}</span>
+                    <span>{formatContentAuthor(item.author, t('Unknown author', '作者未知'))}</span>
                     <span aria-hidden="true">·</span>
                     <span>{[...new Set(item.observations.map((o) => o.provider))].join(' + ')}</span>
                     <span aria-hidden="true">·</span>
@@ -1259,18 +1351,18 @@ export function ContentExplorerPage({
                 </div>
 
                 <div className="res-stat">
-                  {score.toLocaleString()}
-                  <span>{item.platform === 'reddit' ? 'score' : 'likes'}</span>
+                  {score?.toLocaleString() ?? '—'}
+                  <span>{item.platform === 'reddit' ? t('score', '得分') : t('likes', '点赞')}</span>
                 </div>
 
                 <div className="res-stat">
-                  {comments}
+                  {comments ?? '—'}
                   <span>{t('replies', '评论')}</span>
                 </div>
 
                 <div style={{ textAlign: 'right' }}>
                   <span className={`sig ${isPain ? 'pain' : isDisc ? 'disc' : 'neutral'}`}>
-                    {isPain ? t('Pain', '痛点') : isDisc ? t('Thread', '讨论') : t('Neutral', '中性')}
+                    {isPain ? t('Issue term', '问题词') : isDisc ? t('Active', '高互动') : relativeReplies ? t('High reply ratio', '评论占比高') : '—'}
                   </span>
                 </div>
 
@@ -1442,16 +1534,6 @@ function ContentDetailDrawer({
   const hydrateIdemRef = useRef<string>(generateUuidV4());
   const batchJobsQuery = useBatchJobsQuery(hydrateJobIds);
 
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !document.querySelector('.auth-overlay')) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   const [tab, setTab] = useState<'overview' | 'thread' | 'note'>(initialTab);
   const [threadView, setThreadView] = useState<'top' | 'matches' | 'op'>('top');
   const threadQuery = useThreadQuery(contentId, scopeQuery, threadView);
@@ -1476,7 +1558,7 @@ function ContentDetailDrawer({
       const res = await saveAnnMut.mutateAsync({ contentId, edit: { favorite, note, revision: annRev } });
       setRevOverride({ key: contentId, rev: res.revision });
       setAnnDraft({ key: `${contentId}:${res.revision}`, favorite, note });
-      setAnnMsg(t(`Saved cleanly · revision ${res.revision}`, `批注已保存 · rev ${res.revision}`));
+      setAnnMsg(t(`Saved cleanly · revision ${res.revision}`, `批注已保存 · 版本 ${res.revision}`));
     } catch (err) {
       setAnnMsg(formatApiError(err));
     }
@@ -1493,7 +1575,7 @@ function ContentDetailDrawer({
       item.kind === 'post' &&
       item.externalId.startsWith('t3_'),
   );
-  const commentsIncomplete = Boolean(item && item.kind === 'post' && comments > Math.max(0, threadNodesCount - 1));
+  const commentsIncomplete = Boolean(item && item.kind === 'post' && comments !== null && comments > Math.max(0, threadNodesCount - 1));
 
   const handleHydrateSingle = async () => {
     if (!projectId || !item) return;
@@ -1514,14 +1596,15 @@ function ContentDetailDrawer({
   };
 
   return (
-    <div className="drawer-backdrop" onClick={onClose}>
-      <aside className="drawer-panel" role="dialog" aria-label={t('Content Detail', '内容详情')} onClick={(e) => e.stopPropagation()}>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <DialogContent className="drawer-panel" showCloseButton={false}>
+        <DialogTitle className="sr-only">{t('Content detail', '内容详情')}</DialogTitle>
         <header className="dw-hd">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
             <span className="tag tag--lilac" style={{ textTransform: 'uppercase' }}>
-              {item ? `${item.platform} · ${item.kind} · ${item.externalId}` : t('Loading...', '加载中...')}
+              {item ? `${item.platform} · ${kindLabel(item.kind, t)} · ${item.externalId}` : t('Loading...', '加载中...')}
             </span>
-            <button type="button" className="icon-square" style={{ width: 30, height: 30, borderRadius: '50%' }} onClick={onClose}>
+            <button type="button" className="icon-square" aria-label={t('Close content detail', '关闭内容详情')} style={{ width: 36, height: 36, borderRadius: '50%' }} onClick={onClose}>
               <X size={14} />
             </button>
           </div>
@@ -1530,7 +1613,7 @@ function ContentDetailDrawer({
           </h3>
           {item && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)', marginTop: 6 }}>
-              <span>{formatContentAuthor(item.author)}</span>
+              <span>{formatContentAuthor(item.author, t('Unknown author', '作者未知'))}</span>
               <span>·</span>
               <span>{item.availability === 'available' ? t('Available', '内容可用') : item.availability}</span>
               {commentsIncomplete && (
@@ -1552,7 +1635,7 @@ function ContentDetailDrawer({
               {t('Thread Tree', '讨论树')} ({threadNodesCount})
             </button>
             <button type="button" aria-selected={tab === 'note'} onClick={() => setTab('note')}>
-              {t('Annotation', '研究批注')} (rev {annRev})
+              {t('Annotation', '研究批注')}
             </button>
           </div>
         </header>
@@ -1574,17 +1657,17 @@ function ContentDetailDrawer({
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
                 <div style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '8px 10px' }}>
                   <span style={{ fontSize: 9, textTransform: 'uppercase', color: 'var(--faint)' }}>
-                    {item.platform === 'reddit' ? 'Upvotes' : 'Likes'}
+                    {item.platform === 'reddit' ? t('Score', '得分') : t('Likes', '点赞')}
                   </span>
                   <b style={{ display: 'block', fontSize: 18, fontFamily: 'var(--font-display)', marginTop: 2 }}>
-                    {score.toLocaleString()}
+                    {score?.toLocaleString() ?? '—'}
                   </b>
                 </div>
                 <div style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '8px 10px' }}>
                   <span style={{ fontSize: 9, textTransform: 'uppercase', color: 'var(--faint)' }}>
                     {t('Reported Replies', '平台记录评论')}
                   </span>
-                  <b style={{ display: 'block', fontSize: 18, fontFamily: 'var(--font-display)', marginTop: 2 }}>{comments}</b>
+                  <b style={{ display: 'block', fontSize: 18, fontFamily: 'var(--font-display)', marginTop: 2 }}>{comments ?? '—'}</b>
                 </div>
                 <div style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '8px 10px' }}>
                   <span style={{ fontSize: 9, textTransform: 'uppercase', color: 'var(--faint)' }}>
@@ -1636,20 +1719,20 @@ function ContentDetailDrawer({
 
               <div>
                 <div style={{ fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--faint)', fontWeight: 650, marginBottom: 6 }}>
-                  {t('Observation Trajectory', '单内容多快照指标演变')}
+                  {t('Observation Trajectory', '互动指标变化')}
                 </div>
                 <ObservationChart observations={item.observations} />
               </div>
 
               <div>
                 <div style={{ fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--faint)', fontWeight: 650, marginBottom: 6 }}>
-                  {t('Provider Observations Log', '各渠道独立观测记录')}
+                  {t('Provider Observations Log', '各渠道观测记录 · UTC')}
                 </div>
                 <div style={{ border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden', fontSize: 11 }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.4fr .8fr', padding: '7px 10px', background: 'var(--ds-surface-subtle)', borderBottom: '1px solid var(--ds-border)', fontWeight: 600, color: 'var(--ds-text-muted)', fontSize: 'var(--ds-text-meta)' }}>
                     <span>{t('Provider', '渠道')}</span>
                     <span>{t('Observed / Fetched (UTC)', '观测时间')}</span>
-                    <span style={{ textAlign: 'right' }}>{t('Maturity', '成熟度')}</span>
+                    <span style={{ textAlign: 'right' }}>{t('Snapshot stage', '快照阶段')}</span>
                   </div>
                   {item.observations.map((obs, idx) => (
                     <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.4fr .8fr', padding: '7px 10px', borderBottom: idx === item.observations.length - 1 ? 0 : '1px solid #f3f5ee' }}>
@@ -1657,7 +1740,7 @@ function ContentDetailDrawer({
                       <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--muted)' }}>
                         {(obs.sourceObservedAt || obs.fetchedAt).slice(0, 16).replace('T', ' ')}
                       </span>
-                      <span style={{ textAlign: 'right', color: 'var(--ink-3)' }}>{obs.maturity}</span>
+                      <span style={{ textAlign: 'right', color: 'var(--ink-3)' }}>{obs.maturity === 'initial' ? t('Initial', '初次') : obs.maturity === 'refreshed' ? t('Refreshed', '已刷新') : t('Unknown', '未知')}</span>
                     </div>
                   ))}
                 </div>
@@ -1698,7 +1781,7 @@ function ContentDetailDrawer({
                   <span style={{ fontSize: 12, fontWeight: 650 }}>
                     {t('Personal Annotation', '个人研究批注')}
                   </span>
-                  <span className="tag tag--line">rev {annRev}</span>
+                  <span className="tag tag--line">{t('Revision', '版本')} {annRev}</span>
                 </div>
 
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, cursor: 'pointer' }}>
@@ -1744,7 +1827,7 @@ function ContentDetailDrawer({
                 <button
                   type="button"
                   className="ds-btn"
-                  onClick={() => onOpenAuth?.('login', t('Sign in to annotate content.', '登录后可保存研究批注'))}
+                  onClick={() => { onClose(); onOpenAuth?.('login', t('Sign in to annotate content.', '登录后可保存研究批注')); }}
                 >
                   <Bookmark size={13} />
                   <span>{t('Sign in to annotate', '登录后收藏与记录笔记')}</span>
@@ -1769,7 +1852,7 @@ function ContentDetailDrawer({
             ) : null;
           })()}
         </footer>
-      </aside>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

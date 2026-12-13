@@ -24,7 +24,6 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import {
@@ -613,74 +612,6 @@ export function ProjectMaterialsView({
 
       <div id="reusable-batch-pool">
         <ProjectBatchesView project={project} batchId={batchId} allProjects={allProjects} onNavigate={onNavigate} />
-      </div>
-    </div>
-  );
-}
-
-export function ProjectAnalysisHubHeader({
-  project,
-  onNavigate,
-  onDrilldown,
-}: {
-  project: Project;
-  onNavigate: (path: string) => void;
-  onDrilldown: (projectId: string) => void;
-}) {
-  const { t } = useI18n();
-  const pid = encodeURIComponent(project.id);
-  const returnTo = encodeURIComponent(`/projects?view=overview&projectId=${project.id}`);
-
-  return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12, marginBottom: 16 }}>
-      <div className="ds-card" style={{ padding: 14, borderColor: 'var(--wb-purple)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-          <b style={{ fontSize: 13 }}>{t('Content Research (L1 / L2 / L3)', '内容研究（当前视图）')}</b>
-          <span className="tag tag--lilac" style={{ fontSize: 10 }}>{t('Active', '当前展开')}</span>
-        </div>
-        <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: '6px 0 0', lineHeight: 1.45 }}>
-          {t('Structured KPI overview, pain-point clustering, community breakdown, and representative threads.', '查看本研究的概览趋势、痛点与主题拆解、高互动代表样本。')}
-        </p>
-      </div>
-
-      <div className="ds-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
-        <div>
-          <b style={{ fontSize: 13 }}>{t('Smart Insights Explore (P01–P12)', '智能洞察探索（12 面板深挖）')}</b>
-          <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: '6px 0 0', lineHeight: 1.45 }}>
-            {t('Open unified Explore with this research scope locked; return anytime without losing context.', '携带当前研究范围进入探索，分析价格、受众、情绪与需求，随时一键返回。')}
-          </p>
-        </div>
-        <div>
-          <button
-            type="button"
-            className="ds-btn"
-            style={{ height: 28, fontSize: 11.5 }}
-            onClick={() => onNavigate(`/explore?projectId=${pid}&returnTo=${returnTo}`)}
-          >
-            <Sparkles size={12} />
-            <span>{t('Explore in This Scope', '带着本研究范围去探索')}</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="ds-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 8 }}>
-        <div>
-          <b style={{ fontSize: 13 }}>{t('Original Content & Discussion Tree', '原文检索与讨论树')}</b>
-          <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: '6px 0 0', lineHeight: 1.45 }}>
-            {t('Filter raw posts and comments, verify citations, and bookmark key evidence into your workspace.', '按关键词、平台与信号筛查原始帖文与评论树，收藏关键证据。')}
-          </p>
-        </div>
-        <div>
-          <button
-            type="button"
-            className="ds-btn ds-btn--ghost"
-            style={{ height: 28, fontSize: 11.5 }}
-            onClick={() => onDrilldown(project.id)}
-          >
-            <Search size={12} />
-            <span>{t('Search Original Posts', '查看原文与讨论树')}</span>
-          </button>
-        </div>
       </div>
     </div>
   );

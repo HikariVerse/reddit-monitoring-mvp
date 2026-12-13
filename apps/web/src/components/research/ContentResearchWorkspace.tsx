@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { formatApiError, useL1ResearchQuery, useL2ResearchQuery, useResearchScopeQuery } from '@/api/hooks';
-import type { Project } from '@/contracts/api';
+import type { ListQuery, Project } from '@/contracts/api';
 import type { L2ComparisonRequest } from '@/contracts/research';
 import { useI18n } from '@/i18n/translations';
 import { Button } from '../ui/button';
@@ -11,6 +11,8 @@ import { L2ComparisonTab } from './L2ComparisonTab';
 import { L3DeepResearchTab } from './L3DeepResearchTab';
 import { ResearchScopeBar } from './ResearchScopeBar';
 import {
+  contentSearchParams,
+  researchContentFilter,
   createDefaultScopeDraft,
   draftToScopeRequest,
   type ScopeDraftState,
@@ -40,12 +42,16 @@ export function ContentResearchWorkspace({
   project,
   initialLayer = 'l1',
   exportDisabled,
+  renderActions,
+  onDrilldown,
   onOpenContentDetail,
   onNavigate,
 }: {
   project: Project;
   initialLayer?: 'l1' | 'l2' | 'l3';
   exportDisabled?: boolean;
+  renderActions: (filter: ListQuery, reason: string, onSearch: () => void) => React.ReactNode;
+  onDrilldown: (projectId: string, extraQs?: string) => void;
   onOpenContentDetail: (contentId: string) => void;
   onNavigate: (path: string) => void;
 }) {
@@ -109,13 +115,30 @@ export function ContentResearchWorkspace({
       .map((g) => g.label);
   }, [tree, currentApplied]);
 
+  const dirty = JSON.stringify(currentDraft) !== JSON.stringify(currentApplied);
+  const filter = useMemo(() => researchContentFilter(appliedRequest, project), [appliedRequest, project]);
+  const selection = filter.batchIds ?? filter.sourceIds;
+  const scopeNotice = !tree || scopeQuery.isError
+    ? t('Waiting for a valid research scope.', '等待载入有效研究范围。')
+    : dirty ? t('Apply or reset filters before searching or exporting.', '筛选已改变。请先应用到分析或恢复默认，再检索或导出。')
+    : selection?.length === 0 || !tree.targetGroups.length
+      ? t('Select data before searching or exporting.', '请先选择参与分析的资料，再检索或导出。')
+    : (selection?.length ?? 0) > 100
+      ? t('Select up to 100 batches or sources to search or export.', '检索和导出一次最多支持 100 个批次或来源，请缩小范围。') : '';
+
   const handleApply = useCallback(() => {
+    if (!dirty) {
+      void scopeQuery.refetch();
+      if (activeLayer === 'l1') void l1Query.refetch();
+      if (activeLayer === 'l2') void l2Query.refetch();
+      return;
+    }
     saveStoredDraft(project.id, currentDraft);
     setOverridesByProject((prev) => ({
       ...prev,
       [project.id]: { draft: currentDraft, applied: currentDraft },
     }));
-  }, [project.id, currentDraft]);
+  }, [project.id, currentDraft, dirty, activeLayer, scopeQuery, l1Query, l2Query]);
 
   const handleReset = useCallback(() => {
     const def = createDefaultScopeDraft(tree);
@@ -142,31 +165,7 @@ export function ContentResearchWorkspace({
   const handleTraceToSearch = useCallback(
     (extra: Record<string, string | string[] | undefined>, label?: string) => {
       saveStoredDraft(project.id, currentApplied);
-      const sp = new URLSearchParams();
-      sp.set('projectId', project.id);
-      if (appliedRequest.from) sp.set('from', appliedRequest.from);
-      if (appliedRequest.to) sp.set('to', appliedRequest.to);
-      if (appliedRequest.timeBasis && appliedRequest.timeBasis !== 'published') {
-        sp.set('timeBasis', appliedRequest.timeBasis);
-      }
-      if (appliedRequest.batchIds?.length) {
-        for (const bid of appliedRequest.batchIds) sp.append('batchIds', bid);
-      }
-      if (appliedRequest.sourceIds?.length) {
-        for (const sid of appliedRequest.sourceIds) sp.append('sourceIds', sid);
-      }
-      if (appliedRequest.platforms?.length === 1 && !extra.platform) {
-        sp.set('platform', appliedRequest.platforms[0]);
-      }
-      if (appliedRequest.kinds?.length === 1 && !extra.kind) {
-        sp.set('kind', appliedRequest.kinds[0]);
-      }
-      if (appliedRequest.signal && !extra.signal) {
-        sp.set('signal', appliedRequest.signal);
-      }
-      if (appliedRequest.threadAware !== undefined) {
-        sp.set('threadAware', String(appliedRequest.threadAware));
-      }
+      const sp = contentSearchParams(filter);
       for (const [k, v] of Object.entries(extra)) {
         if (v === undefined || v === '') continue;
         sp.delete(k);
@@ -179,9 +178,9 @@ export function ContentResearchWorkspace({
       sp.set('fromResearch', '1');
       sp.set('researchLayer', activeLayer);
       if (label) sp.set('researchLabel', label);
-      onNavigate(`/content?${sp.toString()}`);
+      onDrilldown(project.id, sp.toString());
     },
-    [project.id, currentApplied, appliedRequest, activeLayer, onNavigate],
+    [project.id, currentApplied, filter, activeLayer, onDrilldown],
   );
 
   return (
@@ -201,8 +200,9 @@ export function ContentResearchWorkspace({
         onClearTargets={handleClearTargets}
         dataVersion={l1Query.data?.dataVersion ?? tree?.dataVersion}
         generatedAt={l1Query.data?.generatedAt}
-        isFetching={l1Query.isFetching || scopeQuery.isFetching}
+        isFetching={l1Query.isFetching || l2Query.isFetching || scopeQuery.isFetching}
       />
+      {renderActions(filter, scopeNotice, () => handleTraceToSearch({}))}
 
       <Tabs
         value={activeLayer}

@@ -1,4 +1,4 @@
-import type { ContentKind, Platform } from '@/contracts/api';
+import type { ContentKind, ListQuery, Platform, Project } from '@/contracts/api';
 import type { AnalysisScopeRequest, ResearchScopeTreeResponse } from '@/contracts/research';
 
 export interface ScopeDraftState {
@@ -33,6 +33,39 @@ export function createDefaultScopeDraft(tree?: ResearchScopeTreeResponse): Scope
     signal: '',
     threadAware: tree?.project.threadAware ?? true,
   };
+}
+
+export function invertedDateRange(draft: ScopeDraftState) {
+  return draft.presetDays === 'custom' && Boolean(draft.fromDate && draft.toDate && draft.fromDate > draft.toDate);
+}
+
+// Pass the same explicit selection to reading and export. An empty selection
+// cannot be serialized as a query string without turning it into "all".
+export function researchContentFilter(scope: AnalysisScopeRequest, project: Project): ListQuery {
+  return {
+    sourceIds: scope.sourceIds, batchIds: scope.batchIds, from: scope.from, to: scope.to,
+    timeBasis: scope.timeBasis, platforms: scope.platforms, kinds: scope.kinds,
+    communities: scope.communities, languages: scope.languages, signal: scope.signal,
+    threadAware: scope.threadAware,
+    deliveryMode: project.dataset_mode === 'source_filter' && !project.include_push_in_trends && !project.filter.deliveryMode
+      ? 'pull' : undefined,
+  };
+}
+
+export function contentSearchParams(filter: ListQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filter)) {
+    if (value === undefined) continue;
+    if (!Array.isArray(value)) {
+      params.set(key, String(value));
+      continue;
+    }
+    const single = key === 'platforms' ? 'platform' : key === 'kinds' ? 'kind'
+      : key === 'communities' ? 'community' : key === 'languages' ? 'language' : null;
+    if (single && value.length === 1) params.set(single, value[0]);
+    else for (const item of value) params.append(key, item);
+  }
+  return params;
 }
 
 export function draftToScopeRequest(

@@ -9,6 +9,7 @@ import {
   Globe,
   Plus,
   RefreshCw,
+  Search,
 } from 'lucide-react';
 import {
   formatApiError,
@@ -40,7 +41,6 @@ import {
 } from '../components/ProjectWorkspaceViews';
 import {
   AvailableResourcesView,
-  ProjectAnalysisHubHeader,
   ProjectContextHeader,
   ProjectMaterialsView,
   ProjectReportsTabView,
@@ -79,18 +79,18 @@ interface ProjectsPageProps {
 function downloadEvidenceCsv(content: PublicContent[], projectId?: string) {
   function csvCell(raw: unknown) {
     const str = String(raw ?? '').replace(/[\r\n]+/g, ' ');
-    const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    const safe = /^\s*[=+\-@]|^\t/.test(str) ? `'${str}` : str;
     return `"${safe.replace(/"/g, '""')}"`;
   }
-  const headers = ['id,platform,kind,title,score,publishedAt,providers'];
+  const headers = ['id,platform,kind,title,score,publishedAt,providers,url,text'];
   const lines = content.map(item => {
     const metrics = item.observations[item.observations.length - 1]?.metrics || {};
     const score = metrics['reddit.score'] ?? metrics['x.likes'] ?? metrics['bluesky.likes'] ?? '';
     const providers = [...new Set(item.observations.map(observation => observation.provider))].join('|');
     const title = (item.title || item.text || '').slice(0, 120);
-    return [item.id, item.platform, item.kind, title, score, item.publishedAt || 'null', providers].map(csvCell).join(',');
+    return [item.id, item.platform, item.kind, title, score, item.publishedAt || '', providers, item.url, item.text].map(csvCell).join(',');
   });
-  const blob = new Blob([headers.concat(lines).join('\n')], { type: 'text/csv;charset=utf-8' });
+  const blob = new Blob(['\ufeff', headers.concat(lines).join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -113,15 +113,18 @@ function downloadTextFile(filename: string, text: string, mime: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function ProjectEvidenceExport({ isAdmin, quota, ready, content, projectId, activeFilter }: {
+function ProjectEvidenceExport({ isAdmin, quota, projectId, activeFilter, reason, onSearch }: {
   isAdmin: boolean;
   quota: ReturnType<typeof useQuotasSummaryQuery>;
-  ready: boolean;
-  content: PublicContent[];
-  projectId?: string;
-  activeFilter?: ListQuery;
+  projectId: string;
+  activeFilter: ListQuery;
+  reason: string;
+  onSearch: () => void;
 }) {
   const { t } = useI18n();
+  const contentQuery = useContentListQuery({ ...activeFilter, limit: 100, sort: 'engagement' }, projectId, !reason);
+  const ready = !reason && contentQuery.isSuccess && !contentQuery.isFetching;
+  const content = contentQuery.data?.items ?? [];
   const [checking, setChecking] = useState(false);
   const [exportErr, setExportErr] = useState('');
   const [exportNotice, setExportNotice] = useState<{ kind: 'info' | 'warn'; text: string } | null>(null);
@@ -195,7 +198,12 @@ function ProjectEvidenceExport({ isAdmin, quota, ready, content, projectId, acti
     }
   }
 
-  return <>
+  return <section aria-label={t('Evidence and export', '原文与导出')} className="project-export">
+    <div className="project-export-toolbar">
+    <button type="button" className="ds-btn ds-btn--ghost" disabled={Boolean(reason)} onClick={onSearch}>
+      <Search size={13} />
+      <span>{t('Search Original Posts', '查看原文与讨论树')}</span>
+    </button>
     <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void downloadSample()}
       disabled={!ready || content.length === 0 || !allowed || checking} aria-describedby={notice ? 'project-export-notice' : undefined}>
       <Download size={13} />
@@ -214,17 +222,26 @@ function ProjectEvidenceExport({ isAdmin, quota, ready, content, projectId, acti
           <option value={10000}>{t('Up to 10k rows', '最多 10,000 条')}</option>
         </select>
         <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void downloadExport('csv')}
-          disabled={!ready || !allowed || checking}>
+          disabled={!ready || !content.length || !allowed || checking}>
           <Download size={13} />
           <span>{t('Filtered Export (CSV)', '按筛选导出 (CSV)')}</span>
         </button>
         <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void downloadExport('json')}
-          disabled={!ready || !allowed || checking}>
+          disabled={!ready || !content.length || !allowed || checking}>
           <Download size={13} />
           <span>{t('Filtered Export (JSON)', '按筛选导出 (JSON)')}</span>
         </button>
       </>
     )}
+    </div>
+    {reason ? <small role="status">{reason}</small>
+      : contentQuery.isError ? <p role="alert">{t('Could not read the selected samples.', '无法读取所选样本。')}
+        <button className="ds-btn ds-btn--ghost" onClick={() => void contentQuery.refetch()}>{t('Retry', '重试')}</button></p>
+      : ready ? <small>{content.length
+        ? t(`Evidence CSV includes ${content.length} items ranked by engagement (up to 100). Filtered exports use all matching data up to the row cap.`,
+          `证据样本按互动排序，含 ${content.length} 条原文和链接，最多 100 条。按筛选导出保留已应用的范围，受行数上限约束。`)
+        : t('No records match the applied filters.', '当前已应用的筛选没有匹配记录。')}</small>
+      : <small role="status">{t('Checking selected samples…', '正在核对已选样本…')}</small>}
     {notice && <small id="project-export-notice" role="status">{notice}</small>}
     {exportNotice && (
       <small
@@ -235,7 +252,7 @@ function ProjectEvidenceExport({ isAdmin, quota, ready, content, projectId, acti
       </small>
     )}
     {exportErr && <small role="alert" style={{ color: '#a8462f' }}>{exportErr}</small>}
-  </>;
+  </section>;
 }
 
 function ProjectForkPublishActions({
@@ -539,34 +556,6 @@ export function ProjectsPage({
       || (activeView === 'jobs' && selectedProject.study_snapshot))),
     retry: false,
   });
-
-  const [windowEnd] = useState(() => Math.floor(Date.now() / 86_400_000) * 86_400_000 + 86_400_000);
-  const windowFrom = new Date(windowEnd - 30 * 86_400_000).toISOString();
-  const windowTo = new Date(windowEnd).toISOString();
-  const threadAware = selectedProject?.thread_aware ?? true;
-
-  const contentQuery = useContentListQuery({
-    limit: 100, sort: 'engagement', threadAware, from: windowFrom, to: windowTo,
-    deliveryMode: selectedProject?.dataset_mode === 'source_filter' && !selectedProject.include_push_in_trends
-      ? 'pull' : undefined,
-  }, selectedProject?.id, legacyAnalysis && activeView === 'overview' && Boolean(selectedProject?.id));
-  const rawItems = useMemo(() => {
-    const items = contentQuery.data?.items ?? [];
-    const engagementOf = (item: PublicContent) => {
-      const m = item.observations[item.observations.length - 1]?.metrics || {};
-      const comments = Number(m['reddit.num_comments'] ?? m['x.replies'] ?? m['bluesky.replies'] ?? 0) || 0;
-      const likes = Number(m['reddit.score'] ?? m['x.likes'] ?? m['bluesky.likes'] ?? 0) || 0;
-      return { comments, likes, total: comments + likes };
-    };
-    return [...items].sort((a, b) => {
-      const ea = engagementOf(a);
-      const eb = engagementOf(b);
-      return eb.total - ea.total
-        || eb.comments - ea.comments
-        || eb.likes - ea.likes
-        || (b.publishedAt || '').localeCompare(a.publishedAt || '');
-    });
-  }, [contentQuery.data?.items]);
 
   const [pageBanner, setPageBanner] = useState<string | null>(null);
 
@@ -1025,28 +1014,13 @@ export function ProjectsPage({
 
           {selectedProject && (
             <>
-              <ProjectAnalysisHubHeader
-                project={selectedProject}
-                onNavigate={go}
-                onDrilldown={onDrilldown}
-              />
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 12 }}>
-                <ProjectEvidenceExport
-                  isAdmin={isAdmin}
-                  quota={quotasSummaryQuery}
-                  ready={contentQuery.isSuccess}
-                  content={rawItems}
-                  projectId={selectedProject.id}
-                  activeFilter={{
-                    from: windowFrom,
-                    to: windowTo,
-                    threadAware,
-                    deliveryMode: selectedProject.dataset_mode === 'source_filter' && !selectedProject.include_push_in_trends
-                      ? 'pull' : undefined,
-                  }}
-                />
-              </div>
               <ContentResearchWorkspace
+                key={selectedProject.id}
+                onDrilldown={onDrilldown}
+                renderActions={(filter, reason, search) =>
+                  <ProjectEvidenceExport key={JSON.stringify(filter)} isAdmin={isAdmin}
+                    quota={quotasSummaryQuery} projectId={selectedProject.id} activeFilter={filter}
+                    reason={reason} onSearch={search} />}
                 project={selectedProject}
                 initialLayer={
                   searchParams.get('layer') === 'l2'
