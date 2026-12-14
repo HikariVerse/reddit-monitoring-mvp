@@ -163,6 +163,9 @@ export async function queryFeedCandidates(
     includeNews: boolean;
     excludeContentIds?: string[];
     mutedSourceIds?: string[];
+    followedTopics?: readonly string[];
+    // Look one row past the ranked set without including it in corroboration.
+    coverage?: { hasMore:boolean };
     mutedAuthors?: string[];
     mutedKeywords?: string[];
     visibility?: BatchMembership;
@@ -188,13 +191,14 @@ export async function queryFeedCandidates(
     input.topic ?? null,
     input.platform ?? null,
     input.language ?? null,
-    Math.min(400, Math.max(20, input.limit)),
+    Math.min(400, Math.max(20, input.limit)) + Number(!!input.coverage),
   ];
   const visSql = input.visibility
     ? ` AND ${input.visibility.contains((v) => `$${values.push(v)}`, "d.content_id")}`
     : "";
   const cutoff = input.cutoff ? "$" + values.push(input.cutoff) + "::timestamptz" : "NOW()";
   const selection = [
+    input.followedTopics && " AND cs.source_group=ANY($" + values.push(input.followedTopics) + "::text[])",
     input.onlyIds && " AND c.id=ANY($" + values.push(input.onlyIds) + "::uuid[])",
     input.sourceId && " AND cs.id=$" + values.push(input.sourceId) + "::uuid",
     input.tier && " AND cs.tier=$" + values.push(input.tier),
@@ -281,6 +285,10 @@ export async function queryFeedCandidates(
      LIMIT $11`,
     values,
   );
+  if (input.coverage && rows.length > input.limit) {
+    input.coverage.hasMore = true;
+    rows.length = input.limit;
+  }
   const candidates = rows.map(mapCandidateRow);
   const stories = rows.map((row, index) => ({
     id: row.id as string,
@@ -344,10 +352,12 @@ export async function loadFeedObservationHistory(
 export async function loadPlatformEngagementBaselines(
   pool: Pool | PoolClient,
   visibility?: BatchMembership,
+  allowedSourceIds?: readonly string[] | null,
+  cutoff = new Date(),
 ): Promise<Map<ContentPlatform, PlatformEngagementBaseline>> {
-  const values: unknown[] = [];
+  const values: unknown[] = [allowedSourceIds ?? null,cutoff];
   const visSql = visibility
-    ? ` AND ${visibility.contains((v) => `$${values.push(v)}`, "c.id")}`
+    ? ` AND ${visibility.contains((v) => `$${values.push(v)}`, "d.content_id")}`
     : "";
   const { rows } = await pool.query<{
     platform: ContentPlatform;
@@ -366,7 +376,13 @@ export async function loadPlatformEngagementBaselines(
      JOIN source s ON s.id = c.source_id
      WHERE c.availability = 'available'
        AND c.kind IN ('post', 'article')
-       AND COALESCE(c.created_at_source, c.first_seen_at) >= NOW() - interval '7 days'${visSql}
+       AND COALESCE(c.created_at_source, c.first_seen_at) >= $2::timestamptz - interval '7 days'
+       AND COALESCE(c.created_at_source, c.first_seen_at) < $2
+       AND EXISTS (
+         SELECT 1 FROM content_discovery d JOIN collection_source cs ON cs.id=d.collection_source_id
+         WHERE d.content_id=c.id AND cs.state='active' AND cs.feed_lane <> 'monitor_only'
+           AND d.first_fetched_at <= $2 AND ($1::uuid[] IS NULL OR cs.id=ANY($1))${visSql}
+       )
      GROUP BY s.code`,
     values,
   );

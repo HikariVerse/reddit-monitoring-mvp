@@ -40,8 +40,12 @@ export function isAuthenticatedUser(actor: Actor): boolean {
 
 async function getBaselines(
   pool: Pool,
-  visibility?: BatchMembership,
+  actor:Actor, visibility?: BatchMembership, cutoff?: Date,
 ): Promise<Map<ContentPlatform, PlatformEngagementBaseline>> {
+  // Only the unrestricted public, rolling baseline is shared.
+  if (actor.allowedSourceIds || cutoff || !visibility) {
+    return loadPlatformEngagementBaselines(pool,visibility,actor.allowedSourceIds,cutoff);
+  }
   const cached = baselineCache.get(pool);
   const now = Date.now();
   if (cached && cached.expiresAt > now && cached.data.size > 0) return cached.data;
@@ -142,11 +146,12 @@ export async function readFeedStream(
       topic: query.topic, platform: query.platform, channelScope: query.channelScope, language: query.language,
       sourceId: query.sourceId, tier: query.tier,
       includeNews,
+      followedTopics: mode === "following" ? state.profile.followedTopics : undefined,
       excludeContentIds: mergedExclude,
       mutedSourceIds: state.mutedSources, mutedAuthors: state.mutedAuthors, mutedKeywords: state.mutedKeywords,
       visibility: publicVisibility,
     }),
-    getBaselines(pool, publicVisibility),
+    getBaselines(pool, actor, publicVisibility),
   ]);
   const { picks, channelMix } = mixFeedStream(candidates, baselines, state.profile, { mode, limit, seed: query.seed });
   const pickedRows = picks.map((p) => p.row);
@@ -183,19 +188,21 @@ export async function readFeedHotBoard(
   const hours = windowName === "6h" ? 6 : windowName === "48h" ? 48 : windowName === "7d" ? 168 : 24;
   const limit = query.limit ?? 30;
   const offset = query.offset ?? 0;
-  const nowMs = Date.now();
+  const nowMs = query.asOf ? Date.parse(query.asOf) : Date.now();
+  if (!Number.isFinite(nowMs) || nowMs > Date.now()) fail(422, "invalid_feed_cutoff");
+  const coverage = {hasMore:false};
   const publicVisibility = resolveContentVisibility?.(actor, { publicOnly: true });
   const [candidates, baselines] = await Promise.all([
     queryFeedCandidates(pool, actor, {
       lookbackHours: hours, cutoff: new Date(nowMs),
-      limit: 300,
+      limit: 300, coverage,
       topic: query.topic, language: query.language, sourceId: query.sourceId, tier: query.tier,
       platform: query.platform,
       channelScope: query.channelScope,
       includeNews: false,
       visibility: publicVisibility,
     }),
-    getBaselines(pool, publicVisibility),
+    getBaselines(pool, actor, publicVisibility, query.asOf ? new Date(nowMs) : undefined),
   ]);
   const ranked = candidates
     .map((row) => ({ row, ...computeUnifiedHeat(row, baselines, nowMs) }))
@@ -216,6 +223,7 @@ export async function readFeedHotBoard(
     from: new Date(nowMs - hours * 3_600_000).toISOString(),
     to: new Date(nowMs).toISOString(),
     totalCount: ranked.length,
+    candidateLimitReached: coverage.hasMore,
     nextOffset: offset + slice.length < ranked.length ? offset + slice.length : null,
     items: slice.map((entry, idx) => ({
       rank: offset + idx + 1,

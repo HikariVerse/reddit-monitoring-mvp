@@ -48,3 +48,24 @@ export async function seedBulletin(pool: Pool) {
   const linkSource = await create("Link news", "T2", "astronomy", "abc24", 8, linkTitle, true, true);
   return {date, follow, at, title, linkTitle, linkSource};
 }
+
+export async function addBoardPosts(pool:Pool,sourceId:string,size:number,start=0) {
+  return transaction(pool, async client=>{
+    const {rows:[src]}=await client.query("SELECT platform_id FROM collection_source WHERE id=$1",[sourceId]);
+    const fetchedAt = new Date().toISOString();
+    const items = Array.from({length:size},(_,i)=>{
+      const key = "rank"+(i+start).toString(36);
+      const title = "Comparison survey "+key;
+      const item = batchItem(sourceId,{
+        platform:"reddit",kind:"post",externalId:"t3_"+key,title,text:title,language:"en",
+        url:"https://www.reddit.com/r/solar/comments/"+key+"/", fetchedAt,
+        publishedAt:new Date(Date.now() - (60+i)*60_000).toISOString(),
+        platformDetails:{platform:"reddit",community:"solar",flair:null,nsfw:false},
+      });
+      item.observation={...item.observation,provider:"kaix",fetchedAt,sourceObservedAt:null,metrics:{"reddit.num_comments":i+start+1}};
+      return item;
+    });
+    await commitContentBatch(client,{id:sourceId,platformId:src.platform_id,platform:"reddit",provider:"kaix",contentKinds:["post"]},
+      prepareContentBatch(items),fetchedAt);
+  });
+}

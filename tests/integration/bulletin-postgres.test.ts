@@ -5,7 +5,7 @@ import { buildApp } from "../../apps/api/src/app";
 import { bootstrapOwner } from "../../src/modules/access/sql";
 import type { StoryFeed, StoryInsights } from "../../packages/contracts/src/content-stories";
 import type { ReportSectionData } from "../../src/modules/reports/types";
-import { seedBulletin } from "../helpers/bulletin-fixtures";
+import { seedBulletin, addBoardPosts } from "../helpers/bulletin-fixtures";
 import { testDatabase } from "../helpers/database";
 
 test("historical edition, insight filters and social card selections preserve authorized members from preflight to report", async t => {
@@ -105,6 +105,12 @@ test("historical edition, insight filters and social card selections preserve au
   assert.equal((await get(pref)).newsByChannel, true);
   assert.equal((await stream("info")).includeNews, true);
   assert.equal((await stream("social")).includeNews, false);
+  const following = () => get("/v1/feed/stream?channelScope=social&mode=following");
+  assert.equal((await following()).items.length,0);
+  await patch({followedTopics:["tech-media"]});
+  assert.equal((await following()).items.length,0);
+  await patch({followedTopics:["astronomy"]});
+  assert.deepEqual((await following()).meta.channelMix,{following:4});
   const shared = (await stream("social","&sourceId=" + linkSource)).items[0];
   assert.equal(shared.headline, linkTitle);
   assert.equal(shared.titleFromLink, true);
@@ -201,4 +207,43 @@ test("historical edition, insight filters and social card selections preserve au
     await new Promise(resolve=>setTimeout(resolve,40));
   }
   assert.fail("draft run timed out");
+});
+
+test("hot board ranks only the first 300 candidates and keeps page windows stable on new arrivals", async t=>{
+  const db = await testDatabase();
+  t.after(db.close);
+  const app=await buildApp({pool:db.pool,origin:"http://board.test",secureCookies:false,publicRead:true,
+    sessionSecret:"board-test".repeat(6)});
+  await app.ready();
+  t.after(()=>app.close());
+  const {linkSource}=await seedBulletin(db.pool);
+  const url="/v1/feed/hot?platform=reddit&window=24h&limit=60";
+  const get=async(offset=0,asOf?:string) => {
+    const res=await app.inject({url:url+"&offset="+offset+(asOf ? "&asOf="+encodeURIComponent(asOf) : "")});
+    assert.equal(res.statusCode,200,res.body);
+    return res.json();
+  };
+  await addBoardPosts(db.pool,linkSource,296);
+  const exact=await get();
+  assert.equal(exact.totalCount,300);
+  assert.equal(exact.candidateLimitReached,false);
+  await addBoardPosts(db.pool,linkSource,32,296);
+  const newer=await get();
+  assert.equal(newer.totalCount,300);
+  assert.equal(newer.candidateLimitReached,true);
+  const ids:string[]=[];
+  for(let i=0;i<5;i++){
+    const page=await get(i*60,exact.to);
+    assert.equal(page.candidateLimitReached,false);
+    assert.equal(page.from,exact.from);
+    assert.equal(page.to,exact.to);
+    assert.equal(page.nextOffset,i===4?null:60*(i+1));
+    for (const item of page.items) {
+      assert.equal(item.rank,ids.length+1);
+      ids.push(item.card.id);
+    }
+  }
+  assert.equal(new Set(ids).size,300);
+  assert.deepEqual(exact.items.map((it:{card:{id:string}})=>it.card.id),ids.slice(0,60));
+  assert.equal((await app.inject({url:url+"&asOf=2199-10-10T10:00:00Z"})).statusCode,422);
 });

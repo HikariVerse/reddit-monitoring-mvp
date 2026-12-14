@@ -109,3 +109,19 @@ test("computeUnifiedHeat normalizes across platforms and rewards velocity & disc
   assert.ok(highDiscReddit.unifiedHeat > passiveWeb.unifiedHeat + 20);
   assert.equal(highDiscReddit.heatVelocity, "surging");
 });
+
+test("following only includes chosen channels and no false rising labels appear for older posts", () => {
+  const rows = Array.from({length:40},(_,i)=>candidate(i,{
+    sourceGroup:i<3 ? "books" : "other", velocityScore:0, publishedAt:new Date(nowMs-36*3_600_000).toISOString(),
+  }));
+  const profile = {authenticated:true,exploreRatio:0,followedTopics:["books"],affinities:[]};
+  const options = {mode:"following" as const,limit:20,seed:"fixed",nowMs};
+  const following = mixFeedStream(rows,new Map(),profile,options);
+  assert.equal(following.picks.length,3);
+  assert.ok(following.picks.every(p=>p.channel==="following" && p.row.sourceGroup==="books"));
+  assert.equal(mixFeedStream(rows,new Map(),{...profile,followedTopics:[]},options).picks.length,0);
+  const forYou = mixFeedStream(rows,new Map(),profile,{...options,mode:"foryou"});
+  assert.equal(forYou.picks.length,20);
+  assert.equal(forYou.channelMix.explore ?? 0,0);
+  assert.equal(forYou.channelMix.rising ?? 0,0);
+});

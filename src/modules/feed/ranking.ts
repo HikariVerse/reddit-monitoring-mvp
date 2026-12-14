@@ -175,26 +175,26 @@ export function diversifyFeedCards<T extends { row: FeedCandidateRow }>(
   return selected;
 }
 
-function reasonLabel(channel: PoolChannel, row: FeedCandidateRow): string {
-  const community = row.communityName ? `r/${row.communityName}` : row.sourceGroup ?? row.sourceLabel;
-  const comments = row.metricComments ?? 0;
-  if (channel === "hot") return comments >= 10 ? `高热讨论 · ${community} (${comments} 条讨论)` : `全网高热度 · ${community}`;
-  if (channel === "rising") return `近小时迅速升温 · ${community}`;
-  if (channel === "explore") return `破茧高质探索 · ${community}`;
-  if (channel === "following") return `来自关注偏好 · ${community}`;
-  return `兴趣与高价值综合 · ${community}`;
+function reasonLabel(channel: PoolChannel): string {
+  return {
+    hot: "按互动与时效排序",
+    rising: "近期互动活跃",
+    explore: "发现新主题",
+    following: "已关注频道",
+    affinity: "综合兴趣与互动",
+  }[channel];
 }
 
 function allocatePoolQuotas(mode: FeedModeValue, profile: UserFeedProfile, limit: number): Array<[PoolChannel, number]> {
   if (mode === "hot") return [["hot", limit]];
   if (mode === "explore") return [["explore", Math.ceil(limit * 0.75)], ["rising", Math.floor(limit * 0.25)]];
-  if (mode === "following") return [["affinity", limit]];
+  if (mode === "following") return [["following", limit]];
   if (!profile.authenticated) {
     const hot = Math.round(limit * 0.55);
     const rising = Math.round(limit * 0.25);
     return [["hot", hot], ["rising", rising], ["explore", Math.max(0, limit - hot - rising)]];
   }
-  const exploreShare = clamp(profile.exploreRatio, 0.05, 0.5);
+  const exploreShare = clamp(profile.exploreRatio, 0, 0.5);
   const affinityShare = clamp(0.65 - exploreShare, 0.15, 0.6);
   const aff = Math.round(limit * affinityShare);
   const exp = Math.round(limit * exploreShare);
@@ -227,7 +227,7 @@ export function mixFeedStream(
     .sort((a, b) => (b.ucbBonus * 25 + b.unifiedHeat) - (a.ucbBonus * 25 + a.unifiedHeat));
   const hotCandidates = [...scored].sort((a, b) => b.unifiedHeat - a.unifiedHeat);
   const risingCandidates = [...scored]
-    .filter((c) => c.ageHours <= 12)
+    .filter((c) => c.ageHours <= 12 && c.row.velocityScore >= 0.45)
     .sort((a, b) => (b.row.velocityScore * 15 + b.unifiedHeat) - (a.row.velocityScore * 15 + a.unifiedHeat));
   const affCandidates = [...scored].sort(
     (a, b) => (b.unifiedHeat * 0.65 + b.affinityScore * 18) - (a.unifiedHeat * 0.65 + a.affinityScore * 18),
@@ -235,10 +235,10 @@ export function mixFeedStream(
 
   const pools: Record<PoolChannel, { list: ScoredCandidate[]; score: (c: ScoredCandidate) => number }> = {
     affinity: { list: affCandidates, score: (c) => c.unifiedHeat * 0.65 + c.affinityScore * 18 },
-    following: { list: affCandidates.filter((c) => c.affinityScore > 0.1), score: (c) => c.affinityScore * 20 + c.unifiedHeat * 0.5 },
+    following: { list: affCandidates.filter(({row}) => row.sourceGroup && profile.followedTopics.includes(row.sourceGroup)), score: (c) => c.affinityScore * 20 + c.unifiedHeat * 0.5 },
     hot: { list: hotCandidates, score: (c) => c.unifiedHeat },
     explore: { list: exploreCandidates, score: (c) => c.ucbBonus * 25 + c.unifiedHeat },
-    rising: { list: risingCandidates.length ? risingCandidates : hotCandidates, score: (c) => c.row.velocityScore * 15 + c.unifiedHeat },
+    rising: { list: risingCandidates, score: (c) => c.row.velocityScore * 15 + c.unifiedHeat },
   };
 
   const pickedIds = new Set<string>();
@@ -254,7 +254,7 @@ export function mixFeedStream(
       combined.push({ ...item, channel });
     }
   }
-  for (const fallback of hotCandidates) {
+  for (const fallback of options.mode === "following" ? [] : hotCandidates) {
     if (combined.length >= options.limit) break;
     if (!pickedIds.has(fallback.row.id)) {
       pickedIds.add(fallback.row.id);
@@ -304,7 +304,7 @@ export function formatFeedCard(
     tags: row.hashtags,
     intentTag: row.intentTag,
     publishedAt: row.publishedAt,
-    reason: { channel: scored.channel, label: reasonLabel(scored.channel, row) },
+    reason: { channel: scored.channel, label: reasonLabel(scored.channel) },
     viewerState,
   };
 }

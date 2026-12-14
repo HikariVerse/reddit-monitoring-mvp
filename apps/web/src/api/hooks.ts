@@ -1063,6 +1063,7 @@ export function useFeedStreamQuery(
 
 export function useFeedHotQuery(
   params: {
+    asOf?: string;
     window?: '6h' | '24h' | '48h' | '7d';
     platform?: Platform;
     channelScope?: import('../contracts/api').ChannelScope;

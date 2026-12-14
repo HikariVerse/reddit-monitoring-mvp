@@ -118,6 +118,7 @@ export const FeedStreamResponse = Type.Object({
 });
 
 export const FeedHotQuery = Type.Object({
+  asOf: Type.Optional(DateTime),
   window: Type.Optional(Type.Union([Type.Literal("6h"), Type.Literal("24h"), Type.Literal("48h"), Type.Literal("7d")])),
   platform: Type.Optional(Platform),
   channelScope: Type.Optional(ChannelScope),
@@ -134,6 +135,7 @@ export const FeedHotResponse = Type.Object({
   from: DateTime,
   to: DateTime,
   totalCount: Type.Integer({ minimum: 0 }),
+  candidateLimitReached: Type.Boolean(),
   nextOffset: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
   items: Type.Array(Type.Object({
     rank: Type.Integer({ minimum: 1 }),
