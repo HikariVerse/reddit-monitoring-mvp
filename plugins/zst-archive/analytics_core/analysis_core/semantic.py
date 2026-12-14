@@ -13,6 +13,7 @@ from .corpus import linguistics, support
 from .structure import _centroid_ids, _diagnostics, _topic_name
 from .study import groups_for, stable_id
 from .product_feedback import product_issues, purchase_signals
+from . import money_facts
 
 
 SENTIMENTS = {"非观点": "non_opinion", "未知": "unknown", "含混": "mixed", "中性": "neutral",
@@ -237,7 +238,11 @@ def replay_claim(study, index, predicate):
     span = predicate.get("span")
     if span:
         return {"start": span[0], "end": span[1], "excerpt": focus[span[0]:span[1]], "coordinate_space": "focus"}
+    if "money_scope" in predicate:
+        return money_facts.money_claim(study, index, predicate, _signals(study))
     signals = _signals(study)[index]
+    if "price_role" in predicate:
+        return {"facts": [f for f in signals["prices"] if f["kind"] == predicate["price_role"]]}
     if "targets" in signals and ("brand" in predicate or "attribute" in predicate or
                                  ("brand_a" in predicate and "relation" in predicate)):
         from .target_facts import target_claim
@@ -262,6 +267,9 @@ def replay_claim(study, index, predicate):
             if any(fact[key] != predicate[key] for key in ("currency", "period", "kind")):
                 continue
             if (fact["target_id"] or "category_reference") != predicate["target"] or (fact["upper"] is None) != (role == "point"):
+                continue
+            if study.config.admission_version >= 5 and (fact["omitted_reason"] or any(
+                    fact[key] != predicate[key] for key in ("market", "publication_month", "specification"))):
                 continue
             matching.append({**fact, "amount": fact["upper"] if role == "high" else fact["value"]})
         return {"amount_role": role, "facts": matching}
@@ -511,13 +519,15 @@ def price(study, mid, ids, filters):
             {"role": role, "mentions": len(records), **_coverage(study, (i for i, _ in records), len(ids), records, price_role=role)}
             for role, records in sorted(by_role.items())], "denominator_evidence": study.evidence(ids, role="price_population")}
     seed_tokens = [s.strip().lower() for s in (getattr(study.config, "seeds", ()) or ()) if len(s.strip()) >= 2]
+    grouped_prices = study.config.admission_version >= 5
+    observed = set()
     cohorts = defaultdict(list)
     omitted = []
     for i, fact in facts:
         fact_kind = fact["kind"]
         if fact_kind == "未分类" and fact.get("period") in ("month", "year", "week", "day"):
             fact_kind = "订阅"
-        if study.config.admission_version >= 4 and _PRICE_UNRELATED_FEE_RE.search(str(fact.get("context") or "")):
+        if (fact.get("omitted_reason") if grouped_prices else study.config.admission_version >= 4 and _PRICE_UNRELATED_FEE_RE.search(str(fact.get("context") or ""))):
             omitted.append((i, fact))
             continue
         if fact["currency"].startswith("unknown") or fact_kind == "未分类":
@@ -543,15 +553,22 @@ def price(study, mid, ids, filters):
             roles = [("low", fact["value"]), ("high", fact["upper"])]
         for role, amount in roles:
             key = (fact["currency"], fact["period"], target_id or "category_reference", fact_kind, role)
+            if grouped_prices:
+                key += (fact["market"], fact["publication_month"], fact["specification"])
+                if (i, key, amount) in observed:
+                    continue
+                observed.add((i, key, amount))
             enriched_fact = fact if fact.get("target_label") else {**fact, "target_label": target_label or "品类级参考价"}
             cohorts[key].append((i, enriched_fact, amount))
     output = []
     for key, observations in sorted(cohorts.items()):
         members, records, values = zip(*observations, strict=True)
-        currency, period, target, kind, role = key
+        currency, period, target, kind, role = key[:5]
         cohort = {"currency": currency, "period": period, "target": target, "kind": kind, "amount_role": role}
         if study.config.admission_version >= 3:
             cohort['target_label'] = records[0].get('target_label', target)
+        if grouped_prices:
+            cohort.update(market=key[5], publication_month=key[6], specification=key[7])
         bins = np.histogram_bin_edges(values, bins=min(20, max(1, int(np.sqrt(len(values))))))
         codes = np.clip(np.searchsorted(bins, values, side="right") - 1, 0, len(bins) - 2)
         bucket_rows = []
@@ -573,7 +590,9 @@ def price(study, mid, ids, filters):
     return ("exploratory" if output else "insufficient_data", "" if output else
             ("No amounts with known currency, price role and grounded target" if study.config.admission_version >= 3 else "No amounts with a known currency and price role"),
             {"facts": len(facts), "fact_documents": len({i for i, _ in facts}),
-             "cohort_keys": ["currency", "period", "target", "kind", "amount_role"], "cohorts": output,
+             "cohort_keys": ["currency", "period", "target", "kind", "amount_role"] +
+                            (["market", "publication_month", "specification"] if grouped_prices else []),
+             "cohorts": output, **(money_facts.summaries(study, ids, facts) if grouped_prices else {}),
              "omitted_mentions": len(omitted), "omitted_examples": _examples(study, omitted),
              "evidence_ref": study.evidence((i for i, _ in facts), role="money_facts"),
              "omitted_evidence": study.evidence((i for i, _ in omitted), role="ambiguous_currency_price_role_or_target"

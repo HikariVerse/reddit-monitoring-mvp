@@ -18,12 +18,12 @@ FOOTWEAR = {
     "Nike": (r"nikes?|耐克", r"vomero(?: plus)?|vaporfly|alphafly|pegasus|winflo|run defy"),
     "Puma": (r"puma|彪马", r"magmax|deviate nitro(?: elite)?|velocity nitro|skyrocket lite|glidepacer pro|softride sway"),
     "Skechers": (r"skechers|sketchers|斯凯奇", r"go ?run consistent"),
-    "adidas": (r"adidas|阿迪达斯", r"adizero(?: boston| evo sl)?|evo sl|duramo(?: rc| sl)?|ultraboost"),
+    "adidas": (r"adidas|阿迪达斯", r"adizero(?: boston| evo sl)?|evo sl|galaxy(?= [0-9])|duramo(?: rc| sl)?|ultraboost"),
     "New Balance": (r"new balance|nbs?|新百伦", r"(?:nb ?|fresh foam x? ?)?1080v\d+|nb ?880(?:v\d+)?|sc elite"),
     "Saucony": (r"saucony|索康尼", r"endorphin (?:pro|speed)|triumph(?= \d)"),
     "Brooks": (r"brooks|布鲁克斯", r"glycerin(?: max)?|adrenaline gts|ghost max"),
     "Salomon": (r"salomon|萨洛蒙", r"ultra glides?|aero glides?|speedcross"),
-    "Decathlon": (r"decathlon|迪卡侬", r"jogflow|kiprun"),
+    "Decathlon": (r"decathlon|迪卡侬", r"jogflow(?: [0-9]{3})?|kiprun"),
     "Norda": (r"norda", None),
     "Mount to Coast": (r"mount to coast|m2c", None),
     "Mizuno": (r"mizuno|美津浓", r"wave rider"),
@@ -324,6 +324,7 @@ def observations(text, parsed, domain, seeds, anchor):
     return {"mentions": hits, "attributes": attributes, "relations": relations, "opinions": opinions}
 
 def bind_study(study, signals, parsed):
+    from .money_facts import extract
     seeds = {s.strip().lower() for s in study.config.seeds}
     domain = domain_for(tuple(sorted(seeds)))
     anchor = relevance.pattern(seeds)
@@ -331,6 +332,11 @@ def bind_study(study, signals, parsed):
         text = study.rows[i]["focus"]
         facts = observations(text, parsed.get(i, {}), domain, seeds, anchor)
         result["targets"] = facts
+        row = study.rows[i]
+        result["prices"] = extract(text, mentions=facts["mentions"], group=row["group"], day=row["day"],
+                                   category=study.config.seeds[0] if len(study.config.seeds) == 1 else None)
+        if not any(stage["stage"] == "budget" for stage in result["purchase"]):
+            result["purchase"].extend({**hit, "stage": "budget"} for hit in result["prices"] if hit["kind"] == "预算")
         if domain == "general":
             continue
         # Retain whole-discussion predictions for diagnostics only. A request,

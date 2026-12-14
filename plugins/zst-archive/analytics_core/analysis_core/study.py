@@ -339,7 +339,7 @@ class Study:
                     item["focus_coordinates"] = claim_study.rows[i].get("focus_coordinates", ())
             needs_features = any(name in predicate for name in ("amount_role", "stage", "sentiment", "state", "pain_theme"))
             if self.config.admission_version >= 5:
-                needs_features |= "brand" in predicate or "attribute" in predicate or "relation" in predicate
+                needs_features |= any(k in predicate for k in ("brand", "attribute", "relation", "money_scope", "price_role"))
             if items and (needs_features or "span" in predicate):
                 from .semantic import replay_claim
                 for i, item in zip(page, items, strict=True):
