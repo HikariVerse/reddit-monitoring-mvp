@@ -46,7 +46,7 @@ def normalize(text):
     return features.normalize_for_analysis(preserved)
 
 
-def prepare(documents, seeds, candidate_terms=(), exclusions=()):
+def prepare(documents, seeds, candidate_terms=(), exclusions=(), *, target_context=None):
     """Return normalized text, bounded relevance and a transparent alias receipt."""
     normalized = [normalize((document.title + '\n\n' if document.title and document.title not in document.text else '') + document.text)
                   for document in documents]
@@ -151,4 +151,8 @@ def prepare(documents, seeds, candidate_terms=(), exclusions=()):
         elif result['focus'] and result['method'] == 'bounded_phrase':
             result['method'] = 'bounded_product_context_v2'
         admitted[index] = result
-    return list(zip(normalized, admitted, strict=True)), tuple(dict.fromkeys(aliases))
+    pairs = list(zip(normalized, admitted, strict=True))
+    if target_context is not None:
+        from .product_scope import refine
+        pairs = refine(documents, pairs, seeds, target_context, exclusion_re)
+    return pairs, tuple(dict.fromkeys(aliases))

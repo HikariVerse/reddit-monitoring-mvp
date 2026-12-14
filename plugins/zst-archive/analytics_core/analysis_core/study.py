@@ -187,7 +187,8 @@ class Study:
             from .admission import prepare
             pairs, core_aliases = prepare([admission_documents[row['document_id']] for row in rows], config.seeds,
                                           (admission_context or {}).get('candidateTerms', []),
-                                          (admission_context or {}).get('exclusions', ()))
+                                          (admission_context or {}).get('exclusions', ()),
+                                          target_context=(admission_context or {}) if config.admission_version >= 5 else None)
             batches = [pairs]
         else:
             batches = ordered_map(relevance.admit_batch if args else _plain_admission, texts, *args, label="selected_relevance")
@@ -196,6 +197,8 @@ class Study:
         for index, (norm, admitted) in enumerate(pair for batch in batches for pair in batch):
             row = rows[index]
             excl = _polysemy_exclusion_reason(norm, config.seeds)
+            if config.admission_version >= 5:
+                row["scope_role"] = "rejected" if excl else admitted.get("scope_role", "core" if admitted["focus"] else "unknown")
             if excl:
                 polysemy_excluded[excl] += 1
                 row.update(norm=norm, focus="", admission=f"excluded:{excl}", focus_coordinates=())

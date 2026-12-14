@@ -359,12 +359,29 @@ def _research_context(study, request):
     if not isinstance(request, dict) or not request.get("query"):
         return None
     core = set(study.core)
+    target_roles = study.config.admission_version >= 5
     candidates = [i for i, row in enumerate(study.rows) if i not in core and not row["focus"]
+                  and (not target_roles or row.get("scope_role") == "unknown")
                   and len(row["norm"]) >= study.config.min_chars and not row["admission"].startswith("excluded:")]
     result = {"state": "lexical_only", "scoredCandidates": 0, "backgroundCandidates": 0,
               "unscoredCandidates": len(candidates)}
     roles = bool(request.get("rolesVersion"))
-    if roles:
+    if roles and target_roles:
+        # Document roles form a partition. Only unassigned material can enter
+        # the optional related/background ranking, never discarded promotions.
+        groups = {name: [] for name in ("core", "adjacent", "promotion", "channel", "incidental", "rejected", "unknown")}
+        undecided = set(candidates)
+        for i, row in enumerate(study.rows):
+            role = row.get("scope_role")
+            if i in core:
+                role = "core"
+            elif i in undecided:
+                role = "unknown"
+            elif role not in groups or role in ("core", "unknown"):
+                role = "rejected"
+            groups[role].append(i)
+        result["roles"] = {name: study.evidence(ids, population_role=name) for name, ids in groups.items()}
+    elif roles:
         rejected = [i for i, row in enumerate(study.rows) if i not in core and
                     (row["focus"] or row["admission"].startswith("excluded:"))]
         result["roles"] = {"core": study.evidence(core, population_role="core"),
@@ -373,7 +390,7 @@ def _research_context(study, request):
     contextual_admission = study.config.admission_version >= 2
     if contextual_admission:
         result['coreAliases'] = list(getattr(study, 'core_aliases', ()))
-    if not study.encoder or not candidates:
+    if not study.encoder or not candidates or (target_roles and request.get("width") == "exact"):
         return result
     if len(core) < 3 and not roles:
         result["state"] = "insufficient_anchors"
@@ -495,20 +512,21 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     requested_panels = payload.get("panels")
     panel_ids = tuple(p for p in requested_panels if p in PANEL_IDS) if isinstance(requested_panels, list) and requested_panels else PANEL_IDS
     reddit_pool = payload.get("researchPool") == "reddit"
-    admission_ver = payload["admissionVersion"] if payload.get("admissionVersion") in (2, 3, 4) else 1
+    admission_ver = payload["admissionVersion"] if payload.get("admissionVersion") in (2, 3, 4, 5) else 1
     identity_only = reddit_pool or bool(payload.get("identityOnly"))
 
     # AUD-P1-08: LRU cache for document-payload analysis so multi-platform / PG / X / news repeats hit < 50ms
+    # A title, thread, price or verdict late in a review changes V5 attribution.
+    # Hash the complete canonical input, including coverage, not only the prefix.
     doc_sig_hasher = sha256()
     for item in raw_docs:
-        if isinstance(item, dict):
-            doc_sig_hasher.update(str(item.get("document_id") or item.get("source_document_id") or "").encode("utf-8", "ignore"))
-            doc_sig_hasher.update(b"\x1f")
-            doc_sig_hasher.update(str(item.get("text") or "")[:256].encode("utf-8", "ignore"))
-            doc_sig_hasher.update(b"\x1e")
+        doc_sig_hasher.update(json.dumps(item, ensure_ascii=False, sort_keys=True,
+                                         separators=(",", ":")).encode("utf-8"))
+        doc_sig_hasher.update(b"\x1e")
+    doc_sig_hasher.update(json.dumps(coverage_days, sort_keys=True).encode("utf-8"))
     doc_cache_key = json.dumps(
         [
-            "docs_v1",
+            "docs_v2",
             data_version,
             list(seeds),
             profile,
