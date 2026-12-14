@@ -1,3 +1,4 @@
+import { purposeOrder } from "../../../packages/contracts/src/research-readings";
 import { reportSourceName } from "../../../packages/contracts/src/report-presentation";
 import type { ReportTemplateType } from "../../../packages/contracts/src/reports";
 import type { ReportFinding, ReportScopeSummary, ReportSectionData } from "./types";
@@ -12,32 +13,47 @@ export function headlineMetrics(section: ReportSectionData) {
   const groups = section.scopeBreakdown;
   const candidates = section.metrics.flatMap(metric => {
     const scope = groups?.find(group => group.metricIds.includes(metric.id));
-    if (groups?.length && !scope) return [];
+    if (groups?.length && !scope || metric.detailOnly) return [];
+    if (metric.value === 0 && /M_(?:PAIN_CLUSTERS|NEED_CLUSTERS|TOP_PAIN|ANOMALIES|DIRECT_COMP_EDGES|MATRIX_CELLS|WORKAROUND_DOCS|TOP_NEG_ATTR)$/.test(metric.id)) return [];
     if ((scope?.sampleCount ?? section.sampleCount) <= 0 || metric.value === null ||
         !metric.formatted.trim() || metric.formatted === "—" || /\bn\s*=\s*0\b/i.test(metric.denominator ?? "")) return [];
     return [{ metric, scope, name: scope ? `${reportSourceName(scope.sourceLabel)} · ${metric.label}` : metric.label }];
-  }).sort((a, b) => priority(a.metric.id) - priority(b.metric.id));
+  }).sort((a, b) => Number(!!b.metric.observation) - Number(!!a.metric.observation) || priority(a.metric.id) - priority(b.metric.id));
   const firstBySource = candidates.filter((c, i) => candidates.findIndex(item => item.scope === c.scope) === i);
-  return [...firstBySource, ...candidates.filter(item => !firstBySource.includes(item))].slice(0, 4);
+  return [...firstBySource, ...candidates.filter(item =>
+    !firstBySource.some(first => item === first || first.scope === item.scope && first.metric.observation))].slice(0, 4);
 }
 
 const businessOrder = ["pain_points", "price_purchase", "sentiment_reputation", "active_demand", "brand_attribute_matrix",
   "brand_competition", "scenario_workaround", "topic_clusters", "discussion_trend"];
 const socialOrder = ["discussion_trend", "sentiment_reputation", "topic_clusters", "community_audience", "anomaly_events"];
 
-export function selectExecutiveFindings(template: ReportTemplateType, sections: ReportSectionData[], scopes: ReportScopeSummary[]) {
+export function selectExecutiveFindings(template: ReportTemplateType, sections: ReportSectionData[], scopes: ReportScopeSummary[], purpose = "") {
+  const focus = purposeOrder(purpose);
+  const readings = ["brand_attribute_matrix", "price_purchase", "sentiment_reputation", "brand_competition"];
   const order = template === "commerce" ? businessOrder : template === "social" ? socialOrder : [];
   const eligible = new Set(scopes.filter(s => s.analyzedCount > 0).map(s => s.id));
   const items = sections.flatMap(section => {
     if (["executive_summary", "scope_overview", "business_actions", "sources_appendix"].includes(section.id) ||
         !["ready", "exploratory"].includes(section.state)) return [];
-    const finding = section.narrative?.findings.find(f => f.scopeIds.length && f.scopeIds.every(id => eligible.has(id))
-      && (f.metricIds.length || f.evidenceIds.length) && f.kind !== "recommendation");
-    if (!finding) return [];
-    const index = order.indexOf(section.id);
-    return [{ section: section.id, finding, order: index < 0 ? order.length : index }];
-  });
-  return items.sort((a, b) => a.order - b.order).slice(0, 5);
+    const findings = (section.narrative?.findings ?? []).filter(f =>
+      f.scopeIds.length && f.scopeIds.every(id => eligible.has(id)) &&
+      (f.metricIds.length || f.evidenceIds.length) && f.kind !== "recommendation");
+    const seen = new Set<string>();
+    return findings.flatMap(finding => {
+      if (finding.scopeIds.every(id => seen.has(id))) return [];
+      for (const id of finding.scopeIds) seen.add(id);
+      const metric = section.metrics.find(m => m.observation && finding.metricIds.includes(m.id));
+      const index = order.indexOf(section.id);
+      const intent = focus.indexOf(section.id);
+      const rank = intent >= 0 ? intent : focus.length + (metric ? readings.indexOf(section.id) :
+        readings.length + (index < 0 ? order.length : index));
+      return [{ section: section.id, finding, order: rank, observation: metric?.observation }];
+    });
+  }).sort((a, b) => a.order - b.order);
+  // Include well-grounded findings from more than one source, when available.
+  const first = items.filter((item, i) => items.findIndex(f => f.finding.scopeIds[0] === item.finding.scopeIds[0]) === i);
+  return [...first, ...items.filter(f => !first.includes(f))].slice(0, 5);
 }
 
 const checks: Record<string, [string, string]> = {
@@ -51,11 +67,16 @@ const checks: Record<string, [string, string]> = {
 export function followUpChecks(items: ReturnType<typeof selectExecutiveFindings>, scopes: ReportScopeSummary[], lang: "zh" | "en", individual: boolean): ReportFinding[] {
   const zh = lang === "zh";
   if (!individual) {
-    const actions = items.filter(item => checks[item.section] && item.finding.evidenceIds.length).slice(0, 2);
-    if (actions.length) return actions.map(({ section, finding }) => ({
-      ...finding, kind: "recommendation", title: (zh ? "复核 · " : "Verify · ") + finding.title,
-      text: checks[section][zh ? 0 : 1],
-    }));
+    const actions = items.flatMap(({ section, finding, observation }) => {
+      if (!finding.evidenceIds.length) return [];
+      const check = (zh ? observation?.checkZh : observation?.checkEn) ?? checks[section]?.[zh ? 0 : 1];
+      if (!check) return [];
+      return [{
+        ...finding, kind: "recommendation" as const, title: (zh ? "复核 · " : "Verify · ") + finding.title,
+        text: check.replace(/([^.。])$/, zh ? "$1。" : "$1."),
+      }];
+    });
+    if (actions.length) return actions.slice(0, 2);
   }
   return [{
     title: zh ? "补充独立样本" : "Collect independent observations",

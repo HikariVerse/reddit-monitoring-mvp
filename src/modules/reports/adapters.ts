@@ -1,3 +1,5 @@
+import { applyBreakdowns, prepareBreakdowns } from "./research-breakdowns";
+import { evidenceUse } from "./evidence-bindings";
 import { exploreEvidenceUrl } from "../../connectors/reddit/evidence-link";
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
@@ -26,6 +28,7 @@ export interface AdaptedAnalysisBundle {
   studyId?: string | null;
 }
 
+const reportAmountLimit = 20;
 const newsExploreModules = new Set(["scope_overview", "discussion_trend", "lexical_features", "topic_clusters",
   "temporal_rhythm", "anomaly_events"]);
 
@@ -501,79 +504,85 @@ export async function adaptExploreAnalysis(
 
   // Harvest durable representative evidence from Explore panels while study cache is live!
   const evidence: ReportEvidenceItem[] = [];
-  const seenDocIds = new Set<string>();
+  const storedByDocument = new Map<string, ReportEvidenceItem>();
   const evidenceByModule = new Map<string, string[]>();
   const savedEvidenceByRef = new Map<string, string[]>();
-  const evidenceByDocument = new Map<string, string>();
+  const pages = new Map<string, ReturnType<ArchiveRuntimeFacade["resolveEvidence"]>>();
+  const missingRefs = new Set<string>();
   const pointsFor = (moduleId: string, rows: Record<string, unknown>[], label: (row: Record<string, unknown>, index: number) => string) => rows.map((row, index) => {
     const ref = row.evidence_ref as { id?: string; member_count?: number } | undefined;
     return ref?.id && typeof ref.member_count === 'number' ? { studyId: explore.studyId, evidenceId: ref.id, label: label(row, index),
       total: ref.member_count, savedEvidenceIds: savedEvidenceByRef.get(`${moduleId}:${ref.id}`) ?? [] } : null;
   });
 
-  const pullEvidenceRef = async (moduleId: string, refId: string | undefined, reason: string, groupLabel?: string, maxTake = 4) => {
-    if (!refId || !archiveRuntime) return;
+  const pullEvidenceRef = async (moduleId: string, refId: string, reason: string, groupLabel?: string, maxTake = 4) => {
+    if (!archiveRuntime) return;
     try {
-      const res = await archiveRuntime.resolveEvidence(actor, {
-        studyId: explore.studyId,
-        evidenceId: refId,
-        offset: 0,
-        limit: maxTake + 2,
+      const page = pages.get(refId) ?? archiveRuntime.resolveEvidence(actor, {
+        studyId: explore.studyId, evidenceId: refId, offset: 0, limit: 6,
       });
-      const modList = evidenceByModule.get(moduleId) ?? [];
-      const refList: string[] = [];
-      let taken = 0;
-      for (const item of res.items) {
-        if (taken >= maxTake) break;
-        const key = String(item.document_id);
-        if (seenDocIds.has(key)) {
-          const existing = evidenceByDocument.get(key);
+      pages.set(refId, page);
+      const res = await page;
+      // Store after the batch resolves. Completion order must not change E-numbers.
+      return () => {
+        const modList = evidenceByModule.get(moduleId) ?? [];
+        const refList: string[] = [];
+        let taken = 0;
+        for (const item of res.items) {
+          if (taken >= maxTake) break;
+          const key = String(item.document_id);
+          if (refList.includes(storedByDocument.get(key)?.id ?? "")) continue;
+          const use = evidenceUse(item, moduleId, refId, reason, groupLabel);
+          const existing = storedByDocument.get(key);
           if (existing) {
-            if (!modList.includes(existing)) modList.push(existing);
-            if (!refList.includes(existing)) {
-              refList.push(existing);
-              taken++;
+            if (!modList.includes(existing.id)) modList.push(existing.id);
+            if (!existing.uses?.some((u) => u.moduleId === moduleId && u.evidenceId === refId && u.reason === reason && u.label === groupLabel)) {
+              existing.uses?.push(use);
             }
+            refList.push(existing.id);
+            taken++;
+            continue;
           }
-          continue;
+          const id = scopeId === "S1" ? `E-${String(evidence.length + 1).padStart(2, "0")}`
+            : `${scopeId}-E-${String(evidence.length + 1).padStart(2, "0")}`;
+          const resolvedUrl = exploreEvidenceUrl(item);
+          const urlReason = resolvedUrl
+            ? undefined
+            : item.source_type === "reddit_archive"
+              ? "归档缺少可核验的原帖链接或 Reddit 编号"
+              : "上游来源未提供原文链接";
+          const entry: ReportEvidenceItem = {
+            uses: [use],
+            id,
+            scopeId,
+            moduleId,
+            groupLabel: groupLabel ?? item.group,
+            title: item.title ?? "",
+            excerpt: contextualEvidenceText(item),
+            sourceLabel: sp.sourceMode === "archive" ? "Reddit 历史讨论归档" : item.source_type || sp.sourceLabel,
+            platform: item.source_type === "reddit_archive" ? "reddit" : item.source_type || "unknown",
+            community: item.group ?? null,
+            author: item.author_key ?? null,
+            publishedAt: typeof item.created_utc === "number" ? new Date(item.created_utc * 1000).toISOString() : null,
+            url: resolvedUrl,
+            urlReason,
+            documentId: item.document_id,
+            threadId: item.thread_id ?? null,
+            engagement: item.engagement_channels,
+            reason,
+          };
+          evidence.push(entry);
+          modList.push(id);
+          storedByDocument.set(key, entry);
+          refList.push(id);
+          taken++;
         }
-        seenDocIds.add(key);
-        const id = scopeId === "S1" ? `E-${String(evidence.length + 1).padStart(2, "0")}`
-          : `${scopeId}-E-${String(evidence.length + 1).padStart(2, "0")}`;
-        const resolvedUrl = exploreEvidenceUrl(item);
-        const urlReason = resolvedUrl
-          ? undefined
-          : item.source_type === "reddit_archive"
-            ? "归档缺少可核验的原帖链接或 Reddit 编号"
-            : "上游来源未提供原文链接";
-        evidence.push({
-          id,
-          scopeId,
-          moduleId,
-          groupLabel: groupLabel ?? item.group,
-          title: item.title ?? "",
-          excerpt: contextualEvidenceText(item),
-          sourceLabel: sp.sourceMode === "archive" ? "Reddit 历史讨论归档" : item.source_type || sp.sourceLabel,
-          platform: item.source_type === "reddit_archive" ? "reddit" : item.source_type || "unknown",
-          community: item.group ?? null,
-          author: item.author_key ?? null,
-          publishedAt: typeof item.created_utc === "number" ? new Date(item.created_utc * 1000).toISOString() : null,
-          url: resolvedUrl,
-          urlReason,
-          documentId: item.document_id,
-          threadId: item.thread_id ?? null,
-          engagement: item.engagement_channels,
-          reason,
-        });
-        modList.push(id);
-        evidenceByDocument.set(key, id);
-        refList.push(id);
-        taken++;
-      }
-      evidenceByModule.set(moduleId, modList);
-      savedEvidenceByRef.set(`${moduleId}:${refId}`, [...new Set(refList)]);
+        evidenceByModule.set(moduleId, modList);
+        const key = `${moduleId}:${refId}`;
+        savedEvidenceByRef.set(key, [...new Set([...(savedEvidenceByRef.get(key) ?? []), ...refList])]);
+      };
     } catch {
-      // Evidence resolution is best-effort per ref; keep going
+      missingRefs.add(moduleId);
     }
   };
 
@@ -593,11 +602,22 @@ export async function adaptExploreAnalysis(
   const p13 = panelById.get("P13");
   const p14 = panelById.get("P14");
 
-  const refJobs: Array<() => Promise<void>> = [];
+  const refJobs: Array<() => Promise<(() => void) | undefined>> = [];
   const queueRef = (moduleId: string, obj: unknown, reason: string, groupLabel?: string, maxTake = 3) => {
-    const refId = (obj as { evidence_ref?: { id?: string } } | undefined)?.evidence_ref?.id;
+    const ref = (obj as { evidence_ref?: { id?: string; member_count?: number } } | undefined)?.evidence_ref;
+    if (ref?.member_count === 0) return;
+    const refId = ref?.id;
     if (refId) refJobs.push(() => pullEvidenceRef(moduleId, refId, reason, groupLabel, maxTake));
   };
+  const breakdowns = prepareBreakdowns(explore);
+  for (const row of breakdowns.readings) {
+    queueRef(row.section, row, row.label, row.label, 2);
+    for (const supporting of row.supporting ?? []) queueRef(row.section, supporting, supporting.label, supporting.label, 1);
+  }
+  for (const table of breakdowns.tables) {
+    for (const row of table.items.slice(0, 12)) queueRef(table.section, row, table.title, row.label, 1);
+  }
+  queueRef("active_demand", findMetric(p10, "PR02")?.data, "主动需求原文", "主动需求", 2);
   if (explore.semanticContext?.relatedEvidence) {
     queueRef("scope_overview", { evidence_ref: explore.semanticContext.relatedEvidence },
       "本条原文支持关联研究线索，核心指标继续按各自分母计算", "关联资料", 3);
@@ -652,7 +672,7 @@ export async function adaptExploreAnalysis(
     queueRef("discussion_trend", peakDayRow, `讨论峰值日代表讨论（${dayStr}）`, dayStr, 2);
   }
   // P04 top lexical terms evidence
-  for (const row of asArray(findMetric(p04, "SL11")?.data.terms).slice(0, 3)) {
+  for (const row of asArray(findMetric(p04, "SR04")?.data.terms).slice(0, 3)) {
     const termStr = String(row.term ?? row.word ?? "");
     queueRef("lexical_features", row, `高频特征词代表讨论（${termStr}）`, termStr, 2);
   }
@@ -665,7 +685,7 @@ export async function adaptExploreAnalysis(
   const sentPriority: Record<string, number> = { negative: 0, positive: 1, mixed: 2, neutral: 3, non_opinion: 4, unclassified: 5, unknown: 6 };
   const sortedSentRows = [...asArray(findMetric(p09, "SL07")?.data.labels ?? findMetric(p09, "SL07")?.data.distribution)]
     .sort((a, b) => (sentPriority[String(a.label ?? "")] ?? 9) - (sentPriority[String(b.label ?? "")] ?? 9));
-  for (const row of sortedSentRows.slice(0, 4)) {
+  for (const row of sortedSentRows.filter(r => asNum(r.documents ?? r.count) > 0).slice(0, 4)) {
     const rawKey = String(row.label ?? "");
     const label = sentLabelZh[rawKey] ?? rawKey;
     queueRef("sentiment_reputation", row, `情感态度代表讨论（${label}）`, label, 2);
@@ -697,7 +717,14 @@ export async function adaptExploreAnalysis(
     queueRef('pain_points', row, '需求与痛点文档中的语境原文；同篇共现并非因果', String(row.context ?? ''), 1);
   }
   // P12 price / stages
-  for (const cohort of asArray(findMetric(p12, 'MI24')?.data.cohorts).slice(0, 8)) {
+  const allCohorts = asArray(findMetric(p12, 'MI24')?.data.cohorts);
+  const priceOrder: Record<string, number> = {实付: 0, 标价: 1, 促销价: 2, 订阅: 3, 预算: 4};
+  const cohorts = (allCohorts.some(row => row.publication_month)
+    ? [...allCohorts].sort((a,b) =>
+        (priceOrder[String(a.kind)] ?? 5) - (priceOrder[String(b.kind)] ?? 5) ||
+        asNum(b.threads) - asNum(a.threads) || asNum(b.documents) - asNum(a.documents))
+    : allCohorts).slice(0, reportAmountLimit);
+  for (const cohort of cohorts) {
     const label = priceCohortLabel(cohort);
     queueRef('price_purchase', cohort, `明确报价原文（${label}）`, label, 1);
   }
@@ -748,7 +775,8 @@ export async function adaptExploreAnalysis(
 
   // Run evidence pulls in small batches of 4
   for (let i = 0; i < refJobs.length; i += 4) {
-    await Promise.all(refJobs.slice(i, i + 4).map((fn) => fn()));
+    const commits = await Promise.all(refJobs.slice(i, i + 4).map((fn) => fn()));
+    for (const commit of commits) commit?.();
   }
 
   const sectionsById = new Map<string, ReportSectionData>();
@@ -1150,14 +1178,16 @@ export async function adaptExploreAnalysis(
   const negRate = polarityN > 0 && typeof rawNegRate === "number" ? rawNegRate : null;
   const rawNetSent = sl09?.data.net_sentiment ?? sl08?.data.net_sentiment;
   const netSent = polarityN > 0 && typeof rawNetSent === "number" ? rawNetSent : null;
-  const polarityDenominator = `明确正负评价（n=${fmtInt(polarityN)}）`;
+  const targeted = sl09?.data.target === "product_clauses";
+  const discussionOnly = sl09?.data.target === "discussion_only";
+  const polarityDenominator = `${targeted ? "仅单向正负评价" : discussionOnly ? "整篇讨论情绪" : "明确正负评价"}（n=${fmtInt(polarityN)}）`;
   const sentRuntime = (sl07?.data.runtime as { device?: string; model?: string; weightFile?: string } | undefined) ?? undefined;
   const p09State = mapMetricState(sl07?.state);
   // Reuse sentLabelZh declared above for P09 sentiment labels
   sectionsById.set("sentiment_reputation", {
     id: "sentiment_reputation",
     moduleId: "sentiment_reputation",
-    title: "消费者口碑与情感态度",
+    title: targeted ? "商品反馈与分歧" : discussionOnly ? "整篇讨论情绪" : "消费者口碑与情感态度",
     description: "正负情感构成、净情感指数（SL08）、负面率与代表观点（未判情感单列）",
     scopeId,
     state: p09State,
@@ -1167,7 +1197,7 @@ export async function adaptExploreAnalysis(
     denominatorLabel: "有效去重样本",
     sampleCount: sl07?.selected_documents ?? sp.analyzedDocuments,
     metrics: [
-      { id: "M_NEG_RATE", label: "负面评价占比",
+      { id: "M_NEG_RATE", label: targeted ? "单向评价中的负面占比" : discussionOnly ? "全文情绪偏负面" : "负面评价占比", detailOnly: discussionOnly,
         evidenceIds: pointsFor("sentiment_reputation", sentDist.filter(row => row.label === "negative"), () => "")[0]?.savedEvidenceIds ?? [],
         value: negRate, formatted: negRate === null ? "—" : fmtPct(negRate), unit: "", denominator: polarityDenominator },
       ...(netSent !== null
@@ -1196,10 +1226,13 @@ export async function adaptExploreAnalysis(
         ]
       : [],
     evidenceIds: evidenceByModule.get("sentiment_reputation") ?? [],
-    method: sentRuntime?.model
+    method: targeted
+      ? "按产品、型号和属性定位评价分句。同一篇同时含正负反馈时单列为混合评价。单向负面占比与净情感指数只使用单向正负评价。"
+      : discussionOnly ? "基础模式仅识别整篇文本的情绪，无法判断被评价对象。" : sentRuntime?.model
       ? `多语上下文情感模型（${sentRuntime.device === "gpu" ? "GPU FP16 加速" : "CPU INT8"}），结合转折分句含混识别与客观信息门控；净情感指数 (正-负)/(正+负)。`
       : "情感极性分类，明确将无法判定情感的客观陈述单列为“未判情感”，不混入中性。",
-    warnings: [],
+    warnings: discussionOnly ? ["未验证评价对象，请勿把整篇情绪用作产品口碑。"] :
+      targeted && polarityN < 5 ? ["明确单向评价不足 5 篇，比例仅供核对计算。优先查看具体体验与混合评价。"] : [],
   });
 
   // P10 Active Demand
@@ -1355,8 +1388,6 @@ export async function adaptExploreAnalysis(
   const priceN = asNum(pr24?.data.denominator);
   const priceRate = priceN > 0 && typeof pr24?.data.rate === "number" ? pr24.data.rate : null;
   const stages = asArray(mi28?.data.stages).filter(row => asNum(row.documents ?? row.count) > 0);
-  const allCohorts = asArray(mi24?.data.cohorts);
-  const cohorts = allCohorts.slice(0, 8);
   const omitted = asNum(mi24?.data.omitted_mentions);
   const ungroupedPoints = pointsFor('price_purchase', ungrouped, row => String(row.raw));
   const quoteExamples = [...new Set(ungrouped.map(row => String(row.raw)))].slice(0, 3).join('、');
@@ -1399,11 +1430,13 @@ export async function adaptExploreAnalysis(
       }] : []),
       ...cohorts.map((cohort, index) => ({ id: `M_PRICE_COHORT_${index + 1}`,
         evidenceIds: pointsFor('price_purchase', [cohort], () => priceCohortLabel(cohort))[0]?.savedEvidenceIds ?? [],
-        label: `${String(cohort.target_label ?? cohort.target ?? '未绑定目标')} · ${String(cohort.kind ?? '价格提及')}中位金额`,
+        label: `${String(cohort.target_label ?? cohort.target ?? '未绑定目标')} · ${String(cohort.kind ?? '价格提及')}${asNum(cohort.observations ?? cohort.n) === 1 ? "（单条）" : "中位金额"}`,
         value: typeof cohort.median === 'number' ? cohort.median : null,
         formatted: typeof cohort.median === 'number' ? pricePrecision(cohort.median) : '—', unit: String(cohort.currency ?? ''),
         denominator: `同组金额提及（n=${asNum(cohort.observations ?? cohort.n ?? cohort.count ?? cohort.mentions)}）`,
-        note: [pricePeriodLabel(String(cohort.period ?? 'unspecified')), priceAmountRoleLabel(String(cohort.amount_role ?? '')),
+        note: [cohort.publication_month && "发布于 " + String(cohort.publication_month),
+          cohort.market === "unknown" ? "市场未明" : String(cohort.market ?? ""),
+          pricePeriodLabel(String(cohort.period ?? 'unspecified')), priceAmountRoleLabel(String(cohort.amount_role ?? '')),
           '原文报价不等于实际成交价格'].filter(Boolean).join('，'),
       })),
     ],
@@ -1425,18 +1458,20 @@ export async function adaptExploreAnalysis(
         ? [
             {
               id: "C_P12_PRICES", pointEvidence: pointsFor('price_purchase', cohorts, (row) => priceCohortLabel(row)),
-              title: "分币种价位提及概况",
+              title: "按商品和币种核对金额",
               kind: "table" as const,
               unit: "次",
               xLabels: [],
               series: [],
               table: {
-                columns: ["币种/周期/目标/价格语境", "金额提及次数", "中位金额", "区间 (P25–P75)"],
+                columns: ["商品、发布月份与金额用途", "提及次数", "单条金额或中位数", "最小至最大金额", "讨论串"],
                 rows: cohorts.map((c) => [
                   priceCohortLabel(c),
                   fmtInt(asNum(c.observations ?? c.n ?? c.count ?? c.mentions)),
                   typeof c.median === "number" ? pricePrecision(c.median) : "—",
-                  typeof c.p25 === "number" && typeof c.p75 === "number" ? `${pricePrecision(c.p25)}–${pricePrecision(c.p75)}` : "—",
+                  asNum(c.observations ?? c.n) > 1 && typeof c.min === "number" && typeof c.max === "number"
+                    ? `${pricePrecision(c.min)}–${pricePrecision(c.max)}` : "—",
+                  typeof c.threads === "number" ? fmtInt(c.threads) : "—",
                 ]),
               },
             },
@@ -1452,8 +1487,9 @@ export async function adaptExploreAnalysis(
       }] : []),
     ],
     evidenceIds: evidenceByModule.get("price_purchase") ?? [],
-    method: "分币种与计费周期抽取金额提及；购买阶段基于文本多标签表达，不代表实际交易转化率。",
-    warnings: ["文本中的价格与购买意向信号不等同于实际电商销量或成交价格。", ...(allCohorts.length > cohorts.length ? ["本节仅列出前 8 组金额，完整分组请回到探索结果查看。"] : [])],
+    method: mi24?.data.price_groups ? "按币种、市场、型号或品类、规格、金额用途、周期和发布月分组。发布月是原文日期，实际交易日可能不同。同篇同组相同金额只计一次。"
+      : "价格提及按币种和计费周期拆分，购买阶段来自文本表述。",
+    warnings: ["文本中的价格与购买意向信号不等同于实际电商销量或成交价格。", ...(allCohorts.length > cohorts.length ? [`本节展示 ${cohorts.length}/${allCohorts.length} 组金额，优先列出实付与标价。其余分组见探索结果。`] : [])],
   });
 
   // P13 Brand Competition & Direct Comparison (MI05, MI06, MI07, MI14, MI13)
@@ -1548,7 +1584,7 @@ export async function adaptExploreAnalysis(
         : []),
     ],
     evidenceIds: evidenceByModule.get("brand_competition") ?? [],
-    method: "基于规范品牌别名词表与语境消歧守卫统计样本品牌份额（严格加总 100%）；MI14 仅抽取同句显式比较/切换关系，与 MI13 文档共提网络严格分层。",
+    method: "按品牌与原文去重。同篇可有多个品牌和角色，提及份额的分母是全部品牌与原文组合。仅有共提、计划或否认换牌的材料不计入已发生的换牌。",
     warnings: [
       "样本品牌声量份额仅反映当前检索语料中的讨论分布，不等同于真实市场销量份额；未识别品牌的讨论不可直接推断为未决定购买。",
     ],
@@ -1565,7 +1601,7 @@ export async function adaptExploreAnalysis(
     ...[...supportedAttrs].sort((a, b) => asNum(b.negative_rate) - asNum(a.negative_rate) || asNum(b.opinion_denominator) - asNum(a.opinion_denominator)),
     ...[...ratedAttrs.filter((a) => asNum(a.opinion_denominator) < minAttrSupport)].sort((a, b) => asNum(b.negative_rate) - asNum(a.negative_rate) || asNum(b.opinion_denominator) - asNum(a.opinion_denominator)),
   ];
-  const topNegativeAttribute = prioritizedAttrs[0];
+  const topNegativeAttribute = prioritizedAttrs.find(row => asNum(row.negative_rate) > 0);
   const hmBrands = asArray<string>(mi19?.data.brands).slice(0, 7);
   const hmAttrs = asArray<string>(mi19?.data.attributes).slice(0, 7);
   const hmCells = asArray(mi19?.data.cells);
@@ -1752,6 +1788,31 @@ export async function adaptExploreAnalysis(
     section.method += ' 关联样本复用相同场景和变通算子，单独列示分母，保持核心样本指标不变。';
   }
 
+  const bind = (sectionId: string, id: string, row: Record<string, unknown> | undefined) => {
+    const metric = sectionsById.get(sectionId)?.metrics.find(m => m.id === id);
+    if (!metric || !row) return;
+    const point = pointsFor(sectionId, [row], () => metric.label)[0];
+    if (point) {
+      metric.population = point;
+      metric.evidenceIds = point.savedEvidenceIds;
+    }
+  };
+  bind("scope_overview", "M_ANALYZED", {evidence_ref: explore.semanticContext?.roles?.core});
+  bind("community_audience", "M_TOP_GROUP", groups[0]);
+  bind("topic_clusters", "M_TOP_TOPIC", topicRows[0]);
+  bind("discussion_trend", "M_P01_PEAK", peakDayRow);
+  bind("discussion_trend", "M_P01_PEAK_DAY", peakDayRow);
+  for (const id of ["M_DEMAND_DOCS", "M_DEMAND_RATE"]) bind("active_demand", id, pr02?.data);
+  for (const id of ["M_PRICE_DOCS", "M_PRICE_RATE"]) bind("price_purchase", id, pr24?.data);
+  cohorts.forEach((row, i) => bind("price_purchase", "M_PRICE_COHORT_" + (i + 1), row));
+  bind("brand_competition", "M_BRAND_COV", mi07?.data);
+  bind("brand_competition", "M_TOP_BRAND_SOV", brandRows[0]);
+  bind("brand_attribute_matrix", "M_TOP_NEG_ATTR", topNegativeAttribute);
+  bind("scenario_workaround", "M_TOP_SCENARIO", scenRows[0]);
+  applyBreakdowns(sectionsById, breakdowns, (id, row) => pointsFor(id, [{...row}], () => row.label)[0]);
+  for (const id of missingRefs) {
+    sectionsById.get(id)?.warnings.push("部分原文暂未取回，已保留统计口径。可在恢复访问后重新核查成员。");
+  }
   return {
     scopes: [scope],
     sectionsById,

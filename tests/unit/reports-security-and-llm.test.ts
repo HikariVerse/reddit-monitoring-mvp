@@ -196,7 +196,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
           : { summarySupported: true, headingSupported: false, supportedFindings: [], supportedLimitations: [], supportedTopicLabels: [] }) } }] }));
       } });
     assert.equal(calls, 2, 'only summary generation and its semantic review are sent');
-    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.7-scope-first-2'));
+    assert.ok(result.calls.every((call) => call.sectionId === 'executive_summary' && call.promptVersion === 'v3.8-measure-members-1'));
   });
   it('checkpoints a finished synthesis before its sibling and resumes without sending that chapter again', async () => {
     let releaseActions!: () => void;
@@ -217,7 +217,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
       scopes: [], verifiedSections: [], evidence: [], config, fetcher };
     const first = synthesizeExecutiveSummary({ ...params, onNarrative: async (narrative, call) => {
       checkpoints[narrative.sectionId] = narrative;
-      assert.equal(call.promptVersion, 'v3.7-scope-first-2');
+      assert.equal(call.promptVersion, 'v3.8-measure-members-1');
       if (narrative.sectionId === 'executive_summary') summarySaved();
     } });
     await saved;

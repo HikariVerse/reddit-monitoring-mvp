@@ -10,6 +10,34 @@ export interface ReportWindow {
   to: string | null;
 }
 
+/** A measurement's actual population, independently of any excerpts shipped offline. */
+export interface ReportEvidencePopulation {
+  studyId: string;
+  evidenceId: string;
+  label: string;
+  total: number;
+  savedEvidenceIds: string[];
+}
+
+export interface ReportEvidenceUse {
+  moduleId: string;
+  evidenceId: string;
+  reason: string;
+  label?: string;
+  passage?: string;
+  start?: number;
+  end?: number;
+  space?: 'focus' | 'normalized';
+}
+
+export interface ReportObservation {
+  zh: string;
+  en: string;
+  labelEn: string;
+  checkZh?: string;
+  checkEn?: string;
+}
+
 export interface ReportSectionScope {
   scopeId: string;
   sourceLabel: string;

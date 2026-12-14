@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from "../../packages/contracts/src/report-presentation";
-import { buildPureDataNarrative, readReportLlmConfig, synthesizeExecutiveSummary } from "../../src/modules/reports/llm";
+import { evidenceUse } from "../../src/modules/reports/evidence-bindings";
+import { researchReadings } from "../../packages/contracts/src/research-readings";
+import type { ExplorePanelResult, ExploreEvidenceItem } from "../../packages/contracts/src/explore";
+import { validateAndGroundNarrative, buildPureDataNarrative, readReportLlmConfig, synthesizeExecutiveSummary } from "../../src/modules/reports/llm";
 import type { ReportScopeSummary, ReportSectionData } from "../../src/modules/reports/types";
 
 test('online and offline report readers keep source identity and context without technical markers', () => {
@@ -62,4 +65,73 @@ test('single observation summary describes evidence limits before percentage cla
     scopes, verifiedSections: [data], evidence: [], config: readReportLlmConfig({ source: 'disabled', enabled: false }) });
   assert.match(result.summaryNarrative.summary, /个案/);
   assert.doesNotMatch(result.summaryNarrative.summary, /%/);
+});
+
+test('a measurement cannot inherit the first examples from its chapter', () => {
+  const { data } = fixture([12]);
+  data.scopeBreakdown![0].evidenceIds = ['E-01', 'E-02'];
+  data.evidenceIds = ['E-01', 'E-02'];
+  assert.deepEqual(buildPureDataNarrative(data, 'zh').findings[0].evidenceIds, []);
+  data.metrics[0].evidenceIds = ['E-02'];
+  assert.deepEqual(buildPureDataNarrative(data, 'zh').findings[0].evidenceIds, ['E-02']);
+});
+
+test('empty cluster counts are available as diagnostics, not priorities or recommended problems', async () => {
+  const { data, scopes } = fixture([12]);
+  data.id = data.moduleId = "pain_points";
+  const id = 'S0-M_PAIN_CLUSTERS';
+  data.scopeBreakdown![0].metricIds = [id];
+  data.scopeBreakdown![0].evidenceIds = ['E-01'];
+  data.metrics = [{id, label:'痛点簇', value:0, formatted:'0',unit:'类'}];
+  data.narrative = buildPureDataNarrative(data, 'zh');
+  const result = await synthesizeExecutiveSummary({template:'commerce',topic:'跑鞋',language:'zh',focus:'舒适度',question:'',
+    scopes, verifiedSections:[data], evidence:[], config: readReportLlmConfig({source:'disabled', enabled:false})});
+  assert.equal(data.metrics[0].value, 0);
+  assert.doesNotMatch(JSON.stringify(result), /核实该问题|痛点簇/);
+});
+
+test('claim passages use Unicode offsets and only the specified coordinate space', () => {
+  const focus = "🏕 " + "材料".repeat(65) + " Aurora fits well.";
+  const raw = "Aurora", start = Array.from(focus.split(raw)[0]).length;
+  const item = { focus, claim: { facts: [{start, end: start + raw.length, raw}] } } as unknown as ExploreEvidenceItem;
+  const get = () => evidenceUse(item, "brand_competition", "ref1", "产品", "Aurora");
+  assert.equal(get().start, start);
+  assert.match(get().passage!, /Aurora fits well/);
+  item.claim = { facts: [{ start, end:start+raw.length, raw, coordinate_space: "normalized" }] };
+  assert.equal(get().passage, undefined);
+  item.claim = { matches: [{ start:start+1, end:start+raw.length+1, raw }] };
+  assert.equal(get().passage, undefined);
+});
+
+test('a price reading requires distinct discussions, matched market and month, and one observation per document', () => {
+  const cohort = { kind:"实付", target_label:"Aurora Pro", currency:"EUR", documents:2, observations:2, threads:2,
+    market:"DE", publication_month:"2026-10", amount_role:"point", median:72.5, evidence_ref:{id:"e",member_count:2} };
+  const run = (one: object) => researchReadings([{metrics:[{metric_id:"MI24", state:"exploratory",
+    data:{price_groups:[], cohorts:[one], fact_documents:6}}]}] as unknown as ExplorePanelResult[], "成交价", 28)[0];
+  assert.match(run(cohort).observation.zh, /2026-10.*Aurora Pro.*DE.*EUR 72.5/);
+  for (const patch of [{threads:1}, {market:"unknown"}, {publication_month:"unknown"}, {observations:3}, {kind:"标价"}, {amount_role:"high"}]) {
+    assert.match(run({...cohort, ...patch}).observation.zh, /不足/);
+  }
+});
+
+test('an analyst cannot pair a metric with a different member in the same source or invent a recommendation', () => {
+  const constraints = { sectionId:"business_actions", fallbackHeading:"复核", allowedScopeIds:new Set(["S0"]),
+    allowedMetricIds:new Set(["M1"]), allowedEvidenceIds:new Set(["E1","E2"]),
+    metricEvidence:new Map([["M1", new Set(["E2"])]]) };
+  const valid = {title:"试穿", text:"分尺码核对鞋楦宽度", kind:"recommendation", metricIds:["M1"], evidenceIds:["E2"]};
+  const checked = validateAndGroundNarrative({summary:"以试穿记录复核", findings:[
+    valid, {...valid, title:"错配", evidenceIds:["E1"]}, {...valid,title:"无依据",metricIds:[], evidenceIds:[]},
+  ]}, constraints);
+  assert.ok(checked.ok);
+  assert.deepEqual(checked.narrative.findings.map(x => x.title), ["试穿"]);
+});
+
+test('commercial measurements do not convert prices, plans or mention counts into outcomes', () => {
+  const constraints = {sectionId:'brand_competition',fallbackHeading:'品牌',allowedScopeIds:new Set(["S1"]),
+    allowedMetricIds:new Set<string>(), allowedEvidenceIds:new Set<string>()};
+  for (const summary of ["用户预算证明实际成交价偏高", "品牌提及量表明销量领先", "计划换牌说明已经转向竞品",
+    "Mentions prove market leadership", "Budgets confirm the selling price"]) {
+    assert.equal(validateAndGroundNarrative({summary}, constraints).ok, false, summary);
+  }
+  assert.equal(validateAndGroundNarrative({summary:"品牌提及量不能证明销量领先。"}, constraints).ok, true);
 });

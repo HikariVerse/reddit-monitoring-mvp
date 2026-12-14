@@ -6,7 +6,7 @@ import type { ExploreEvidenceSummaryResponse } from "../../../packages/contracts
 import type { ReportTemplateType } from "../../../packages/contracts/src/reports";
 import { httpsUrl, isPublicIp } from "../../connectors/web/http";
 import { boundedResearchPacket } from './input-packet';
-import { buildReportFactBindings, resolveReportFactText, reportScopeLimitations, type ReportFactBindings } from './grounded-facts';
+import { measureMembers, unsupportedCommercialClaim, buildReportFactBindings, resolveReportFactText, reportScopeLimitations, type ReportFactBindings } from './grounded-facts';
 import type {
   ReportEvidenceItem,
   ReportFinding,
@@ -225,6 +225,7 @@ const SHARED_SYSTEM_PROMPT = [
   "3. 严格真实与可追溯：所有数字必须来自输入数据；只允许引用输入中真实存在的 scopeIds、metricIds、evidenceIds；不得虚构链接、品牌、事件或统计值；无充分证据时诚实说明边界。严禁在 summary、heading、title 或 text 正文中直接输出内部变量名或算子编号（如 M_PHRASES、M_DOCS、SL01、SR08、PR24、R4 DuckDB），一律改写为自然中文业务表达。",
   "   - 候选量、核心有效量和重复量是不同指标；有效量减少不等于重复移除。零重复不能证明真实用户、自发表达、语义质量或没有广告。规则未检出需求不能证明无需求，也不能据此归因为采集覆盖不足。跨平台样本分别陈述，禁止合计后称为统一去重总体。因果、排名和单位必须逐项有证据；不确定则省略。",
   "   - 标题与限制说明同样需要证据支持。个别发帖者的用法不能写成常态或默认行为；有人发布教程不能证明教程有效获客；品牌词频不能证明品牌成为行业代称。将这些仅作为明确待验证的建议，不夹带效果承诺。活跃日期数量不等于连续窗口长度；零检出不等于样本中无人表达。",
+  "   - 统计结论只选对应指标的 evidenceIds。没有已保存成员时仅给统计事实。行动必须同时引用观察或指标与对应的原文，说明如何验证。预算、询价、价差、计划、提及量各自独立，不能由此推算实付、换牌或销量。",
   "   - 合并属性标签不证明其中每个子项都有问题。例如「软件与App」类目下的固件反馈只能描述固件，不能改写为作者遇到App故障；引用的实际原文优先于类目名称。",
   "   - 严格保留原文的确定程度：I guess / maybe / either / if / 怀疑仅为作者猜测或条件，不能改写为已发生的原因。将实际观察（如续航不足）、作者猜测的原因及未来方案分开描述；必须明确写出「作者猜测/怀疑」，不得用「在低温下/因低温/低温后」暗示已确定条件。零值只写「本次方法未检出」，不写语境或表达不存在。",
   "   - 反向也不能把已发生的用法降为设想。同一原文若既说已经给某设备供电，又询问将来如何扩展到其他回路，应分别写「已用于该设备」和「希望扩展」；不能用末尾统称「均为设想/尚未实现」否定已经发生的部分。",
@@ -311,7 +312,7 @@ function unsupportedProxyInference(text: string): boolean {
   const unmeasuredCause = text.split(/[。；;\n]/u).some((sentence) =>
     /导致|促使|驱动|源于|使得|更容易|原因是|可能反映|可能只是|更可能|更多是|caused by|due to|more likely because/i.test(sentence)
     && !/不能|不应|无法|不等于|不可|尚不足以|does not|cannot|发帖者(?:称|认为|表示|提到|反馈)|作者(?:称|认为|表示|提到|指出)|用户(?:称|自述|反馈|表示|认为)|讨论(?:提到|指出)|according to|author (?:says|reports)|users? (?:report|say|note)/i.test(sentence));
-  return duplication && authenticity || absenceOfAds || zeroNeed && inferredCause || selectionAsDedup || detectionAsAbsence || unmeasuredEffect || unmeasuredCause;
+  return unsupportedCommercialClaim(asserted) || duplication && authenticity || absenceOfAds || zeroNeed && inferredCause || selectionAsDedup || detectionAsAbsence || unmeasuredEffect || unmeasuredCause;
 }
 
 export function validateAndGroundNarrative(
@@ -323,6 +324,7 @@ export function validateAndGroundNarrative(
     allowedMetricIds: Set<string>;
     allowedEvidenceIds: Set<string>;
     referenceScopes?: ReadonlyMap<string, string>;
+    metricEvidence?: ReadonlyMap<string, ReadonlySet<string>>;
     allowedPercentages?: Set<number>;
     factBindings?: ReportFactBindings;
     fullyObservedDailyScopeIds?: ReadonlySet<string>;
@@ -402,6 +404,19 @@ export function validateAndGroundNarrative(
     const metricIds = filterIds([...(Array.isArray(f.metricIds) ? f.metricIds : []),
       ...boundFactIds.map((id) => id.split(':').at(-1)).filter((id) => id && constraints.allowedMetricIds.has(id))], constraints.allowedMetricIds, "metricId");
     const evidenceIds = filterIds(f.evidenceIds, constraints.allowedEvidenceIds, "evidenceId");
+    const boundMembers = metricIds.flatMap(id => {
+      const members = constraints.metricEvidence?.get(id);
+      return members ? [members] : [];
+    });
+    if (boundMembers.length && evidenceIds.some(id => !boundMembers.some(set => set.has(id)))) {
+      validationNotes.push("Dropped evidence outside the referenced measurements");
+      continue;
+    }
+    if ((kind === "recommendation" || constraints.sectionId === "business_actions") &&
+        constraints.metricEvidence && !evidenceIds.length) {
+      validationNotes.push("Dropped unsupported recommendation");
+      continue;
+    }
     if (kind !== 'recommendation' && !metricIds.length && !evidenceIds.length) {
       validationNotes.push('Dropped finding without a measured fact or source reference');
       continue;
@@ -490,6 +505,7 @@ function parseJsonStrict(text: string): unknown {
 function observationText({ name, metric: m, scope }: ReturnType<typeof headlineMetrics>[number], lang: "zh" | "en") {
   const amount = m.formatted + (m.unit ? " " + m.unit : "");
   const source = scope ? reportSourceName(scope.sourceLabel) + " " : "";
+  if (m.observation) return (scope ? reportSourceName(scope.sourceLabel) + " · " : "") + m.observation[lang];
   const notes = m.note ? "。" + m.note : "";
   if (lang === "zh") {
     if (m.id.endsWith("M_TOP_PAIN") && m.label.startsWith("反馈线索 · ")) {
@@ -501,6 +517,7 @@ function observationText({ name, metric: m, scope }: ReturnType<typeof headlineM
     }
     if (m.id.endsWith("M_DEMAND_DOCS") && m.value === 0) return `${source}本次未识别到明确的需求表达，建议抽查咨询和求助原文`;
   }
+  if (lang === "en") return `${name} · ${amount}${m.denominator ? " (" + m.denominator + ")" : ""}${m.note ? ". " + m.note : ""}`;
   return `${name}为 ${amount}${m.denominator ? "，按" + m.denominator + "计算" : ""}${notes}`;
 }
 
@@ -513,11 +530,10 @@ export function buildPureDataNarrative(section: ReportSectionData, lang: "zh" | 
     : section.stateMessage;
 
   const findings: ReportFinding[] = attributed.map(({ name, metric: m, scope }) => {
-    const resolvedEvidenceIds = m.evidenceIds !== undefined
-      ? m.evidenceIds.slice(0, 3)
-      : (scope?.evidenceIds ?? section.evidenceIds).slice(0, 2);
+    const populations = [m.population, ...(m.supporting ?? [])].flatMap(p => p?.savedEvidenceIds[0] ?? []);
+    const resolvedEvidenceIds = [...new Set([...populations, ...(m.evidenceIds ?? [])])].slice(0, 4);
     return {
-      title: name,
+      title: lang === "en" && m.observation ? (scope ? reportSourceName(scope.sourceLabel) + " · " : "") + m.observation.labelEn : name,
       text: observationText({ name, metric: m, scope }, lang),
       kind: "observation",
       scopeIds: [scope?.scopeId ?? section.scopeId],
@@ -829,7 +845,7 @@ export async function summarizeExploreEvidence(
   }
 }
 
-export const REPORT_NARRATIVE_PROMPT_VERSION = 'v3.7-scope-first-2';
+export const REPORT_NARRATIVE_PROMPT_VERSION = 'v3.8-measure-members-1';
 
 export async function synthesizeSectionNarrative(params: Parameters<typeof synthesizeSectionNarrativeImpl>[0]) {
   const result = await synthesizeSectionNarrativeImpl(params);
@@ -871,8 +887,10 @@ async function synthesizeSectionNarrativeImpl(params: {
   const groups = params.section.scopeBreakdown;
   const sectionScopes = params.scopes.filter((scope) => groups
     ? groups.some((group) => group.scopeId === scope.id) : scope.id === params.section.scopeId);
+  const preferred = new Set(headlineMetrics(params.section).flatMap(row => row.metric.evidenceIds ?? []));
   const sectionEvidence = sectionScopes.flatMap((scope) => params.evidence
     .filter((ev) => ev.scopeId === scope.id && params.section.evidenceIds.includes(ev.id))
+    .sort((a,b) => Number(preferred.has(b.id)) - Number(preferred.has(a.id)))
     .slice(0, Math.max(2, Math.floor(8 / sectionScopes.length))));
 
   const compactPacket = {
@@ -904,7 +922,8 @@ async function synthesizeSectionNarrativeImpl(params: {
       state: params.section.state,
       stateMessage: params.section.stateMessage,
       method: params.section.method,
-      metrics: params.section.metrics.slice(0, 12),
+      metrics: params.section.metrics.slice(0, 12).map(({id,label,value,formatted,unit,denominator,note,observation,evidenceIds}) =>
+        ({id,label,value,formatted,unit,denominator,note,reading:observation?.[params.language],evidenceIds:evidenceIds?.filter(id => sectionEvidence.some(e => e.id === id))})),
       charts: params.section.charts.slice(0, 3).map((c) => ({
         title: c.title,
         kind: c.kind,
@@ -932,7 +951,9 @@ async function synthesizeSectionNarrativeImpl(params: {
       publishedAt: e.publishedAt,
       title: e.title.slice(0, 180),
       excerpt: e.excerpt,
-      reason: e.reason,
+      reason: e.uses?.find(u => u.moduleId === params.section.moduleId)?.reason ?? e.reason,
+      passages: e.uses?.filter(u => u.moduleId === params.section.moduleId && u.passage).slice(0, 3)
+        .map(({label, passage}) => ({label, passage})),
     })),
   };
 
@@ -949,6 +970,7 @@ async function synthesizeSectionNarrativeImpl(params: {
     allowedMetricIds: new Set(packet.value.section.metrics.map((m) => m.id)),
     allowedEvidenceIds: new Set(packet.value.evidence.map((e) => e.id)),
     allowedPercentages: measuredPercentages([params.section]),
+    metricEvidence: measureMembers([params.section]),
     factBindings: packet.value.factBindings,
     fullyObservedDailyScopeIds: fullyObservedDailyScopes([params.section], sectionScopes),
     referenceScopes: new Map([
@@ -1117,7 +1139,7 @@ async function synthesizeExecutiveSummaryImpl(params: {
         sectionId: s.id,
         title: s.title,
         state: s.state,
-        metrics: headlineMetrics(s).map(({ metric: m }) => ({ id: m.id, label: m.label, formatted: m.formatted, unit: m.unit })),
+        metrics: headlineMetrics(s).map(({ metric: m }) => ({ id: m.id, label: m.label, formatted: m.formatted, unit: m.unit, evidenceIds: m.evidenceIds?.slice(0,4) })),
         summary: s.narrative?.summary ?? s.stateMessage,
         findings: (s.narrative?.findings ?? []).slice(0, 3),
       })),
@@ -1125,12 +1147,13 @@ async function synthesizeExecutiveSummaryImpl(params: {
 
   const covered = params.scopes.filter(s => s.analyzedCount > 0);
   const individual = covered.length > 0 && covered.every(s => s.analyzedCount === 1);
-  const selected = selectExecutiveFindings(params.template, params.verifiedSections, params.scopes);
+  const selected = selectExecutiveFindings(params.template, params.verifiedSections, params.scopes, params.focus || params.question);
   const topFindings = individual ? [] : selected.slice(0, params.detailLevel === "compact" ? 3 : 5).map(item => item.finding);
   const headlinePoints = topFindings.slice(0, 3).map(f => f.text.trim().replace(/[。.]$/u, ""))
     .join(params.language === "zh" ? "。" : ". ");
   const dataChapterCount = params.verifiedSections.filter((section) => !['executive_summary', 'business_actions', 'sources_appendix'].includes(section.id)).length;
-  const scopeSamples = covered.map(reportSampleLabel).join('；');
+  const scopeSamples = params.language === "zh" ? covered.map(reportSampleLabel).join("；") :
+    covered.map(s => reportSourceName(s.sourceLabel) + " n=" + s.analyzedCount.toLocaleString("en-US")).join(", ");
   const fallbackSummary: ReportNarrative = {
     sectionId: "executive_summary",
     heading: params.language === "zh" ? "核心研究摘要" : "Executive Summary",
@@ -1140,11 +1163,11 @@ async function synthesizeExecutiveSummaryImpl(params: {
           : `Individual observations only (${scopeSamples}). Check the source material before inferring sentiment, demand or trends.`)
       : params.language === "zh"
       ? (headlinePoints
-          ? `${covered.length && params.scopes.length === 1 ? `本次分析覆盖 ${scopeSamples}。` : ""}${headlinePoints}。报告保留 ${params.evidence.length} 条代表性原文，可逐条复核。`
+          ? `${covered.length && params.scopes.length === 1 ? `本次分析覆盖 ${scopeSamples}。` : ""}${headlinePoints}。${params.evidence.length ? `已保存 ${params.evidence.length} 条代表性原文${params.evidence.some(e => e.uses?.some(u => u.moduleId === "scope_overview" && u.label && u.label !== "核心样本")) ? "，含供辨别研究范围的非核心材料" : ""}。` : "未保存原文，请在研究范围内核查数据。"}`
           : `本次围绕「${params.topic}」完成 ${dataChapterCount} 个数据章节（${scopeSamples}，${params.evidence.length} 条可回查原文）。`)
       : (headlinePoints
-          ? `Key findings for "${params.topic}": ${headlinePoints} (${scopeSamples}; ${dataChapterCount} chapters, ${params.evidence.length} evidence items).`
-          : `Completed ${dataChapterCount} data chapters on "${params.topic}" (${scopeSamples}; ${params.evidence.length} evidence items).`),
+          ? `${headlinePoints}. ${scopeSamples} · ${params.evidence.length} saved sources.`
+          : `Completed ${dataChapterCount} data chapters on "${params.topic}" (${scopeSamples}, ${params.evidence.length} saved sources).`),
     findings: topFindings,
     limitations: params.language === "zh" ? [
       "仅反映本次取得的样本，不能推断市场规模、销量或退货率。",
@@ -1158,7 +1181,7 @@ async function synthesizeExecutiveSummaryImpl(params: {
     heading: params.language === "zh" ? "业务启示与后续行动建议" : "Business Implications & Next Actions",
     summary: params.language === "zh"
       ? "以下建议基于当前已验证数据与原文证据整理，涉及策略落地请结合自身业务数据进一步核查。"
-      : "Recommendations grounded in verified evidence below; validate against internal business metrics before execution.",
+      : "Validate the following observations against internal business metrics before acting.",
     findings: followUpChecks(selected, covered, params.language, individual),
     limitations: [params.language === "zh" ? "所有建议均基于当前样本范围，属于待验证业务方向。" : "All recommendations are hypotheses grounded in the analyzed sample."],
     verified: true,
@@ -1178,6 +1201,7 @@ async function synthesizeExecutiveSummaryImpl(params: {
         allowedMetricIds: allMetricIds,
         allowedEvidenceIds: allEvidenceIds,
         allowedPercentages: measuredPercentages(params.verifiedSections),
+        metricEvidence: measureMembers(params.verifiedSections),
         factBindings: digestInput.factBindings,
         fullyObservedDailyScopeIds: fullyObservedDailyScopes(params.verifiedSections, params.scopes),
         referenceScopes: new Map([

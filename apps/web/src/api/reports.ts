@@ -6,7 +6,7 @@ import type {
   ReportRunCreateInputType,
   ReportScheduleCreateInputType,
   ReportSchedulePatchInputType,
-  ReportSectionScope,
+  ReportEvidencePopulation, ReportEvidenceUse, ReportObservation, ReportSectionScope,
   ReportTemplateType,
   ReportWindow,
   ResearchPlatformAvailability,
@@ -40,6 +40,8 @@ export interface ReportScopeSummary {
 }
 
 export interface ReportEvidenceItem {
+  uses?: ReportEvidenceUse[];
+  urlReason?: string;
   id: string;
   scopeId: string;
   moduleId: string;
@@ -59,6 +61,11 @@ export interface ReportEvidenceItem {
 }
 
 export interface ReportMetricDatum {
+  population?: ReportEvidencePopulation;
+  supporting?: ReportEvidencePopulation[];
+  observation?: ReportObservation;
+  detailOnly?: boolean;
+  evidenceIds?: string[];
   id: string;
   label: string;
   value: number | string | null;
@@ -80,7 +87,7 @@ export interface ReportChartSpec {
   heatmap?: { xLabels: string[]; yLabels: string[]; values: Array<[number, number, number]> };
   table?: { columns: string[]; rows: Array<Array<string | number>> };
   evidenceIds?: string[];
-  pointEvidence?: Array<{ studyId: string; evidenceId: string; label: string; total: number; savedEvidenceIds: string[] } | null>;
+  pointEvidence?: Array<ReportEvidencePopulation | null>;
 }
 
 export interface ReportFinding {

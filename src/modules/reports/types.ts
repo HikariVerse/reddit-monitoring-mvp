@@ -1,4 +1,4 @@
-import type { ReportSectionScope, ReportTemplateType, ReportWindow } from "../../../packages/contracts/src/reports";
+import type { ReportEvidencePopulation, ReportEvidenceUse, ReportObservation, ReportSectionScope, ReportTemplateType, ReportWindow } from "../../../packages/contracts/src/reports";
 import type { ResearchAccess } from "../archive-analysis/index";
 
 export interface ReportScopeSummary {
@@ -27,6 +27,7 @@ export interface ReportScopeSummary {
 }
 
 export interface ReportEvidenceItem {
+  uses?: ReportEvidenceUse[];
   id: string;
   scopeId: string;
   moduleId: string;
@@ -47,6 +48,10 @@ export interface ReportEvidenceItem {
 }
 
 export interface ReportMetricDatum {
+  population?: ReportEvidencePopulation;
+  supporting?: ReportEvidencePopulation[];
+  observation?: ReportObservation;
+  detailOnly?: boolean;
   id: string;
   label: string;
   value: number | string | null;
@@ -80,7 +85,7 @@ export interface ReportChartSpec {
     rows: Array<Array<string | number>>;
   };
   evidenceIds?: string[];
-  pointEvidence?: Array<{ studyId: string; evidenceId: string; label: string; total: number; savedEvidenceIds: string[] } | null>;
+  pointEvidence?: Array<ReportEvidencePopulation | null>;
 }
 
 export interface ReportFinding {
