@@ -895,6 +895,7 @@ def commercial(study, mid, ids, filters):
             "brands": top_brands,
             "attributes": top_attrs,
             "cells": cells,
+            **({"feedback": target_facts.feedback_groups(study, sig, ids)} if attributed else {}),
             "denominator": n,
             "attribution_method": "clause_level_target_attribute_binding",
         }

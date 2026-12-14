@@ -107,3 +107,16 @@ def test_chinese_targets_and_cross_category_feedback():
     s = product(["My Sony headphones sound great but the battery is terrible. I asked ChatGPT via the app."], "headphones")
     assert [row["brand"] for row in metric(s, "MI05")["brands"]] == ["Sony"]
     assert metric(s, "SL09")["mixed"] == 1
+
+
+def test_model_observations_group_independent_threads_not_all_brand_mentions():
+    s = product(["My ASICS Novablast 5 running shoes are too narrow.",
+                 "I need ASICS running shoes with a wide toe box.",
+                 "I love HOKA running shoes but their grip is terrible."])
+    rows = metric(s, "MI19")["feedback"]
+    narrow, = [r for r in rows if r["brand"] == "ASICS" and r["attribute"] == "鞋楦与宽度"]
+    assert narrow["model"] == "Novablast 5"
+    assert narrow["documents"] == 1 and narrow["threads"] == 1 and narrow["polarity"] == "negative"
+    evidence, = s.resolve_evidence(narrow["evidence_ref"])["items"]
+    assert evidence["source_document_id"] == "0"
+    assert evidence["claim"]["matches"][0]["model"] == "Novablast 5"

@@ -262,7 +262,7 @@ def observations(text, parsed, domain, seeds, anchor):
     hits = entities(text, domain, seeds)
     relations = relationships(text, hits, parsed)
     opinions, attributes = [], []
-    previous, distance = None, 0
+    previous, previous_model, distance = None, None, 0
     offset = 0
     for a, b, start, end, sentence in segments(text, hits):
         if b <= a or not text[a:b].strip():
@@ -297,11 +297,13 @@ def observations(text, parsed, domain, seeds, anchor):
             continue
         attrs = attribute_hits(clause, domain)
         brand = next(iter(names)) if len(names) == 1 else None
+        models = {x["model"] for x in local if x["model"]}
+        model = next(iter(models)) if brand and len(models) == 1 else None
         if names:
-            previous, distance = brand, 0
+            previous, previous_model, distance = brand, model, 0
         elif attrs or re.search(r"(?i)^(?:the |its |it |they |which |these |those |this |that |my |这|鞋|穿)", clause):
             if distance < 2:
-                brand = previous
+                brand, model = previous, previous_model if previous else None
         else:
             previous = None
         distance += 1
@@ -314,7 +316,7 @@ def observations(text, parsed, domain, seeds, anchor):
             direction = "neutral"
         if len(names) > 1 or CONTRAST.search(clause) or not (attrs or PRODUCT_VERB.search(clause) or len(clause) > 5):
             direction = "neutral"
-        base = {"start": left, "end": right, "sentence": clause, "raw": clause, "brand": brand,
+        base = {"start": left, "end": right, "sentence": clause, "raw": clause, "brand": brand, "model": model,
                 "coordinate_space": "focus", "polarity": direction, "method": "target_clause_v5"}
         if direction != "neutral":
             opinions.append(base)
@@ -359,6 +361,8 @@ def target_claim(signals, predicate):
     elif "attribute" in predicate:
         relevant = [attr for attr in matches["attributes"] if attr["attribute"] == predicate["attribute"]
                     and ("brand" not in predicate or attr["brand"] == predicate["brand"])
+                    and ("model" not in predicate or attr["model"] == predicate["model"])
+                    and ("polarity" not in predicate or attr["polarity"] == predicate["polarity"])
                     and (predicate.get("role") != "pr07_attr_neg" or attr["polarity"] == "negative")]
     elif predicate.get("role") == "brand_nsi":
         relevant = [hit for hit in matches["opinions"] if hit["brand"] == predicate["brand"]]
@@ -405,3 +409,22 @@ def unconfirmed_pairs(study, signals, ids):
     return [{"brand_a": a, "brand_b": b, "relation_type": kind, "state": state, "documents": len(docs),
              "evidence_ref": study.evidence(docs, brand_a=a, brand_b=b, relation=kind, relation_state=state)}
             for (a, b, kind, state), docs in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))[:20]]
+
+
+def feedback_groups(study, signals, ids):
+    """Same document may provide separate opinions on different models and attributes."""
+    groups = {}
+    for i in ids:
+        for item in signals[i]["targets"]["attributes"]:
+            if not item["brand"] or item["polarity"] == "neutral":
+                continue
+            key = (item["brand"], item["model"] or "", item["attribute"], item["polarity"])
+            groups.setdefault(key, set()).add(i)
+    rows = []
+    for (brand, model, attr, direction), members in groups.items():
+        threads = {study.rows[i]["thread_id"] or study.rows[i]["document_id"] for i in members}
+        labels = dict(brand=brand, model=model or None, attribute=attr, polarity=direction)
+        rows.append({**labels, "documents": len(members), "threads": len(threads),
+                     "evidence_ref": study.evidence(members, role="model_feedback", **labels)})
+    return sorted(rows, key=lambda row: (-row["threads"], -row["documents"], row["brand"], row["model"] or "",
+                                         row["attribute"], row["polarity"]))[:40]
