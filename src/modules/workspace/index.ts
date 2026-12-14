@@ -1,2 +1,2 @@
 export { workspaceRoutes, workspaceRoutes as registerWorkspaceModule } from "./routes";
-export { cleanupProjectAssetsOnDelete } from "./sql";
+export { bookmarkFeedContent, cleanupProjectAssetsOnDelete } from "./sql";

@@ -7,7 +7,6 @@ import {
   Bell,
   Bookmark,
   BookOpen,
-  Calendar,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -16,7 +15,7 @@ import {
   Database,
   ExternalLink,
   FileText,
-  Flame,
+  LayoutDashboard,
   FolderKanban,
   Globe,
   HelpCircle,
@@ -385,8 +384,8 @@ export function WorkbenchShell({
       { group: t('Reports', '报告'), label: t('Report Workbench', '报告工作台'), kbd: 'G B', run: () => navigateAndClose('/reports') },
       { group: t('Reports', '报告'), label: t('Create New Report', '创建研究报告'), kbd: 'N R', run: () => navigateAndClose('/reports/new') },
       { group: t('Reports', '报告'), label: t('My Reports & Schedules', '我的报告与周期计划'), kbd: 'G L', run: () => navigateAndClose('/reports?view=list') },
-      { group: t('Feed', '信息流'), label: t('Public Information Home', '公开信息首页'), kbd: 'G I', run: () => navigateAndClose('/') },
-      { group: t('Feed', '信息流'), label: t("Today's Stories", '完整信息流 · 今日精选'), kbd: 'G H', run: () => navigateAndClose('/app/feed') },
+      { group: t('Feed', '信息流'), label: t('Feed overview', '信息流总览'), kbd: 'G I', run: () => navigateAndClose('/app/feed?view=overview') },
+      { group: t('Feed', '信息流'), label: t('Latest stories', '资讯精选'), kbd: 'G H', run: () => navigateAndClose('/app/feed') },
       { group: t('Feed', '信息流'), label: t('48h Momentum', '48 小时热度'), kbd: 'G T', run: () => navigateAndClose('/app/feed?view=hot') },
       { group: t('Feed', '信息流'), label: t('08:00 Daily Digest', '08:00 日报'), kbd: 'G D', run: () => navigateAndClose('/app/feed?view=digest') },
       { group: t('Social Media', '社媒动态'), label: t('Social For You', '社媒推荐流'), kbd: 'G F', run: () => navigateAndClose('/app/feed?scope=social&view=stream') },
@@ -534,13 +533,13 @@ export function WorkbenchShell({
           <button
             type="button"
             className={`rail-btn rail-domain ${activeDomain === 'feed' ? 'is-active' : ''}`}
-            onClick={() => navigateDomain('/app/feed')}
-            title={t('Information Feed', '资讯信息流')}
-            aria-label={t('Information Feed', '资讯信息流')}
+            onClick={() => navigateDomain('/app/feed?view=overview')}
+            title={t('Information Feed', '信息流')}
+            aria-label={t('Information Feed', '信息流')}
             aria-current={activeDomain === 'feed' ? 'page' : undefined}
           >
             <BookOpen size={22} strokeWidth={1.75} aria-hidden="true" />
-            <span>{t('Feed', '资讯')}</span>
+            <span>{t('Feed', '信息流')}</span>
           </button>
           <button
             type="button"
@@ -703,7 +702,7 @@ export function WorkbenchShell({
                         ? t('SIFTLINE AI Assistant', 'SIFTLINE AI 助手')
                         : activeDomain === 'research'
                           ? t('Research Space', '研究空间')
-                          : t('Information Feed', '资讯信息流')}
+                          : t('Information Feed', '信息流')}
             </div>
             <p className="side-domain-desc">
               {activeDomain === 'reports'
@@ -789,90 +788,24 @@ export function WorkbenchShell({
             </>
           )}
           {activeDomain === 'feed' && (
-            <>
-              <div className="nav-group">
-                <p className="nav-label">{t('Info Stream', '信息流资讯')}</p>
-                <button
-                  type="button"
-                  className={`nav-item ${route === '/app/feed' && currentScope === 'info' && (!currentView || currentView === 'latest') ? 'is-active' : ''}`}
-                  aria-current={route === '/app/feed' && currentScope === 'info' && (!currentView || currentView === 'latest') ? 'page' : undefined}
-                  onClick={() => navigateAndClose('/app/feed?scope=info')}
-                >
-                  <BookOpen size={17} className="nav-ic" aria-hidden="true" />
-                  <span>{t("Today's Stories", '今日精选')}</span>
+            <div className="nav-group">
+              {[
+                {label:t('Overview','总览'), Icon:LayoutDashboard, href:'/app/feed?view=overview', active:route === '/app/feed' && currentView === 'overview'},
+                {label:t('News','资讯'), Icon:BookOpen, href:'/app/feed?scope=info', active:route === '/app/feed' && currentView !== 'overview' && currentScope === 'info'},
+                {label:t('Social','社媒'), Icon:Users, href:'/app/feed?scope=social&view=hot-v2', active:route === '/app/feed' && currentView !== 'overview' && currentScope === 'social'},
+                {label:t('AI releases','AI 发布情报'), Icon:Sparkles, href:'/ai', active:route === '/ai'},
+              ].map(({label,Icon,href,active}) => (
+                <button key={href} type="button" className={`nav-item ${active ? 'is-active' : ''}`}
+                  aria-current={active ? 'page' : undefined} onClick={() => navigateAndClose(href)}>
+                  <Icon size={17} className="nav-ic" aria-hidden="true" />
+                  <span>{label}</span>
                 </button>
-                <button
-                  type="button"
-                  className={`nav-item ${route === '/app/feed' && currentScope === 'info' && currentView === 'hot' ? 'is-active' : ''}`}
-                  aria-current={route === '/app/feed' && currentScope === 'info' && currentView === 'hot' ? 'page' : undefined}
-                  onClick={() => navigateAndClose('/app/feed?scope=info&view=hot')}
-                >
-                  <Flame size={17} className="nav-ic" aria-hidden="true" />
-                  <span>{t('48h Momentum', '48 小时热榜')}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`nav-item ${route === '/app/feed' && currentScope === 'info' && currentView === 'digest' ? 'is-active' : ''}`}
-                  aria-current={route === '/app/feed' && currentScope === 'info' && currentView === 'digest' ? 'page' : undefined}
-                  onClick={() => navigateAndClose('/app/feed?scope=info&view=digest')}
-                >
-                  <Calendar size={17} className="nav-ic" aria-hidden="true" />
-                  <span>{t('08:00 Digest', '08:00 日报')}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`nav-item ${route === '/app/feed' && currentScope === 'info' && currentView === 'stream' ? 'is-active' : ''}`}
-                  aria-current={route === '/app/feed' && currentScope === 'info' && currentView === 'stream' ? 'page' : undefined}
-                  onClick={() => navigateAndClose('/app/feed?scope=info&view=stream')}
-                >
-                  <Sparkles size={17} className="nav-ic" aria-hidden="true" />
-                  <span>{t('Info For You', '资讯推荐流')}</span>
-                </button>
-              </div>
-
-              <div className="nav-group">
-                <p className="nav-label">{t('Topic Intelligence', '专题情报')}</p>
-                <button
-                  type="button"
-                  className="nav-item"
-                  onClick={() => navigateAndClose('/ai')}
-                >
-                  <Sparkles size={17} className="nav-ic" aria-hidden="true" />
-                  <span>{t('AI Release Intelligence', 'AI 发布情报')}</span>
-                </button>
-              </div>
-
-              <div className="nav-group">
-                <p className="nav-label">{t('Social Media', '社媒动态')}</p>
-                <button
-                  type="button"
-                  className={`nav-item ${route === '/app/feed' && currentScope === 'social' && currentView === 'stream' ? 'is-active' : ''}`}
-                  aria-current={route === '/app/feed' && currentScope === 'social' && currentView === 'stream' ? 'page' : undefined}
-                  onClick={() => navigateAndClose('/app/feed?scope=social&view=stream')}
-                >
-                  <Sparkles size={17} className="nav-ic" aria-hidden="true" />
-                  <span>{t('Social For You', '社媒推荐流')}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`nav-item ${route === '/app/feed' && currentScope === 'social' && currentView === 'hot-v2' ? 'is-active' : ''}`}
-                  aria-current={route === '/app/feed' && currentScope === 'social' && currentView === 'hot-v2' ? 'page' : undefined}
-                  onClick={() => navigateAndClose('/app/feed?scope=social&view=hot-v2')}
-                >
-                  <Flame size={17} className="nav-ic" aria-hidden="true" />
-                  <span>{t('Social Hot Board', '社媒热榜')}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`nav-item ${route === '/app/feed' && currentScope === 'social' && (!currentView || currentView === 'latest') ? 'is-active' : ''}`}
-                  aria-current={route === '/app/feed' && currentScope === 'social' && (!currentView || currentView === 'latest') ? 'page' : undefined}
-                  onClick={() => navigateAndClose('/app/feed?scope=social&view=latest')}
-                >
-                  <BookOpen size={17} className="nav-ic" aria-hidden="true" />
-                  <span>{t('Social Curated & Insights', '社媒精选与洞察')}</span>
-                </button>
-              </div>
-            </>
+              ))}
+              <button type="button" className="nav-item" onClick={() => navigateAndClose('/focus')}>
+                <Globe size={17} className="nav-ic" aria-hidden="true" />
+                <span>{t('Public overview','公开信息聚焦')}</span>
+              </button>
+            </div>
           )}
 
           {activeDomain === 'research' && (

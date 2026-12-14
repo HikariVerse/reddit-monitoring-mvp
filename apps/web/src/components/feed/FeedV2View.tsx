@@ -274,6 +274,8 @@ function FeedCardItem({
             type="button"
             className={`ds-btn ${card.viewerState.useful ? '' : 'ds-btn--ghost'}`}
             style={{ height: 26, padding: '0 8px', fontSize: 11 }}
+            disabled={card.viewerState.useful}
+            aria-pressed={card.viewerState.useful}
             onClick={() => onFeedback(card, 'useful')}
           >
             <ThumbsUp size={11} />
@@ -283,6 +285,8 @@ function FeedCardItem({
             type="button"
             className={`ds-btn ${card.viewerState.bookmarked ? '' : 'ds-btn--ghost'}`}
             style={{ height: 26, padding: '0 8px', fontSize: 11 }}
+            disabled={card.viewerState.bookmarked}
+            aria-pressed={card.viewerState.bookmarked}
             onClick={() => onFeedback(card, 'bookmark')}
           >
             <Bookmark size={11} />
@@ -442,9 +446,11 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
     }
     setActionMsg(null);
     recordEventMut.mutate(
-      [{ contentId: card.id, eventType }],
+      [{ contentId: card.id, eventType, meta:{sourceId:card.source.id} }],
       {
         onSuccess: () => {
+          if (eventType === 'bookmark') setActionMsg(t('Saved to your workspace.', '已收藏到我的研究。'));
+          if (eventType === 'useful') setActionMsg(t('Marked as useful.', '已记录这条内容有用。'));
           if (eventType === 'dismiss') setActionMsg(t('Dismissed card and updated affinity.', '已标记不感兴趣并调整推荐权重。'));
           if (eventType === 'mute_source') setActionMsg(t(`Muted ${card.source.label}.`, `已静音来源 ${card.source.label}。`));
           if (eventType === 'mute_author') setActionMsg(t(`Muted author @${card.author?.handle ?? ''}.`, `已屏蔽作者 @${card.author?.handle ?? ''}。`));

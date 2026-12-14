@@ -44,14 +44,18 @@ export function ReaderDrawer({
   const saveAnnMut = useSaveAnnotationMutation();
 
   const serverAnn = annQuery.data?.annotation;
-  const serverKey = `${preview.id}:${serverAnn?.revision ?? 0}`;
-  const [draft, setDraft] = useState<{ key: string; favorite: boolean; note: string } | null>(null);
-  const [revOverride, setRevOverride] = useState<{ key: string; rev: number } | null>(null);
-  const [annStatus, setAnnStatus] = useState<string | null>(null);
-
-  const favorite = draft?.key === serverKey ? draft.favorite : (serverAnn?.favorite ?? false);
-  const note = draft?.key === serverKey ? draft.note : (serverAnn?.note ?? '');
-  const revision = revOverride?.key === preview.id ? revOverride.rev : (serverAnn?.revision ?? 0);
+  type Edit = { id:string; favorite:boolean; note:string; revision:number };
+  const [pendingEdit, setPendingEdit] = useState<Edit | null>(null);
+  const [notice, setNotice] = useState<{id:string;message:string} | null>(null);
+  const draft = pendingEdit?.id === preview.id ? pendingEdit : null;
+  const revision = draft?.revision ?? serverAnn?.revision ?? 0;
+  const favorite = draft?.favorite ?? serverAnn?.favorite ?? false;
+  const note = draft?.note ?? serverAnn?.note ?? '';
+  const conflict = !!draft && revision !== (serverAnn?.revision ?? 0) && !saveAnnMut.isPending;
+  const editNote = (changes:Partial<Pick<Edit,'favorite'|'note'>>) => {
+    setNotice(null);
+    setPendingEdit({id:preview.id,revision,note,favorite,...changes});
+  };
 
   useLayoutEffect(() => {
     onCloseRef.current = onClose;
@@ -139,14 +143,16 @@ export function ReaderDrawer({
 
   const handleSaveAnn = async (e: React.FormEvent) => {
     e.preventDefault();
-    setAnnStatus(null);
+    if (conflict || saveAnnMut.isPending || !annQuery.isSuccess) return;
+    setNotice(null);
+    const id = preview.id;
     try {
-      const res = await saveAnnMut.mutateAsync({ contentId: preview.id, edit: { favorite, note, revision } });
-      setRevOverride({ key: preview.id, rev: res.revision });
-      setDraft({ key: `${preview.id}:${res.revision}`, favorite, note });
-      setAnnStatus(t(`Saved · rev ${res.revision}`, `已保存到我的研究 · rev ${res.revision}`));
+      await saveAnnMut.mutateAsync({ contentId:id, edit: { favorite, note, revision } });
+      setPendingEdit(current=>current?.id===id ? null : current);
+      setNotice({id,message:t('Saved to your workspace.', '已保存到我的研究。')});
     } catch (err) {
-      setAnnStatus(formatApiError(err));
+      setNotice({id,message:formatApiError(err)});
+      void annQuery.refetch();
     }
   };
 
@@ -325,7 +331,8 @@ export function ReaderDrawer({
                   <input
                     type="checkbox"
                     checked={favorite}
-                    onChange={(e) => setDraft({ key: serverKey, favorite: e.target.checked, note })}
+                    disabled={!annQuery.isSuccess || saveAnnMut.isPending}
+                    onChange={(e) => editNote({favorite:e.target.checked})}
                   />
                   <span>{t('Bookmark this item', '收藏这条证据')}</span>
                 </label>
@@ -335,12 +342,27 @@ export function ReaderDrawer({
                   maxLength={2000}
                   aria-label={t('Research note', '研究批注')}
                   value={note}
-                  onChange={(e) => setDraft({ key: serverKey, favorite, note: e.target.value })}
+                  disabled={!annQuery.isSuccess || saveAnnMut.isPending}
+                  onChange={(e) => editNote({note:e.target.value})}
                   placeholder={t('Write a research note (max 2000 chars)...', '记录判断、出处或后续跟进要点…')}
                 />
-                {annStatus && <div className="wb-alert wb-alert--info">{annStatus}</div>}
+                {annQuery.isPending && <div role="status">{t('Loading notes…','正在读取批注…')}</div>}
+                {annQuery.isError && <div role="alert">
+                  {formatApiError(annQuery.error)} <button type="button" className="auth-link"
+                    onClick={()=>void annQuery.refetch()}>{t('Retry','重试')}</button>
+                </div>}
+                {conflict ? <div role="alert" className="wb-alert wb-alert--info" style={{display:'block',overflowWrap:'anywhere'}}>
+                  <strong>{t('Your saved note changed. Compare it with your draft above.', '批注或收藏状态已更新，上方保留了你的草稿。')}</strong>
+                  <p>{serverAnn?.favorite ? t('Saved','已收藏') : t('Not bookmarked','未收藏')} · {serverAnn?.note || t('No notes','没有批注')}</p>
+                  <button type="button" className="auth-link" onClick={() => {setNotice(null); setPendingEdit(null);}}>
+                    {t('Load saved version','采用已保存的版本')}</button>{' '}
+                  <button type="button" className="auth-link" onClick={() => {
+                    setNotice(null);
+                    setPendingEdit({id:preview.id,revision:serverAnn?.revision ?? 0,note,favorite});
+                  }}>{t('Keep editing my draft','以草稿继续编辑')}</button>
+                </div> : notice?.id === preview.id && <div role="status" className="wb-alert wb-alert--info">{notice.message}</div>}
                 <div>
-                  <button type="submit" className="ds-btn" disabled={saveAnnMut.isPending}>
+                  <button type="submit" className="ds-btn" disabled={saveAnnMut.isPending || !annQuery.isSuccess || conflict}>
                     <Bookmark size={13} />
                     <span>{t('Save to Workspace', '保存到我的研究')}</span>
                   </button>

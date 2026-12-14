@@ -1812,7 +1812,8 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
   await page.getByRole("article").filter({ hasText: storyTitle }).first().waitFor();
   assert.equal(await page.getByText(socialTitle, { exact: true }).count(), 0);
   const nav = page.getByLabel("工作台导航");
-  await nav.getByRole("button", { name: "08:00 日报" }).click();
+  assert.equal(await nav.getByRole("button",{name:"资讯",exact:true}).getAttribute("aria-current"),"page");
+  await page.getByLabel("信息流视图").getByRole("button", { name: "08:00 日报" }).click();
   const digestUrl = new URL(page.url());
   assert.equal(digestUrl.pathname, "/app/feed");
   assert.equal(digestUrl.searchParams.get("view"), "digest");
@@ -2255,7 +2256,7 @@ test("browser: open-access stories, reader drawer, /product, anonymous content/f
     { width: 768, height: 1024 },
     { width: 390, height: 844 },
   ];
-  await page.locator(".rail").getByRole("button", { name: "资讯信息流", exact: true }).click();
+  await page.locator(".rail").getByRole("button", { name: "信息流", exact: true }).click();
   await page.locator(".rail").getByRole("button", { name: "返回公开信息首页" }).click();
   await page.getByRole("heading", { name: "买家为什么选它，又为什么退货？" }).waitFor();
   await publicNav.getByRole("button", { name: "信息聚焦" }).click();
@@ -2377,6 +2378,22 @@ test("browser: bulletin from a historical chart and a social page preserves the 
     assert.ok(html.includes(detail.evidence[0].url));
     return {scope,plan,detail};
   };
+  await page.goto(feed+"view=overview&scope=info&sourceGroup=tech-media");
+  await page.getByLabel("全频道动态").getByText("资讯 · 48 小时").waitFor();
+  const sources = page.locator('[data-insight-panel="composition"]');
+  await sources.getByRole("button",{name:"来源",exact:true}).press("Enter");
+  await sources.locator("summary").press("Enter");
+  await sources.locator(".ci-data button").filter({hasText:"Trade press"}).press("Enter");
+  await page.waitForURL(/drillSourceId=/);
+  assert.ok(path().searchParams.get("asOf"));
+  await page.locator(".ci-drilldown-bar").getByText(/匹配 1 /).waitFor();
+  await page.reload();
+  await page.locator(".story-card").getByText("Solar sensor prices rise in Europe",{exact:true}).first().waitFor();
+  await button("清除此筛选").click();
+  await page.waitForURL(url=>!url.searchParams.get("asOf"));
+  await page.getByLabel("全频道动态").getByText("社媒 · 48 小时").click();
+  await page.waitForURL(/view=hot-v2/);
+  assert.equal(path().searchParams.get("window"),"48h");
   await page.goto(feed+"scope=info&view=digest&sourceGroup=tech-media&date="+date);
   const stories = page.locator(".story-card");
   await stories.nth(1).waitFor();
@@ -2412,9 +2429,36 @@ test("browser: bulletin from a historical chart and a social page preserves the 
   const cards = page.locator(".feed-v2-card");
   await cards.nth(3).waitFor();
   const ids = await cards.evaluateAll(list => list.map(card => card.getAttribute("data-card-id")));
-  await cards.filter({hasText:linkTitle}).getByText("分享链接").waitFor();
+  const shared = cards.filter({hasText:linkTitle});
+  await shared.getByText("分享链接").waitFor();
+  await shared.getByRole("button",{name:"收藏",exact:true}).click();
+  await shared.getByRole("button",{name:"已收藏",exact:true,pressed:true}).waitFor();
+  assert.deepEqual(await cards.evaluateAll(list=>list.map(card=>card.getAttribute("data-card-id"))),ids);
+  const favorites = await page.request.get(origin+"/api/v1/workspace/annotations");
+  assert.equal((await favorites.json()).annotations[0].title,linkTitle);
   await button(linkTitle).click();
-  await page.getByLabel("内容阅读详情").getByRole("link",{name:/打开分享链接/}).waitFor();
+  const reading = page.getByLabel("内容阅读详情");
+  await reading.getByRole("link",{name:/打开分享链接/}).waitFor();
+  const saveNote = reading.getByRole("button",{name:"保存到我的研究"});
+  const favorite = reading.getByRole("checkbox",{name:"收藏这条证据"});
+  const note = reading.getByLabel("研究批注",{exact:true});
+  await note.fill("Local note");
+  assert.equal(await favorite.isChecked(),true);
+  const annotationUrl = origin+"/api/v1/workspace/annotations/"+(await favorites.json()).annotations[0].content_id;
+  const concurrent = await page.request.put(annotationUrl,{headers:{origin},data:{
+    revision:(await favorites.json()).annotations[0].revision,favorite:true,note:"Other session",
+  }});
+  assert.equal(concurrent.status(),200);
+  await saveNote.click();
+  await reading.getByText(/Other session/).waitFor();
+  assert.equal(await note.inputValue(),"Local note");
+  assert.equal(await saveNote.isDisabled(),true);
+  await reading.getByRole("button",{name:"采用已保存的版本"}).click();
+  assert.equal(await note.inputValue(),"Other session");
+  await favorite.uncheck();
+  await saveNote.click();
+  await reading.getByText("已保存到我的研究。",{exact:true}).waitFor();
+  await shared.getByRole("button",{name:"收藏",exact:true,pressed:false}).waitFor();
   await page.keyboard.press("Escape");
   await button(/按本页生成简报/).click();
   const second = await report(4,linkTitle);
@@ -2842,9 +2886,9 @@ test("browser: Stage 2 V2 feed stream/hot, Semrush intelligence analytics & Ops 
     page.getByRole("button", { name: feedTitle, exact: true }),
     "Comparing quantized inference memory bandwidth and discussion velocity. https://github.com/vllm-project/vllm",
   );
-  await page.getByLabel("信息流视图").getByRole("button", { name: "社媒热榜" }).click();
+  await page.getByLabel("信息流视图").getByRole("button", { name: "互动热榜" }).click();
   await page.getByText("#1").waitFor();
-  await page.getByLabel("内容板块").getByRole("button", { name: "信息流资讯" }).click();
+  await page.getByLabel("工作台导航").getByRole("button", { name: "资讯", exact:true }).click();
   await page.getByText("当前筛选条件下暂无事件报道。", { exact: true }).waitFor();
   assert.equal(await page.getByText(feedTitle, { exact: true }).count(), 0);
 

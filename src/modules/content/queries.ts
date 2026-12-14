@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { linkHeadlineJoin } from "./link-headline";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { Filter } from "../../../packages/contracts/src/content";
 import {
@@ -91,8 +92,8 @@ export async function loadAnnotatedContentByIds(
   compiled.values.push(unique);
   const rows = (
     await db.query<{ id: string; title: string | null; body_text: string | null; external_id: string }>(
-      `SELECT c.id, c.title, c.body_text, c.external_id
-       FROM content c JOIN source p ON p.id=c.source_id
+      `SELECT c.id, COALESCE(NULLIF(btrim(c.title),''),link_preview.headline) AS title, c.body_text, c.external_id
+       FROM content c JOIN source p ON p.id=c.source_id ${linkHeadlineJoin}
        WHERE ${compiled.text} AND c.id=ANY($${compiled.values.length}::uuid[])`,
       compiled.values,
     )

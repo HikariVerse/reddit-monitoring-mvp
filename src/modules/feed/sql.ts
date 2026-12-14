@@ -9,6 +9,7 @@ import type {
   FeedPreferencesPatch,
   FeedStreamQuery,
 } from "../../../packages/contracts/src/feed";
+import { bookmarkFeedContent } from "../workspace/index";
 import { fail } from "../../shared/errors";
 import { transaction } from "../../storage/db";
 import {
@@ -105,10 +106,14 @@ async function loadViewerBookmarkState(pool: Pool, actor: Actor, contentIds: rea
   const out = new Map<string, { bookmarked: boolean; useful: boolean }>();
   if (!isAuthenticatedUser(actor) || !contentIds.length) return out;
   const { rows } = await pool.query<{ content_id: string; bookmarked: boolean; useful: boolean }>(
-    `SELECT content_id, BOOL_OR(event_type='bookmark') AS bookmarked, BOOL_OR(event_type='useful') AS useful
-     FROM feed_user_event
-     WHERE user_id=$1 AND content_id=ANY($2::uuid[]) AND event_type IN ('bookmark','useful')
-     GROUP BY content_id`,
+    `SELECT saved.content_id, BOOL_OR(saved.bookmarked) AS bookmarked, BOOL_OR(saved.useful) AS useful
+     FROM (
+       SELECT content_id,favorite AS bookmarked,false AS useful FROM content_annotation
+         WHERE user_id=$1 AND content_id=ANY($2::uuid[])
+       UNION ALL
+       SELECT content_id,false,true FROM feed_user_event
+         WHERE user_id=$1 AND content_id=ANY($2::uuid[]) AND event_type='useful'
+     ) saved GROUP BY saved.content_id`,
     [actor.userId, contentIds],
   );
   for (const r of rows) out.set(r.content_id, { bookmarked: Boolean(r.bookmarked), useful: Boolean(r.useful) });
@@ -277,14 +282,21 @@ export async function recordFeedEvents(
   resolveContentVisibility?: ContentVisibilityResolver,
 ) {
   const uniqueContentIds = [...new Set(body.events.map((e) => e.contentId))];
-  const dimsMap = await loadContentDimensionsByIds(
-    pool,
-    actor,
-    uniqueContentIds,
-    resolveContentVisibility?.(actor, { publicOnly: true }),
-  );
-  if (dimsMap.size !== uniqueContentIds.length) fail(404, "Content not found");
+  const sourceHints: Record<string,string> = {};
+  const toBookmark = new Set<string>();
+  for (const event of body.events) {
+    if (event.eventType === "bookmark") toBookmark.add(event.contentId);
+    const id = event.meta?.sourceId;
+    if (!id) continue;
+    if (sourceHints[event.contentId] && sourceHints[event.contentId] !== id) fail(422,"inconsistent_feedback_source");
+    sourceHints[event.contentId]=id;
+  }
   return transaction(pool, async (client: PoolClient) => {
+    const dimsMap = await loadContentDimensionsByIds(
+      client, actor, uniqueContentIds, resolveContentVisibility?.(actor, { publicOnly: true }), sourceHints,
+    );
+    if (dimsMap.size !== uniqueContentIds.length) fail(404, "Content not found");
+    if (toBookmark.size) await bookmarkFeedContent(client, actor, [...toBookmark], resolveContentVisibility);
     await client.query(
       `INSERT INTO feed_user_seen(user_id, content_id, seen_at)
        SELECT $1, id, NOW() FROM UNNEST($2::uuid[]) AS seen(id) ORDER BY id

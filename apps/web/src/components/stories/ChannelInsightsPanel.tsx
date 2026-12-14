@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import {
   Activity,
   BarChart3,
@@ -28,6 +28,13 @@ import {
   type CompositionDimension,
 } from './insightChartOptions';
 import { evaluateChannelInsights, type InsightPanelDecision, type InsightPanelId } from './insightsPolicy';
+
+const isNarrow = () => window.matchMedia('(max-width: 900px)').matches;
+function subscribeNarrow(onChange:() => void) {
+  const mq = window.matchMedia('(max-width: 900px)');
+  mq.addEventListener('change',onChange);
+  return () => mq.removeEventListener('change',onChange);
+}
 
 const INSIGHTS_PREF_KEY = 'siftline.feed.insights.pref';
 type InsightsPref = 'auto' | 'open' | 'closed';
@@ -65,6 +72,7 @@ export interface ActiveInsightsDrilldown {
 }
 
 interface ChannelInsightsPanelProps {
+  overview?: boolean;
   insights: StoryInsights | undefined;
   isLoading: boolean;
   isFetching: boolean;
@@ -114,6 +122,7 @@ export function ChannelInsightsPanel({
   sourceGroup,
   scopeLabel,
   density,
+  overview,
   activeDrilldown,
   onSelectTerm,
   onSelectTopic,
@@ -127,7 +136,8 @@ export function ChannelInsightsPanel({
   const [showMore, setShowMore] = useState(false);
   const [dimOverride, setDimOverride] = useState<CompositionDimension | null>(null);
 
-  const isExpanded = pref === 'auto' ? density !== 'compact' : pref === 'open';
+  const narrow = useSyncExternalStore(subscribeNarrow,isNarrow,() => false);
+  const isExpanded = pref === 'auto' ? density !== 'compact' && (overview || !narrow) : pref === 'open';
   const toggleExpanded = () => {
     const nextPref: InsightsPref = isExpanded ? 'closed' : 'open';
     setPref(nextPref);

@@ -431,6 +431,7 @@ export async function loadContentDimensionsByIds(
   actor: Actor,
   contentIds: readonly string[],
   visibility?: BatchMembership,
+  shownSources: Readonly<Record<string,string>> = {},
 ): Promise<Map<string, ContentDimensionSummary>> {
   const unique = [...new Set(contentIds)];
   if (!unique.length) return new Map();
@@ -457,9 +458,11 @@ export async function loadContentDimensionsByIds(
      JOIN source s ON s.id = c.source_id
      JOIN content_discovery d ON d.content_id = c.id
      JOIN collection_source cs ON cs.id = d.collection_source_id
-     WHERE c.id = ANY($1::uuid[])
+     WHERE c.id = ANY($1::uuid[]) AND cs.feed_lane <> 'monitor_only' AND cs.state='active'
+       AND c.availability='available' AND c.kind IN ('article','post')
        AND ($2::uuid[] IS NULL OR cs.id = ANY($2))${visSql}
-     ORDER BY c.id, cs.id`,
+       AND cs.id::text=COALESCE(($${values.push(JSON.stringify(shownSources))}::jsonb)->>(c.id::text),cs.id::text)
+     ORDER BY c.id, (CASE cs.tier WHEN 'T1' THEN 3 WHEN 'T1_5' THEN 2 ELSE 1 END) DESC, cs.id`,
     values,
   );
   return new Map(

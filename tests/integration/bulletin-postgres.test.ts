@@ -144,6 +144,28 @@ test("historical edition, insight filters and social card selections preserve au
   await post(discover, {...cards,feedSelection:{...selection,cards:{kind:"stream",ids:[ids[0],ids[0]]}}}, 400);
   await post("/v1/reports/runs", {...cards,title:"冲突范围",primarySource:"platforms",skipLlm:true},422);
 
+  const annotations = "/v1/workspace/annotations";
+  const annotation = annotations+"/"+shared.id;
+  const unfavorite = async (revision:number) => {
+    const res = await app.inject({method:"PUT",url:annotation,headers,payload:{note:"Price check",revision,favorite:false}});
+    assert.equal(res.statusCode,200,res.body);
+    return res.json().revision;
+  };
+  const save = (sourceId=linkSource,code=200) => post("/v1/feed/events",
+    {events:[{contentId:shared.id,eventType:"bookmark",meta:{sourceId}}]},code);
+  const savedOnCard = async () => (await get("/v1/feed/hot?channelScope=social&window=24h")).items
+    .find((item:{card:{id:string}})=>item.card.id===shared.id).card.viewerState.bookmarked;
+  const initialRev = await unfavorite(0);
+  await save(randomUUID(),404);
+  assert.equal(await savedOnCard(),false);
+  await Promise.all([save(),save(),save()]);
+  assert.equal(await savedOnCard(),true);
+  assert.deepEqual((await get(annotation)).annotation,{favorite:true,note:"Price check",revision:initialRev+1});
+  assert.equal((await get(annotations)).annotations[0].title,linkTitle);
+  const nextRev = await unfavorite(initialRev+1);
+  assert.equal(await savedOnCard(),false);
+  await save();
+  assert.deepEqual((await get(annotation)).annotation,{favorite:true,note:"Price check",revision:nextRev+1});
   const drafts = "/v1/reports/drafts";
   const body = {template:"industry", title:"Test draft", input:cards, plan:{primarySource:"stories"}};
   const {draft} = await post(drafts,body);
@@ -154,6 +176,7 @@ test("historical edition, insight filters and social card selections preserve au
     payload:{email:"other@example.test",password:randomUUID()}});
   assert.equal(second.statusCode,200);
   const other = {origin,cookie:second.headers["set-cookie"]!.toString().split(";")[0]};
+  assert.deepEqual((await app.inject({url:annotations,headers:other})).json().annotations,[]);
   const hidden = await app.inject({url:drafts+"?id="+draft.id,headers:other});
   assert.equal(hidden.statusCode,200);
   assert.deepEqual(hidden.json().drafts,[]);

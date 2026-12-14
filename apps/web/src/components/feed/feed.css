@@ -1,0 +1,101 @@
+.feed-overview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  margin: 0 0 20px;
+}
+.feed-overview-item {
+  min-width: 0;
+  background: var(--white);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px;
+}
+.feed-overview-link {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-align: start;
+  border: 0;
+  background: none;
+  border-radius: 4px;
+}
+.feed-overview-link > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.feed-overview-link > span:first-child { color: var(--wb-purple-deep); font-weight: 600; }
+.feed-overview-link > span > svg { margin-inline-start: auto; flex: none; }
+.feed-overview-link > strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(15px, 1.25vw, 19px);
+  font-weight: 650;
+  color: var(--ink);
+  line-height: 1.5;
+  letter-spacing: -.015em;
+}
+.feed-overview-link:focus-visible { outline: 2px solid var(--wb-teal); outline-offset: 4px; }
+.feed-overview-item:hover { background: color-mix(in srgb, var(--wb-tint) 55%, var(--white)); }
+.feed-overview-item:hover strong { color: var(--wb-teal); }
+.feed-counts { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12px; margin: 0 0 6px; }
+.feed-edition { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.story-page .feed-edition input[type=date] { max-width: 148px; }
+.story-page .page-actions { display: flex; flex-wrap: wrap; align-items: center; }
+.story-page .feed-views, .story-page .seg, .feed-v2-card { min-width: 0; max-width: 100%; flex-wrap: wrap; }
+.story-page .story-stream, .feed-v2-card { overflow-wrap: anywhere; }
+.story-page .ci-data button[aria-pressed=true] { background: var(--wb-tint); }
+.story-page .ci-head-btn, .story-page .story-ch-pill, .story-page .seg button { min-height: 30px; }
+.story-page .wb-input { max-width: 100%; }
+.story-page .story-channels .story-ch-pill[aria-pressed=true] { border-color: var(--wb-teal); }
+.story-page .feed-group-select { display: none; }
+@media (min-width: 1101px) {
+  .app-shell:not(.side-collapsed) .story-page .feed-domains:not(.show) { display: none; }
+}
+@media (max-width: 900px) {
+  .story-page .ci-interact-tip { display: none; }
+  .story-page .ci-head { gap: 6px; }
+  .story-page .ci-scope-pill { display: none; }
+  .story-page .feed-group-select { display: inline-block; max-width: 100%; margin-bottom: 10px; }
+  .story-page .story-channels.feed-groups { display: none; }
+  .story-page .story-toolbar { gap: 8px; }
+  .story-page .story-toolbar .seg button, .story-page .story-channels button { min-height: 34px; }
+  .feed-overview-item { padding: 12px; }
+}
+@media (max-width: 600px) {
+  .story-page.ds-page { padding: 18px 16px 48px; }
+  .story-page .page-head { gap: 10px; margin-bottom: 12px; }
+  .story-page .page-actions { gap: 8px; }
+  .story-page .story-toolbar { gap: 6px; }
+  .story-page .feed-domains:not(.show), .story-page .feed-views { flex-basis: 100%; }
+  .story-page .seg.feed-domains button, .story-page .seg.feed-views button { flex: 1 1 auto; }
+  .story-page .story-toolbar > select { margin-inline-start: 0; }
+  .story-page .ci-head-right { margin-inline-start: auto; }
+  .story-page .feed-edition { width: 100%; gap: 6px; }
+  .story-page .feed-edition .ds-btn { min-height: 34px; }
+  .story-page .feed-edition .ds-btn:last-child { margin-inline-start: auto; }
+  .story-page .feed-v2-card button { min-height: 32px; }
+  .feed-overview { grid-template-columns: minmax(0, 1fr); margin-bottom: 12px; }
+  .feed-overview-item { padding: 9px 12px; }
+  .feed-overview-link { grid-template-columns: 1fr 1.15fr; gap: 2px 12px; align-items: center; }
+  .feed-overview-link > strong { font-size: 14px; text-align: end; }
+  .feed-overview-link .feed-overview-caption { grid-column: 1 / -1; font-size: 11px; }
+  .feed-overview-link > span:first-child { font-size: 12px; }
+  .feed-overview-link > span > svg { margin-inline-start: 0; }
+}

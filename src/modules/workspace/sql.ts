@@ -62,6 +62,24 @@ export async function listAnnotations(
   });
 }
 
+/** Save the user's visible feed cards without replacing concurrent notes. */
+export async function bookmarkFeedContent(
+  client: PoolClient,
+  actor: Actor,
+  ids: string[],
+  resolveContentVisibility?: ContentVisibilityResolver,
+) {
+  const visible = await loadAnnotatedContentByIds(client, actor, ids, resolveContentVisibility);
+  if (ids.some(id => !visible.has(id))) fail(404, "Content not found");
+  await client.query(
+    `INSERT INTO content_annotation AS a (user_id,content_id,favorite,note,created_at,updated_at)
+     SELECT $1,id,true,'',NOW(),NOW() FROM UNNEST($2::uuid[]) AS chosen(id) ORDER BY id
+     ON CONFLICT (user_id,content_id) DO UPDATE SET
+       favorite=true, updated_at=NOW(), revision=a.revision+1
+     WHERE NOT a.favorite`, [actor.userId,ids],
+  );
+}
+
 export async function updateAnnotation(
   pool: Pool,
   actor: Actor,

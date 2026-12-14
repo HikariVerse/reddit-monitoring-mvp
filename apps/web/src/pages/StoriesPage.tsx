@@ -28,6 +28,8 @@ import type { ReaderPreview } from '../components/stories/readerTypes';
 import { StoryMicrocharts } from '../components/stories/StoryMicrocharts';
 import type { ReportFeedSelection } from '../../../../packages/contracts/src/reports';
 import { bulletinPath } from '../../../../packages/contracts/src/feed-scope';
+import { FeedOverview } from '../components/feed/FeedOverview';
+import '../components/feed/feed.css';
 import { FeedV2View } from '../components/feed/FeedV2View';
 import type {
   Actor,
@@ -55,22 +57,22 @@ const BADGE_LABELS = {
 
 const VIEW_META: Record<StoryView, { titleZh: string; titleEn: string; subZh: string; subEn: string }> = {
   latest: {
-    titleZh: '今日精选',
-    titleEn: "Today's Stories",
-    subZh: '跨来源多源印证去重信息流 · 基于当前已入库报道',
-    subEn: 'Cross-source deduplicated editorial stories',
+    titleZh: '资讯精选',
+    titleEn: 'Latest news',
+    subZh: '近 7 天的已收录事件，按最近更新排列并穿插不同来源。',
+    subEn: 'Seven days of events by latest update, with sources interleaved.',
   },
   hot: {
-    titleZh: '48 小时热度',
-    titleEn: '48h Momentum',
-    subZh: '按近 48 小时独立来源覆盖、来源等级权重与时间衰减排序',
-    subEn: 'Ranked by 48h independent-source coverage, source tier weights, and time decay',
+    titleZh: '资讯事件热榜',
+    titleEn: 'News by coverage',
+    subZh: '近 48 小时，按跟进来源、来源等级和发布时间计算事件热度。',
+    subEn: '48 hours of events ranked by publisher coverage, source tier and recency.',
   },
   digest: {
     titleZh: '08:00 日报',
     titleEn: '08:00 Daily Digest',
-    subZh: '按日归档的重要信号事件摘要，支持按日回溯',
-    subEn: 'Daily signal briefing with day-by-day archive browsing',
+    subZh: '上海时间当日 08:00 截止，统计此前 24 小时内发生且已收录的事件。',
+    subEn: 'Events in the 24 hours ending at 08:00 Shanghai time, collected before the cutoff.',
   },
 };
 
@@ -106,6 +108,7 @@ export function StoriesPage({
   const rawView = sp.get('view');
   const v2Mode: 'stream' | 'hot-v2' | null =
     rawView === 'stream' || rawView === 'hot-v2' ? rawView : null;
+  const overview = rawView === 'overview';
   const rawScope = sp.get('scope');
   const scope: 'info' | 'social' =
     rawScope === 'social' || rawScope === 'info' ? rawScope : v2Mode !== null ? 'social' : 'info';
@@ -294,6 +297,12 @@ export function StoriesPage({
       next.delete('date');
       next.delete('sourceId');
       stripDrilldownParams(next);
+      if (overview) {
+        next.delete('platform');
+        next.delete('sourceGroup');
+        next.delete('tier');
+        return;
+      }
       if (nextScope === 'info') {
         next.delete('platform');
         if (next.get('view') === 'hot-v2') next.set('view', 'hot');
@@ -490,38 +499,24 @@ export function StoriesPage({
   const activeGroupLabel = sourceGroup
     ? SOURCE_GROUPS[sourceGroup as SourceGroupKey]?.[lang] ?? sourceGroup
     : null;
-  const heading = scope === 'social'
-    ? v2Mode === 'stream'
-      ? t('Social For You Stream', '社媒推荐流')
-      : v2Mode === 'hot-v2'
-        ? t('Social Hot Board', '社媒热榜')
-        : view === 'hot'
-          ? t('48h Social Momentum', '48 小时社媒热度榜')
-          : socialPlatform === 'reddit'
-            ? 'Reddit'
-            : socialPlatform === 'x'
-              ? 'X'
-              : socialPlatform === 'bluesky'
-                ? 'Bluesky'
-                : t('Social Curated & Insights', '社媒精选与洞察')
-    : v2Mode === 'stream'
-      ? t('Info Discovery Stream (V2)', '资讯探索流 (V2)')
-      : v2Mode === 'hot-v2'
-        ? t('Info Hot Board (V2)', '资讯综合热榜 (V2)')
-        : activeGroupLabel
-          ? activeGroupLabel
-          : lang === 'zh'
-            ? VIEW_META[view].titleZh
-            : VIEW_META[view].titleEn;
-  const subHeading = scope === 'social'
-    ? !v2Mode && view === 'hot'
-      ? t(VIEW_META.hot.subEn, VIEW_META.hot.subZh)
-      : t('Social media posts & discussions from Reddit / X, isolated from news feeds.', 'Reddit / X 等社媒平台讨论与热点动态，与资讯信息流独立展示。')
-    : v2Mode === 'stream'
-      ? t('Curated industry discovery stream isolated from social feeds.', '基于订阅源的资讯推荐流，与社媒内容分离展示。')
-      : v2Mode === 'hot-v2'
-        ? t('Normalized heat ranking for curated web/RSS feeds.', '资讯信息流近期热度排行。')
-        : lang === 'zh' ? VIEW_META[view].subZh : VIEW_META[view].subEn;
+  const heading = overview ? t('Feed overview','信息流总览')
+    : v2Mode === 'stream' ? (scope === 'info' ? t('Recommended news','资讯推荐') : t('Recommended posts','社媒推荐'))
+    : v2Mode === 'hot-v2' ? (scope === 'info' ? t('Popular web posts','资讯互动热榜') : t('Popular posts','社媒互动热榜'))
+    : scope === 'social' ? (view === 'hot' ? t('Social coverage','社媒事件热榜') : t('Latest discussions','社媒精选'))
+    : t(VIEW_META[view].titleEn, VIEW_META[view].titleZh);
+  const subHeading = overview ? t('All channels at a glance. Use the seven-day charts below to filter stories.',
+      '全频道近期动态。下方可按频道查看近 7 天的事件，并从图表筛选原文。')
+    : v2Mode === 'hot-v2' ? t('Ranked by engagement, recency and source coverage across up to 300 eligible posts.',
+      '从最多 300 条候选中，结合互动、发布时间和来源覆盖排序。')
+    : v2Mode === 'stream' ? (actor ? t('Suggestions reflect your preferences and reading history.','按偏好和阅读记录推荐，自动跳过已读内容。')
+      : t('Popular and recent items. Sign in to save preferences.','按热度和新鲜度推荐。登录后可保存个人偏好。'))
+    : t(VIEW_META[view].subEn, VIEW_META[view].subZh);
+  const viewOptions = scope === 'info' ? [
+    ['latest',t('Latest','精选')],['hot',t('Coverage','事件热榜')],['digest',t('08:00 Digest','08:00 日报')],['stream',t('For you','推荐')],
+  ] as const : [
+    ['latest',t('Latest','精选')],['hot-v2',t('Engagement','互动热榜')],['hot',t('Coverage','事件热榜')],['stream',t('For you','推荐')],
+  ] as const;
+  const countsLabel = t('New public items by source · 48h','近 48 小时各来源新增收录次数');
 
   return (
     <div className="ds-page story-page">
@@ -529,9 +524,9 @@ export function StoriesPage({
         <div>
           <div className="page-title-row">
             <h1 className="page-title">{heading}</h1>
-            {!v2Mode && (
+            {!v2Mode && !overview && pages[0] && (
               <span className="tag tag--line tabular-nums">
-                {totalCount.toLocaleString()} {t('stories', '条报道')}
+                {totalCount.toLocaleString()} {t('events', '个事件')}
               </span>
             )}
             {asOf && <span className="tag tag--line">{t('Through ', '截止 ')}{formatExactTime(asOf)}</span>}
@@ -552,8 +547,8 @@ export function StoriesPage({
           <p className="page-desc">{subHeading}</p>
         </div>
 
-        <div className="page-actions">
-          {actor && !v2Mode && (
+        {!v2Mode && <div className="page-actions">
+          {actor && (
             <button
               type="button"
               className="ds-btn ds-btn--brand"
@@ -599,98 +594,32 @@ export function StoriesPage({
           >
             <RefreshCw size={13} />
           </button>
-        </div>
+        </div>}
       </div>
 
-      {/* Domain & View Switcher + Digest Day Navigation */}
+      {overview && <FeedOverview navigate={onNavigate} />}
       <div className="story-toolbar">
-        <div className="seg" role="group" aria-label={t('Content domain', '内容板块')}>
-          <button
-            type="button"
-            aria-pressed={scope === 'info'}
-            className={scope === 'info' ? 'on' : ''}
-            onClick={() => setScope('info')}
-          >
-            {t('Info Stream', '信息流资讯')}
+        <div className={`seg feed-domains ${overview ? 'show' : ''}`} role="group" aria-label={t('Content domain', '内容板块')}>
+          {!overview && <button type="button" onClick={() => onNavigate(basePath+'?view=overview')}>
+            {t('Overview','总览')}
+          </button>}
+          <button type="button" aria-pressed={scope === 'info'} className={scope === 'info' ? 'on' : ''} onClick={() => setScope('info')}>
+            {t('News','资讯')}
           </button>
-          <button
-            type="button"
-            aria-pressed={scope === 'social'}
-            className={scope === 'social' ? 'on' : ''}
-            onClick={() => setScope('social')}
-          >
-            {t('Social Media', '社媒动态')}
+          <button type="button" aria-pressed={scope === 'social'} className={scope === 'social' ? 'on' : ''} onClick={() => setScope('social')}>
+            {t('Social','社媒')}
           </button>
+          {!overview && <button type="button" onClick={() => onNavigate('/ai')}>{t('AI releases','AI 发布')}</button>}
         </div>
-
-        <nav className="seg ink" aria-label="信息流视图">
-          {scope === 'info' ? (
-            <>
-              <button
-                type="button"
-                className={!v2Mode && view === 'latest' ? 'on' : ''}
-                onClick={() => setView('latest')}
-              >
-                {t('Top Stories', '精选信息流')}
-              </button>
-              <button
-                type="button"
-                className={!v2Mode && view === 'hot' ? 'on' : ''}
-                onClick={() => setView('hot')}
-              >
-                {t('48h Hot', '48h 热度榜')}
-              </button>
-              <button
-                type="button"
-                className={!v2Mode && view === 'digest' ? 'on' : ''}
-                onClick={() => setView('digest')}
-              >
-                {t('08:00 Digest', '08:00 日报')}
-              </button>
-              <button
-                type="button"
-                className={v2Mode === 'stream' ? 'on' : ''}
-                onClick={() => setView('stream')}
-              >
-                {t('Info Stream (V2)', '资讯探索流 (V2)')}
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                type="button"
-                className={v2Mode === 'stream' ? 'on' : ''}
-                onClick={() => setView('stream')}
-              >
-                {t('Social For You', '社媒推荐流')}
-              </button>
-              <button
-                type="button"
-                className={v2Mode === 'hot-v2' ? 'on' : ''}
-                onClick={() => setView('hot-v2')}
-              >
-                {t('Social Hot Board', '社媒热榜')}
-              </button>
-              <button
-                type="button"
-                className={!v2Mode && view === 'latest' ? 'on' : ''}
-                onClick={() => setView('latest')}
-              >
-                {t('Social Curated & Insights', '社媒精选与洞察')}
-              </button>
-              <button
-                type="button"
-                className={!v2Mode && view === 'hot' ? 'on' : ''}
-                onClick={() => setView('hot')}
-              >
-                {t('48h Social Momentum', '48 小时社媒热度榜')}
-              </button>
-            </>
-          )}
-        </nav>
+        {!overview && <nav className="seg ink feed-views" aria-label={t('Feed view','信息流视图')}>
+          {viewOptions.map(([key,label]) => (
+            <button key={key} type="button" aria-pressed={(v2Mode || view) === key}
+              className={(v2Mode || view) === key ? 'on' : ''} onClick={() => setView(key)}>{label}</button>
+          ))}
+        </nav>}
 
         {!v2Mode && view === 'digest' && (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <div className="feed-edition">
             <button
               type="button"
               className="ds-btn ds-btn--ghost"
@@ -721,7 +650,7 @@ export function StoriesPage({
               onClick={() => void copyDigest()}
             >
               <Copy size={12} />
-              <span>{t('Copy Markdown', '复制 Markdown')}</span>
+              <span>{t('Copy visible items', '复制已显示条目')}</span>
             </button>
           </div>
         )}
@@ -802,10 +731,24 @@ export function StoriesPage({
         />
       ) : (
         <>
+      {publicSourcesQuery.isError ? <div className="feed-counts">
+        {t('Source counts unavailable.','暂时无法核对来源收录数。')}
+        <button type="button" className="auth-link" onClick={() => void publicSourcesQuery.refetch()}>{t('Retry','重试')}</button>
+      </div> : publicSources.length > 0 && <div className="feed-counts">{countsLabel}</div>}
       {scope === 'info' ? (
-        <nav className="story-channels" aria-label="主题频道">
+        <div>
+        <select className="wb-input feed-group-select" aria-label={t('Choose news channel','选择资讯频道')}
+          value={sourceGroup} onChange={e => setFilterParam('sourceGroup', e.target.value)}>
+          <option value="">{t('All channels', '全部频道')}</option>
+          {sourceGroup && !Object.hasOwn(SOURCE_GROUPS, sourceGroup) && <option>{sourceGroup}</option>}
+          {Object.entries(SOURCE_GROUPS).map(([key, labels]) => <option key={key} value={key}>
+            {labels[lang]}{infoGroupCounts[key] ? ' · '+infoGroupCounts[key] : ''}
+          </option>)}
+        </select>
+        <nav className="story-channels feed-groups" aria-label={t('News channels','主题频道')}>
           <button
             type="button"
+            aria-pressed={!sourceGroup}
             className={`story-ch-pill ${!sourceGroup ? 'on' : ''}`}
             onClick={() => setFilterParam('sourceGroup', '')}
           >
@@ -819,6 +762,7 @@ export function StoriesPage({
                 key={key}
                 type="button"
                 className={`story-ch-pill ${active ? 'on' : ''}`}
+                aria-pressed={active}
                 onClick={() => setFilterParam('sourceGroup', active ? '' : key)}
               >
                 <span>{SOURCE_GROUPS[key][lang]}</span>
@@ -827,6 +771,7 @@ export function StoriesPage({
             );
           })}
         </nav>
+        </div>
       ) : (
         <nav className="story-channels" aria-label={t('Social platforms', '社媒平台')}>
           {([
@@ -865,6 +810,7 @@ export function StoriesPage({
               : t('All Social', '全部社媒')
             : activeGroupLabel ?? t('All Channels', '全部频道')
         }
+        overview={overview}
         density={density}
         activeDrilldown={activeDrilldown}
         onSelectTerm={toggleTermDrilldown}
@@ -1006,7 +952,7 @@ export function StoriesPage({
                   </time>
                   {story.sourceCount >= 2 && (
                     <span className="story-flag story-flag--mint tabular-nums">
-                      {story.sourceCount} {t('sources', '源印证')}
+                      {story.sourceCount} {t('sources', '个来源跟进')}
                     </span>
                   )}
                   {view === 'hot' && (

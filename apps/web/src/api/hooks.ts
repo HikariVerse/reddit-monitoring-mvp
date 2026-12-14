@@ -6,6 +6,9 @@ import {
   type DocInput,
   type DocPatch,
   type FeedEventType,
+  type FeedCardDto,
+  type FeedHotResponseDto,
+  type FeedStreamResponseDto,
   type FeedMode,
   type FeedPreferencesDto,
   type ListQuery,
@@ -539,6 +542,19 @@ export function useDeleteSavedQueryMutation() {
   });
 }
 
+// Updating a card must not request a new personalized page and mark the rest
+// of the current page seen. Only the two viewer fields change.
+function updateFeedCardState(
+  qc: ReturnType<typeof useQueryClient>, contentId:string, patch:Partial<FeedCardDto['viewerState']>,
+) {
+  const update = (card:FeedCardDto) => card.id !== contentId ? card :
+    {...card,viewerState:{...card.viewerState,...patch}};
+  qc.setQueriesData<FeedHotResponseDto>({queryKey:['feedHot']}, old => old && ({
+    ...old,items:old.items.map(item=>({...item,card:update(item.card)})),
+  }));
+  qc.setQueriesData<FeedStreamResponseDto>({queryKey:['feedStream']},old=>old && ({...old,items:old.items.map(update)}));
+}
+
 export function useSaveAnnotationMutation() {
   const qc = useQueryClient();
   return useMutation({
@@ -555,10 +571,13 @@ export function useSaveAnnotationMutation() {
         revision: annotation?.revision ?? 0,
       });
     },
-    onSuccess: (_result, { contentId }) => Promise.all([
-      qc.invalidateQueries({ queryKey: ['annotation', contentId] }),
-      qc.invalidateQueries({ queryKey: ['annotations'] }),
-    ]),
+    onSuccess: (_result, { contentId, edit }) => {
+      updateFeedCardState(qc,contentId,{bookmarked:edit?.favorite ?? true});
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: ['annotation', contentId] }),
+        qc.invalidateQueries({ queryKey: ['annotations'] }),
+      ]);
+    },
   });
 }
 
@@ -1101,11 +1120,16 @@ export function useRecordFeedEventsMutation() {
     mutationFn: (events: Array<{ contentId: string; eventType: FeedEventType; dwellMs?: number; meta?: Record<string, string> }>) =>
       apiClient.recordFeedEvents(events),
     onSuccess: (_data, events) => {
-      if (events.some((e) => e.eventType !== 'impression' && e.eventType !== 'dwell')) {
+      for (const {eventType,contentId} of events) {
+        if (eventType === 'bookmark') {
+          updateFeedCardState(qc,contentId,{bookmarked:true});
+          void qc.invalidateQueries({ queryKey:['annotation',contentId] });
+          void qc.invalidateQueries({ queryKey:['annotations'] });
+        } else if (eventType === 'useful') updateFeedCardState(qc,contentId,{useful:true});
+      }
+      if (events.some((e) => e.eventType.startsWith('mute_') || e.eventType === 'dismiss')) {
         void qc.invalidateQueries({ queryKey: ['feedPreferences'] });
-        if (events.some((e) => e.eventType.startsWith('mute_') || e.eventType === 'dismiss')) {
-          void qc.invalidateQueries({ queryKey: ['feedStream'] });
-        }
+        void qc.invalidateQueries({ queryKey: ['feedStream'] });
       }
     },
   });
