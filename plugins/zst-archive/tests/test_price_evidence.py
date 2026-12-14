@@ -7,8 +7,8 @@ from analysis_core import Config, Filters, InputDocument, Study
 from analysis_core.semantic import price
 
 
-def prepare(texts):
-    docs = [InputDocument("web", "web", "data", str(i), text, thread_id="t" + str(i),
+def prepare(texts, same_thread=False):
+    docs = [InputDocument("web", "web", "data", str(i), text, thread_id="same" if same_thread else "t" + str(i),
                           created_utc=1785628800 if i < 2 else 1788307200) for i, text in enumerate(texts)]
     s = Study.ingest(docs, data_version="prices", config=Config(
         admission_version=5, seeds=("running shoes",), identity_only=True, use_v2_sentiment=False),
@@ -61,6 +61,7 @@ def test_price_groups_preserve_product_month_role_and_bundle_with_member_claims(
     ])
     groups = result["cohorts"]
     pair = next(g for g in groups if g["documents"] == 2)
+    assert pair["threads"] == 2
     assert pair["median"] == 95 and pair["publication_month"] == "2026-08" and pair["market"] == "US"
     assert pair["target_label"] == "ASICS Novablast 5" and pair["kind"] == "实付"
     assert len(groups) == 3 and len({(g["publication_month"], g["specification"]) for g in groups}) == 3
@@ -91,3 +92,21 @@ def test_context_roles_do_not_introduce_unrelated_merchandise_or_measurements():
     assert sum(g["observations"] for g in result["cohorts"] if g["currency"] == "INR" and g["kind"] == "预算") == 1
     assert {(group["kind"], group["currency"]) for group in result["price_groups"]} == {
         ("标价", "INR"), ("预算", "INR"), ("预算", "AUD"), ("换算参考", "USD")}
+
+
+def test_repeated_quotes_in_one_thread_do_not_establish_independent_prices():
+    _, result = prepare([
+        "I bought ASICS Novablast 5 running shoes in the US. I paid USD 90.",
+        "I bought ASICS Novablast 5 running shoes in the US. I paid USD 100.",
+    ], same_thread=True)
+    assert result["cohorts"][0]["threads"] == 1
+    assert result["cohorts"][0]["documents"] == 2
+
+
+def test_no_cross_sentence_price_when_other_items_or_delivery_compete():
+    _, result = prepare([
+        "I bought ASICS Novablast 5 running shoes in the US. I paid USD 90 for a jacket.",
+        "I bought ASICS Novablast 5 running shoes and a watch. I paid USD 100.",
+        "I might buy ASICS Novablast 5 running shoes. I paid USD 80.",
+    ])
+    assert not result["cohorts"]

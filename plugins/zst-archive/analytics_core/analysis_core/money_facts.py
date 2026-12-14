@@ -93,11 +93,14 @@ def amount_role(left, right, role):
     return "未分类"
 
 
-def extract(text, *, mentions=(), group="", day=None, role="core", category=None):
+def extract(text, *, mentions=(), group="", day=None, role="core", category=None, original=None):
     if not any(c.isdigit() for c in text):
         return []
     facts = []
+    previous = None
+    contiguous = None
     for start, end, sentence in semantics.sentences(text):
+        prior, previous = previous, (start, end, sentence)
         normalized = sentence.translate(TRANSLATE)
         if not re.search(r"\d", normalized):
             continue
@@ -143,6 +146,25 @@ def extract(text, *, mentions=(), group="", day=None, role="core", category=None
             local = [h for h in mentions if start + begin <= h["start"] < start + finish]
             if not local and re.search(r"(?:which|that)\s+(?:cost|was|is)|(?:priced|bought) (?:for|at)", left, re.I):
                 local = [h for h in mentions if start <= h["start"] < start + begin and start + begin - h["end"] < 64]
+            resolution = "local"
+            # Allow a bare receipt after a single, explicit purchase. A competing
+            # object, hypothetical, previous quote or other fee breaks the link.
+            if (not local and prior and kind == "实付" and not begin and
+                    re.fullmatch(r"\s*(?:I\s+(?:paid|spent)|it\s+cost\s+me|我?实付|我?花了)\s*", left, re.I) and
+                    re.fullmatch(r"\s*(?:for (?:it|them))?[.!。！\s]*", right, re.I)):
+                before, until, phrase = prior
+                matches = [h for h in mentions if before <= h["start"] < until and h.get("model")]
+                if contiguous is None:
+                    contiguous = " ".join((original or text).split())
+                if (len(matches) == 1 and start - matches[0]["end"] < 90 and PAID.search(phrase)
+                        and not NOT_PAID.search(phrase) and len(phrase) < 145
+                        and not re.search(r"\b(?:and|or|vs|but|with|also|instead|another)\b|[+&$₹£€¥￥]|还有|另外|和|或者", phrase, re.I)
+                        and {h["canonical"] for h in mentions if before <= h["start"] < until} == {matches[0]["canonical"]}
+                        and " ".join(text[before:end].split()) in contiguous):
+                    local = matches
+                    context = text[before:start + finish]
+                    currency, market, source = market_and_unit(markers, context, group)
+                    resolution = "previous_purchase"
             brands = {h["canonical"] for h in local}
             models = {h["model"] for h in local if h["model"]}
             if brands and re.search(r"\(\s*$", left) and kind in ("未分类", "预算"):
@@ -168,7 +190,7 @@ def extract(text, *, mentions=(), group="", day=None, role="core", category=None
                           "target_id": target, "target_label": name or "", "period": period, "market": market,
                           "publication_month": month, "specification": specification, "scope_role": role,
                           "omitted_reason": omitted, "coordinate_space": "focus" if role == "core" else "normalized",
-                          "method": "localized_money_v5"})
+                          "target_resolution": resolution if local else "category" if target else "unresolved", "method": "localized_money_v5"})
             if len(facts) >= 32:
                 return facts
     return facts

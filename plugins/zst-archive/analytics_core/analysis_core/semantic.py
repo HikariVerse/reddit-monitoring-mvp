@@ -584,7 +584,9 @@ def price(study, mid, ids, filters):
             points = np.linspace(min(values), max(values), 32)
             kde = [{"value": float(point), "density": float(density)} for point, density in zip(
                 points, gaussian_kde(values)(points), strict=True)]
+        threads = {study.rows[i]["thread_id"] or study.rows[i]["document_id"] for i in members} if grouped_prices else set()
         output.append({**cohort, **stats.desc(values), "observations": len(values), "documents": len(set(members)),
+                       **({"threads": len(threads)} if grouped_prices else {}),
                        "buckets": bucket_rows, "kde": kde, "evidence_ref": study.evidence(members, **cohort),
                        "examples": _examples(study, zip(members, records, strict=True))})
     return ("exploratory" if output else "insufficient_data", "" if output else

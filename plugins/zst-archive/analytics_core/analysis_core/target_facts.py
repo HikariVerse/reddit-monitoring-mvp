@@ -335,7 +335,7 @@ def bind_study(study, signals, parsed):
         facts = observations(text, parsed.get(i, {}), domain, seeds, anchor)
         result["targets"] = facts
         row = study.rows[i]
-        result["prices"] = extract(text, mentions=facts["mentions"], group=row["group"], day=row["day"],
+        result["prices"] = extract(text, mentions=facts["mentions"], group=row["group"], day=row["day"], original=row.get("norm"),
                                    category=study.config.seeds[0] if len(study.config.seeds) == 1 else None)
         if not any(stage["stage"] == "budget" for stage in result["purchase"]):
             result["purchase"].extend({**hit, "stage": "budget"} for hit in result["prices"] if hit["kind"] == "预算")
