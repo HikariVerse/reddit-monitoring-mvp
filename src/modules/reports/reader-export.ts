@@ -22,8 +22,8 @@ export function briefHtml({notes,en}: ReturnType<typeof readingBrief>) {
       <p>${esc(finding.text)}</p>
       ${next ? `<p class="next"><b>${t("下一步","Next")}</b> ${esc(next)}</p>` : ""}
       <div class="brief-meta"><span>${esc(denominator)}</span>
-        <button type="button" data-open-ev="${esc(members.join(","))}" data-ref-ids="${esc(JSON.stringify(populations.map(p=>p.evidenceId)))}"
-          data-ev-title="${esc(finding.title)}" data-module="${esc(sectionId)}">${t("核对原文","Review sources")} (${members.length})</button>
+        ${members.length ? `<button type="button" data-open-ev="${esc(members.join(","))}" data-ref-ids="${esc(JSON.stringify(populations.map(p=>p.evidenceId)))}"
+          data-ev-title="${esc(finding.title)}" data-module="${esc(sectionId)}">${t("核对原文","Review sources")} (${members.length})</button>` : ""}
         <a class="chapter-jump" href="#sec-${esc(sectionId)}">${t("查看分析","View analysis")} ↗</a>
       </div>
       <div class="brief-meta">${populations.map(p=>`<span>${esc(p.label)} · ${t("已存","Saved")} ${p.savedEvidenceIds.length}/${p.total}</span>`).join("")}</div>
@@ -33,6 +33,10 @@ export function briefHtml({notes,en}: ReturnType<typeof readingBrief>) {
 }
 
 export const readerStyles = `
+  .decision-question { display:grid; gap:10px; min-width:0; line-height:1.7; overflow-wrap:anywhere }
+  .decision-question > * { min-width:0; margin:0 }
+  .decision-question blockquote { padding:8px 14px; border-left:3px solid var(--teal-dark); background:var(--card-alt); break-inside:avoid }
+  .decision-question blockquote p { margin:0; font-size:13px }
   [hidden] {display:none!important}
   .paper, .drawer, .ev-list, .ev-item, .chart-hd, .chart-hd>*, .drawer-hd>*, .drawer-bd, .sec-top>* { min-width:0;overflow-wrap:anywhere }
   .hero {padding-bottom:14px;margin-bottom:16px}

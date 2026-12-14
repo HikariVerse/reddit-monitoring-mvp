@@ -81,6 +81,7 @@ export interface ReportChartSpec {
   series: Array<{
     name: string;
     data: Array<number | null>;
+    pointEvidence?: Array<ReportEvidencePopulation | null>;
     color?: string;
   }>;
   heatmap?: {
@@ -143,6 +144,7 @@ export interface ReportSectionData {
   method: string;
   warnings: string[];
   scopeBreakdown?: ReportSectionScope[];
+  sourceChecks?: import("../../../packages/contracts/src/reports").ReportSourceCheck[];
   narrative?: ReportNarrative | null;
   pinned?: boolean;
 }

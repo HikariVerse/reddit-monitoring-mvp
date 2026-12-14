@@ -1,4 +1,6 @@
+import { explorePlan } from "../../../packages/contracts/src/explore-plan";
 import { exploreEvidenceUrl } from "../../connectors/reddit/evidence-link";
+import { isSelectionQuestion } from "../../../packages/contracts/src/research-readings";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -27,6 +29,9 @@ import {
   type ExploreSourceProfile,
 } from "../../../packages/contracts/src/explore";
 import { fail, AppError } from "../../shared/errors";
+import { ExploreTrialRequest, ExploreTrialResponse } from "../../../packages/contracts/src/explore-trial";
+import { compareTrial, pairedPlans, trialSample, trialTarget, type TrialFrame, type TrialSample } from "./term-trial";
+import { verifySourceOverlap } from "./source-overlap";
 import { diverseEvidence, evidenceReferences, summaryMetrics } from "./explore-summary";
 import { appendArchiveAliases, candidateConcepts, parseResearchQuery, validateArchiveExclusions, type ResearchQueryExpansion } from "../../shared/text/research-query";
 import { contentVisibility } from "../collection/index";
@@ -52,9 +57,10 @@ import {
 } from "./explore-guidance";
 
 export type ExploreStoredRequest = ExploreAnalyzeRequest & {
+  conditionPlan?: "selection_conditions_v1";
   researchAccess?: ResearchAccess;
   modelExpansion?: ResearchQueryExpansion | null;
-  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6" | "v3.7" | "v3.8";
+  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6" | "v3.7" | "v3.8" | "v3.9" | "v3.10";
 };
 
 export interface ExploreOnlineInput {
@@ -63,6 +69,7 @@ export interface ExploreOnlineInput {
   isSampled: boolean;
   sampleCap: number;
   dataVersion: string;
+  coverageDays?: Record<string, "partial" | "complete" | "missing">;
   secondaryPass?: { source: 'pg'; terms: string[]; read: number; added: number };
   primaryDocumentIds?: string[];
 }
@@ -351,12 +358,12 @@ async function checkPythonWorkerHealth(
 
 async function callPythonWorker<T>(
   bridge: ExploreArchiveBridge,
-  path: "analyze/archive" | "analyze/documents" | "analyze/evidence",
+  path: "analyze/archive" | "analyze/documents" | "analyze/evidence" | "analyze/overlap",
   body: object,
 ): Promise<T> {
   if (!bridge.enabled) fail(503, "archive_disabled");
   if (!bridge.url || !bridge.token) fail(503, "archive_unconfigured");
-  const timeout = Math.max(bridge.timeoutMs, 240_000);
+  const timeout = path === "analyze/overlap" ? 2000 : Math.max(bridge.timeoutMs, 240_000);
   const signal = AbortSignal.timeout(timeout);
   try {
     let busyAttempt = 0;
@@ -372,7 +379,7 @@ async function callPythonWorker<T>(
         body: JSON.stringify(body),
       });
       const parsed = (await res.json()) as T & { code?: string };
-      if (res.status === 503 && parsed?.code === 'archive_busy') {
+      if (path !== "analyze/overlap" && res.status === 503 && parsed?.code === 'archive_busy') {
         // The read-only worker explicitly rejected admission before starting work.
         // Wait for a slot; other errors and paid providers are never retried here.
         await delay(Math.min(2000, 250 * 2 ** Math.min(busyAttempt++, 3)), undefined, { signal });
@@ -474,6 +481,25 @@ function buildFilterForSourceMode(
     filter.platforms = req.platforms;
   }
   return { filter, platforms: filter.platforms };
+}
+
+// Census of authorized records at a frozen cutoff only. A collection job success
+// does not imply complete platform coverage. Never fill unobserved days with zero.
+export function storedDayCoverage(input: ExploreOnlineInput, request: ExploreAnalyzeRequest, cutoff: string) {
+  const start = request.from ? Date.parse(request.from) : -Infinity;
+  const end = Math.min(Date.parse(cutoff), request.to ? Date.parse(request.to) : Infinity);
+  const endOfSnapshot=Date.parse(cutoff);
+  const full = !input.isSampled && input.docs.length===input.rawCount &&
+    !request.supplementalMaterial?.length && !input.secondaryPass?.added &&
+    input.docs.every(d=>d.created_utc!=null && d.observed_at!=null && d.observed_at*1000<=endOfSnapshot);
+  const days:NonNullable<ExploreOnlineInput["coverageDays"]> = {};
+  for(const row of input.docs) {
+    if(row.created_utc==null) continue;
+    const day = new Date(row.created_utc*1000).toISOString().slice(0,10);
+    const midnight=Date.parse(day+"T00:00:00Z");
+    days[day]=full && midnight>=start && midnight+86400000<=end ? "complete" : "partial";
+  }
+  return days;
 }
 
 async function loadAuthorizedPgDocuments(
@@ -705,13 +731,28 @@ export function intersectArchiveRefScope(
   return { months, query, subreddits, from, to };
 }
 
+type AnalysisOptions = {
+  replay?: { studyId: string; scopeHash: string; request: ExploreStoredRequest; response: ExploreAnalyzeResponse };
+  modelExpansion?: ResearchQueryExpansion | null;
+};
+
 export async function executeExploreAnalysis(
   pool: Pool,
   bridge: ExploreArchiveBridge,
   actor: Actor,
   body: ExploreAnalyzeRequest,
-  options?: { replay?: { studyId: string; scopeHash: string; request: ExploreStoredRequest; response: ExploreAnalyzeResponse }; modelExpansion?: ResearchQueryExpansion | null },
+  options?: AnalysisOptions,
 ): Promise<ExploreAnalyzeResponse> {
+  const result = await runAnalysis(pool, bridge, actor, body, options);
+  if ("sample" in result) fail(503,"unexpected_trial_result");
+  return result;
+}
+
+async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, body:ExploreAnalyzeRequest,
+  options?:AnalysisOptions & {trialTerm?:string}):Promise<ExploreAnalyzeResponse|TrialFrame> {
+  const trialTerm = options?.trialTerm;
+  if (trialTerm && (!body.cutoff || !body.retrievalPlan || body.sourceMode === "platforms" || options?.modelExpansion !== null))
+    fail(422,"trial_scope_unsupported");
   const runId = body.runId;
   const workerRunId = runId && workerProgressId(actor.userId, runId);
   const t0 = Date.now();
@@ -720,10 +761,14 @@ export async function executeExploreAnalysis(
   const limit = body.limit ?? DEFAULT_EXPLORE_LIMIT;
   const redditPool = body.sourceMode === "reddit_pool";
   if (redditPool || body.sourceMode === 'archive') validateArchiveExclusions(body.retrievalPlan);
-  const useResearchPlan = redditPool || body.sourceMode === "info_stream" || body.sourceMode === "x_api";
+  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.10";
+  const reviewedSelection = selectionVersion === "v3.10";
+  const coveredSelection = reviewedSelection || selectionVersion === "v3.9";
+  const directExpansion = body.sourceMode === "archive" && !body.archiveRefId &&
+    (body.useModelTerms === true || (reviewedSelection && !!body.retrievalPlan)) && coveredSelection;
+  const useResearchPlan = directExpansion || redditPool || body.sourceMode === "info_stream" || body.sourceMode === "x_api";
   const originalQuery = body.query.trim();
-  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.8";
-  const targetAdmission = selectionVersion === "v3.8";
+  const targetAdmission = coveredSelection || selectionVersion === "v3.8";
   const contextualAdmission = targetAdmission || selectionVersion === 'v3.5' || selectionVersion === 'v3.6' || selectionVersion === 'v3.7';
   const admissionVersion = targetAdmission ? 5 : selectionVersion === 'v3.7' ? 4 : selectionVersion === 'v3.6' ? 3 : contextualAdmission ? 2 : 1;
   const freezeInputs = selectionVersion === 'v3.4' || contextualAdmission;
@@ -794,7 +839,7 @@ export async function executeExploreAnalysis(
     ? (modernSelection
       ? prioritizedRelated
       : [...new Set([...expandedTerms, ...modelRelated])]).slice(0, body.retrievalPlan ? 8 : 4) : [];
-  const onlineTerms = coreTerms.length || proposedTerms.length
+  const onlineTerms = coreTerms.length || proposedTerms.length || (reviewedSelection && body.retrievalPlan && !booleanQuery)
     ? [...new Set([...indexedTerms, ...(modelExpansion?.aliases ?? [])])].slice(0, body.retrievalPlan ? 12 : 8) : [];
   let plannedArchiveQuery = !currentSelection && redditPool && parsed && !booleanQuery && retrievalWidth !== "exact"
     ? [parsed.englishQuery, ...[...expandedTerms, ...proposedTerms].map((term) => `"${term.replace(/"/g, "")}"`)].filter(Boolean)
@@ -805,12 +850,15 @@ export async function executeExploreAnalysis(
       : [parsed.englishQuery, ...proposedTerms.filter((term) => /[a-z0-9]{2,}/i.test(term)).map((term) => `"${term.replace(/"/g, "")}"`)]
         .filter(Boolean).map((term) => `(${term})`).join(" OR "))
     : originalQuery;
-  if (modernSelection && redditPool && parsed && !booleanQuery && retrievalWidth !== "exact") {
+  if (modernSelection && (redditPool || directExpansion) && parsed && !booleanQuery && retrievalWidth !== "exact") {
     plannedArchiveQuery = appendArchiveAliases(parsed.englishQuery, proposedTerms);
   }
   if (body.retrievalPlan && parsed) plannedArchiveQuery = parsed.englishQuery || originalQuery;
   const canSearchArchive = !currentSelection || !originalQuery || /[a-z0-9]{2,}/i.test(plannedArchiveQuery);
-  const retrieval = useResearchPlan ? {
+  const conditionPlan = options?.replay ? options.replay.request.conditionPlan :
+    targetAdmission && originalQuery && isSelectionQuestion(body.purpose ?? "") ? "selection_conditions_v1" : undefined;
+  const retrieval = useResearchPlan || conditionPlan || (coveredSelection && body.purpose?.trim()) ? {
+    relatedTerms: secondaryTerms,
     purpose: body.purpose?.trim(), archiveQuery: redditPool ? plannedArchiveQuery : undefined,
     onlineTerms: onlineTerms.length ? onlineTerms : originalQuery ? [originalQuery] : [],
     coreTerms: alignedSelection ? admissionTerms : indexedTerms,
@@ -823,13 +871,16 @@ export async function executeExploreAnalysis(
   // Exact mode forbids recall expansion, but admission still needs the user's purpose.
   const researchContext = (targetAdmission || useResearchPlan && retrievalWidth !== "exact") && originalQuery
     ? { query: originalQuery, purpose: body.purpose,
+      ...(conditionPlan ? {conditionPlan} : {}),
       ...(currentSelection ? { anchors: indexedTerms, candidateTerms: secondaryTerms } : {}),
       ...(body.retrievalPlan ? { reviewedPlan: true, exclusions: body.retrievalPlan.exclusions } : {}),
+      ...(reviewedSelection && body.retrievalPlan?.related.length ? { reviewedSecondary:true } : {}),
+      ...(reviewedSelection ? {targetFactsVersion:2} : {}),
       ...(targetAdmission ? { rolesVersion: 2, width: booleanQuery ? "exact" : retrievalWidth } : alignedSelection ? { rolesVersion: 1 } : {}) }
     : undefined;
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
-    .update(selectionVersion ?? "v3.1").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '')
+    .update(selectionVersion ?? "v3.1").update(conditionPlan ?? "").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '')
     .update(body.supplementalMaterial?.length ? JSON.stringify(body.supplementalMaterial) : '').digest("hex");
 
   setLocalProgress(runId, actor.userId, {
@@ -860,6 +911,7 @@ export async function executeExploreAnalysis(
 
   const finalizeAndPersist = async (response: ExploreAnalyzeResponse) => {
     if (options?.replay && options.replay.studyId !== response.studyId) fail(409, "study_evidence_snapshot_changed");
+    if (trialTerm) fail(503,"trial_worker_unavailable");
     if (bridge.studyStore) {
       return bridge.studyStore.saveStudy({
         studyId: response.studyId,
@@ -869,7 +921,7 @@ export async function executeExploreAnalysis(
         sourceMode: body.sourceMode,
         scopeHash,
         dataVersion: response.dataVersion,
-        request: { ...body, cutoff: redditPool || alignedSelection ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion },
+        request: { ...body, cutoff: redditPool || alignedSelection ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion, conditionPlan },
         response,
         onlineInput,
       });
@@ -923,7 +975,8 @@ export async function executeExploreAnalysis(
     return finalizeAndPersist({
       studyId: createHash("sha256").update(JSON.stringify([scopeHash, platformStudies.map(({ platform, study }) => [platform, study?.studyId])])).digest("hex").slice(0, 32),
       dataVersion, query: body.query.trim(), generatedAt: new Date().toISOString(), elapsedMs: Date.now() - t0,
-      sourceProfile, panels: [], guidedNextSteps: [], platformStudies,
+      sourceProfile, panels: [], retrieval, guidedNextSteps: [], platformStudies,
+      sourceOverlap: await verifySourceOverlap(platformStudies, retrieval?.purpose, data=>callPythonWorker(bridge,"analyze/overlap",data)),
     });
   }
 
@@ -988,7 +1041,7 @@ export async function executeExploreAnalysis(
       const httpCode = archiveStatus.state === "archive_forbidden" ? 403 : 503;
       fail(httpCode, archiveStatus.state || "archive_offline");
     }
-    let months = redditPool ? archiveMonths : archiveStatus.months;
+    let months = archiveMonths;
     let query = plannedArchiveQuery;
     let subreddits = body.subreddits ?? [];
     let from = body.from ?? null;
@@ -996,13 +1049,14 @@ export async function executeExploreAnalysis(
 
     if (linkedArchive) {
       const bounded = intersectArchiveRefScope(linkedArchive.scope, { ...body, query });
-      months = bounded.months;
+      months = bounded.months.filter(month=>archiveMonths.includes(month));
       query = bounded.query;
       subreddits = bounded.subreddits;
       from = bounded.from;
       to = bounded.to;
     }
 
+    if (!months.length) fail(400, "archive_out_of_window");
     setLocalProgress(runId, actor.userId, {
       delegatedToPython: true,
       stage: "retrieving",
@@ -1012,6 +1066,9 @@ export async function executeExploreAnalysis(
 
     const archiveRequest = {
       runId: workerRunId,
+      trialTerm,
+      trialTarget:trialTerm ? trialTarget(body) : undefined,
+      fullReviewedSeeds: reviewedSelection && !!body.retrievalPlan,
       months,
       query,
       subreddits,
@@ -1025,7 +1082,7 @@ export async function executeExploreAnalysis(
       limit,
       scopeNamespace: scopeHash.slice(0, 32),
       onlineDocuments: pooledPg?.docs,
-      analysisSeeds: alignedSelection && redditPool ? admissionTerms : currentSelection && redditPool ? [
+      analysisSeeds: alignedSelection && (redditPool || (reviewedSelection && !booleanQuery && !linkedArchive)) ? admissionTerms : currentSelection && redditPool ? [
         ...indexedTerms, ...(retrievalWidth === "exact" && parsed?.hasChinese ? parsed.coreTerms.slice(1, 2) : []),
       ] : coreTerms.length ? coreTerms : undefined,
       researchContext,
@@ -1034,6 +1091,12 @@ export async function executeExploreAnalysis(
       legacyLedgerDates: !currentSelection,
     };
     let workerResult: WorkerAnalyzePayload | null = null;
+    if (trialTerm) {
+      if (!archiveStatus.sourceId || !archiveStatus.version) fail(409,"trial_source_changed");
+      const measured = await callPythonWorker<TrialSample>(bridge, "analyze/archive", archiveRequest);
+      return {sample:trialSample(measured, !!pooledPg?.isSampled), archiveVersion:archiveStatus.version,
+        archiveSourceId:archiveStatus.sourceId, onlineDocumentIds:(pooledPg?.docs ?? []).map(d=>d.document_id)};
+    }
     try {
       workerResult = await callPythonWorker<WorkerAnalyzePayload>(bridge, "analyze/archive", archiveRequest);
       if (contextualAdmission && workerResult.admissionVersion !== admissionVersion) fail(503, 'research_worker_upgrade_required');
@@ -1088,7 +1151,9 @@ export async function executeExploreAnalysis(
       return finalizeAndPersist({
         studyId: workerResult.studyId,
         dataVersion: workerResult.dataVersion,
-        query: redditPool ? originalQuery : query,
+        // Reviewed expressions may contain synthetic parentheses, aliases and exclusions.
+        // Keep those in retrieval.archiveQuery so the workbench can edit the original topic.
+        query: redditPool || (reviewedSelection && directExpansion) ? originalQuery : query,
         generatedAt: new Date().toISOString(),
         elapsedMs: Date.now() - t0,
         sourceProfile,
@@ -1098,7 +1163,7 @@ export async function executeExploreAnalysis(
           ...(workerResult.secondaryPass ? [{ source: "r4" as const, ...workerResult.secondaryPass }] : []),
         ] } : undefined,
         semanticContext: workerResult.semanticContext ?? undefined,
-        guidedNextSteps: buildDynamicGuidance(originalQuery, sourceProfile, panels, true),
+        guidedNextSteps: buildDynamicGuidance(originalQuery, sourceProfile, panels, true, retrieval),
       });
     }
   }
@@ -1111,6 +1176,10 @@ export async function executeExploreAnalysis(
   });
   const loaded = pooledPg ?? await readOnline(body);
   researchAccess.onlineDocumentIds = [...new Set(loaded.docs.map((doc) => doc.document_id))];
+  if (coveredSelection && !options?.replay) {
+    loaded.coverageDays=storedDayCoverage(loaded,body,cutoff);
+    loaded.dataVersion += ":local-days-"+createHash("sha256").update(JSON.stringify(loaded.coverageDays)).digest("hex").slice(0,16);
+  }
   const newsEvents = body.sourceMode === "info_stream" ? groupStories(
     [...loaded.docs].reverse().map((doc) => ({ id: doc.document_id, title: doc.title || doc.text.slice(0, 160), url: doc.url,
       links: doc.related_links ?? [], doc })),
@@ -1133,9 +1202,12 @@ export async function executeExploreAnalysis(
         .split(/\s+/)
         .filter((s) => s.length >= 2 && !/^(AND|OR|NOT)$/i.test(s))
         .slice(0, 8);
-      const workerResult = await callPythonWorker<WorkerAnalyzePayload>(bridge, "analyze/documents", {
+      const workerRequest = {
         runId: workerRunId,
+        trialTerm,
+        trialTarget:trialTerm ? trialTarget(body) : undefined,
         documents: pg.docs,
+        coverageDays: pg.coverageDays,
         dataVersion: `${pg.dataVersion}:${scopeHash.slice(0, 24)}`,
         researchPool: redditPool ? "reddit" : undefined,
         identityOnly: useResearchPlan,
@@ -1146,7 +1218,12 @@ export async function executeExploreAnalysis(
         profile,
         accelMode: body.accelMode,
         useV2Sentiment: body.useV2Sentiment,
-      });
+      };
+      if (trialTerm) {
+        const measured = await callPythonWorker<TrialSample>(bridge,"analyze/documents",workerRequest);
+        return {sample:trialSample(measured,pg.isSampled), onlineDocumentIds:researchAccess.onlineDocumentIds};
+      }
+      const workerResult = await callPythonWorker<WorkerAnalyzePayload>(bridge, "analyze/documents", workerRequest);
       if (contextualAdmission && workerResult.admissionVersion !== admissionVersion) fail(503, 'research_worker_upgrade_required');
       const panels = attachScenarios(workerResult.panels);
       const sourceProfile = summarizeSourceProfile(
@@ -1159,6 +1236,7 @@ export async function executeExploreAnalysis(
         pg.sampleCap,
         pg.docs,
       );
+      if (pg.coverageDays) sourceProfile.impactNotes.push("完整日仅表示截至快照的授权库内检索未截断且覆盖 UTC 整日，不代表外部平台采全。缺测、截断和补充样本不作连续基线。");
       if (newsEvents) sourceProfile.sampleUnit = "article_event";
       if (workerResult.timeRange) sourceProfile.timeRange = workerResult.timeRange;
       if (workerResult.platformBreakdown) sourceProfile.platformBreakdown = workerResult.platformBreakdown;
@@ -1178,15 +1256,21 @@ export async function executeExploreAnalysis(
         panels,
         retrieval: retrieval ? { ...retrieval, archiveQuery: undefined, passes: loaded.secondaryPass ? [loaded.secondaryPass] : [] } : undefined,
         semanticContext: workerResult.semanticContext ?? undefined,
-        guidedNextSteps: buildDynamicGuidance(body.query.trim(), sourceProfile, panels, archiveStatus.available),
+        guidedNextSteps: buildDynamicGuidance(body.query.trim(), sourceProfile, panels, archiveStatus.available, retrieval),
       });
     } catch (error) {
       if (error instanceof AppError && error.message === 'research_worker_upgrade_required') throw error;
+      if (trialTerm) throw error;
       workerFailed = true;
       // Gracefully degrade to builtin fast engine if Python worker fails mid-flight
     }
   }
 
+  if (trialTerm) {
+    if (pg.docs.length) fail(503,"trial_worker_unavailable");
+    return {sample:{trialVersion:1, admissionVersion, members:[], matchedPosts:null, sampled:pg.isSampled,
+      candidates:0, candidateIds:[], targetIds:[], secondaryTerms:[]}, onlineDocumentIds:researchAccess.onlineDocumentIds};
+  }
   const fallback = runBuiltinExploreAnalysis(pg.docs, {
     dataVersion: `${pg.dataVersion}:${scopeHash.slice(0, 24)}`,
     groupBy,
@@ -1232,7 +1316,7 @@ export async function executeExploreAnalysis(
     sourceProfile,
     panels: fallback.panels,
     retrieval: retrieval ? { ...retrieval, archiveQuery: undefined, passes: loaded.secondaryPass ? [loaded.secondaryPass] : [] } : undefined,
-    guidedNextSteps: buildDynamicGuidance(body.query.trim(), sourceProfile, fallback.panels, archiveStatus.available),
+    guidedNextSteps: buildDynamicGuidance(body.query.trim(), sourceProfile, fallback.panels, archiveStatus.available, retrieval),
   });
 }
 
@@ -1244,6 +1328,7 @@ function includesEvidenceReference(value: unknown, evidenceId: string): boolean 
 
 function researchSummaryPanels(result: ExploreAnalyzeResponse, panelIds?: ExplorePanelId[]) {
   const panels = result.panels.filter((panel) => !panelIds || panelIds.includes(panel.panel_id));
+  if (result.sourceProfile.sampleUnit==="article_event") return panels.filter(p=>/^P0[1-8]$/.test(p.panel_id));
   const related = result.semanticContext?.opportunityMetrics;
   const template = result.panels.find((panel) => panel.panel_id === 'P14');
   if (related?.length && template && (!panelIds || panelIds.includes('P14') || panelIds.includes('P10'))) panels.push({ ...template, metrics: related.map((metric) =>
@@ -1283,7 +1368,7 @@ export async function executeExploreEvidence(
   let pending = evidenceReplays.get(studyId);
   if (!pending) {
     if (evidenceReplays.size >= 4) fail(503, "study_evidence_replay_busy");
-    const { researchAccess: _researchAccess, modelExpansion, selectionVersion: _selectionVersion, ...originalRequest } = saved.request;
+    const { researchAccess: _researchAccess, modelExpansion, selectionVersion: _selectionVersion, conditionPlan: _conditionPlan, ...originalRequest } = saved.request;
     pending = executeExploreAnalysis(pool, bridge, actor, { ...originalRequest, runId: undefined }, { replay: saved, modelExpansion })
       .finally(() => evidenceReplays.delete(studyId));
     evidenceReplays.set(studyId, pending);
@@ -1291,6 +1376,43 @@ export async function executeExploreEvidence(
   await pending;
   await authorizeStudyEvidence(pool, bridge, studyId, actor);
   return read();
+}
+
+const activeTrials = new Set<string>();
+
+export async function executeTermTrial(pool:Pool,bridge:ExploreArchiveBridge,actor:Actor,trial:ExploreTrialRequest,
+  refresh:()=>Promise<Actor>):Promise<ExploreTrialResponse> {
+  if (activeTrials.has(actor.userId) || activeTrials.size>=4) fail(429,"trial_busy");
+  activeTrials.add(actor.userId);
+  const start = Date.now();
+  try {
+    const saved = await loadAuthorizedStudy(pool,bridge,actor,trial.studyId);
+    const {researchAccess,modelExpansion:_modelExpansion,selectionVersion:_version,conditionPlan:_conditions,
+      ...scope} = saved.request;
+    if (!scope.cutoff || !researchAccess) fail(422,"trial_scope_unsupported");
+    const {base,plan,term} = pairedPlans(scope,saved.response,trial);
+    const measure = async (retrievalPlan:typeof plan) => {
+      const frame = await runAnalysis(pool,bridge,actor,
+        {...scope, runId:undefined, retrievalPlan, useModelTerms:false}, {trialTerm:term, modelExpansion:null});
+      if (!("sample" in frame)) fail(503,"trial_worker_unavailable");
+      if (researchAccess.archiveSourceId !== frame.archiveSourceId) fail(409,"trial_source_changed");
+      return frame;
+    };
+    // Sequential arms keep one interactive run from occupying both analytics slots.
+    const before = await measure(base);
+    const after = await measure(plan);
+    const current = await refresh();
+    if (current.userId !== actor.userId) fail(403,"study_source_revoked");
+    await loadAuthorizedStudy(pool,bridge,current,trial.studyId);
+    await assertResearchAccess(pool,bridge,current,{archiveSourceId:after.archiveSourceId,
+      onlineDocumentIds:[...new Set([...before.onlineDocumentIds,...after.onlineDocumentIds])]});
+    return {term, role:trial.role, ...compareTrial(before,after,{...trial,term},trialTarget(scope)),
+      cutoff:scope.cutoff, limit:scope.limit ?? DEFAULT_EXPLORE_LIMIT,
+      unit:scope.sourceMode==="info_stream"?"story_representative":"document",
+      elapsedMs:Date.now()-start, plan, locked:!!scope.retrievalPlan};
+  } finally {
+    activeTrials.delete(actor.userId);
+  }
 }
 
 export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: ExploreArchiveBridge) {
@@ -1389,6 +1511,11 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     },
   );
 
+  api.post("/v1/explore/term-trial", {
+    config: read, schema: { body: ExploreTrialRequest, response: { 200: ExploreTrialResponse } },
+  }, request=>executeTermTrial(pool,bridge,request.actor!,request.body,
+    async ()=>await bridge.refreshEvidenceActor?.(request) ?? request.actor!));
+
   api.post(
     "/v1/explore/evidence",
     { config: read, schema: { body: ExploreEvidenceRequest, response: { 200: ExploreEvidenceResponse } } },
@@ -1441,9 +1568,25 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     const actor = request.actor!;
     const study = await loadAuthorizedStudy(pool, bridge, actor, studyId);
     const panels = researchSummaryPanels(study.response, panelIds);
-    const relatedRefs = !panelIds || panelIds.includes('P14') || panelIds.includes('P10')
+    const relatedRefs = study.response.sourceProfile.sampleUnit!=='article_event' && (!panelIds || panelIds.includes('P14') || panelIds.includes('P10'))
       ? evidenceReferences(study.response.semanticContext?.opportunityMetrics).slice(0, 2) : [];
-    const references = [...relatedRefs, ...panels.flatMap((panel) => evidenceReferences(panel).slice(0, 3))].slice(0, 18);
+    const plan = explorePlan(study.response);
+    const order = (id:string)=>{
+      const i=plan.panels.findIndex(key=>key===id);
+      return i<0 ? 99 : i;
+    };
+    const groups = [...panels].sort((a,b)=>order(a.panel_id)-order(b.panel_id))
+      .map(panel=>{
+        const preferred=plan.findings.find(f=>f.panel===panel.panel_id)?.evidenceId;
+        return evidenceReferences(panel).sort((a,b)=>Number(b.id===preferred)-Number(a.id===preferred));
+      });
+    const refs = new Map<string,(typeof relatedRefs)[number]>();
+    for (let i=0;i<3;i++) {
+      for (const group of [...groups,relatedRefs]) {
+        if (group[i]) refs.set(group[i].id,group[i]);
+      }
+    }
+    const references=[...refs.values()].slice(0,18);
     const candidates: Array<{ number: number; item: import("../../../packages/contracts/src/explore").ExploreEvidenceItem }> = [];
     const identities = new Set<string>();
     // AUD-P1-02: Fetch representative evidence in bounded parallel batches (6 concurrent) instead of 18 serial hops

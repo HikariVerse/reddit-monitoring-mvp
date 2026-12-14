@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import type { StoryFeed, StoryItem } from "../../apps/web/src/contracts/api.js";
+import { eventPreview } from "../../apps/web/src/components/stories/readerTypes.js";
 import {
   MAX_STORY_OFFSET_LIMIT,
   buildHomeFeedSections,
@@ -43,6 +44,20 @@ function makeStory(overrides: Partial<StoryItem> & { id: string; key?: string })
     updatedAt: overrides.updatedAt ?? now,
   };
 }
+
+it("keeps the original event and its briefing scope reachable from every related article", () => {
+  const event = makeStory({id:"primary",related:["second","third"].map(id=>makeStory({id}).representative)});
+  const path = "/reports/new?from=feed&feed.term=coffee";
+  const selected = eventPreview(event,"second",path);
+  assert.deepEqual(selected.related?.map(item=>item.id),["primary","third"]);
+  assert.equal(selected.excerpt,undefined);
+  const third = eventPreview(selected.story,"third",selected.briefingPath);
+  assert.deepEqual(third.related?.map(item=>item.id),["primary","second"]);
+  const primary = eventPreview(third.story,"primary",third.briefingPath);
+  assert.equal(primary.excerpt,event.excerpt);
+  assert.equal(primary.briefingPath,path);
+  assert.deepEqual(primary.related?.map(item=>item.id),["second","third"]);
+});
 
 function makeFeed(items: StoryItem[], nextOffset: number | null = null): StoryFeed {
   return {

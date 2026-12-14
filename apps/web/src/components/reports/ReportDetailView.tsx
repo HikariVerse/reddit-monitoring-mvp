@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { evidenceContexts, readingBrief, readingPurpose, sameObservations, shouldCollapse } from '../../../../../packages/contracts/src/report-reading';
+import { chapterGroups, evidenceContexts, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from '../../../../../packages/contracts/src/report-reading';
 import { ReportBrief, EvidenceLinks, EvidencePassages, type InspectEvidence } from './ReportBrief';
 import './reader.css';
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from '../../../../../packages/contracts/src/report-presentation';
@@ -452,6 +452,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                 const sectionMatchesQuery =
                   !q ||
                   `${sec.title} ${summaryText}`.toLowerCase().includes(q) ||
+                  sec.sourceChecks?.some(check=>check.text.toLowerCase().includes(q)) ||
                   visibleFindings.length > 0;
                 const sectionMatches = sectionMatchesQuery && (kindFilter === 'all' || visibleFindings.length > 0);
                 return { sec, idx, isExec, paragraphs, visibleFindings, sectionMatches };
@@ -480,8 +481,10 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
             }
 
             return renderedSections.map(({ sec, idx, isExec, paragraphs, visibleFindings }) => {
+              const groups = chapterGroups(sec, report.evidence, en);
+              const remaining = visibleFindings.filter(f => !repeatsDecision(f, groups));
               const collapsed = !isFiltering && !printing && (fold[sec.id] ?? (isExec && showBrief ||
-                shouldCollapse(sec, report.provenance.detailLevel === 'compact')));
+                (!groups.some(g => g.decision) && shouldCollapse(sec, report.provenance.detailLevel === 'compact'))));
               const duplicateText = sameObservations(sec.narrative?.summary ?? "", visibleFindings);
               const state = (report.provenance.sectionStatuses as Record<string,string> | undefined)?.[sec.id];
               const available = ["ready","exploratory"].includes(sec.state);
@@ -544,6 +547,14 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                   </div>
                 </div>
 
+                {sec.sourceChecks?.map(({text,proofs,expected},index)=><div className="text-sm leading-relaxed wrap-anywhere" key={index}>
+                  <strong>{t("跨来源核查","Source comparison")} · </strong>{text}
+                  {expected!==undefined && expected>proofs.length && <small>{t("部分来源未保存对应摘录。","Some excerpts were unavailable.")}</small>}
+                  {proofs.map(p=><button key={p.summary} type="button" className="ds-btn ds-btn--ghost"
+                    onClick={()=>openEvidence(p.ids,p.summary,[p.evidenceId])}>
+                    {p.summary} · {t("已存","Saved")} {p.ids.length}{p.total ? '/'+p.total : ''}
+                  </button>)}
+                </div>)}
                 {collapsed && <p className="rw-preview">
                   {!available ? sec.stateMessage : isExec ? t("查看完整摘要和引用","Read summary and references") :
                     sec.narrative?.findings[0]?.text || sec.narrative?.summary || sec.stateMessage}
@@ -599,7 +610,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                   </div>
                 )}
 
-                {(sec.scopeBreakdown ?? [null]).filter(group => !group || group.sampleCount > 0 || sec.id === 'scope_overview').map((group) => (
+                {groups.map(({group, decision, metrics, charts}) => (
                   <div key={group?.scopeId ?? sec.id} style={{ display: 'grid', gap: 12, minWidth: 0 }}>
                     {group && <div>
                       <h3 style={{ marginBottom: 4 }}>{group.sourceLabel}</h3>
@@ -607,9 +618,23 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                       {!!group.evidenceIds.length && <button type="button" className="ds-btn ds-btn--ghost"
                         onClick={() => openEvidence(group.evidenceIds, group.sourceLabel)}>查看来源证据 ({group.evidenceIds.length})</button>}
                     </div>}
-                {sec.metrics.some((m) => (!group || group.metricIds.includes(m.id)) && (!m.detailOnly || !m.id.includes("M_PRICE_COHORT_"))) && (
+                {decision && <div className="decision-question">
+                  <p>{decision.text}</p>
+                  <div className="rw-metric-note">{decision.metric.denominator}</div>
+                  {decision.proofs.map(point => <div key={point.evidenceId}>{point.label} <EvidenceLinks point={point} live={setPointEvidence} open={openEvidence} en={en}/></div>)}
+                  <ReportChartRenderer chart={decision.table} onSelectEvidence={openEvidence}
+                    onSelectPoint={point => { setDrawerState(null); setPointEvidence(point); }} />
+                  {decision.examples.map(item => <blockquote key={item.id}>
+                    <button type="button" className="ds-btn ds-btn--ghost"
+                      onClick={() => openEvidence([item.id], item.label, [item.ref], sec.id)}>{item.label} · {item.id} ↗</button>
+                    <p>{item.passage}</p>
+                  </blockquote>)}
+                  {decision.check && <p className="rw-next"><b>{t("下一步","Next")}</b> {decision.check}</p>}
+                  {(metrics.length > 0 || charts.length > 0) && <strong>{decision.supplement}</strong>}
+                </div>}
+                {metrics.length > 0 && (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-                    {sec.metrics.filter((m) => (!group || group.metricIds.includes(m.id)) && (!m.detailOnly || !m.id.includes("M_PRICE_COHORT_"))).map((m) => (
+                    {metrics.map((m) => (
                       <div
                         key={m.id}
                         style={{
@@ -636,7 +661,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                 )}
 
                 {/* Charts */}
-                {sec.charts.filter((ch) => !group || group.chartIds.includes(ch.id)).map((ch) => {
+                {charts.map((ch) => {
                   const mappedChart =
                     ch.id === 'C_P05_TOPICS' && sec.narrative?.topicLabels?.length && ch.xLabels?.length
                       ? {
@@ -658,9 +683,9 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                 ))}
 
                 {/* Verified Findings */}
-                {visibleFindings.length > 0 && (
+                {remaining.length > 0 && (
                   <div style={{ display: 'grid', gap: 10, marginTop: 4 }}>
-                    {visibleFindings.map((f, fi) => {
+                    {remaining.map((f, fi) => {
                       const meta = KIND_LABELS[f.kind] ?? { label: f.kind, color: '#475569', bg: '#f1f5f9' };
                       return (
                         <div

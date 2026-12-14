@@ -1,4 +1,4 @@
-import type { SourceTier, StoryEvidence, StoryItem } from '../../contracts/api';
+import type { SourceTier, StoryEvidence, StoryItem } from '../../contracts/api.js';
 
 export interface ReaderPreview {
   id: string;
@@ -47,4 +47,13 @@ export function evidenceToReaderPreview(ev: StoryEvidence, related?: StoryEviden
     platform: ev.platform,
     related,
   };
+}
+
+/** Keep the representative reachable when following another account of the same event. */
+export function eventPreview(story: StoryItem, selectedId: string, briefingPath?: string) {
+  const selected = story.related.find(item => item.id === selectedId);
+  const preview = selected && selected.id !== story.representative.id
+    ? evidenceToReaderPreview(selected, [story.representative, ...story.related.filter(item => item.id !== selected.id)])
+    : storyToReaderPreview(story);
+  return { ...preview, story, briefingPath };
 }

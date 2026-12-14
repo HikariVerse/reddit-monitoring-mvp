@@ -83,7 +83,7 @@ export interface ReportChartSpec {
   unit: string;
   denominator?: string;
   xLabels: string[];
-  series: Array<{ name: string; data: Array<number | null>; color?: string }>;
+  series: Array<{ name: string; data: Array<number | null>; color?: string; pointEvidence?: Array<ReportEvidencePopulation | null> }>;
   heatmap?: { xLabels: string[]; yLabels: string[]; values: Array<[number, number, number]> };
   table?: { columns: string[]; rows: Array<Array<string | number>> };
   evidenceIds?: string[];
@@ -137,6 +137,7 @@ export interface ReportSectionData {
   method: string;
   warnings: string[];
   scopeBreakdown?: ReportSectionScope[];
+  sourceChecks?: import('../../../../packages/contracts/src/reports').ReportSourceCheck[];
   narrative?: ReportNarrative | null;
   pinned?: boolean;
 }

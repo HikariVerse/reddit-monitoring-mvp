@@ -1,4 +1,4 @@
-import { readingBrief, readingPurpose, sameObservations, shouldCollapse } from "../../../packages/contracts/src/report-reading";
+import { chapterGroups, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from "../../../packages/contracts/src/report-reading";
 import { htmlEscape as esc, briefHtml, sortAttributes, readerStyles } from "./reader-export";
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from "../../../packages/contracts/src/report-presentation";
 import { formatReportWindow, summarizeReportScopes } from "../../../packages/contracts/src/reports";
@@ -56,8 +56,8 @@ function formatSummaryParagraphs(text: string): string {
 }
 
 function renderOfflineSvgChart(chart: ReportChartSpec, en = false): string {
-  const pointAttrs = (index: number) => {
-    const point = chart.pointEvidence?.[index];
+  const pointAttrs = (index: number, seriesIndex = 0) => {
+    const point = (chart.series[seriesIndex]?.pointEvidence ?? (seriesIndex === 0 ? chart.pointEvidence : undefined))?.[index];
     return point?.savedEvidenceIds.length ? ` data-open-ev="${esc(point.savedEvidenceIds.join(','))}" data-ref-ids="${esc(JSON.stringify([point.evidenceId]))}" data-ev-title="${esc(`${point.label} · 已保存代表原文 ${point.savedEvidenceIds.length} / 全部文档 ${point.total}`)}"` : '';
   };
   if (chart.kind === "table" && chart.table) {
@@ -77,10 +77,10 @@ function renderOfflineSvgChart(chart: ReportChartSpec, en = false): string {
 
   if (chart.kind === "heatmap" && chart.heatmap && chart.heatmap.xLabels.length > 0 && chart.heatmap.yLabels.length > 0) {
     const hm = chart.heatmap;
-    const cols = hm.xLabels.slice(0, 10);
-    const rows = hm.yLabels.slice(0, 10);
+    const cols = hm.xLabels;
+    const rows = hm.yLabels;
     const valMap = new Map<string, number>();
-    let hasNeg = false;
+    let hasNeg = chart.unit==="NSI";
     let maxAbs = 1;
     for (const [xi, yi, v] of hm.values) {
       valMap.set(`${xi}:${yi}`, v);
@@ -131,7 +131,7 @@ function renderOfflineSvgChart(chart: ReportChartSpec, en = false): string {
         }
       }
     }
-    return `<svg viewBox="0 0 ${W} ${H}" class="offline-svg" role="img" aria-label="${esc(chart.title)}">${colHeads}${cellMarkup.join("")}</svg>`;
+    return `<div style="overflow-x:auto"><svg viewBox="0 0 ${W} ${H}" style="min-width:${W}px" class="offline-svg" role="img" aria-label="${esc(chart.title)}">${colHeads}${cellMarkup.join("")}</svg></div>`;
   }
 
   const labels = chart.xLabels ?? [];
@@ -141,7 +141,7 @@ function renderOfflineSvgChart(chart: ReportChartSpec, en = false): string {
   }
 
   if (chart.kind === "horizontal_bar" || (chart.kind === "bar" && labels.length <= 12)) {
-    const rows = labels.slice(0, 12).map((lbl, i) => ({
+    const rows = labels.map((lbl, i) => ({
       label: lbl,
       val: typeof primary.data[i] === 'number' ? primary.data[i] : null,
     }));
@@ -215,7 +215,7 @@ function renderOfflineSvgChart(chart: ReportChartSpec, en = false): string {
       const dots = coords.filter((point) => point !== null)
         .map((c) => {
           const valFmt = Number.isInteger(c.v) ? c.v.toLocaleString() : c.v.toFixed(2);
-          return `<g class="svg-pt-group"${pointAttrs(c.index)} data-tip-title="${esc(c.lbl)}" data-tip-val="${esc(valFmt)} ${esc(chart.unit)}" data-tip-sub="${esc(s.name)}">
+          return `<g class="svg-pt-group"${pointAttrs(c.index,si)} data-tip-title="${esc(c.lbl)}" data-tip-val="${esc(valFmt)} ${esc(chart.unit)}" data-tip-sub="${esc(s.name)}">
             <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="10" fill="transparent" />
             <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.4" fill="${esc(color)}" stroke="#ffffff" stroke-width="1.5" class="svg-pt" />
           </g>`;
@@ -301,6 +301,15 @@ export function renderStandaloneReportHtml(
 
   const sectionsHtml = doc.sections
     .map((sec, idx) => {
+      const renderProofs = (points: ReportSectionData["metrics"][number]["population"][], showFirst = false) =>
+        points.map((p,i) => {
+          if (!p) return "";
+          const ids = p.savedEvidenceIds.filter(id => evidenceById.has(id));
+          return `<div>${i || showFirst ? esc(p.label) + " " : ""}` + (ids.length ?
+            `<button type="button" class="mini-btn" data-ref-ids="${esc(JSON.stringify([p.evidenceId]))}"
+              data-open-ev="${esc(ids.join(","))}" data-ev-title="${esc(p.label)}">${t("已存","Saved")} ${ids.length}/${p.total}</button>` :
+            `<span class="kpi-sub">${t("已存","Saved")} 0/${p.total}</span>`) + "</div>";
+        }).join("");
       const renderKpis = (metrics: ReportSectionData["metrics"]) => metrics.length
         ? `<div class="kpi-grid">${metrics
             .map(
@@ -309,14 +318,7 @@ export function renderStandaloneReportHtml(
                 <div class="kpi-val">${esc(m.formatted)}<span class="kpi-unit">${esc(m.unit)}</span></div>
                 ${m.denominator ? `<div class="kpi-sub">${esc(m.denominator)}</div>` : ""}
                 ${m.note ? `<div class="kpi-sub">${esc(m.note)}</div>` : ""}
-                ${[m.population,...(m.supporting ?? [])].map((p,i) => {
-                  if (!p) return "";
-                  const ids = p.savedEvidenceIds.filter(id => evidenceById.has(id));
-                  return `<div>${i ? esc(p.label) + " " : ""}` + (ids.length ?
-                    `<button type="button" class="mini-btn" data-ref-ids="${esc(JSON.stringify([p.evidenceId]))}"
-                      data-open-ev="${esc(ids.join(","))}" data-ev-title="${esc(p.label)}">${t("已存","Saved")} ${ids.length}/${p.total}</button>` :
-                    `<span class="kpi-sub">${t("已存","Saved")} 0/${p.total}</span>`) + "</div>";
-                }).join("")}
+                ${renderProofs([m.population,...(m.supporting ?? [])])}
               </div>`,
             )
             .join("")}</div>`
@@ -345,6 +347,7 @@ export function renderStandaloneReportHtml(
       const renderCharts = (charts: ReportChartSpec[]) => charts
         .map((rawCh) => {
           const ch = resolveChartLabels(rawCh);
+          const points=[...(ch.pointEvidence??[]),...ch.series.flatMap(series=>series.pointEvidence??[])];
           return `<div class="chart-card">
             <div class="chart-hd">
               <div>
@@ -354,25 +357,38 @@ export function renderStandaloneReportHtml(
               ${ch.evidenceIds?.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(ch.evidenceIds.join(","))}" data-ev-title="${esc(ch.title)}">本图已保存代表证据 (${ch.evidenceIds.length})</button>` : ""}
             </div>
             ${renderOfflineSvgChart(ch, en)}
-            ${ch.pointEvidence?.some(Boolean) ? `<p class="chart-sub">${t("已存数量 / 该项全部原文。离线仅能打开已保存的摘录。","Saved excerpts / matching items. Only saved excerpts are available offline.")}</p>` : ''}
-            ${ch.kind !== "table" && ch.pointEvidence?.some((point) => point?.savedEvidenceIds.length) ? `<details><summary>按数据点查看已保存代表原文</summary><div class="topic-pills">${ch.pointEvidence.map((point) => point?.savedEvidenceIds.length
+            ${points.some(Boolean) ? `<p class="chart-sub">${t("已存数量 / 该项全部原文。离线仅能打开已保存的摘录。","Saved excerpts / matching items. Only saved excerpts are available offline.")}</p>` : ''}
+            ${ch.kind !== "table" && points.some((point) => point?.savedEvidenceIds.length) ? `<details><summary>按数据点查看已保存代表原文</summary><div class="topic-pills">${points.map((point) => point?.savedEvidenceIds.length
               ? `<button type="button" class="mini-btn" data-open-ev="${esc(point.savedEvidenceIds.join(','))}" data-ref-ids="${esc(JSON.stringify([point.evidenceId]))}" data-ev-title="${esc(`${point.label} · 已保存代表原文 ${point.savedEvidenceIds.length} / 全部文档 ${point.total}`)}">${esc(point.label)}（${point.savedEvidenceIds.length} / ${point.total}）</button>` : '').join('')}</div></details>` : ''}
           </div>`;
         })
         .join("");
 
-      const resultHtml = (sec.scopeBreakdown ?? [null]).filter(scope => !scope || scope.sampleCount > 0 || sec.id === "scope_overview").map((scope) => {
-        const metrics = renderKpis(sec.metrics.filter(m => (!scope || scope.metricIds.includes(m.id)) && (!m.detailOnly || !m.id.includes("M_PRICE_COHORT_"))));
-        const charts = renderCharts(sec.charts.filter((chart) => !scope || scope.chartIds.includes(chart.id)));
-        if (!scope) return metrics + charts;
+      const groups = chapterGroups(sec, doc.evidence, en);
+      const resultHtml = groups.map(({group:scope,decision,metrics,charts}) => {
+        const answer = decision ? `<div class="decision-question">
+          <p class="finding kind-observation" data-finding-kind="observation">${esc(decision.text)}</p>
+          <div class="chart-sub">${esc(decision.metric.denominator)}</div>
+          ${renderProofs(decision.proofs,true)}
+          ${renderCharts([decision.table])}
+          ${decision.examples.map(item=>`<blockquote>
+            <button type="button" class="mini-btn" data-ref-ids="${esc(JSON.stringify([item.ref]))}" data-open-ev="${esc(item.id)}"
+              data-ev-title="${esc(item.label)}">${esc(item.label)} · ${esc(item.id)} ↗</button>
+            <p>${esc(item.passage)}</p></blockquote>`).join("")}
+          ${decision.check ? `<p><b>${t("下一步","Next")}</b> ${esc(decision.check)}</p>` : ""}
+          ${metrics.length || charts.length ? `<strong>${esc(decision.supplement)}</strong>` : ""}
+        </div>` : "";
+        const content = answer + renderKpis(metrics) + renderCharts(charts);
+        if (!scope) return content;
         return `<div class="scope-result"><h3>${esc(scope.sourceLabel)}</h3>
           <p>${scope.sampleCount > 0 ? `${esc(scope.denominatorLabel)} · ${esc(scope.sampleCount.toLocaleString())} · ` : ""}${esc(scope.stateMessage)}</p>
           ${scope.evidenceIds.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(scope.evidenceIds.join(","))}" data-ev-title="${esc(scope.sourceLabel)}">查看来源证据</button>` : ""}
-          ${metrics}${charts}</div>`;
+          ${content}</div>`;
       }).join("");
 
-      const findings = sec.narrative?.findings?.length
-        ? `<div class="findings">${sec.narrative.findings
+      const remaining = sec.narrative?.findings?.filter(f => !repeatsDecision(f,groups)) ?? [];
+      const findings = remaining.length
+        ? `<div class="findings">${remaining
             .map((f) => {
               const evChips = f.evidenceIds
                 .map(
@@ -424,7 +440,7 @@ export function renderStandaloneReportHtml(
 
       const summaryHtml = formatSummaryParagraphs(sec.narrative?.summary || sec.stateMessage);
       const isExec = sec.id === "executive_summary";
-      const collapsed = isExec && brief.notes.length > 0 || shouldCollapse(sec,doc.provenance.detailLevel === "compact");
+      const collapsed = isExec && brief.notes.length > 0 || (!groups.some(g => g.decision) && shouldCollapse(sec,doc.provenance.detailLevel === "compact"));
       const duplicate = sameObservations(sec.narrative?.summary ?? "",sec.narrative?.findings ?? []);
       const id = "body-" + esc(sec.id);
       const chapterTag =
@@ -443,6 +459,9 @@ export function renderStandaloneReportHtml(
           </div>
           ${sec.evidenceIds.length > 0 ? `<button type="button" class="mini-btn" data-open-ev="${esc(sec.evidenceIds.join(","))}" data-ev-title="${esc(`${sec.title} · 关联原文证据`)}">本节证据 (${sec.evidenceIds.length})</button>` : ""}
         </div>
+        ${(sec.sourceChecks??[]).map(({text,proofs,expected})=>`<div class="sec-summary"><strong>${t("跨来源核查","Source comparison")} · </strong>${esc(text)}
+          ${expected!==undefined && expected>proofs.length ? `<small>${t("部分来源未保存对应摘录。","Some excerpts were unavailable.")}</small>` : ""}
+          ${proofs.map(p=>`<button type="button" class="mini-btn" data-open-ev="${esc(p.ids.join(","))}" data-ref-ids="${esc(JSON.stringify([p.evidenceId]))}" data-ev-title="${esc(p.summary)}">${esc(p.summary)} · ${t("已存","Saved")} ${p.ids.length}${p.total ? "/"+esc(p.total) : ""}</button>`).join("")}</div>`).join("")}
         <div id="${id}" class="chapter-body"${collapsed ? " hidden" : ""}>
         ${duplicate ? "" : `<div class="sec-summary ${isExec ? "sec-summary--callout" : ""}">${summaryHtml}</div>`}
         ${topicPills}

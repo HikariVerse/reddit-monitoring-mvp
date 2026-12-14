@@ -28,6 +28,11 @@
 .rw-chapter h2 button[disabled] span { display: none; }
 .rw-chapter h2 button span { color: var(--wb-purple-deep); font-size: 16px; }
 .rw-chapter-body:not([hidden]) { display: grid; gap: 12px; }
+.rw-chapter-body .decision-question { display:grid; gap:10px; min-width:0; line-height:1.7; overflow-wrap:anywhere; }
+.rw-chapter-body .decision-question > * { min-width:0; margin:0; }
+.rw-chapter-body .decision-question blockquote { padding:8px 14px; border-left:3px solid var(--ds-signal); background:var(--wb-side); break-inside:avoid; }
+.rw-chapter-body .decision-question blockquote p { margin:0; font-size:13px; }
+.rw-chapter-body .decision-question .rw-next { padding:10px 0; border-bottom:1px solid var(--line); }
 .rw-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   font-size: 13.5px; margin: 0; color: var(--ink-2); line-height: 1.55; overflow: hidden; }
 .rw-chapter-foot { align-items: start; }

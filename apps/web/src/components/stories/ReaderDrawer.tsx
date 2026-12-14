@@ -27,6 +27,7 @@ export function ReaderDrawer({
   onOpenAuth,
   onSelectRelated,
   onOpenFullDetail,
+  briefing,
   onClose,
 }: {
   preview: ReaderPreview;
@@ -34,10 +35,12 @@ export function ReaderDrawer({
   onOpenAuth: (tab?: 'login' | 'register', reason?: string) => void;
   onSelectRelated: (item: StoryEvidence) => void;
   onOpenFullDetail?: (contentId: string) => void;
+  briefing?: {totalCount: number; open: () => void};
   onClose: () => void;
 }) {
   const { t } = useI18n();
   const drawerRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const detailQuery = useContentDetailQuery(preview.id);
   const annQuery = useAnnotationQuery(actor ? preview.id : null);
@@ -109,6 +112,11 @@ export function ReaderDrawer({
       }
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+    drawerRef.current?.querySelector<HTMLButtonElement>('[data-drawer-close]')?.focus({preventScroll:true});
+  }, [preview.id]);
 
   const full: PublicContent | undefined = detailQuery.data?.content;
   const shared = full?.media.find((m) => m.type === 'link' && m.altText?.trim() && safeHttpUrl(m.url));
@@ -235,7 +243,7 @@ export function ReaderDrawer({
           )}
         </header>
 
-        <div className="dw-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div ref={bodyRef} className="dw-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {heroImage && (
             <figure style={{ margin: 0, borderRadius: 6, overflow: 'hidden', border: '1px solid var(--line)' }}>
               <img
@@ -282,7 +290,7 @@ export function ReaderDrawer({
           {preview.related && preview.related.length > 0 && (
             <section style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
               <h3 style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>
-                {t(`Related Coverage (${preview.related.length})`, `多源印证与相关报道（${preview.related.length}）`)}
+                {t(`Related Coverage (${preview.related.length})`, `同一事件的其他报道（${preview.related.length}）`)}
               </h3>
               <ul className="story-related-list">
                 {preview.related.map((rel) => {
@@ -320,6 +328,13 @@ export function ReaderDrawer({
             </section>
           )}
 
+          {briefing && <section className="feed-reader-brief">
+            <span>{t(`Continue with all ${briefing.totalCount} matching events. Check the final selection in the wizard.`,
+              `沿用事件列表的筛选条件，共匹配 ${briefing.totalCount} 个事件。进入向导后可核对实际纳入范围。`)}</span>
+            <button type="button" className="ds-btn ds-btn--brand" disabled={!!pendingEdit || saveAnnMut.isPending}
+              onClick={briefing.open}>{t('Research filtered stories', '转研究 · 编制简报')}</button>
+            {pendingEdit && <span>{t('Save your pending edit before continuing.', '请先回到编辑中的报道保存批注。')}</span>}
+          </section>}
           <section style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
             <h3 style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
               <MessageSquare size={13} />

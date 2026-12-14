@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from functools import wraps
 from pathlib import Path
-from threading import Condition
+from threading import Condition, RLock
 from time import perf_counter, process_time
 import os
 import sys
@@ -88,6 +88,7 @@ def detect_policy():
 
 _policy = None
 _lease = ContextVar("analysis_cpu_lease", default=None)
+_native_lock = RLock()
 
 
 def cpu_policy():
@@ -133,8 +134,19 @@ class Budget:
     def _max_slots(self) -> int:
         raw = os.getenv("BI_MAX_CONCURRENT_JOBS", "auto").strip().lower()
         if raw.isascii() and raw.isdecimal() and int(raw) >= 1:
-            return min(4, int(raw))
-        return 2 if cpu_policy().effective_cpu_count >= 8 else 1
+            return min(cpu_policy().workers, 4, int(raw))
+        return min(cpu_policy().workers, 2 if cpu_policy().effective_cpu_count >= 8 else 1)
+
+    def _rebalance(self):
+        """Reserve shares for queued contenders; never shrink a live operator."""
+        slots = min(self._max_slots(), len(self.running) + len(self.queue))
+        if not slots:
+            return
+        base, extra = divmod(cpu_policy().workers, slots)
+        for index, item in enumerate(self.running):
+            pinned = max((stage["workers"] for stage in item["stages"]), default=1)
+            item["workers"] = max(pinned, base + int(index < extra))
+            item["peak_workers"] = max(item["peak_workers"], item["workers"])
 
     @contextmanager
     def job(self, name, cancel=None):
@@ -145,23 +157,27 @@ class Budget:
             return
         with self.lock:
             slots = self._max_slots()
-            per_job_workers = max(2, cpu_policy().workers // slots) if slots > 1 else cpu_policy().workers
-            item = {"id": self.next_id, "name": name, "workers": per_job_workers,
+            item = {"id": self.next_id, "name": name, "workers": 1, "peak_workers": 1, "budget": self,
                     "operators": {}, "stages": [], "queued_at": perf_counter(), "cancel": cancel}
             self.next_id += 1
             self.queue.append(item)
-            while len(self.running) >= slots or self.queue[0] is not item:
+            self._rebalance()
+            while len(self.running) >= slots or self.queue[0] is not item or self._pinned_above_share():
                 if cancel is not None and cancel.is_set():
                     self.queue.remove(item)
+                    self._rebalance()
                     self.lock.notify_all()
                     raise AnalysisCancelled(name)
                 self.lock.wait(.1 if cancel is not None else None)
             self.queue.popleft()
             if cancel is not None and cancel.is_set():
+                self._rebalance()
                 self.lock.notify_all()
                 raise AnalysisCancelled(name)
             item.update(started_at=perf_counter(), cpu_start=process_time())
             self.running.append(item)
+            self._rebalance()
+            self.lock.notify_all()
         token = _lease.set(item)
         state = "done"
         try:
@@ -178,10 +194,15 @@ class Budget:
                 self.recent.append({**self._record(item), "status": state})
                 if item in self.running:
                     self.running.remove(item)
+                self._rebalance()
                 self.lock.notify_all()
 
+    def _pinned_above_share(self):
+        base, extra = divmod(cpu_policy().workers, len(self.running) + 1)
+        return any(job["workers"] > base + int(i < extra) for i, job in enumerate(self.running))
+
     def _record(self, item):
-        return {"id": item["id"], "name": item["name"], "workers": item["workers"],
+        return {"id": item["id"], "name": item["name"], "workers": item["workers"], "peak_workers": item["peak_workers"],
                 "queued_seconds": round(item["started_at"] - item["queued_at"], 4),
                 "elapsed_seconds": round(perf_counter() - item["started_at"], 4),
                 "process_cpu_seconds": round(process_time() - item["cpu_start"], 4),
@@ -222,25 +243,28 @@ def operator(name, workers=1, *, native=False, openmp=None):
     """A sequential stage of a job. Native limits are restored after the stage."""
     check_cancelled()
     job = _lease.get()
-    workers = max(1, min(cpu_workers(), workers))
-    if native:
-        from threadpoolctl import threadpool_limits
-        # A cap on OpenMP for kernels that create a team for each minibatch.
-        limits = {"blas": workers, "openmp": min(workers, openmp or workers)}
-        pool = threadpool_limits(limits=limits)
-    else:
-        pool = nullcontext()
+    scheduler = job["budget"] if job else SCHEDULER
     started = perf_counter()
-    if job:
-        with SCHEDULER.lock:
+    with scheduler.lock:
+        workers = max(1, min(cpu_workers(), workers))
+        if job:
             job["stages"].append({"name": name, "workers": workers})
     try:
-        with pool:
-            yield workers
+        # threadpoolctl changes process-wide limits even during construction.
+        with _native_lock if native else nullcontext():
+            if native:
+                from threadpoolctl import threadpool_limits
+                limits = {"blas": workers, "openmp": min(workers, openmp or workers)}
+                with threadpool_limits(limits=limits):
+                    yield workers
+            else:
+                yield workers
     finally:
         if job:
-            with SCHEDULER.lock:
+            with scheduler.lock:
                 job["stages"].pop()
+                scheduler._rebalance()
+                scheduler.lock.notify_all()
                 stage = job["operators"].setdefault(name, {"workers": 0, "calls": 0, "seconds": 0.0})
                 stage["workers"] = max(stage["workers"], workers)
                 stage["calls"] += 1

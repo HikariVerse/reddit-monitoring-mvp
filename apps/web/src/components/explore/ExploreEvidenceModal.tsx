@@ -52,6 +52,16 @@ function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId 
   const { t } = useI18n();
   const safeUrl = safeHttpUrl(item.url);
   const displayFocus = item.focus || item.text || '';
+  const match = Array.isArray(item.claim?.matches) ? item.claim.matches[0] : undefined;
+  const points = match ? Array.from(displayFocus) : [];
+  const excerpt = match?.coordinate_space === 'focus' && Number.isInteger(match.start) && Number.isInteger(match.end)
+    && match.start >= 0 && match.end > match.start && match.end <= points.length && points.slice(match.start, match.end).join('') === match.raw
+    ? match : undefined;
+  const condition = excerpt && typeof excerpt.direct === 'boolean' && typeof excerpt.attribute === 'string' ? excerpt : undefined;
+  const usage: Record<string,string> = {used:t('Used','使用过'),considered:t('Considered','考虑中'),
+    recommended:t('Recommended','推荐'),mentioned:t('Mentioned','提及')};
+  const context = excerpt && item.claim?.method === 'target_clause_v5' ?
+    [excerpt.brand, excerpt.model, excerpt.attribute, usage[excerpt.usage_state]].filter(value=>typeof value === 'string').join(' · ') : '';
   const channelEntries = Object.entries(item.engagement_channels ?? {});
   const channelLabels: Record<string, string> = { score: t('Platform score', '平台得分'), reported_comments: t('Reported comments', '原帖报告评论'),
     likes: t('Likes', '点赞'), replies: t('Replies', '回复'), reposts: t('Reposts', '转发'), quotes: t('Quotes', '引用'), views: t('Views', '浏览'), bookmarks: t('Bookmarks', '收藏') };
@@ -85,12 +95,14 @@ function EvidenceCard({ item, id, studyId, evidenceId, intersections, projectId 
 
       {item.title && <h4 className="m-0 text-xs font-semibold text-foreground">{item.title}</h4>}
 
+      {condition && <Badge variant="secondary">{condition.direct ? t('In the request sentence', '与咨询同句') : t('Context only', '仅同篇背景')}</Badge>}
+      {context && <Badge variant="secondary">{context}</Badge>}
       <p className="m-0 whitespace-pre-wrap break-words leading-relaxed text-foreground/90">
-        {renderHighlightedFocus(displayFocus, item.claim)}
+        {renderHighlightedFocus(displayFocus, excerpt ?? item.claim)}
       </p>
-      {item.text && item.focus && item.text !== item.focus && <details className="text-muted-foreground">
+      {((item.text && item.focus && item.text !== item.focus) || excerpt || displayFocus.length > 480) && <details className="text-muted-foreground">
         <summary className="cursor-pointer">{t('Read source context', '查看原文上下文')}</summary>
-        <p className="max-h-64 overflow-auto whitespace-pre-wrap break-words leading-relaxed">{item.text}</p>
+        <p className="max-h-64 overflow-auto whitespace-pre-wrap break-words leading-relaxed">{item.text || displayFocus}</p>
       </details>}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-2 text-xs text-muted-foreground">
@@ -138,6 +150,7 @@ export function ExploreEvidenceModal({
   initialIntersections,
   initialOffset,
   projectId,
+  onExposure,
   onClose,
 }: {
   studyId: string;
@@ -148,6 +161,7 @@ export function ExploreEvidenceModal({
   initialIntersections?: string[];
   initialOffset?: number;
   projectId?: string;
+  onExposure?: (study:string,ref:string,response:ExploreEvidenceResponse,filtered:boolean)=>void;
   onClose: () => void;
 }) {
   const { t, lang } = useI18n();
@@ -235,6 +249,11 @@ export function ExploreEvidenceModal({
       }),
     retry: false,
   });
+  useEffect(()=>{
+    if (query.isSuccess && query.data.items.length && !query.isPlaceholderData && drawerTab==='evidence') {
+      onExposure?.(studyId,evidenceId,query.data,intersections.length>0);
+    }
+  },[query.data,query.isSuccess,query.isPlaceholderData,intersections.length,studyId,evidenceId,drawerTab,onExposure]);
   const summaryEnabled = useReportModulesQuery().data?.llm.configured === true;
   const summaryScope = JSON.stringify([studyId, evidenceId, intersections, lang]);
   const summaryRequest = useMutation({

@@ -60,6 +60,19 @@
 .story-page .page-actions { display: flex; flex-wrap: wrap; align-items: center; }
 .story-page .feed-views, .story-page .seg, .feed-v2-card { min-width: 0; max-width: 100%; flex-wrap: wrap; }
 .story-page .story-stream, .feed-v2-card { overflow-wrap: anywhere; }
+.story-page .feed-event-head, .story-page .feed-reader-brief {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.story-page .feed-event-head h2 { margin: 0; color: var(--ink); font-size: 16px; }
+.story-page .feed-reader-brief { padding-top: 14px; border-top: 1px solid var(--line); margin: 0; }
 .story-page .ci-data button[aria-pressed=true] { background: var(--wb-tint); }
 .story-page .ci-head-btn, .story-page .story-ch-pill, .story-page .seg button { min-height: 30px; }
 .story-page .wb-input { max-width: 100%; }

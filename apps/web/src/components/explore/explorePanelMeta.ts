@@ -18,12 +18,12 @@ export interface ExploreScenarioMeta {
 }
 
 export const EXPLORE_SCENARIO_LIST: readonly ExploreScenarioMeta[] = [
-  { id: 'overview', titleEn: 'Research overview', titleZh: '研究总览', descEn: 'Core findings and research coverage.', descZh: '核心发现与研究覆盖。', panels: ['P01', 'P09', 'P05', 'P13'] },
-  { id: 'market', titleEn: 'Market & trends', titleZh: '市场与趋势', descEn: 'Volume, communities, time and events.', descZh: '讨论趋势、社区、时间与事件。', panels: ['P01', 'P03', 'P06', 'P07', 'P08', 'P02'] },
+  { id: 'overview', titleEn: 'Research overview', titleZh: '研究总览', descEn: 'Volume, deduplication and opinion coverage.', descZh: '核对讨论规模、去重和明确评价的覆盖范围。', panels: ['P01', 'P02', 'P09'] },
+  { id: 'market', titleEn: 'Market & trends', titleZh: '市场与趋势', descEn: 'Communities, time and events.', descZh: '比较不同社区、时间窗口与异常事件。', panels: ['P03', 'P06', 'P07', 'P08'] },
   { id: 'topics', titleEn: 'Topics & viewpoints', titleZh: '主题与表达', descEn: 'Core discussion topics and distinctive language.', descZh: '核心话题聚类与差异化表达。', panels: ['P05', 'P04'] },
-  { id: 'needs', titleEn: 'Needs & experience', titleZh: '需求与体验', descEn: 'Consumer needs, opinions, pain points and scenarios.', descZh: '需求表达、使用体验、痛点与场景。', panels: ['P10', 'P11', 'P09', 'P14'] },
-  { id: 'brands', titleEn: 'Brands & competition', titleZh: '品牌与竞争', descEn: 'Brand discussion, comparisons and attribute reputation.', descZh: '品牌讨论、直接比较、属性口碑。', panels: ['P13', 'P14'] },
-  { id: 'opportunities', titleEn: 'Pricing & opportunities', titleZh: '价格与机会', descEn: 'Price cohorts, purchase stages and opportunities to validate.', descZh: '价格区间、购买阶段与待验证机会。', panels: ['P12', 'P14'] },
+  { id: 'needs', titleEn: 'Needs & experience', titleZh: '需求与体验', descEn: 'Review explicit requests and themes in the original passages.', descZh: '核对主动需求、痛点与使用语境，区分核心样本和关联资料。', panels: ['P10', 'P11'] },
+  { id: 'brands', titleEn: 'Brands & competition', titleZh: '品牌与竞争', descEn: 'Check direct comparisons, attributes, use cases and workarounds.', descZh: '查看直接对比、属性口碑、使用场景与变通方案。', panels: ['P13', 'P14'] },
+  { id: 'opportunities', titleEn: 'Pricing & opportunities', titleZh: '价格与机会', descEn: 'Compare price cohorts and purchase stages.', descZh: '按用途区分金额，核对购买阶段和待验证的价格机会。', panels: ['P12'] },
 ];
 
 export const GUIDED_TOPIC: Record<ExploreScenarioId, ExploreTopicId> = {
@@ -49,11 +49,11 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     titleEn: 'Discussion Volume & Coverage',
     titleZh: '讨论规模与覆盖',
     subtitleEn: 'Daily/weekly volume trajectory, archive query hit rate, and meaningful discussion density.',
-    subtitleZh: '按日/周追踪讨论声量与增速、归档检索命中率及作者/线程/有效讨论占比。',
+    subtitleZh: '按发表日期统计。归档全量命中与进入分析的核心样本分别核对。',
     priority: 100,
     defaultSpan: 'full',
     fieldGlossary: [
-      { field: 'documents', meaning: '去重后的有效匹配文档数' },
+      { field: 'documents', meaning: '归档曲线统计检索命中主帖，样本曲线统计进入分析的材料。缺测不补零。' },
       { field: 'threads / authors', meaning: '去重独立讨论线程数与独立作者数（仅统计带标识的记录）' },
       { field: 'meaningful_rate', meaning: '有效讨论率（正文 ≥20 字符且 ≥12 字母/数字字符的占比）' },
       { field: 'per_million (SL02)', meaning: '每百万条全库归档线程中的命中数（仅历史归档全量账本支持）' },
@@ -69,8 +69,8 @@ export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
     priority: 72,
     defaultSpan: 'half',
     fieldGlossary: [
-      { field: 'before / kept', meaning: '去重前原始候选文档数与去重后保留分析数' },
-      { field: 'exact / near', meaning: '精确重复移除数与 SimHash 近似重复移除数' },
+      { field: 'before / kept', meaning: '内容诊断范围与文本代表数。按身份统计时重复文本仍进入核心。' },
+      { field: 'exact / near', meaning: '完全相同与近似重复的文本数量，是否合并取决于当前统计方式。' },
     ],
   },
   P03: {
@@ -405,7 +405,7 @@ export function buildExplorePanelRules(
           const mi05 = panel.metrics.find((m) => m.metric_id === 'MI05');
           const mi14 = panel.metrics.find((m) => m.metric_id === 'MI14');
           const brands = Array.isArray(mi05?.data?.brands) ? (mi05.data.brands as Array<{ brand?: string; documents?: number; sov_share?: number }>) : [];
-          const pairs = Array.isArray(mi14?.data?.pairs) ? mi14.data.pairs : [];
+          const pairs = [mi14?.data?.pairs,mi14?.data?.model_pairs].flatMap(v=>Array.isArray(v) ? v : []);
           if (brands.length <= 1 && pairs.length === 0) {
             return {
               autoState: 'compact',
@@ -419,9 +419,6 @@ export function buildExplorePanelRules(
               ],
             };
           }
-        }
-        if (pid === 'P14' && scenario === 'needs') {
-          preferredSpan = 'half';
         }
         return {
           autoState: evaluated.state,

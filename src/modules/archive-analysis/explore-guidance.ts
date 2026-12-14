@@ -1,6 +1,7 @@
+import { explorePlan } from "../../../packages/contracts/src/explore-plan";
 import type {
   ExploreGuidedStep,
-  ExploreMetricResult,
+  ExploreAnalyzeResponse,
   ExplorePanelId,
   ExplorePanelResult,
   ExploreScenarioId,
@@ -143,157 +144,29 @@ export function buildSourceImpactNotes(
   return notes;
 }
 
-function findMetric(panels: readonly ExplorePanelResult[], metricId: string): ExploreMetricResult | undefined {
-  for (const panel of panels) {
-    const found = panel.metrics.find((m) => m.metric_id === metricId);
-    if (found) return found;
-  }
-  return undefined;
-}
-
-function asArray<T = Record<string, unknown>>(val: unknown): T[] {
-  return Array.isArray(val) ? (val as T[]) : [];
-}
-
-function asNumber(val: unknown): number | null {
-  return typeof val === "number" && Number.isFinite(val) ? val : null;
-}
-
 export function buildDynamicGuidance(
   query: string,
   sourceProfile: ExploreSourceProfile,
   panels: readonly ExplorePanelResult[],
   archiveAvailable: boolean,
+  retrieval?: ExploreAnalyzeResponse["retrieval"],
 ): ExploreGuidedStep[] {
-  const steps: ExploreGuidedStep[] = [];
-  const trimmedQuery = query.trim();
-
-  // 1. Anomaly spike guidance (SL04 / SL15)
-  const sl04 = findMetric(panels, "SL04");
-  const anomalies = asArray<{ date?: string; documents?: number; z?: number; evidence_ref?: { id?: string } }>(
-    sl04?.data?.anomalies,
-  );
-  if (anomalies.length > 0) {
-    const top = [...anomalies].sort((a, b) => Math.abs(b.z ?? 0) - Math.abs(a.z ?? 0))[0];
-    steps.push({
-      id: "guide-anomaly",
-      priority: "high",
-      category: "anomaly",
-      title: `发现 ${anomalies.length} 个声量异常日（偏离最大 ${top?.date ?? "近期"}）`,
-      description: `当日讨论 ${top?.documents ?? "—"} 条。可核对前后日期的资料覆盖和讨论主题。`,
-      actionLabel: "下钻异常事件",
-      targetScenario: "pulse",
-      targetPanelId: "P07",
-      evidenceRefId: top?.evidence_ref?.id,
-    });
-  }
-
-  // 2. Pain / Negative sentiment guidance (SL09 / OD06)
-  const sl09 = findMetric(panels, "SL09");
-  const negRate = asNumber(sl09?.data?.negative_rate);
-  const negCount = asNumber(sl09?.data?.negative);
-  const opinions = asNumber(sl09?.data?.denominator);
-  const issueData = findMetric(panels, "OD06")?.data;
-  const themes = asArray<{ name?: string; documents?: number }>(issueData?.issue_groups ?? issueData?.clusters)
-    .filter(row => (row.documents ?? 0) > 0).sort((a,b) => (b.documents ?? 0) - (a.documents ?? 0));
-  if (themes[0]?.name && (themes[0].documents ?? 0) >= 2) {
-    steps.push({
-      id: "guide-issues", priority: "high", category: "pain",
-      title: `${themes[0].documents} 条反馈涉及「${themes[0].name}」`,
-      description: "核对原文中的使用条件和故障描述，再与退换货原因对照。",
-      actionLabel: "查看体验线索", targetScenario: "voice", targetPanelId: "P11",
-    });
-  } else if (sl09?.data.target !== "discussion_only" && negRate !== null && negCount !== null && opinions && opinions >= 5 && negCount >= 3 && negRate >= 0.3) {
-    steps.push({
-      id: "guide-negative-voice",
-      priority: "high",
-      category: "pain",
-      title: `${opinions} 条明确评价中有 ${negCount} 条负面`,
-      description: "查看负面评价原文，区分产品体验、配送和售后问题。",
-      actionLabel: "查看口碑与痛点",
-      targetScenario: "voice",
-      targetPanelId: "P09",
-    });
-  }
-
-  // 3. Active demand & feature requests (PR02 / OD03 / OD04)
-  const pr02 = findMetric(panels, "PR02");
-  const od03 = findMetric(panels, "OD03");
-  const demandHits = asNumber(pr02?.data?.documents) ?? asNumber(pr02?.data?.hits) ?? 0;
-  const featureHits = asNumber(od03?.data?.documents) ?? asNumber(od03?.data?.hits) ?? 0;
-  if (demandHits >= 2) {
-    steps.push({
-      id: "guide-demand",
-      priority: "high",
-      category: "demand",
-      title: `识别到 ${demandHits} 条主动需求信号${featureHits > 0 ? `（含 ${featureHits} 条显式功能请求）` : ""}`,
-      description: "查看具体诉求，区分购买咨询、功能建议和使用障碍。",
-      actionLabel: "查看需求与诉求",
-      targetScenario: "voice",
-      targetPanelId: "P10",
-    });
-  }
-
-  // 4. Price & purchase intent (PR24 / MI28)
-  const pr24 = findMetric(panels, "PR24");
-  const priceDocs = asNumber(pr24?.data?.documents) ?? 0;
-  const priceRate = asNumber(pr24?.data?.rate);
-  const priceData = findMetric(panels, "MI24")?.data;
-  const comparable = asArray(priceData?.cohorts).length;
-  if (priceDocs >= 2) {
-    const pct = priceRate !== null ? `（占比 ${(priceRate * 100).toFixed(1)}%）` : "";
-    steps.push({
-      id: "guide-price",
-      priority: "medium",
-      category: "price",
-      title: `检测到 ${priceDocs} 条价格与消费讨论${pct}`,
-      description: comparable ? "分开查看预算、标价与实付描述，核对商品和计费周期。" : "暂无可比较的价格组。可回看原文中的金额和购买语境。",
-      actionLabel: "核对价格讨论",
-      targetScenario: "voice",
-      targetPanelId: "P12",
-    });
-  }
-
-  // 5. Lexical drill-down suggestion (SR04 top distinctive term -> refine query!)
-  const sr04 = findMetric(panels, "SR04");
-  const terms = asArray<{ term?: string; documents?: number; df?: number }>(sr04?.data?.terms);
-  const queryLower = trimmedQuery.toLowerCase();
-  const topFreshTerm = terms.find(
-    (item) =>
-      typeof item.term === "string" &&
-      item.term.length >= 2 && (item.documents ?? item.df ?? 0) >= 2 &&
-      trimmedQuery.length + item.term.length < 300 &&
-      !queryLower.includes(item.term.toLowerCase()),
-  );
-  if (topFreshTerm?.term) {
-    const refined = trimmedQuery ? `${trimmedQuery} ${topFreshTerm.term}` : topFreshTerm.term;
-    steps.push({
-      id: "guide-lexical-refine",
-      priority: "medium",
-      category: "lexical",
-      title: `${topFreshTerm.documents ?? topFreshTerm.df} 条样本提到「${topFreshTerm.term}」`,
-      description: `可尝试组合检索「${refined}」，先检查检索条件和可用样本。`,
-      actionLabel: `添加「${topFreshTerm.term}」`,
-      suggestedQuery: refined,
-      targetScenario: "audience",
-      targetPanelId: "P04",
-    });
-  }
-
-  // 6. Topic structure guidance (SR08)
-  const sr08 = findMetric(panels, "SR08");
-  const topics = asArray<{ name?: string; documents?: number }>(sr08?.data?.topics);
-  if (topics.length >= 2) {
-    steps.push({
-      id: "guide-topics",
-      priority: "medium",
-      category: "topic",
-      title: `语义聚类自动拆分出 ${topics.length} 个核心子话题`,
-      description: `最大话题「${topics[0]?.name ?? "未命名"}」包含 ${topics[0]?.documents ?? 0} 条讨论，可查看代表性原文。`,
-      actionLabel: "查看主题分布",
-      targetScenario: "topics",
-      targetPanelId: "P05",
-    });
+  const plan = explorePlan({query, sourceProfile, panels:[...panels], retrieval});
+  const categories: Partial<Record<ExplorePanelId, ExploreGuidedStep["category"]>> = {
+    P04:"lexical", P07:"anomaly", P09:"pain", P10:"demand", P11:"pain", P12:"price",
+  };
+  const steps:ExploreGuidedStep[] = (retrieval ? plan.findings : plan.rankedFindings)
+    .map((f,i)=>({
+      id: f.panel==="P11"?"guide-issues":"guide-"+f.panel, priority:i===0?"high":"medium",
+      category:categories[f.panel]??"topic", title:f.title, description:f.detail,
+      actionLabel:f.action,targetScenario:PANEL_SCENARIO_MAP[f.panel],targetPanelId:f.panel,
+      evidenceRefId:f.evidenceId,
+    }));
+  const term = plan.terms[0];
+  if(term && plan.question && query.trim() && !/\b(AND|OR|NOT)\b|["()]/i.test(query+term) && query.length+term.length<240) {
+    steps.splice(1,0,{ id:"guide-refine", priority:"medium",category:"lexical",
+      title:"缩小范围 · "+term,description:"保留当前对象，加入候选表达后重新核查命中和原文。",
+      suggestedQuery:query.trim()+" "+term,actionLabel:"编辑检索条件" });
   }
 
   // 7. Cross-source comparison / upgrade guidance
@@ -319,5 +192,5 @@ export function buildDynamicGuidance(
     });
   }
 
-  return steps.slice(0, 5);
+  return steps;
 }

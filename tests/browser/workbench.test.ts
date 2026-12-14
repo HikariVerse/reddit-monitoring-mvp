@@ -379,13 +379,21 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   const xScope = platforms.getByRole("button", { name: /^X ·/ });
   await xScope.click();
   await xScope.and(page.locator('[aria-pressed="true"]')).waitFor();
-  const topicTabs = page.getByRole('tablist', { name: '业务分析场景' });
-  assert.equal(await topicTabs.getByRole('tab').count(), 6);
+  const sourceDetails = platforms.getByRole('button', { name: '来源详情' });
+  await sourceDetails.click();
+  await page.locator('.explore-source-windows').getByText('X', { exact: true }).waitFor();
+  await sourceDetails.click();
+  const analysisDirectory = page.getByRole('button', { name:'分析目录', exact:true });
   for (const label of ['研究总览', '市场与趋势', '主题与表达', '需求与体验', '品牌与竞争', '价格与机会']) {
-    await topicTabs.getByRole('tab', { name: new RegExp(label) }).click();
-    await topicTabs.getByRole('tab', { name: new RegExp(label) }).and(page.locator('[aria-selected="true"]')).waitFor();
+    await analysisDirectory.click();
+    await page.getByRole('dialog').getByRole('button',{name:label,exact:true}).first().click();
+    await page.locator('.explore-directory-place strong').filter({hasText:label}).waitFor();
   }
-  await topicTabs.getByRole('tab', { name: /研究总览/ }).click();
+  await analysisDirectory.click();
+  await page.getByRole('searchbox',{name:'搜索分析项'}).fill('P01');
+  await page.locator('[data-item="P01"]').click();
+  await page.locator('[data-panel-id="explore.P01"]').waitFor();
+  await page.locator('.explore-directory-place button').click();
   await page.getByRole("button", { name: "保存为项目" }).waitFor();
   const continuation = process.env.CAPTURE_V3_CONTINUATION === "1";
   const target = captureWorkbench ? workbenchEvidence

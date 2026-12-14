@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from hashlib import sha256
 import json
 import os
@@ -348,11 +348,48 @@ def _opportunity_context(study, indices, request):
                     data_version=study.data_version, study_id=study.id, dedupe={}, encoder=study.encoder,
                     evidence_parent=study, population_role="related_opportunity_sample")
     context._vector_cache = study._vector_cache
+    context.legacy_targets = getattr(study, "legacy_targets", False)
+    context.grounded_titles = getattr(study, "grounded_titles", False)
     metrics = [context.run(mid) for mid in ("PR02", "PR03", "OD03", "OD04", "PR13", "OD16")]
     study._artifacts["related_opportunity_view"] = context
     for metric in metrics:
         metric["data"]["population_role"] = "related_opportunity_sample"
     return metrics
+
+
+def _rank_observed_terms(study, panels, request):
+    """Rerank only observed phrases. Do not change membership or the trend ledger."""
+    if not request or not study.encoder or len(study.core) < 3:
+        return
+    import numpy as np
+    metrics = {m["metric_id"]: m["data"] for p in panels for m in p["metrics"]}
+    if "SR04" not in metrics:
+        return
+    candidates = {}
+    for key, field in (("SR04","terms"), ("SR06","noun_phrases"), ("SR06","bigrams")):
+        for rank, row in enumerate(metrics.get(key, {}).get(field, [])[:32]):
+            term = row.get("term", "")
+            if 2 <= len(term) <= 80 and row.get("documents", 0) >= 2:
+                candidates.setdefault(term, rank)
+    if len(candidates) < 2:
+        return
+    prompt = " ".join(str(v or "") for v in [request.get("query"), request.get("purpose"),
+                      *request.get("anchors", [])[:6], *request.get("candidateTerms", [])[:4]])
+    try:
+        vectors = study.embed([prompt[:600], *candidates], 96)
+        units = vectors / np.maximum(np.linalg.norm(vectors, axis=1, keepdims=True), 1e-8)
+        cosine = units[1:] @ units[0]
+        if not np.isfinite(cosine).all() or np.ptp(cosine) < 1e-6:
+            return
+        order = sorted(range(len(candidates)), key=lambda i: -float(cosine[i]))
+        positions = {i: rank for rank, i in enumerate(order)}
+        combined = [(1 / (10 + rank) + 1 / (10 + positions[i]), term)
+                    for i, (term, rank) in enumerate(candidates.items())]
+        metrics["SR04"]["phrase_order"] = [term for _, term in sorted(combined, reverse=True)]
+        metrics["SR04"]["phrase_method"] = "lexical_potion_rrf_v1"
+    except (ValueError, RuntimeError, OSError, MemoryError):
+        # Lexical ranks and the original evidence references remain intact.
+        return
 
 
 def _research_context(study, request):
@@ -492,6 +529,77 @@ def _research_context(study, request):
     return result
 
 
+def _trial_target_indices(study, target):
+    """Resolve at most one question-specific operator. No panels, embedding or saved evidence."""
+    if not target:
+        return None
+    if not study.core:
+        return set()
+    if target in ("incident", "post_setup"):
+        # OD06 uses this same non-clustered subset. Do not fit new topic clusters for a trial.
+        from analysis_core.semantic import _inspection_groups
+        data = _inspection_groups(study, study.core)
+        groups = data["post_setup_groups" if target == "post_setup" else "inspection_groups"]
+    else:
+        metric = {"need":"PR02", "price":"MI24", "offer":"PR24", "model":"MI14"}.get(target)
+        if not metric:
+            return None
+        result = study.run(metric)
+        if result["state"] not in ("ready", "exploratory", "insufficient_data"):
+            return None
+        data = result["data"]
+        if target == "need":
+            groups = [data]
+        elif target == "model":
+            if "model_pairs" not in data:
+                return None
+            groups = [row for row in data["model_pairs"] if row.get("state") != "negated"]
+        else:
+            groups = data.get("cohorts" if target == "price" else "promotion_days")
+            if groups is None:
+                return None
+    ids = set()
+    for group in groups:
+        ref = group.get("evidence_ref") or {}
+        evidence = study._evidence.get(ref.get("id"))
+        if not evidence or evidence[0] is None or len(evidence[0]) != ref.get("member_count"):
+            return None
+        ids.update(evidence[0])
+    return ids
+
+
+def _admission_trial(study, term: str, *, sampled=False, matched_posts=None, secondary=None, target=None):
+    """Compare selection after the actual admission pass. Internal keys never reach the browser."""
+    def digest(value):
+        return sha256(value.encode("utf-8")).hexdigest()[:24]
+
+    def words(value):
+        return " ".join(re.findall(r"[^\W_]+", value.casefold()))
+
+    needle = words(term)
+    # Bound latin phrases, but don't require spaces around Han characters.
+    pattern = re.compile((r"(?<![a-z0-9])" if needle[:1].isascii() else "")
+                         + re.escape(needle) + (r"(?![a-z0-9])" if needle[-1:].isascii() else ""))
+    core = set(study.core)
+    target_indices = _trial_target_indices(study, target)
+    keys = [digest(row.get("canonical_id") or row["document_id"]) for row in study.rows]
+    members = []
+    for i, row in enumerate(study.rows):
+        role = "core" if i in core else row.get("scope_role")
+        if (role not in ("core", "adjacent", "promotion", "channel")
+                or (role == "core" and i not in core)):
+            continue
+        text = words(row["text"]) or row["text"]
+        members.append([keys[i], role,
+                        digest(row["thread_id"]) if row.get("thread_id") else "",
+                        digest(text), bool(needle and pattern.search(text))])
+    return {"trialVersion": 1, "admissionVersion": study.config.admission_version,
+            "candidates": len(study.rows), "members": members, "candidateIds": keys,
+            "targetIds": None if target_indices is None else [keys[i] for i in sorted(target_indices & core)],
+            "sampled": sampled, "matchedPosts": matched_posts,
+            "secondaryTerms": (secondary or {}).get("terms", [])}
+
+
 def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Run potion-analysis-core over canonical InputDocument records supplied by the API."""
     t0 = time.perf_counter()
@@ -546,7 +654,7 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     )
     with _RESULT_LOCK:
         cached_doc = _RESULT_CACHE.get(doc_cache_key)
-        if cached_doc is not None and _load_cached_study(cached_doc["studyId"]) is not None:
+        if not payload.get("trialTerm") and cached_doc is not None and _load_cached_study(cached_doc["studyId"]) is not None:
             _RESULT_CACHE.move_to_end(doc_cache_key)
             _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, analyzedDocuments=cached_doc["analyzedDocuments"])
             return {**cached_doc, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
@@ -560,10 +668,14 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     config = Config(seeds=seeds, profile=profile, group_by=group_by, accel_mode=accel_mode, use_v2_sentiment=use_v2_sent,
                     admission_version=admission_ver,
                     identity_only=identity_only)
-    study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days, encoder=_get_encoder(),
+    study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days,
+                         encoder=None if payload.get("trialTerm") else _get_encoder(),
                          admission_context=payload.get('researchContext'))
+    if payload.get("trialTerm"):
+        return _admission_trial(study, str(payload["trialTerm"])[:80], target=payload.get("trialTarget"))
     _update_progress(run_id, stage="computing_panels", stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始计算分析面板", percent=30, rawDocuments=len(docs), analyzedDocuments=len(study.core))
     panels = _run_panels(study, panel_ids, run_id=run_id)
+    _rank_observed_terms(study, panels, payload.get("researchContext"))
     semantic_context = _research_context(study, payload.get("researchContext"))
     _cache_study(study)
     _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
@@ -589,6 +701,39 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
         while len(_RESULT_CACHE) > MAX_RESULT_CACHE:
             _RESULT_CACHE.popitem(last=False)
     return result
+
+
+def _archive_trend(packages, retrieval_by_day, total, version, from_iso, to_iso):
+    """UTC primary-query census. Neither sampled posts nor online additions set coverage."""
+    from research.populations import parquet_thread_total
+    from calendar import monthrange
+    def utc(value):
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed.astimezone(timezone.utc) if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+    # Use the unfiltered daily ledger to distinguish an empty search day from a missing source day.
+    available = {day for pkg in packages for _, day, count in
+                 parquet_thread_total((pkg.posts_parquet.as_posix(), version[:16]), pkg.month, ()) if day and count}
+    months = sorted(pkg.month for pkg in packages)
+    start = utc(from_iso) if from_iso else utc(months[0] + "-01")
+    end = utc(to_iso) if to_iso else utc(months[-1] + "-01") + timedelta(days=monthrange(*map(int, months[-1].split("-")))[1])
+    counts = {}
+    for row in retrieval_by_day:
+        day = row["date"]
+        counts[day] = counts.get(day, 0) + int(row["count"])
+    cells = {}
+    current = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    while current < end:
+        day = current.date().isoformat()
+        following = current + timedelta(days=1)
+        state = ("missing" if day not in available and day not in counts else
+                 "partial" if day not in available or current < start or following > end else "complete")
+        cells[day] = (counts.get(day, 0) if state != "missing" else None, state)
+        current = following
+    if sum(n or 0 for n, _ in cells.values()) != total:
+        # Keep sample analysis available, but never score an unreconciled census.
+        return {day: (None, "missing") for day in cells}
+    return cells
 
 
 def _build_archive_ledger_meta(
@@ -696,6 +841,8 @@ def analyze_archive_scope(
     secondary_recall: bool = False,
     legacy_ledger_dates: bool = False,
     admission_version: int = 1,
+    trial_term: str | None = None,
+    trial_target: str | None = None,
 ) -> dict[str, Any]:
     """Query open-corpus-v1 via DuckDB + FTS5 and run V2 analytics over matched documents."""
     t0 = time.perf_counter()
@@ -733,7 +880,7 @@ def analyze_archive_scope(
     )
     with _RESULT_LOCK:
         cached = _RESULT_CACHE.get(cache_key)
-        if cached is not None and _load_cached_study(cached["studyId"]) is not None:
+        if not trial_term and cached is not None and _load_cached_study(cached["studyId"]) is not None:
             _RESULT_CACHE.move_to_end(cache_key)
             _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, analyzedDocuments=cached["analyzedDocuments"])
             return {**cached, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
@@ -765,7 +912,8 @@ def analyze_archive_scope(
         rawDocuments=total_matched,
     )
     secondary_pass = None
-    if secondary_budget and not (fast_mode and len(selection.posts) >= min(120, capped_limit // 2)):
+    reviewed_secondary = (research_context or {}).get("reviewedSecondary") is True
+    if secondary_budget and (reviewed_secondary or not (fast_mode and len(selection.posts) >= min(120, capped_limit // 2))):
         terms = _archive_related_terms(selection.posts, research_context)
         if terms:
             secondary_query = " OR ".join(f'"{term.replace(chr(34), "")}"' for term in terms)
@@ -799,13 +947,9 @@ def analyze_archive_scope(
     )
 
     docs: list[InputDocument] = []
-    coverage_days: dict[str, str] = {}
     post_threads: dict[tuple[str, int], str] = {}
     for post in selection.posts:
         created = post.get("created_utc")
-        if isinstance(created, (int, float)):
-            day = datetime.fromtimestamp(created, timezone.utc).date().isoformat()
-            coverage_days[day] = "complete"
         title = str(post.get("title") or "").strip()
         body = str(post.get("body") or "").strip()
         text = f"{title}\n\n{body}".strip() if title and body else (title or body)
@@ -843,9 +987,6 @@ def analyze_archive_scope(
         if not body:
             continue
         created = comment.get("created_utc")
-        if isinstance(created, (int, float)):
-            day = datetime.fromtimestamp(created, timezone.utc).date().isoformat()
-            coverage_days[day] = "complete"
         channels = {}
         if comment.get("score") is not None:
             channels["score"] = comment["score"]
@@ -871,7 +1012,10 @@ def analyze_archive_scope(
     seeds = analysis_seeds or tuple(tok for tok in re.findall(r"[^\W_][\w-]+", query, flags=re.UNICODE)
                                     if tok.upper() not in {"AND", "OR", "NOT"})[:8]
     archive_meta = None
-    merged_coverage = None
+    trend = _archive_trend(packages, retrieval_by_day, total_matched, version, from_iso, to_iso)
+    # Missing days are not zeroes, and a cap cannot certify complete sample coverage.
+    merged_coverage = {day: "partial" if state == "complete" and (is_sampled or online_documents is not None)
+                       else state for day, (_, state) in trend.items()}
     archive_retrieved = len(docs)
     online_retrieved = 0
     duplicate_identities = 0
@@ -881,12 +1025,11 @@ def analyze_archive_scope(
         docs = _merge_reddit_documents(docs, online)
         duplicate_identities = archive_retrieved + online_retrieved - len(docs)
     else:
-        archive_meta, ledger_coverage = _build_archive_ledger_meta(
+        archive_meta, _ = _build_archive_ledger_meta(
             packages, retrieval_by_day, version=version, query=query, subreddits=subreddits,
             from_iso=from_iso, to_iso=to_iso, seeds=seeds,
             legacy_dates=legacy_ledger_dates,
         )
-        merged_coverage = {**ledger_coverage, **coverage_days}
     resolved_group = group_by if group_by in ("group", "source", "dataset", "kind", "language") else "group"
     resolved_profile = profile if profile in ("fast", "balanced", "standard", "deep") else "fast"
     config = Config(
@@ -904,11 +1047,15 @@ def analyze_archive_scope(
         data_version=data_version,
         config=config,
         coverage_days=merged_coverage or None,
-        encoder=_get_encoder(),
+        encoder=None if trial_term else _get_encoder(),
         admission_context=research_context,
     )
+    if trial_term:
+        return _admission_trial(study, trial_term, sampled=is_sampled, matched_posts=total_matched,
+                                secondary=secondary_pass, target=trial_target)
     if archive_meta is not None:
         study.archive_meta = archive_meta
+    study.archive_trend = trend
     _update_progress(
         run_id,
         stage="computing_panels",
@@ -918,6 +1065,7 @@ def analyze_archive_scope(
         analyzedDocuments=len(study.core),
     )
     panels = _run_panels(study, PANEL_IDS, run_id=run_id)
+    _rank_observed_terms(study, panels, research_context)
     semantic_context = _research_context(study, research_context)
     _cache_study(study)
     _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
@@ -951,6 +1099,12 @@ def analyze_archive_scope(
         while len(_RESULT_CACHE) > MAX_RESULT_CACHE:
             _RESULT_CACHE.popitem(last=False)
     return payload
+
+
+def compare_study_sources(payload):
+    from .source_overlap import compare_groups
+    _ensure_core_path()
+    return compare_groups(payload, _load_cached_study)
 
 
 def resolve_study_evidence(study_id: str, evidence_id: str, *, offset: int = 0, limit: int = 20,

@@ -9,8 +9,9 @@ import numpy as np
 
 from research import common, topics
 
-from .corpus import calendar, support, topic_terms
+from .corpus import archive_calendar, calendar, support, topic_terms
 from .study import groups_for
+from .topic_titles import label_groups, titled
 
 
 def _diagnostics(info):
@@ -89,6 +90,19 @@ def topic(study, mid, ids, filters):
     for i in ids:
         members[assignment[i]].append(i)
     topics_summary = []
+    def title_rows():
+        groups = {}
+        for k, selected in members.items():
+            if k < 0:
+                continue
+            keep = set(selected)
+            reps = representatives(study, (entry for entry in ranks[k] if entry[0] in keep))
+            groups[k] = selected, reps, None
+        return label_groups(study, groups)
+    naming = (study._artifact(("topic_titles", filters), title_rows)
+              if mid != "SR25" and getattr(study, "grounded_titles", False) else {})
+    if naming:
+        info = {**info, "title_method": "representative_phrase_v1"}
     for label in sorted(set(members) - {-1}):
         group = members[label]
         group_set = set(group)
@@ -102,7 +116,7 @@ def topic(study, mid, ids, filters):
                            for day, items in sorted(groups_for(study.rows, group, "day").items())]
         if mid in {"SR08", "SR29"}:
             row["representatives"] = representatives(study, (item for item in ranks[label] if item[0] in group_set))
-        topics_summary.append(row)
+        topics_summary.append(titled(row, label, naming))
     # S1-02: Always sort topics descending by document volume with stable topic_label tie-break
     topics_summary.sort(key=lambda item: (-item["documents"], item["topic_label"]))
     if mid == "SR08":
@@ -154,20 +168,23 @@ def topic(study, mid, ids, filters):
 
 def _alerts(study, ids, filters):
     def build():
-        days = calendar(study, ids, filters)
+        days = archive_calendar(study, filters)
+        census = days is not None
+        if not census:
+            days = calendar(study, ids, filters)
         history = []
         scores = []
         events = []
         trend = None
         for day, members, coverage in days:
-            count = len(members) if coverage != "missing" or members else None
+            count = members if census else (len(members) if coverage != "missing" or members else None)
             antecedent = history[-30:]
             baseline = score = None
             history_count = len(antecedent)
-            earlier = tuple(i for records in antecedent for i in records)
+            earlier = () if census else tuple(i for records in antecedent for i in records)
             if coverage == "complete":
                 if history_count >= 7:
-                    previous = [len(records) for records in antecedent]
+                    previous = antecedent if census else [len(records) for records in antecedent]
                     baseline = float(np.mean(previous))
                     deviation = float(np.std(previous))
                     score = (count - baseline) / (deviation if deviation > 1e-9 else sqrt(max(1, baseline)))
@@ -182,9 +199,9 @@ def _alerts(study, ids, filters):
             trend = direction
             scores.append({"date": day, "documents": count, "collection": coverage, "baseline": baseline,
                            "z": score, "observed_history_days": history_count, "alert": direction,
-                           "evidence_ref": study.evidence(members, role="alert_day", day=day),
-                           "history_evidence": study.evidence(earlier, role="previous_complete_days", before=day)})
-        return scores, events
+                           **({} if census else {"evidence_ref": study.evidence(members, role="alert_day", day=day),
+                              "history_evidence": study.evidence(earlier, role="previous_complete_days", before=day)})})
+        return scores, events, census
     return study._artifact(("alerts", filters), build)
 
 
@@ -225,14 +242,22 @@ def _event_details(study, windows, filters):
                                                              name_builder=lambda labels: topic_terms(study, group, labels))
                 result["representatives"] = representatives(study, (
                     (group[j], sim) for j, sim in _centroid_ids(vectors, list(range(len(group))))))
+                groups = {}
                 for label in sorted(set(labels) - {-1}):
                     indexes = np.flatnonzero(labels == label).tolist()
                     items = [group[j] for j in indexes]
                     reps = representatives(study, ((group[j], sim) for j, sim in _centroid_ids(vectors, indexes)))
+                    groups[label] = items, reps, None
                     result["window_topics"].append({"name": _topic_name(names, label), **support(study, items),
                                                     "terms": names.get(label, ()), "representatives": reps,
                                                     "evidence_ref": study.evidence(items, window=result["start"], cluster=int(label))})
+                if getattr(study, "grounded_titles", False):
+                    naming = label_groups(study, groups, mode="window:" + result["start"])
+                    for label, row in zip(groups, result["window_topics"], strict=True):
+                        titled(row, label, naming)
                 result["topic_diagnostics"] = _diagnostics(info)
+                if groups and getattr(study, "grounded_titles", False):
+                    result["topic_diagnostics"]["title_method"] = "representative_phrase_v1"
             else:
                 result["topic_diagnostics"] = {"method": "insufficient_support"}
                 result["representatives"] = representatives(study, ((i, None) for i in group))
@@ -282,14 +307,36 @@ def _lifecycles(study, windows, ids, filters):
 
 
 def temporal(study, mid, ids, filters):
-    scores, windows = _alerts(study, ids, filters)
-    has_history = any(row["z"] is not None for row in scores)
-    state = "ready" if has_history else "insufficient_data"
-    reason = "" if has_history else "Seven previous consecutive complete collection days required"
+    scores, windows, census = _alerts(study, ids, filters)
+    eligible = sum(row["z"] is not None for row in scores)
+    complete = sum(row["collection"] == "complete" for row in scores)
+    state = ("ready" if complete == len(scores) else "exploratory") if eligible else "insufficient_data"
+    reason = "" if state == "ready" else f"完整覆盖 {complete}/{len(scores)} 天。"
+    if not complete:
+        reason += "无完整采集日，不能将零星出现的记录按连续日总量处理。"
+    if not eligible:
+        reason += "异常判断需要当日及此前连续 7 天完整覆盖，当前无法建立基线。"
+    elif state == "exploratory":
+        reason += f"缺失或不完整日期会重置基线，仅 {eligible} 天可判断异常。"
+    meta = {"basis": "archive_matches" if census else "sample", "eligible_days": eligible,
+            "complete_days": complete, "total_days": len(scores),
+            "unit": "matched_threads" if census else "eligible_documents"}
     if mid == "SL04":
-        return state, reason, {"days": scores, "anomalies": [row for row in scores if row["alert"]],
+        return state, reason, {**meta, "days": scores, "anomalies": [row for row in scores if row["alert"]],
                                "window_days": 30, "min_history_days": 7,
                                "flat_history_scale": "sqrt(max(1, historical mean))", "z_threshold": 3}
+    if census:
+        # The search index has daily counts but no per-day population membership here.
+        # Preserve numeric windows without attaching sample representatives or inventing causes.
+        events = [{"event_id": window[0][0], "start": window[0][0], "end": window[-1][0],
+                   "peak": max(window, key=lambda row: abs(row[2]))[0],
+                   "documents": sum(row[1] for row in window), "alerts": len(window),
+                   "direction": "surge" if window[0][2] > 0 else "dip",
+                   "peak_abs_z": max(abs(row[2]) for row in window)} for window in windows]
+        if mid == "SL15":
+            return state, reason, {**meta, "events": events}
+        return "insufficient_data", reason or "归档日计数不含完整事件成员，不能推断主题与生命周期。", {
+            **meta, "lifecycles" if mid == "SL17" else "summaries": []}
     if mid == "SL15":
         return state, reason, {"events": _event_details(study, windows, filters)}
     lifecycles = study._artifact(("lifecycles", filters), lambda: _lifecycles(study, windows, ids, filters))

@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import { summarizeReportScopes } from "../../../packages/contracts/src/reports";
+import { commerceSectionOrder } from "../../../packages/contracts/src/report-reading";
 import type {
   ReportRunActionInputType,
   ReportRunCreateInputType,
@@ -218,7 +219,9 @@ function assembleOrderedSections(
   plan: ReportRunCreateInputType,
   bundle: AdaptedAnalysisBundle,
 ): ReportSectionData[] {
-  const requested = plan.sections?.length ? plan.sections : defaultSectionsForTemplate(plan.template);
+  const defaults = defaultSectionsForTemplate(plan.template);
+  const requested = plan.sections?.length ? plan.sections : plan.template === "commerce"
+    ? commerceSectionOrder(defaults, plan.question || plan.focus || plan.topic) : defaults;
   const catalogMap = new Map(REPORT_MODULE_CATALOG.map((m) => [m.id, m]));
   const primaryScopeId = bundle.scopes[0]?.id ?? "S1";
 

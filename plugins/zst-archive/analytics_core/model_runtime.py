@@ -33,9 +33,9 @@ from safetensors import safe_open
 from tokenizers import Tokenizer
 
 if __package__:
-    from .cpu_runtime import check_cancelled, cpu_workers, managed_job, operator
+    from .cpu_runtime import check_cancelled, cpu_policy, managed_job, operator
 else:
-    from cpu_runtime import check_cancelled, cpu_workers, managed_job, operator
+    from cpu_runtime import check_cancelled, cpu_policy, managed_job, operator
 
 
 @dataclass
@@ -59,7 +59,7 @@ class PotionINT8Encoder:
 
     def __init__(self, model_dir: str, eager_dequant: bool = False):
         t0 = time.perf_counter()
-        self.workers = cpu_workers()
+        self.workers = cpu_policy().workers
         self._pool = None
         self.model_dir = model_dir
         with open(os.path.join(model_dir, "config.json"), "r", encoding="utf-8") as f:
@@ -152,10 +152,11 @@ class PotionINT8Encoder:
             return self._encode_ids(ids_list), sum(map(len, ids_list))
 
         workers = min(self.workers, len(starts))
-        with operator("potion_batch", workers):
+        with operator("potion_batch", workers) as workers:
             if workers > 1:
-                if self._pool is None:
-                    self._pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="potion")
+                with self.lock:
+                    if self._pool is None:
+                        self._pool = ThreadPoolExecutor(max_workers=self.workers, thread_name_prefix="potion")
                 # Bound pending tokenization and quantized gather buffers.
                 for offset in range(0, len(starts), workers):
                     check_cancelled()

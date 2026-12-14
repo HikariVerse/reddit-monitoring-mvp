@@ -136,6 +136,7 @@ class Study:
         self._artifacts = {}
         self._results = {}
         self._evidence = {}
+        self._membership_keys = {}
         self._vector_cache = {}
         self.evidence_parent = evidence_parent
         self.population_role = population_role
@@ -217,6 +218,13 @@ class Study:
         result = cls(rows, (i for i, row in enumerate(rows) if row["document_id"] in keep), config=config,
                      data_version=data_version, study_id=study_id, dedupe=dedupe, coverage_days=coverage_days, encoder=encoder)
         result.core_aliases = core_aliases
+        # v3.6–v3.9 replay: the exact context participates in study_id. Keep
+        # the original evidence predicates for saved target-role studies.
+        context = admission_context or {}
+        result.legacy_targets = context.get("rolesVersion") == 2 and context.get("targetFactsVersion", 1) == 1
+        result.target_facts_version = context.get("targetFactsVersion", 1)
+        result.grounded_titles = result.target_facts_version == 2
+        result.condition_plan = (admission_context or {}).get("conditionPlan") if config.admission_version >= 5 else None
         return result
 
     @classmethod
@@ -292,7 +300,15 @@ class Study:
     def _put_evidence(self, key, indices, predicate, count):
         ref = "ev:" + stable_id([self.id, key])
         self._evidence.setdefault(ref, (indices, predicate, count))
-        return {"id": ref, "member_count": count, "predicate": predicate}
+        result = {"id": ref, "member_count": count, "predicate": predicate}
+        if indices:
+            # Reuse the canonical tuple, without exposing indices or changing the
+            # predicate-sensitive ref used for access checks and claim replay.
+            token = self._membership_keys.get(indices)
+            if token is None:
+                token = self._membership_keys[indices] = stable_id([self.id, indices])[:20]
+            result["membership_key"] = token
+        return result
 
     def external_evidence(self, count, **query):
         return self._put_evidence(("query", query), None, query, count)
@@ -339,7 +355,7 @@ class Study:
                     item["focus_coordinates"] = claim_study.rows[i].get("focus_coordinates", ())
             needs_features = any(name in predicate for name in ("amount_role", "stage", "sentiment", "state", "pain_theme"))
             if self.config.admission_version >= 5:
-                needs_features |= any(k in predicate for k in ("brand", "attribute", "relation", "money_scope", "price_role"))
+                needs_features |= any(k in predicate for k in ("brand", "attribute", "relation", "money_scope", "price_role", "selection_condition"))
             if items and (needs_features or "span" in predicate):
                 from .semantic import replay_claim
                 for i, item in zip(page, items, strict=True):

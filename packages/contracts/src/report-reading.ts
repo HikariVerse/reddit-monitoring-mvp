@@ -1,4 +1,5 @@
-import type { ReportEvidencePopulation, ReportEvidenceUse, ReportObservation } from "./reports";
+import type { ReportEvidencePopulation, ReportEvidenceUse, ReportObservation, ReportSectionScope } from "./reports";
+import { purposeOrder } from "./research-readings";
 
 interface Metric {
   id: string;
@@ -30,6 +31,73 @@ interface Reading {
   evidence: Array<{id: string}>;
 }
 
+/** Apply only when recommending chapters for a new commerce report. Saved order is authoritative. */
+export function commerceSectionOrder(ids: string[], purpose: string) {
+  const requested=purposeOrder(purpose);
+  if (!requested.length) return ids;
+  if(requested[0]!=="active_demand"){
+    const leading=["executive_summary","scope_overview",...requested];
+    return [...new Set([...leading.filter(id=>ids.includes(id)),...ids])];
+  }
+  const priority = ["executive_summary", "scope_overview", "active_demand", "pain_points",
+    "scenario_workaround", "brand_attribute_matrix", "price_purchase", "brand_competition"];
+  return [...priority.filter(id => ids.includes(id)), ...ids.filter(id => !priority.includes(id))];
+}
+
+/** Both readers render the question and its table before the remaining statistics.
+ * Use the stored table and measurement together, never re-derive rows from excerpts. */
+const chapterProofs:Record<string,[metric:string,chart:string][]>={
+  active_demand:[["M_NEED_CONDITIONS","C_NEED_CONDITIONS"]],
+  brand_competition:[["M_COMPARED_MODELS","C_MODEL_PAIRS"],["M_BRAND_USAGE","C_BRAND_ROLES"]],
+  brand_attribute_matrix:[["M_MODEL_FEEDBACK","C_MODEL_FEEDBACK"]],
+  topic_clusters:[["M_TOPIC_EXPRESSION","C_TOPIC_EXPRESSIONS"]],
+  pain_points:[["M_ISSUE_CHECK","C_ISSUE_CHECKS"]],
+  price_purchase:[["M_OFFER_MENTIONS","C_OFFER_MENTIONS"],["M_PAID_SUPPORT","C_PRICE_ROLES"]],
+};
+export function chapterGroups<M extends Metric & {detailOnly?:boolean}, C extends {id:string}>(
+  section: {id:string; scopeId:string; state:string; metrics:M[]; charts:C[]; scopeBreakdown?:ReportSectionScope[]},
+  evidence: Array<{id:string; scopeId:string; uses?:ReportEvidenceUse[]}>, en:boolean,
+) {
+  return (section.scopeBreakdown ?? [null]).filter(group => !group || group.sampleCount > 0 || section.id === "scope_overview").map(group => {
+    const metrics = section.metrics.filter(m => (!group || group.metricIds.includes(m.id)) && (!m.detailOnly || !m.id.includes("M_PRICE_COHORT_")));
+    const charts = section.charts.filter(c => !group || group.chartIds.includes(c.id));
+    const pair=chapterProofs[section.id]?.find(([measure,chart])=>
+      metrics.some(m=>m.id.endsWith(measure) && m.observation) && charts.some(c=>c.id.endsWith(chart)));
+    const metric = pair && metrics.find(m => m.id.endsWith(pair[0]));
+    const table = pair && charts.find(c => c.id.endsWith(pair[1]));
+    if (!["ready","exploratory"].includes(group?.state ?? section.state) || !metric?.observation || !table) {
+      return {group, metrics, charts};
+    }
+    const examples: Array<{id:string; ref:string; label:string; passage:string}> = [];
+    const proofs = [metric.population,...(metric.supporting ?? [])].filter((p):p is ReportEvidencePopulation => !!p)
+      .map(p => ({...p,savedEvidenceIds:p.savedEvidenceIds.filter(id => evidence.some(item =>
+        item.id === id && item.scopeId === (group?.scopeId ?? section.scopeId)))}));
+    for (const point of proofs) {
+      for (const id of point.savedEvidenceIds) {
+        if (examples.some(item => item.id === id)) continue;
+        const item = evidence.find(e => e.id === id && e.scopeId === (group?.scopeId ?? section.scopeId));
+        const use = item?.uses?.find(u => u.moduleId === section.id && u.evidenceId === point.evidenceId && u.passage);
+        if (!use?.passage) continue;
+        examples.push({id,ref:point.evidenceId,label:use.label || point.label,passage:use.passage});
+        break;
+      }
+      if (examples.length === 2) break;
+    }
+    const observation = metric.observation;
+    const supplement=section.id==="active_demand" ?
+      (en?"Supporting statistics · active intents may cover different items":"补充统计 · 按主动需求意图分类，范围可能与选购咨询不同"):
+      (en?"Other evidence and measures":"其他证据与统计");
+    const decision = {metric, table, examples, proofs, supplement, text:en ? observation.en : observation.zh,
+      check:en ? observation.checkEn : observation.checkZh};
+    return {group, decision, metrics:metrics.filter(m => m !== metric), charts:charts.filter(c => c !== table)};
+  });
+}
+
+export function repeatsDecision(finding: Finding, groups: ReturnType<typeof chapterGroups>) {
+  return finding.kind === "observation" && finding.metricIds.length === 1 && groups.some(({decision}) =>
+    decision && decision.metric.id === finding.metricIds[0] && finding.text.endsWith(decision.text));
+}
+
 export function readingPurpose(provenance: Record<string, unknown>, title: string) {
   const values = [provenance.question, provenance.focus].filter(
     (text): text is string => typeof text === "string" && !!text.trim() && text.trim() !== title.trim());
@@ -51,7 +119,10 @@ export function readingBrief(doc: Reading) {
       a.metricIds.some(id => f.metricIds.includes(id)) &&
       a.evidenceIds.some(id => members.includes(id)) &&
       a.scopeIds.every(id => f.scopeIds.includes(id)));
-    if (!members.length || !related) return [];
+    // A verified daily series supports a count without a sample-member list.
+    const dayCount=related?.section.id==="discussion_trend" && /M_P01_(?:PEAK|WEEK_CHANGE)$/.test(related.metric.id) &&
+      related.metric.observation && f.kind==="observation" && !f.evidenceIds.length;
+    if (!related || (!members.length && !dayCount)) return [];
     const {section, metric} = related;
     const populations = [metric.population, ...(metric.supporting ?? [])].flatMap(p => !p ? [] :
       [{...p, savedEvidenceIds:p.savedEvidenceIds.filter(id => available.has(id))}]);

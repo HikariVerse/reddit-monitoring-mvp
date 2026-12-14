@@ -41,7 +41,7 @@ def calendar(study, ids, filters):
             for day in days]
 
 
-def series(study, cells, unit="day", **scope):
+def series(study, cells, unit="day", *, census=False, **scope):
     buckets = defaultdict(list)
     for day, ids, coverage in cells:
         parsed = date.fromisoformat(day)
@@ -50,28 +50,48 @@ def series(study, cells, unit="day", **scope):
     rows = []
     previous = None
     for period, members in buckets.items():
-        ids = tuple(i for indices, _ in members for i in indices)
+        ids = () if census else tuple(i for indices, _ in members for i in indices)
         expected = 1 if unit == "day" else 7 if unit == "week" else monthrange(*map(int, period.split("-")))[1]
         complete = sum(status == "complete" for _, status in members)
         any_collected = any(status != "missing" for _, status in members) or bool(ids)
-        count = len(ids) if any_collected else None
+        count = (sum(n or 0 for n, _ in members) if census else len(ids)) if any_collected else None
         usable = count if complete == expected else None
         rows.append({"period": period, "documents": count, "collection": "complete" if usable is not None else
                      "partial" if any_collected else "missing", "complete_days": complete, "expected_days": expected,
                      "delta": usable - previous if usable is not None and previous is not None else None,
                      "growth": (usable - previous) / previous if usable is not None and previous else None,
-                     "evidence_ref": study.evidence(ids, period=period, grain=unit, **scope)})
+                     **({} if census else {"evidence_ref": study.evidence(ids, period=period, grain=unit, **scope)})})
         previous = usable
     return rows
+
+
+def archive_calendar(study, filters):
+    # The census is valid only for the original search. Never reuse it for a sliced community or kind.
+    if filters.groups or filters.kinds or filters.sources or not hasattr(study, "archive_trend"):
+        return None
+    return [(day, count, status) for day, (count, status) in study.archive_trend.items()
+            if (not filters.start or day >= filters.start) and (not filters.end or day <= filters.end)]
 
 
 def overview(study, mid, ids, filters):
     if mid == "SL01":
         cells = calendar(study, ids, filters)
-        return ("ready" if any(cell[2] == "complete" for cell in cells) else "exploratory" if cells else "missing_fields",
-                "" if cells else "No created time or collection coverage",
-                {"days": series(study, cells), "weeks": series(study, cells, "week"),
-                 "months": series(study, cells, "month"), "documents_without_date": len(ids) - sum(len(cell[1]) for cell in cells)})
+        data = {"days": series(study, cells), "weeks": series(study, cells, "week"),
+                "months": series(study, cells, "month"), "documents_without_date": len(ids) - sum(len(cell[1]) for cell in cells),
+                "basis": "sample", "coverage_basis": "eligible_documents"}
+        census = archive_calendar(study, filters)
+        if census is not None:
+            known = [n for _, n, _ in census if n is not None]
+            complete = sum(s == "complete" for _, _, s in census)
+            state = "ready" if census and complete == len(census) else "exploratory" if known else "missing_fields"
+            reason = "" if state == "ready" else f"归档完整覆盖 {complete}/{len(census)} 天，缺失日期不可按零命中计算。"
+            data.update(basis="archive_matches", coverage_basis="primary_archive_post_search", archive={
+                "days": series(study, census, census=True), "weeks": series(study, census, "week", census=True),
+                "months": series(study, census, "month", census=True), "total": sum(known) if known else None,
+                "state": state, "reason": reason, "unit": "matched_threads", "complete_days": complete})
+            return state, reason, data
+        return ("ready" if cells and all(c[2] == "complete" for c in cells) else "exploratory" if cells else "missing_fields",
+                "" if cells else "No created time or collection coverage", data)
     meaningful = [i for i in ids if len(study.rows[i]["focus"].strip()) >= 20
                   and sum(char.isalnum() for char in study.rows[i]["focus"]) >= 12]
     base = support(study, ids)
@@ -146,7 +166,8 @@ def quality(study, mid, ids, filters):
     before = len(ids) if study.config.identity_only else len(ids) + exact + near
     kept_unique = max(0, len(ids) - exact - near) if study.config.identity_only else len(ids)
     duplicate_rate = round((exact + near) / before, 4) if before else 0.0
-    return "ready", "", {"before": before, "kept": kept_unique, "exact": exact, "near": near,
+    return "ready", "", {"dedupe_mode": "identity" if study.config.identity_only else "content",
+                         "before": before, "kept": kept_unique, "exact": exact, "near": near,
                          "duplicate_rate": duplicate_rate, "groups": out,
                          "evidence_ref": study.evidence(ids, role="retained_documents")}
 

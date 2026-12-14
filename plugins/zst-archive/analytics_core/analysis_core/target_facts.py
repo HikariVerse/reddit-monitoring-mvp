@@ -13,7 +13,7 @@ from .product_scope import RUN_SHOE, SHOE, rx
 # Canonical names, localized surfaces and distinctive model families. Generic
 # words (e.g. "on", "cloud", "pro") alone never identify a manufacturer.
 FOOTWEAR = {
-    "ASICS": (r"asics|亚瑟士|爱世克斯", r"novablasts?|gel[ -]?(?:kayanos?|nimbus|cumulus|pulse|excite|contend|zaraca|1130)|superblast|metaspeed"),
+    "ASICS": (r"asics|亚瑟士|爱世克斯", r"novablasts?|gel[ -]?(?:kayanos?|nimbus|cumulus|pulse|excite|contend|zaraca|1130)|gt[ -]?2000|superblast|metaspeed"),
     "HOKA": (r"hokas?(?: one one)?|霍卡", r"speedgoats?|clifton|bondi|cielo x1|mach x"),
     "Nike": (r"nikes?|耐克", r"vomero(?: plus)?|vaporfly|alphafly|pegasus|winflo|run defy"),
     "Puma": (r"puma|彪马", r"magmax|deviate nitro(?: elite)?|velocity nitro|skyrocket lite|glidepacer pro|softride sway"),
@@ -21,17 +21,18 @@ FOOTWEAR = {
     "adidas": (r"adidas|阿迪达斯", r"adizero(?: boston| evo sl)?|evo sl|galaxy(?= [0-9])|duramo(?: rc| sl)?|ultraboost"),
     "New Balance": (r"new balance|nbs?|新百伦", r"(?:nb ?|fresh foam x? ?)?1080v\d+|nb ?880(?:v\d+)?|sc elite"),
     "Saucony": (r"saucony|索康尼", r"endorphin (?:pro|speed)|triumph(?= \d)"),
-    "Brooks": (r"brooks|布鲁克斯", r"glycerin(?: max)?|adrenaline gts|ghost max"),
+    "Brooks": (r"brooks|布鲁克斯", r"glycerin(?: max)?|adrenaline gts|ghost max|ariel(?= \d)|addiction(?= \d)"),
     "Salomon": (r"salomon|萨洛蒙", r"ultra glides?|aero glides?|speedcross"),
     "Decathlon": (r"decathlon|迪卡侬", r"jogflow(?: [0-9]{3})?|kiprun"),
     "Norda": (r"norda", None),
     "Mount to Coast": (r"mount to coast|m2c", None),
     "Mizuno": (r"mizuno|美津浓", r"wave rider"),
     "Merrell": (r"merrell|迈乐", r"mtl skyfire"),
-    "Altra": (r"altra", None),
+    "Altra": (r"altra", r"olympus 275"),
     "Anta": (r"anta|安踏", None),
     "Li-Ning": (r"li[ -]?ning|李宁", r"feidan"),
     "Topo Athletic": (r"topo athletic", r"ultraventure"),
+    "The North Face": (r"(?:the )?north face", r"altamesa 500(?: v\d+)?"),
     "On": (r"on running", r"cloudmonster|cloudsurfer|cloudrunner"),
 }
 DOMAINS = {
@@ -51,7 +52,7 @@ EXTRA = {
                 "Decathlon": r"decathlon|迪卡侬", "Big Agnes": r"big agnes", "The North Face": r"the north face|北面"},
 }
 SHOE_ATTRIBUTES = {
-    "鞋楦与宽度": r"\b(?:toe ?box|narrow\w*|width|wide(?:r|st)?|pinch\w*|squeeze\w*|cramped|forefoot|midfoot)\b|鞋楦|鞋头|偏窄|宽度|挤脚|太挤|宽脚",
+    "鞋楦与宽度": r"\b(?:toe ?box|narrow(?:er|est|ness)?|width|wide(?:r|st)?|pinch\w*|squeeze\w*|cramped|forefoot|midfoot)\b|鞋楦|鞋头|偏窄|宽度|挤脚|太挤|宽脚",
     "尺码与贴合": r"\b(?:fit(?:s|ted|ting)?|siz(?:e\w*|ing)|too (?:tight|loose|short|long)|heel slip|true to size)\b|偏码|偏大|偏小|尺码|掉跟|合脚|不跟脚",
     "缓震与脚感": r"\b(?:cushion\w*|shock absorption|midsole|responsive|bounce|plush|springy|stiff|firmness|too (?:hard|soft))\b|缓[震振]|回弹|脚感|中底|太硬|太软",
     "支撑与稳定": r"\b(?:stabil\w*|unstable|stable|support\w*|(?:over)?pronat\w*|arch(?:es)?)\b|足弓|支撑|稳定|内旋",
@@ -93,7 +94,10 @@ def domain_for(seeds):
     return next((cfg["domain"] for name, cfg in BRAND_CATALOG.items() if name.casefold() in {s.casefold() for s in seeds}), "general")
 
 
-def entities(text, domain, seeds):
+NEXT_VERSION = rx(r"\s+(?:vs\.?|versus|or|还是)\s+v?(\d{1,2})(?=\s*(?:$|[?？!,，;；]|\.(?!\d)))")
+
+
+def entities(text, domain, seeds, *, generations=False):
     from .commercial import _extract_brands_in_text, BRAND_CATALOG
     found = []
     if domain == "footwear":
@@ -106,6 +110,13 @@ def entities(text, domain, seeds):
                 model = re.sub(r"(?<=\d)s$", "", raw, flags=re.I).title()
                 model = re.sub(r"(?<=[a-z])(?=\d{1,2}$)", " ", model)
             found.append((brand, m.start(), m.end(), model))
+            # Accept a shortened second generation only in an explicit comparison
+            # that ends there. Exclude sizes, amounts, distances and dates.
+            if generations and model and (version := re.fullmatch(r"(.+?) [V]?(\d{1,2})", model)):
+                other = NEXT_VERSION.match(text, m.end())
+                if other and 0 < abs(int(version[2]) - int(other[1])) <= 2:
+                    found.append((brand, other.start(1), other.end(1),
+                                  model[:-len(version[2])] + other[1]))
     else:
         for brand, a, b, _ in _extract_brands_in_text(text, seeds):
             actual = BRAND_CATALOG[brand]["domain"]
@@ -149,6 +160,41 @@ CONTRAST = rx(r"\b(?:vs\.?|versus|better than|worse than|compared (?:to|with)|or
 CHANGE_ZH = rx(r"改用|换(?:成|到|为|了)|转(?:向|到|用)")
 PRODUCT_VERB = rx(r"\b(?:are|is|was|were|have|has|feel\w*|works?|seems?|i|my|the|its|they|it|this|these|which)\b|这|我|穿|用")
 PERSON = rx(r"\b(?:my|i|we|i've|i'm|i'd|i'll|our)\b|我|穿了|用过")
+REFERENCE = rx(r"^(?:its|it|they|their|these|those|this|that|which|so|had them|(?:the|my) (?:toe|heel|fit|grip|lugs?|sole|midsole|upper|battery|sound|cushion|arch|size))\b|^(?:这双|它|这款|鞋头|鞋底|缓震|支撑|脚感)")
+NEW_SUBJECT = rx(r"\b(?:another|other|different|alternative|replacement|newer models?|gait analysis|they said|my budget|some shoes|someone else|i hear)\b|换一双|别的|另外|听说|求推荐")
+SWITCH = rx(r"^(?:it['’]s|it is|that['’]s|that is|this|these|those|their|its|the)\s+(?:a |my |the )?"
+            r"(?:new|old|previous|next|second|third|latest|prior|friend['’]s)\s+(?:pair|ones?|models?|shoes?|version|generation|brand|product)\b|^(?:这是|这双|这款)(?:新款|旧款|新一代|上一代)")
+INTENT_SWITCH = rx(r"\band\s+(?=(?:want|need|plan|consider|am looking|looking|hope|intend|would like|might|will|"
+                   r"am considering)\b)|(?:又|还|也)(?=想买|打算|准备买|考虑买)")
+CONDITION = rx(r"\b(?:(?:wet|dry|muddy|rocky|flat|icy|rough) (?:roads?|trails?|pavement|surfaces?|terrain)|"
+               r"(?:long|daily|tempo|easy|training|trail|road) (?:runs?|running)|(?:wide|narrow|flat) feet|"
+               r"\d+(?:\.\d+)?\s?(?:km|miles?|mi|k(?= (?:race|run)\b)|hours?|kg)|pavement|marathon|treadmill|midfoot|forefoot|"
+               r"commuting|office|flights?|gaming|camping|hardwood|carpet)\b|雨天|湿滑路面|长跑|慢跑|越野|宽脚|扁平足|通勤|办公|露营")
+
+
+def model_relationships(text, hits):
+    """Keep model comparisons out of the brand network, including same-brand pairs."""
+    result = []
+    models = [hit for hit in hits if hit["model"]]
+    # "vs." is an abbreviation, not a sentence boundary. Keep offsets unchanged.
+    segmented = re.sub(r"\bvs\.\s*", lambda m: "vs" + " " * (len(m.group()) - 2), text, flags=re.I)
+    for start, end, _ in semantics.sentences(segmented):
+        sentence = text[start:end]
+        local = [hit for hit in models if start <= hit["start"] < end]
+        if len(local) != 2:
+            continue
+        left, right = local
+        if left["model"] == right["model"] and left["canonical"] == right["canonical"]:
+            continue
+        between = text[left["end"]:right["start"]]
+        if not (CONTRAST.search(between) or re.search(r"\bor\b|还是", between, re.I)
+                or re.search(r"\bbetween\b", sentence, re.I) and re.search(r"\band\b", between, re.I)):
+            continue
+        a, b = sorted(local, key=lambda item: (item["canonical"], item["model"]))
+        result.append(dict(brand_a=a["canonical"], model_a=a["model"], brand_b=b["canonical"], model_b=b["model"],
+                           relation_type="compare", state="negated" if NEGATED.search(sentence) else "reported",
+                           source=a, target=b, raw=sentence, start=start, end=end, coordinate_space="focus"))
+    return result
 
 
 def relationships(text, hits, parsed):
@@ -203,6 +249,9 @@ def attribute_hits(clause, domain):
             found.append((key, m.start(), m.end()))
     common = _extract_attributes_in_text(clause, domain)
     for attr, a, b in common:
+        if attr == "售后与保修" and clause[a:b].lower() == "replacement" and not re.search(
+                r"(?i)\b(?:warranty|refund|return|support|defect\w*|rma|sent me)\b", clause):
+            continue
         if domain == "footwear" and attr not in ("价格与性价比", "做工与质量", "售后与保修"):
             continue
         if attr == "软件与App" and clause[a:b].lower() == "via":
@@ -239,7 +288,7 @@ def summarize(labels):
     return next(iter(directions)) if len(directions) == 1 else "mixed"
 
 
-def segments(text, hits=()):
+def segments(text, hits=(), *, legacy=False):
     starts = {item["start"] for item in hits}
     # A conjunction before a new named target starts a separate predicate.
     # Lists without a verdict must stay together ("I tried A and B").
@@ -248,6 +297,8 @@ def segments(text, hits=()):
         left = 0
         boundaries = list(CLAUSES.finditer(sentence))
         if starts:
+            if not legacy:
+                boundaries.extend(INTENT_SWITCH.finditer(sentence))
             boundaries.extend(m for m in re.finditer(r"\band\s+", sentence, re.I) if start + m.end() in starts
                               and (POS.search(sentence[:m.start()]) or NEG.search(sentence[:m.start()])))
         for boundary in sorted(boundaries, key=lambda m: m.start()):
@@ -258,17 +309,24 @@ def segments(text, hits=()):
         yield start + left, end, start, end, sentence
 
 
-def observations(text, parsed, domain, seeds, anchor):
-    hits = entities(text, domain, seeds)
+def observations(text, parsed, domain, seeds, anchor, coordinates=(), original="", *, legacy=False):
+    hits = entities(text, domain, seeds, generations=not legacy)
     relations = relationships(text, hits, parsed)
     opinions, attributes = [], []
-    previous, previous_model, distance = None, None, 0
+    previous = None
+    previous_requested = False
+    # Admission may splice distant sentences together. Whitespace-only joins
+    # preserve adjacency, omitted source material ends an antecedent chain.
+    breaks = {b["focus"][0] for a, b in zip(coordinates, coordinates[1:])
+              if original[a["normalized"][1]:b["normalized"][0]].strip()}
     offset = 0
-    for a, b, start, end, sentence in segments(text, hits):
+    for a, b, start, end, sentence in segments(text, hits, legacy=legacy):
         if b <= a or not text[a:b].strip():
             continue
         left, right = a + len(text[a:b]) - len(text[a:b].lstrip()), b - (len(text[a:b]) - len(text[a:b].rstrip()))
         clause = text[left:right]
+        if left in breaks:
+            previous = None
         while offset < len(hits) and hits[offset]["start"] < left:
             offset += 1
         local = []
@@ -277,36 +335,53 @@ def observations(text, parsed, domain, seeds, anchor):
             offset += 1
         names = {hit["canonical"] for hit in local}
         requested = bool(REQUEST.search(clause) or PLANNED.search(clause))
-        if requested and USED.search(clause) and re.search(r"(?i)\b(?:was|were|felt|used to|wore|loved)\b", clause):
+        if legacy and requested and USED.search(clause) and re.search(r"(?i)\b(?:was|were|felt|used to|wore|loved)\b", clause):
             requested = False
-        experience = USED.search(clause)
-        firsthand = bool(experience and not NEGATED.search(clause[:experience.end()])
+        experience = USED.search(clause) or re.search(
+            r"(?i)\bi (?:(?:initially|still|already|previously) )?(?:started (?:walking|running) in|tried on|have been wearing)\b", clause)
+        # A predicate must precede its object in the same clause. Test the
+        # nearest endpoint only once for a joint brand + model mention.
+        gap = clause[experience.end():local[0]["start"] - left] if experience and local else ""
+        direct = bool(experience and local and not requested and experience.end() + left <= local[0]["start"]
+                         and not re.search(r"(?i)\b(?:instead of|unlike|similar to|like|before|after|without|rather than)\b", gap)
+                         and (not re.search(r"(?i)\b(?:have|got|have a pair)$", experience.group())
+                              or re.fullmatch(r"(?i)\s*(?:(?:an?|the|my|some|new|old|pair|of|few|pairs|two|three|these|those)\s+)*", gap)))
+        firsthand = bool(experience and (legacy or direct) and not NEGATED.search(clause[:experience.end()])
                          and not PLANNED.search(clause[:experience.end()]) and not re.search(
                              r"(?i)\b(?:in (?:my )?mind|shortlist|gait analysis|analysis at|asked|considering|options|store|shop)\b", clause))
         if re.search(r"(?i)\b(?:in (?:my )?mind|shortlist|thinking of|options|choices)\b", clause):
             requested = True
+        models = {x["model"] for x in local if x["model"]}
         for hit in local:
             hit["role"] = ("recommended" if RECOMMEND.search(clause) and not requested and not NEGATED.search(clause)
-                           else "used" if firsthand and len(names) == 1 and experience.end() <= hit["start"]
+                           else "used" if firsthand and len(names) == 1 and len(models) <= 1 and (not legacy or experience.end() <= hit["start"])
                            else "considered" if requested else "mentioned")
-        if SHIPPING.search(clause) or (domain == "footwear" and NOT_SHOE.search(clause) and not (local or SHOE.search(clause))):
+            cue = (experience if hit["role"] == "used" else RECOMMEND.search(clause) if hit["role"] == "recommended"
+                   else REQUEST.search(clause) or PLANNED.search(clause) if hit["role"] == "considered" else None)
+            if cue:
+                hit["usage_span"] = {"raw": cue.group(), "start": left + cue.start(), "end": left + cue.end(),
+                                     "coordinate_space": "focus"}
+        if SHIPPING.search(clause) or (domain == "footwear" and (NOT_SHOE.search(clause) and not (local or SHOE.search(clause))
+                                                              or re.search(r"(?i)\bgait analysis\b", clause))):
             previous = None
             continue
         if domain != "ai" and DOMAINS["ai"].search(clause) and not (local or anchor.search(clause)):
             previous = None
             continue
         attrs = attribute_hits(clause, domain)
-        brand = next(iter(names)) if len(names) == 1 else None
-        models = {x["model"] for x in local if x["model"]}
-        model = next(iter(models)) if brand and len(models) == 1 else None
-        if names:
-            previous, previous_model, distance = brand, model, 0
-        elif attrs or re.search(r"(?i)^(?:the |its |it |they |which |these |those |this |that |my |这|鞋|穿)", clause):
-            if distance < 2:
-                brand, model = previous, previous_model if previous else None
-        else:
-            previous = None
-        distance += 1
+        owner = None
+        if len(names) == 1 and len(models) <= 1:
+            owner = next((x for x in local if x["model"]), local[0])
+        elif (not names and previous and not NEW_SUBJECT.search(clause) and (legacy or not SWITCH.search(clause)) and (
+                (not requested and REFERENCE.search(clause) and not previous_requested)
+                or re.search(r"(?i)^had them on (?:my )?feet", clause)
+                or (requested and previous["start"] >= start and re.match(r"(?i)^the (?:fit|grip|heel|sole|toe box)\b", clause))
+                or (previous_requested and re.search(r"(?i)\b(?:that|it)\b.{0,35}\b(?:my budget|price limit)\b", clause)))):
+            owner = previous
+        # Resolve at most one dependent clause. Never chain pronouns across a list or a new question.
+        previous = owner if local and not CONTRAST.search(clause) else None
+        previous_requested = requested
+        brand, model = (owner["canonical"], owner["model"]) if owner else (None, None)
         anchored = names or anchor.search(clause) or (domain == "footwear" and SHOE.search(clause)) or attrs or brand
         if not anchored:
             continue
@@ -314,16 +389,32 @@ def observations(text, parsed, domain, seeds, anchor):
         if direction == "positive" and (re.search(r"(?i)\bgood (?:advice|brands?|deal|price|quality brands?)\b", clause)
                                         or (not PRODUCT_VERB.search(clause) and not (names or attrs))):
             direction = "neutral"
-        if len(names) > 1 or CONTRAST.search(clause) or not (attrs or PRODUCT_VERB.search(clause) or len(clause) > 5):
+        if len(names) > 1 or len(models) > 1 or CONTRAST.search(clause) or not (attrs or PRODUCT_VERB.search(clause) or len(clause) > 5):
             direction = "neutral"
+        conditions = [{"raw": m.group(), "start": left + m.start(), "end": left + m.end(), "coordinate_space": "focus"}
+                      for m in CONDITION.finditer(clause)]
+        usage = owner["role"] if owner else "mentioned"
+        usage_span = owner.get("usage_span") if owner else None
+        trial = re.search(r"(?i)^had them on (?:my )?feet", clause)
+        if owner and requested and not legacy:
+            usage = "considered"
+            cue = REQUEST.search(clause) or PLANNED.search(clause)
+            usage_span = ({"raw": cue.group(), "start": left + cue.start(), "end": left + cue.end(),
+                           "coordinate_space": "focus"} if cue else None)
+        elif owner and trial:
+            usage = "used"
+            usage_span = {"raw": trial.group(), "start": left, "end": left + trial.end(), "coordinate_space": "focus"}
         base = {"start": left, "end": right, "sentence": clause, "raw": clause, "brand": brand, "model": model,
+                "owner_start": owner["start"] if owner else None, "owner_end": owner["end"] if owner else None,
+                "usage_state": usage, "usage_span": usage_span, "conditions": conditions,
                 "coordinate_space": "focus", "polarity": direction, "method": "target_clause_v5"}
         if direction != "neutral":
             opinions.append(base)
         for attr, l, r in attrs:
             attributes.append({**base, "attribute": attr, "attribute_start": left + l,
                                "attribute_end": left + r, "state": "requested" if requested else "observed"})
-    return {"mentions": hits, "attributes": attributes, "relations": relations, "opinions": opinions}
+    return {"mentions": hits, "attributes": attributes, "relations": relations, "opinions": opinions,
+            "model_relations": model_relationships(text, hits)}
 
 def bind_study(study, signals, parsed):
     from .money_facts import extract
@@ -332,9 +423,11 @@ def bind_study(study, signals, parsed):
     anchor = relevance.pattern(seeds)
     for i, result in signals.items():
         text = study.rows[i]["focus"]
-        facts = observations(text, parsed.get(i, {}), domain, seeds, anchor)
-        result["targets"] = facts
         row = study.rows[i]
+        facts = observations(text, parsed.get(i, {}), domain, seeds, anchor,
+                             row.get("focus_coordinates") or (), row.get("norm", ""),
+                             legacy=getattr(study, "legacy_targets", False))
+        result["targets"] = facts
         result["prices"] = extract(text, mentions=facts["mentions"], group=row["group"], day=row["day"], original=row.get("norm"),
                                    category=study.config.seeds[0] if len(study.config.seeds) == 1 else None)
         if not any(stage["stage"] == "budget" for stage in result["purchase"]):
@@ -355,7 +448,11 @@ def bind_study(study, signals, parsed):
 
 def target_claim(signals, predicate):
     matches = signals["targets"]
-    if "brand_a" in predicate:
+    if "model_a" in predicate:
+        relevant = [rel for rel in matches["model_relations"]
+                    if all(rel[k] == predicate[k] for k in ("brand_a", "brand_b", "model_a", "model_b"))
+                    and rel["state"] == predicate["relation_state"]]
+    elif "brand_a" in predicate:
         relevant = [rel for rel in matches["relations"] if all(rel[k] == predicate[k] for k in ("brand_a", "brand_b"))
                     and rel["relation_type"] == predicate["relation"] and rel["state"] == predicate.get("relation_state", "reported")]
     elif "attribute" in predicate:
@@ -411,20 +508,70 @@ def unconfirmed_pairs(study, signals, ids):
             for (a, b, kind, state), docs in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))[:20]]
 
 
+def model_pairs(study, signals, ids):
+    groups = {}
+    for i in ids:
+        for rel in signals[i]["targets"]["model_relations"]:
+            key = tuple(rel[k] for k in ("brand_a", "model_a", "brand_b", "model_b", "state"))
+            groups.setdefault(key, set()).add(i)
+    rows = []
+    for (a, ma, b, mb, state), members in sorted(groups.items(), key=lambda x: (-len(x[1]), x[0]))[:20]:
+        pair = dict(brand_a=a, model_a=ma, brand_b=b, model_b=mb)
+        rows.append(dict(**pair, relation_type="compare", state=state, documents=len(members),
+                         evidence_ref=study.evidence(members, **pair, relation="compare", relation_state=state)))
+    return rows
+
+
 def feedback_groups(study, signals, ids):
     """Same document may provide separate opinions on different models and attributes."""
-    groups = {}
+    groups, examples = {}, {}
+    legacy = getattr(study, "legacy_targets", False)
+    used, conditions = {}, {}
     for i in ids:
         for item in signals[i]["targets"]["attributes"]:
             if not item["brand"] or item["polarity"] == "neutral":
                 continue
             key = (item["brand"], item["model"] or "", item["attribute"], item["polarity"])
+            if not legacy:
+                if item.get("usage_state") == "used" and item.get("state") == "observed":
+                    used.setdefault(key, set()).add(i)
+                # One conditional claim must not stand in for the whole group.
+                values = tuple(sorted({c["raw"].casefold() for c in item.get("conditions", ())}))
+                if conditions.setdefault(key, values) != values:
+                    conditions[key] = None
+            if "start" in item and len(groups.get(key, ())) < 2 and i not in groups.get(key, ()):
+                examples.setdefault(key, []).append({**item, "document_id": study.rows[i]["document_id"]})
             groups.setdefault(key, set()).add(i)
     rows = []
-    for (brand, model, attr, direction), members in groups.items():
-        threads = {study.rows[i]["thread_id"] or study.rows[i]["document_id"] for i in members}
+    for key, members in groups.items():
+        brand, model, attr, direction = key
+        threads = {study.rows[i]["thread_id"] or study.rows[i]["document_id"] for i in members
+                   if legacy or study.rows[i]["thread_id"]}
         labels = dict(brand=brand, model=model or None, attribute=attr, polarity=direction)
-        rows.append({**labels, "documents": len(members), "threads": len(threads),
+        extra = {}
+        if not legacy:
+            values = conditions[key]
+            mixed = values is None or len(values) > 3
+            extra["experience"] = {"usedDocuments": len(used.get(key, ())),
+                                   "mixedConditions": mixed, "conditions": [] if mixed else list(values)}
+        rows.append({**labels, **extra, "documents": len(members), "threads": len(threads),
+                     "examples": examples.get((brand, model, attr, direction), []),
                      "evidence_ref": study.evidence(members, role="model_feedback", **labels)})
-    return sorted(rows, key=lambda row: (-row["threads"], -row["documents"], row["brand"], row["model"] or "",
-                                         row["attribute"], row["polarity"]))[:40]
+    shown = sorted(rows, key=lambda row: (-row["threads"], -row["documents"], row["brand"], row["model"] or "",
+                                          row["attribute"], row["polarity"]))[:40]
+    # Only count the model rows actually returned. One review may discuss several
+    # models, or praise and criticise the same model in separate clauses.
+    by_attribute = {}
+    for row in shown:
+        if row["model"]:
+            key = (row["brand"], row["model"], row["attribute"], row["polarity"])
+            products = by_attribute.setdefault(row["attribute"], {})
+            for i in groups[key]:
+                products.setdefault(i, set()).add((row["brand"], row["model"]))
+    coverage = []
+    for attr, members in by_attribute.items():
+        threads = {study.rows[i]["thread_id"] for i in members if study.rows[i]["thread_id"]}
+        coverage.append({"attribute": attr, "documents": len(members), "known_threads": len(threads),
+                         "shared_documents": sum(len(products) > 1 for products in members.values()),
+                         "missing_thread_documents": sum(not study.rows[i]["thread_id"] for i in members)})
+    return {"feedback": shown, "feedback_coverage": coverage, "feedback_truncated": len(rows) > len(shown)}

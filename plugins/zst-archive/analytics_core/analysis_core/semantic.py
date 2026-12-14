@@ -11,7 +11,8 @@ from research.batching import ordered_map
 
 from .corpus import linguistics, support
 from .structure import _centroid_ids, _diagnostics, _topic_name
-from .study import groups_for, stable_id
+from .topic_titles import label_groups, titled
+from .study import groups_for, stable_id, UnavailableDependency
 from .product_feedback import product_issues, purchase_signals
 from . import money_facts
 
@@ -197,39 +198,221 @@ def _signals(study):
                              label="shared_semantic_rules", parallel=not parsed)
         result = dict(zip(study.core, chain.from_iterable(chunks), strict=True))
 
-        # S1-07 + AUD-P1-04: Upgrade sentiment consistently across all core docs via V2 multilingual ONNX
-        # using target-centered / post-contrastive clause windows to prevent old-product complaints inverting polarity.
+        # A product verdict is constructed from attributable clauses. Scoring the
+        # entire discussion first would be discarded by bind_study on every row.
         accel_override = getattr(study.config, "accel_mode", None)
         use_v2_model = getattr(study.config, "use_v2_sentiment", True)
+        seeds = tuple(study.config.seeds)
+        targeted = False
+        if study.config.admission_version >= 5:
+            from .target_facts import bind_study, domain_for
+            targeted = domain_for(tuple(sorted({s.strip().lower() for s in seeds}))) != "general"
         v2_meta = {"available": False, "device": "rule_fallback", "fallbackReason": "disabled"}
-        if use_v2_model and study.core:
+        applied = 0
+        if targeted:
+            v2_meta = {"available": False, "device": "target_rules", "skippedReason": "product_clauses",
+                       "scoredDocs": 0, "elapsedMs": 0}
+        elif use_v2_model and study.core:
             try:
                 import v2_runtime
 
-                seeds = tuple(getattr(study.config, "seeds", ()) or ())
                 texts = [_sentiment_target_window(study.rows[i]["focus"], seeds) for i in study.core]
-                sent_preds, v2_meta = v2_runtime.classify_sentiment_batch_v2(texts, accel_override=accel_override)
-                if sent_preds and len(sent_preds) == len(study.core):
-                    for idx, pred in zip(study.core, sent_preds, strict=True):
-                        result[idx]["sent"] = pred
-                        # Ensure opinion evidence spans exist for positive/negative/mixed/neutral docs
-                        if pred["label"] in ("正面", "负面", "含混", "中性") and not result[idx]["opinion"]:
-                            txt = study.rows[idx]["focus"]
-                            first_sent = next(semantics.sentences(txt), None)
-                            if first_sent:
-                                s0, s1, sent_txt = first_sent
-                                result[idx]["opinion"] = [{
-                                    "start": s0, "end": min(s1, s0 + 260), "sentence": sent_txt[:260],
-                                    "label": pred["label"], "coordinate_space": "focus", "method": pred["method"],
-                                }]
+                unique = list(dict.fromkeys(texts))
+                predictions, v2_meta = v2_runtime.classify_sentiment_batch_v2(unique, accel_override=accel_override)
+                v2_meta = {**v2_meta, "uniqueWindows": len(unique), "reusedWindows": len(texts) - len(unique)}
+                if predictions and len(predictions) == len(unique):
+                    by_text = dict(zip(unique, predictions, strict=True))
+                    for idx, window in zip(study.core, texts, strict=True):
+                        pred = by_text[window]
+                        result[idx]["sent"] = pred.copy()
+                        applied += pred["method"] != "v2_non_opinion_gate"
+                        # A concatenation of distant sentences is not an original
+                        # span. Never invent a first-sentence anchor for it.
+                        pos = study.rows[idx]["focus"].find(window)
+                        result[idx]["opinion"] = [{
+                            "start": pos, "end": pos + len(window), "sentence": window,
+                            "label": pred["label"], "coordinate_space": "focus", "method": pred["method"],
+                        }] if pos >= 0 and window and pred["label"] in ("正面", "负面", "含混", "中性") else []
+                elif predictions:
+                    v2_meta = {"available": False, "device": "rule_fallback", "fallbackReason": "prediction_count_mismatch"}
             except Exception as exc:
                 v2_meta = {"available": False, "device": "rule_fallback", "fallbackReason": f"{type(exc).__name__}: {str(exc)[:100]}"}
         if study.config.admission_version >= 5:
-            from .target_facts import bind_study
             bind_study(study, result, parsed)
-        study._v2_sentiment_meta = v2_meta
+        study._v2_sentiment_meta = {**v2_meta, "profile": study.config.profile, "requested": use_v2_model,
+                                    "populationDocs": len(study.core), "appliedDocs": applied}
         return result
     return study._artifact("semantic_signals", build)
+
+
+_INCIDENT = re.compile(r"\b(?:i|my|mine|we|our|me|crash(?:es|ed|ing)?|disconnect\w*|freez\w*|broke|stopped working)\b|我|遇到|断连|死机|无法开机", re.I)
+_HYPOTHETICAL = re.compile(r"\b(?:would|should|might|if|tutorial|guide|how to|worried about)\b|教程|如果|假如|担心", re.I)
+_AFTER_SETUP = re.compile(r"\b(?:after|since)\b.{0,35}\b(?:set[ -]?up|installation|installing)\b|(?:安装|配置|设置)(?:完成)?后", re.I)
+_NON_CURRENT_OFFER = re.compile(
+    r"\b(?:last (?:week|month|year)|ago|used to|previous(?:ly)?|expired|wish|hope|historical|back in|"
+    r"was on sale|may|sell|selling|resale|for sale|trade|wts|wtb|waiting for|worth it)\b|"
+    r"之前|去年|过期|如果|曾经|转手|出售|出闲置|二手|打算|想等|值得买吗", re.I)
+# Subdivide broad issue labels only where the original bounded product cue names
+# the symptom. Unclassified incidents remain available in the descriptive panel.
+_SYMPTOMS = tuple((label, re.compile(rx, re.I)) for label, rx in (
+    ("闪退或崩溃", r"\bcrash\w*\b|闪退|崩溃"),
+    ("卡死", r"\b(?:frozen|freezing)\b|死机|卡死"),
+    ("无法启动", r"won't turn on|无法开机"),
+    ("停止工作", r"stopped working|doesn't work$|\b(?:died|failed)\b|无法使用|失灵"),
+    ("频繁断连", r"\b(?:disconnect\w*|dropouts?|drops? (?:out|connection))\b|断连|掉线"),
+    ("无法连接或配对", r"\b(?:connect|pair|pairing)\b|连不上|无法配对"),
+    ("续航过短", r"batter\w*.*(?:drain|short|dies|dying|last|runs? out)|掉电快|耗电快|续航.{0,4}(?:短|不够)"),
+    ("充电故障", r"\bcharg(?:e|ing)\b|充电|充不上|充不进"),
+    ("过热", r"\b(?:overheat\w*|too hot|gets? (?:very )?hot)\b|发烫|过热|发热"),
+    ("延迟卡顿", r"\b(?:laggy|high latency|timed? out|timeout)\b|卡顿|超时|延迟高"),
+    ("磨脚或起泡", r"\bblisters?\b|磨脚|起水泡"),
+    ("开裂或断裂", r"\b(?:snapped|cracked|split open|tore)\b|开裂|断裂"),
+    ("漏水", r"\b(?:leaking water|leaks? water|started leaking)\b|漏水"),
+))
+
+
+def _offer_anchor(fact):
+    clause = fact.get("context", "")
+    return bool(money_facts.DEAL.search(clause) and not money_facts.NOT_PAID.search(clause)
+                and not _NON_CURRENT_OFFER.search(clause))
+
+
+def _symptom(hit):
+    cue = hit.get("raw", "")
+    return next((label for label, pattern in _SYMPTOMS if pattern.search(cue)), None)
+
+
+def _incident(hit, mode):
+    sentence = hit["sentence"]
+    return (hit.get("resolution_status") != "resolved" and not PAIN_RESOLVED_RE.search(sentence)
+            and not PAIN_EXCLUDE_RE.search(sentence) and not _HYPOTHETICAL.search(sentence)
+            and _INCIDENT.search(sentence) and (mode != "post_setup" or _AFTER_SETUP.search(sentence)))
+
+
+# The descriptive OD06 rules include usage patterns and service complaints.
+# Require a witnessed, attributable symptom for follow-up checks. Keep the
+# previous predicates above for opening saved studies without reinterpreting them.
+_OWN_USE = re.compile(r"\b(?:my|our|mine|ours|i|we)\b|我|自用|用了|用过|用着", re.I)
+_OWNED = re.compile(r"\b(?:my|our|mine|ours|i've had|we've had|i had|we had|i own|we own)\b|我的|我用|我买|我家|用了|用过|自用", re.I)
+_OTHER_USER = re.compile(r"\b(?:his|her|their|your|coworker|colleague|friend|sister|brother|dad|mom|wife|husband)\b"
+                         r"|他[们的]|她[们的]|同事|朋友|家人", re.I)
+_NON_DEVICE_CRASH = re.compile(r"\b(?:car crash|plane crash|crash(?:ed|ing|es)? (?:into|to the|on the (?:ground|floor)))\b", re.I)
+_OBJECT_OF_USE = re.compile(r"\b(?:for|on|with|to|from|into|of|using)\s+(?:(?:the|my|our|a|an)\s+)?$|(?:给|用于|适配|搭配)(?:我[的家])?$", re.I)
+_SEPARATE_COMPONENT = re.compile(r"\b(?:charger|charging dock|dock|adapter|cable|app|game|browser|software|plugin)\b|充电器|底座|转接头|线缆|应用|游戏", re.I)
+_NOT_OBSERVED = re.compile(
+    r"\b(?:allegedly|i heard|heard that|people say|they say|reports? of|reviews? say|friend['’]s|"
+    r"afraid|could|might|may|should|will|wish|wonder|avoid|prevent|never|no longer (?!heats?\b)|"
+    r"didn['’]t|doesn['’]t (?:ever )?(?:crash|freeze|overheat|leak|disconnect)|not (?:a |an )?(?:issue|problem))\b"
+    r"|听说|据说|据称|可能|别人|朋友的|担心|会不会|没有|从没|已解决|是否|[?？]", re.I)
+_AD = re.compile(r"\b(?:affiliate|sponsored|promo code|coupon code|discount code|buy now|checkout link|"
+                 r"special offer|shop now|use (?:my |our )?code|limited time deal|for sale|wts)\b"
+                 r"|优惠码|带货|点击购买|促销链接|推广链接|出闲置", re.I)
+_DEVICE = re.compile(r"\b(?:phone|laptop|computer|pc|app|software|tablet|watch|screen|battery|earbuds?|headphones?|"
+                     r"speaker|keyboard|monitor|device|charger|machine|vacuum|console|appliance|motor|pump|unit|"
+                     r"oven|refrigerator|fridge|washer|dryer|camera|shoes?)\b|手机|电脑|设备|电池|耳机|机器|鞋", re.I)
+_FOLLOWING = re.compile(r"^(?:it|its|they|their|mine|the (?:battery|screen|motor|pump)|my battery)\b|^(?:它|这台|电池|屏幕|这款)", re.I)
+_NEW_OBJECT = re.compile(r"\b(?:instead of|unlike|replaced|switched (?:from|to)|compared (?:with|to)|"
+                         r"previous|other|old one|former|different|another|versus|vs|and (?:a |an |the |my ))\b"
+                         r"|换成|另一|上一台|对比|相比|以前那|旧款|换掉", re.I)
+_CHARGE_FAILURE = re.compile(r"\b(?:won't|wouldn't|can't|doesn't|stopped|not|unable to|unable to get .{1,24} to) "
+                             r"(?:charg(?:e|ing)|hold a charge)\b|无法充电|充不上电|充不进电", re.I)
+_HARD_FAILURE = re.compile(
+    r"\b(?:stopped (?:working|heating|charging|responding|turning on)|won['’]t (?:start|turn on|power on|charge)|"
+    r"(?:doesn['’]t|can['’]t) (?:turn on|power on|charge)|keeps? (?:shutting (?:off|down)|restarting)|"
+    r"started leaking|leaks? water|is leaking water|no longer heats? up|died|broke down)\b"
+    r"|无法启动|无法开机|不能开机|不能加热|不加热了|自动关机|反复重启|开不了机|无法充电|充不上电|充不进电|漏水", re.I)
+
+
+def _specific_symptom(hit):
+    # 'I charge twice per day' describes a routine, not an inability to charge.
+    raw = hit.get("raw", "").replace("’", "'").lower()
+    if _CHARGE_FAILURE.search(raw):
+        return "充电故障"
+    if re.search(r"start$|turn on|power on|启动|开机", raw):
+        return "无法启动"
+    if re.search(r"heating|heats? up|加热", raw):
+        return "无法加热"
+    if re.search(r"shutting (?:off|down)|restarting|关机|重启", raw):
+        return "意外关机或重启"
+    if re.search(r"leaking|leaks? water|漏水", raw):
+        return "漏水"
+    if re.search(r"broke down|stopped responding", raw):
+        return "停止工作"
+    label = _symptom(hit)
+    return None if label == "充电故障" else label
+
+
+def _inspection_spans(study, index, signals):
+    """At most one adjacent reference. No inferred ownership across missing text."""
+    from research import relevance
+    from . import target_facts as targets
+    from .commercial import BRAND_CATALOG
+    from .product_feedback import SKIP_SENTENCE
+    row = study.rows[index]
+    text = row["focus"]
+    if not (signals["pain_spans"] or _HARD_FAILURE.search(text)) or _AD.search(text):
+        return []
+    seeds = study.config.seeds
+    if not seeds:
+        # Unseeded community samples may refer to other products. Only use
+        # an exact catalog alias as a scope, never an arbitrary community name.
+        group = row.get("group", "").casefold()
+        if group and any(group in cfg["aliases"] for cfg in BRAND_CATALOG.values()):
+            seeds = (group,)
+    anchor = study._artifact(("incident_scope", seeds), lambda: relevance.pattern(seeds))
+    mentions = signals.get("targets", {}).get("mentions", [])
+    coordinates = row.get("focus_coordinates") or []
+    breaks = {b["focus"][0] for a, b in zip(coordinates, coordinates[1:])
+              if row.get("norm", "")[a["normalized"][1]:b["normalized"][0]].strip()}
+    output = []
+    previous = None
+    for a, b, _, _, sentence in targets.segments(text, mentions):
+        clause = text[a:b].strip()
+        if not clause:
+            continue
+        left = a + len(text[a:b]) - len(text[a:b].lstrip())
+        local = [m for m in mentions if left <= m["start"] < b]
+        names = {m["canonical"] for m in local}
+        direct = anchor.search(clause)
+        inherited = (previous is not None and not local and not direct and _FOLLOWING.search(clause)
+                     and not any(previous <= cut <= left for cut in breaks))
+        previous = None
+        if (len(names) > 1 or len({m["model"] for m in local if m.get("model")}) > 1
+                or _NEW_OBJECT.search(clause) or targets.SWITCH.search(clause)
+                or _HYPOTHETICAL.search(sentence) or _NOT_OBSERVED.search(sentence) or _OTHER_USER.search(clause)
+                or SKIP_SENTENCE.search(sentence) or PAIN_EXCLUDE_RE.search(sentence)
+                or PAIN_RESOLVED_RE.search(sentence)):
+            continue
+        if not inherited and (not _OWN_USE.search(clause) or (seeds and not direct)):
+            continue
+        if direct:
+            prefix = clause[:direct.start()]
+            if _OBJECT_OF_USE.search(prefix) or not (_OWNED.search(prefix[-50:]) or targets.USED.search(prefix[-50:])):
+                continue
+        if not inherited and (direct or names or _DEVICE.search(clause)):
+            previous = left
+        hits = [h for h in signals["pain_spans"] if left <= h["start"] and h["end"] <= b]
+        for match in _HARD_FAILURE.finditer(clause):
+            pos = left + match.start()
+            if any(h["start"] <= pos < h["end"] for h in hits):
+                continue
+            if not (direct or inherited or _DEVICE.search(clause[:match.start()]) or names):
+                continue
+            hits.append({"start": pos, "end": left + match.end(), "raw": match.group(), "sentence": sentence,
+                         "label": "续航与充电" if _CHARGE_FAILURE.search(match.group().replace("’", "'")) else "故障与稳定性",
+                         "coordinate_space": "focus", "method": "witnessed_failure"})
+        for hit in hits:
+            symptom = _specific_symptom(hit)
+            if not symptom or _NON_DEVICE_CRASH.search(clause) or (direct and hit["start"] < left + direct.start()):
+                continue
+            if direct:
+                between = text[left + direct.end():hit["start"]]
+                if (len(between) > 90 or re.search(r"\b(?:my|our|his|her|their|and i|and we)\b|我的|他的|她的", between, re.I)
+                        or _SEPARATE_COMPONENT.search(between + hit["raw"])
+                        or any(left + direct.end() <= m["start"] < hit["start"] for m in local)):
+                    continue
+            output.append({**hit, "symptom": symptom, "post_setup": bool(_AFTER_SETUP.search(sentence))})
+    return output
 
 
 def replay_claim(study, index, predicate):
@@ -241,15 +424,27 @@ def replay_claim(study, index, predicate):
     if "money_scope" in predicate:
         return money_facts.money_claim(study, index, predicate, _signals(study))
     signals = _signals(study)[index]
+    if "selection_condition" in predicate:
+        from .selection_conditions import condition_facts
+        facts = condition_facts(focus, signals, study.target_domain, ACTIVE)
+        return {"matches": [facts[predicate["selection_condition"]]]}
     if "price_role" in predicate:
-        return {"facts": [f for f in signals["prices"] if f["kind"] == predicate["price_role"]]}
+        return {"facts": [f for f in signals["prices"] if f["kind"] == predicate["price_role"]
+                          and (not predicate.get("offer_anchor") or _offer_anchor(f))]}
     if "targets" in signals and ("brand" in predicate or "attribute" in predicate or
                                  ("brand_a" in predicate and "relation" in predicate)):
         from .target_facts import target_claim
         return target_claim(signals, predicate)
     if "pain_theme" in predicate:
+        if predicate.get("incident_version") == 2:
+            return {"pain_theme": predicate["pain_theme"], "matches": [
+                hit for hit in _inspection_spans(study, index, signals)
+                if hit["label"] == predicate["pain_theme"] and hit["symptom"] == predicate["symptom"]
+                and (predicate["inspection"] != "post_setup" or hit["post_setup"])]}
         return {"pain_theme": predicate["pain_theme"], "matches": [hit.copy() for hit in signals["pain_spans"]
-                                                                  if hit["label"] == predicate["pain_theme"]]}
+                                                                  if hit["label"] == predicate["pain_theme"]
+                                                                  and (not predicate.get("inspection") or _incident(hit, predicate["inspection"]))
+                                                                  and ("symptom" not in predicate or _symptom(hit) == predicate["symptom"])]}
     if "stage" in predicate:
         return {"stage": predicate["stage"], "matches": [hit.copy() for hit in signals["purchase"]
                                                         if hit["stage"] == predicate["stage"]]}
@@ -381,6 +576,9 @@ def _demand(study, mid, ids):
     matches = list(chain.from_iterable(groups.values()))
     key = "active_need" if mid in {"PR02", "PR03"} else mid
     total = _coverage(study, (i for i, _ in matches), len(ids), matches, role=key)
+    if key == "active_need" and getattr(study, "condition_plan", None) == "selection_conditions_v1":
+        from .selection_conditions import summarize_conditions
+        total["selection_conditions"] = summarize_conditions(study, ids, sig, ACTIVE)
     return ("ready" if total["documents"] >= 100 else "exploratory"), "", {**total, "hits": total["documents"], "states": [
         {"state": name, **_coverage(study, (i for i, _ in group), len(ids), group, state=name)}
         for name, group in sorted(groups.items())], "denominator_evidence": study.evidence(ids, role="demand_population")}
@@ -431,9 +629,20 @@ def _clusters(study, ids, mode, filters):
                 data["diagnostics"] = {"method": "product_issue_rules"}
                 data["clusters"] = data.pop("issue_groups")
             return data
-        vectors = study.embed(texts, 96)
+        try:
+            vectors = study.embed(texts, 96)
+        except UnavailableDependency:
+            # Product signals have already been counted with real evidence.
+            # An unavailable encoder must not remove that independent path.
+            if study.config.admission_version < 5 or getattr(study, "legacy_targets", False) or not data.get("issue_groups"):
+                raise
+            data["support"]["clustered_passages"] = 0
+            data["diagnostics"] = {"method": "product_issue_rules", "fit": {"state": "unavailable_dependency"}}
+            data["clusters"] = data.pop("issue_groups")
+            return data
         labels, names, info = topics.cluster_passages(vectors, texts, k=study.config.k_topics,
                                                      enhanced=study.config.profile == "balanced")
+        title_entries = {}
         for label in sorted(set(labels) - {-1}):
             members = np.flatnonzero(labels == label).tolist()
             ordered = [sampled[j] for j, _ in _centroid_ids(vectors, members)]
@@ -454,9 +663,21 @@ def _clusters(study, ids, mode, filters):
                                                    for key, values in (("group", by_group), ("day", by_day), ("source", by_source))},
                                      "evidence_ref": study.evidence(group, role=mode, cluster=int(label)),
                                      "document_overlap_possible": True})
+            if getattr(study, "grounded_titles", False):
+                passages = {i: [] for i in group}
+                for j in members:
+                    i, hit = sampled[j]
+                    passages[i].append(study.rows[i]["focus"][hit["start"]:hit["end"]][:300])
+                title_entries[label] = group, data["clusters"][-1]["representatives"], passages
+        if title_entries:
+            naming = label_groups(study, title_entries, mode=mode)
+            for label, row in zip(title_entries, data["clusters"], strict=True):
+                titled(row, label, naming)
         noise = [sampled[j][0] for j in np.flatnonzero(labels < 0)]
         data["noise"] = {"passages": len(noise), "evidence_ref": study.evidence(noise, role=mode + "_noise")}
         data["diagnostics"] = {**_diagnostics(info), "selection_cap": 6000, "model": study.model()}
+        if title_entries:
+            data["diagnostics"]["title_method"] = "representative_phrase_v1"
         if not data["clusters"] and data.get("issue_groups"):
             data["clusters"] = data.pop("issue_groups")
             data["diagnostics"] = {"method": "product_issue_rules", "fit": data["diagnostics"]}
@@ -465,11 +686,50 @@ def _clusters(study, ids, mode, filters):
     return study._artifact(("passage_clusters", mode, filters), build)
 
 
+def _inspection_groups(study, ids):
+    """Keep inspection subsets separate from all descriptive pain themes."""
+    signals = _signals(study)
+    legacy = {"inspection": defaultdict(set), "post_setup": defaultdict(set)}
+    groups = {"inspection": defaultdict(set), "post_setup": defaultdict(set)}
+    historical = study.config.admission_version < 5 or getattr(study, "legacy_targets", False)
+    for i in ids:
+        for hit in signals[i]["pain_spans"]:
+            if _incident(hit, "inspection"):
+                symptom = _symptom(hit)
+                if not symptom:
+                    continue
+                key = (hit["label"], symptom)
+                legacy["inspection"][key].add(i)
+                if _AFTER_SETUP.search(hit["sentence"]):
+                    legacy["post_setup"][key].add(i)
+        if historical:
+            continue
+        for hit in _inspection_spans(study, i, signals[i]):
+            key = (hit["label"], hit["symptom"])
+            groups["inspection"][key].add(i)
+            if hit["post_setup"]:
+                groups["post_setup"][key].add(i)
+    # The historical IDs depend on the exact member sets. Register them for
+    # snapshot replay only, never expose the broad sets as verified incidents.
+    if historical:
+        groups = legacy
+    else:
+        for mode, themes in legacy.items():
+            for (label, symptom), members in themes.items():
+                study.evidence(members, pain_theme=label, inspection=mode, symptom=symptom)
+    version = {} if historical else {"incident_version": 2}
+    return {mode + "_groups": [
+        {"name": symptom, "theme": label, **support(study, members),
+         "evidence_ref": study.evidence(members, pain_theme=label, inspection=mode, symptom=symptom, **version)}
+        for (label, symptom), members in sorted(themes.items(), key=lambda row: -len(row[1]))
+    ] for mode, themes in groups.items()}
+
+
 def passages(study, mid, ids, filters):
     if mid == "OD05":
         value = _clusters(study, ids, "need", filters)
     elif mid == "OD06":
-        value = _clusters(study, ids, "pain", filters)
+        value = {**_clusters(study, ids, "pain", filters), **_inspection_groups(study, ids)}
     else:
         need, pain = (_clusters(study, ids, mode, filters) for mode in ("need", "pain"))
         sig = _signals(study)
@@ -489,6 +749,8 @@ def passages(study, mid, ids, filters):
                     study, active_ids, len(ids), active, role="active_need"), "context_join": "same focus document"})
     if value["diagnostics"].get("method") == "product_issue_rules":
         return "exploratory", "按商品反馈规则归类，主题可能重叠，请核对原文。", value
+    if value.get("inspection_groups") and not value["clusters"]:
+        return "exploratory", "仅有可核查的使用故障语段，未形成聚类。", value
     return ("exploratory" if value["clusters"] else "insufficient_data",
             "" if value["clusters"] else "Fewer than eight eligible passages or noise-only fit", value)
 
@@ -515,7 +777,12 @@ def price(study, mid, ids, filters):
         by_role = defaultdict(list)
         for i, fact in facts:
             by_role[fact["kind"]].append((i, fact))
-        return "exploratory", "", {**value, "facts": len(facts), "roles": [
+        # A dated mention is a window anchor, never the verified date of a campaign.
+        days = groups_for(study.rows, {i for i, fact in by_role.get("促销价", ()) if _offer_anchor(fact)}, "day")
+        promo_days = [{"date": day, "documents": len(members),
+                       "evidence_ref": study.evidence(members, price_role="促销价", day=day, offer_anchor=True)}
+                      for day, members in sorted(days.items())]
+        return "exploratory", "", {**value, "facts": len(facts), "promotion_days": promo_days, "roles": [
             {"role": role, "mentions": len(records), **_coverage(study, (i for i, _ in records), len(ids), records, price_role=role)}
             for role, records in sorted(by_role.items())], "denominator_evidence": study.evidence(ids, role="price_population")}
     seed_tokens = [s.strip().lower() for s in (getattr(study.config, "seeds", ()) or ()) if len(s.strip()) >= 2]

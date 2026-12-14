@@ -15,7 +15,7 @@ export function ResearchTermEditor({ plan, proposed, onApply, disabled }: {
   const id = useId();
   const value = plan ?? { aliases: [], related: [], exclusions: [], ...proposed };
   return (
-    <details className="rounded-md border border-border bg-card p-3.5">
+    <details data-term-editor className="rounded-md border border-border bg-card p-3.5">
       <summary className="cursor-pointer text-[13px] font-medium text-foreground">
         {t('Search terms & matching rules', '检索词与匹配规则（高级）')}
         {plan ? t(' · custom rules active', ' · 已应用自定义规则') : ''}

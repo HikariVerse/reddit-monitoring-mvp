@@ -19,6 +19,6 @@ export function priceCohortLabel(row: { cohort?: string; currency?: string; peri
   const market = row.market === "unknown" ? (zh ? "市场未明" : "Market unknown") : row.market;
   const month = row.publication_month === "unknown" ? (zh ? "发布日期不明" : "Date unknown") : row.publication_month;
   const period = row.publication_month && row.period === "unspecified" && row.kind !== "订阅" ? "" : pricePeriodLabel(row.period, language);
-  return [row.currency, row.target_label ?? row.target, row.specification === "unspecified" ? "" : row.specification,
+  return [row.currency, row.target_label ?? row.target, row.specification === "unspecified" ? (zh ? "规格未确认" : "Specification unknown") : row.specification,
     market, month, period, kind, priceAmountRoleLabel(row.amount_role, language)].filter(Boolean).join(" / ");
 }

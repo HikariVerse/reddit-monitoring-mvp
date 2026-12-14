@@ -110,6 +110,10 @@ def classify_shoe(doc, text, direct, anchor, expanded, purpose):
             return "adjacent"
     anchored = SHOE.search(title) or titled or (runner and (FOOT.search(title) or DECISION.search(title) or SHOE_INTENT.search(text)))
     interest = FOOT.search(text) or DECISION.search(text) or MONEY.search(text) or EXPERIENCE.search(text)
+    if not interest and direct and anchored and re.search(r"\bor\b|还是", title, re.I):
+        # A short A-or-B comparison can lack every generic decision keyword.
+        from .target_facts import entities, model_relationships
+        interest = model_relationships(title, entities(title, "footwear", ()))
     if anchored and (interest or re.search(r"(?i)\bswitched?\b|换到|换了", text)):
         return "core"
     nearby = " ".join(text[max(0, hit.start() - 104):hit.end() + 110] for hit in anchor.finditer(text))

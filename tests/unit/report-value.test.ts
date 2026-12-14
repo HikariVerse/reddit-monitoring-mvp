@@ -5,7 +5,9 @@ import { compareRows, sortValue, readingBrief, evidenceContexts } from "../../pa
 import { renderStandaloneReportHtml } from "../../src/modules/reports/html-export";
 import { evidenceUse } from "../../src/modules/reports/evidence-bindings";
 import { researchReadings } from "../../packages/contracts/src/research-readings";
-import type { ExplorePanelResult, ExploreEvidenceItem } from "../../packages/contracts/src/explore";
+import { selectExecutiveFindings } from "../../src/modules/reports/summary-selection";
+import { prepareBreakdowns } from "../../src/modules/reports/research-breakdowns";
+import type { ExploreAnalyzeResponse, ExplorePanelResult, ExploreEvidenceItem } from "../../packages/contracts/src/explore";
 import { synthesizeSectionNarrative, validateAndGroundNarrative, buildPureDataNarrative, readReportLlmConfig, synthesizeExecutiveSummary } from "../../src/modules/reports/llm";
 import type { ReportScopeSummary, ReportSectionData } from "../../src/modules/reports/types";
 
@@ -111,8 +113,59 @@ test('a price reading requires distinct discussions, matched market and month, a
   const run = (one: object) => researchReadings([{metrics:[{metric_id:"MI24", state:"exploratory",
     data:{price_groups:[], cohorts:[one], fact_documents:6}}]}] as unknown as ExplorePanelResult[], "成交价", 28)[0];
   assert.match(run(cohort).observation.zh, /2026-10.*Aurora Pro.*DE.*EUR 72.5/);
-  for (const patch of [{threads:1}, {market:"unknown"}, {publication_month:"unknown"}, {observations:3}, {kind:"标价"}, {amount_role:"high"}]) {
+  assert.match(run({...cohort, specification:"unspecified"}).observation.zh, /尚未确认的规格/);
+  assert.match(run(cohort).observation.en, /Specification unknown/);
+  assert.match(run({...cohort, specification:"256GB"}).observation.zh, /256GB/);
+  for (const patch of [{threads:1}, {market:"unknown"}, {publication_month:"unknown"}, {observations:3}, {kind:"标价"},
+    {amount_role:"high"}, {target:"category_reference"}, {currency:"unknown_dollar"}]) {
     assert.match(run({...cohort, ...patch}).observation.zh, /不足/);
+  }
+});
+
+test('model comparisons preserve contradictory reviews and keep the source union separate from row counts', () => {
+  for (const [attribute, question] of [["鞋楦与宽度","跑鞋鞋楦"], ["续航与电池","耳机续航"]]) {
+    const signal = (model:string, polarity:string, id:string, name=attribute) => ({
+      brand:"Aurora", model, attribute:name, polarity, documents:1, threads:1, evidence_ref:{id,member_count:1},
+    });
+    const feedback = [signal("Z","negative","z","其他"),signal("X","positive","x1"),
+      signal("X","negative","x2"),signal("Y","negative","y"),signal("","negative","brand")];
+    const panels = [{metrics:[
+      {metric_id:"MI19",state:"ready",data:{feedback,feedback_coverage:[{attribute,documents:2,known_threads:1,missing_thread_documents:0}]}},
+      {metric_id:"SL09",state:"exploratory",data:{target:"product_clauses"}},
+      {metric_id:"MI24",state:"insufficient_data",data:{price_groups:[],fact_documents:1,evidence_ref:{id:"money",member_count:1}}},
+    ]}] as unknown as ExplorePanelResult[];
+    const study = {panels, retrieval:{purpose:question}, sourceProfile:{analyzedDocuments:10}} as ExploreAnalyzeResponse;
+    const {readings, tables} = prepareBreakdowns(study);
+    const lead = readings[0];
+    assert.equal(lead.comparison?.attribute,attribute);
+    assert.deepEqual(lead.comparison?.coverage,{documents:2, threads:1, missing:0});
+    assert.match(lead.observation.zh,/Aurora X（正面 1 篇、负面 1 篇）.*Aurora Y.*个案/);
+    assert.deepEqual(lead.supporting?.map(r => r.evidence_ref?.id),["x2","y"]);
+    assert.deepEqual(tables[0].items[0].evidence_ref,feedback[1].evidence_ref);
+    assert.equal(feedback[0].model,"Z");
+    assert.equal(researchReadings(panels,"价格与" + question,10)[0].id,"M_PAID_SUPPORT");
+    panels[0].metrics[0].data.feedback = feedback.filter(r => r.model !== "Y");
+    assert.equal(researchReadings(panels,question,10)[0].comparison,undefined);
+    panels[0].metrics[0].state = "failed";
+    assert.equal(researchReadings(panels,question,10).some(r => r.section === "brand_attribute_matrix"),false);
+  }
+});
+
+test('same-scope executive candidates compete on evidence before deduplication in either order', () => {
+  const {data,scopes} = fixture([58]);
+  data.id = data.moduleId = "price_purchase";
+  const metric = data.metrics[0];
+  data.metrics = [{...metric,id:"rate"}, {...metric,id:"docs",evidenceIds:["E-01"]}];
+  data.scopeBreakdown![0].metricIds = ["rate","docs"];
+  data.narrative = buildPureDataNarrative(data,"zh");
+  const supported = data.narrative.findings.find(f => f.metricIds.includes("docs"))!;
+  const unsupported = {...supported,metricIds:["rate"],evidenceIds:[]};
+  for (const order of [[unsupported,supported],[supported,unsupported]]) {
+    data.narrative.findings = [{...supported,evidenceIds:["wrong"]},...order];
+    const result = selectExecutiveFindings("commerce",[data],scopes,"优先定价");
+    assert.deepEqual(result.map(r => r.finding.evidenceIds), [["E-01"]]);
+    const summary: ReportSectionData = {...data,id:"executive_summary",metrics:[],narrative:{...data.narrative,findings:result.map(r=>r.finding)}};
+    assert.equal(readingBrief({sections:[data,summary],evidence:[{id:"E-01"}],provenance:{}}).notes[0].sectionId,"price_purchase");
   }
 });
 

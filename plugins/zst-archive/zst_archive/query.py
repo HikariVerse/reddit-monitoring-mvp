@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import math
+import threading
+from collections import OrderedDict
+from copy import deepcopy
+from functools import lru_cache
 import os
 import re
 import sqlite3
@@ -12,8 +16,10 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+import numpy as np
 import duckdb
 import pyarrow as pa
+import pyarrow.parquet as pq
 
 from .packages import MonthPackage
 
@@ -241,38 +247,127 @@ def _verification_sql(tree: Any, scopes: tuple[str, ...], comments_union: str) -
     return compile_node(tree), params
 
 
-def _query_shard(args: tuple[str, str, str, int | None]) -> list[tuple[str, int]]:
-    month, uri, expr, doc_id = args
+@lru_cache(maxsize=128)
+def _time_bounds(path, mtime, size):
+    metadata = pq.read_metadata(path)
+    column = metadata.schema.names.index("created_utc")
+    stats = [metadata.row_group(i).column(column).statistics for i in range(metadata.num_row_groups)]
+    if not stats or any(not s or not s.has_min_max or s.null_count != 0 for s in stats):
+        return None
+    return min(s.min for s in stats), max(s.max for s in stats)
+
+
+def _query_shard(args) -> list[tuple[str, int]]:
+    month, uri, expr, doc_id, allowed = args
     conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
     try:
         deadline = time.monotonic() + 20.0
         conn.set_progress_handler(lambda: int(time.monotonic() > deadline), 10_000)
         clause = " AND rowid = ?" if doc_id is not None else ""
         params = (expr, doc_id) if doc_id is not None else (expr,)
-        rows = conn.execute(
-            f"SELECT rowid FROM docs WHERE docs MATCH ?{clause} LIMIT {MAX_SHARD_RECALL + 1}",
-            params,
-        ).fetchall()
-        if len(rows) > MAX_SHARD_RECALL:
-            raise ValueError("FTS shard recall exceeded 125,000 candidates; narrow your query")
-        return [(month, int(r[0])) for r in rows]
+        cursor = conn.execute(f"SELECT rowid FROM docs WHERE docs MATCH ?{clause}", params)
+        result = []
+        while rows := cursor.fetchmany(8192):
+            if allowed is None:
+                result.extend((month, int(r[0])) for r in rows)
+            else:
+                ids = np.fromiter((r[0] for r in rows), dtype=np.int64)
+                offsets = np.searchsorted(allowed, ids)
+                result.extend((month, int(k)) for k in ids[allowed.take(offsets, mode="clip") == ids])
+            if len(result) > MAX_SHARD_RECALL:
+                raise ValueError(f"FTS shard recall exceeded {MAX_SHARD_RECALL:,} candidates; narrow your query")
+        return result
     finally:
         conn.close()
 
 
-def _recall_candidates(packages: list[MonthPackage], fts_expr: str, doc_id: int | None = None, *, immutable: bool = False) -> list[tuple[str, int]]:
-    tasks = [
-        (pkg.month, shard.as_uri() + ("?mode=ro&immutable=1" if immutable else "?mode=ro"), fts_expr, doc_id)
-        for pkg in packages
-        for shard in pkg.fts_shards
-    ]
+def _recall_candidates(packages, fts_expr, doc_id=None, *, immutable=False,
+                       scope=((), None, None), config=None, spec=None):
+    # Intersect postings with compact scalar IDs *before* charging candidate limits.
+    # The final SQL repeats these guards and verifies text/phrases.
+    subs, start, end = scope
+    tasks = []
+    con = None
+    try:
+        for pkg in packages:
+            conditions, params = [], [pkg.posts_parquet.as_posix()]
+            # A package can contain out-of-month backfills. Filter actual
+            # publication timestamps even when its catalog month looks disjoint.
+            lo, hi = start, end
+            if lo is not None or hi is not None:
+                stat = pkg.posts_parquet.stat()
+                bounds = _time_bounds(pkg.posts_parquet.as_posix(), stat.st_mtime_ns, stat.st_size)
+                if bounds:
+                    if (lo is not None and lo > bounds[1]) or (hi is not None and hi <= bounds[0]):
+                        continue
+                    if lo is not None and lo <= bounds[0]:
+                        lo = None
+                    if hi is not None and hi > bounds[1]:
+                        hi = None
+            if subs:
+                conditions.append("community IN (" + ",".join("?" for _ in subs) + ")")
+                params.extend(subs)
+            for check, value in (("created_utc >= ?", lo),
+                                 ("created_utc < ?", hi),
+                                 ("score >= ?", spec.min_score if spec else None),
+                                 ("reported_comments >= ?", spec.min_comments if spec else None)):
+                if value is not None:
+                    conditions.append(check)
+                    params.append(value)
+            allowed = None
+            if conditions and doc_id is None:
+                if con is None:
+                    con = duckdb.connect(config=_duckdb_config(config))
+                allowed = con.execute("SELECT doc_id FROM read_parquet(?) WHERE " +
+                                      " AND ".join(conditions), params).fetchnumpy()["doc_id"]
+                if not len(allowed):
+                    continue
+                allowed.sort()
+            for shard in pkg.fts_shards:
+                uri = shard.as_uri() + ("?mode=ro&immutable=1" if immutable else "?mode=ro")
+                tasks.append((pkg.month, uri, fts_expr, doc_id, allowed))
+    finally:
+        if con is not None:
+            con.close()
     matched: list[tuple[str, int]] = []
-    with ThreadPoolExecutor(max_workers=min(_parallel_budget(), max(1, len(tasks)))) as pool:
+    with ThreadPoolExecutor(max_workers=min(_parallel_budget(), int((config or {}).get("threads", _parallel_budget())), max(1, len(tasks)))) as pool:
         for part in pool.map(_query_shard, tasks):
             matched.extend(part)
             if len(matched) > MAX_TOTAL_RECALL:
                 raise ValueError("Total FTS recall exceeded 500,000 candidates; narrow your query")
     return matched
+
+
+def _preserve_plain_branches(tree, clause, tables, packages, scope, config, spec=None, doc_id=None):
+    """A phrase on one side of OR must not change a sibling's search fields.
+
+    FTS includes indexed comments. Phrase verification can be limited to post
+    text. Retain only complete positive OR branches, never part of an AND,
+    a negated condition, or a field-restricted query. The outer SQL still
+    enforces authorization, filters, cursor and the original candidate budget.
+    """
+    if (tree[0] != "OR" or not _has_phrase(tree) or _has_negation(tree) or
+            (spec and set(spec.scopes) != set(ALL_SCOPES))):
+        return clause
+
+    def plain(node):
+        if node[0] == "OR":
+            yield from plain(node[1])
+            yield from plain(node[2])
+        elif not _has_phrase(node):
+            yield _fts_expr(node, relaxed=False)
+
+    branches = list(plain(tree))
+    if not branches:
+        return clause
+    rows = _recall_candidates(packages, " OR ".join(branches), doc_id, immutable=True,
+                              scope=scope, config=config, spec=spec)
+    if not rows:
+        return clause
+    name = f"plain_postings_{len(tables)}"
+    tables[name] = pa.table({"month": pa.array([m for m, _ in rows], type=pa.string()),
+                             "doc_id": pa.array([d for _, d in rows], type=pa.uint32())})
+    return f"({clause} OR (p.month, p.doc_id) IN (SELECT month, doc_id FROM {name}))"
 
 
 def _union_sql(packages: list[MonthPackage], attr: str, cols: str) -> tuple[str, list[str]]:
@@ -314,6 +409,7 @@ def select_archive_threads(
 
     trees = [tree for query in (spec.query, additional_query) if (tree := parse_boolean_query(query)) is not None]
     candidates: list[tuple[str, int]] | None = None
+    plain_tables = {}
     verification: list[str] = []
     verify_params: list[str] = []
 
@@ -330,7 +426,7 @@ def select_archive_threads(
         # FTS evaluates plain terms directly. Verify phrases and complex negation over Parquet.
         need_verify = _has_phrase(tree) or narrow or (direct and _has_negation(tree))
         expr = _fts_expr(tree, relaxed=need_verify)
-        recalled = _recall_candidates(packages, expr, evidence[1] if evidence else None, immutable=direct)
+        recalled = _recall_candidates(packages, expr, evidence[1] if evidence else None, immutable=direct, scope=(normalized_subs, from_epoch, to_epoch), config=config, spec=spec)
         if candidates is None:
             candidates = list(dict.fromkeys(recalled))
         else:
@@ -340,7 +436,9 @@ def select_archive_threads(
         if need_verify:
             verify_scopes = spec.scopes if spec.include_comments else tuple(s for s in spec.scopes if s != "comments_text") or ("title", "body")
             clause, extra = _verification_sql(tree, verify_scopes, comments_union if "comments_text" in verify_scopes else "")
-            verification.append(clause)
+            verification.append(_preserve_plain_branches(
+                tree, clause, plain_tables, packages, (normalized_subs, from_epoch, to_epoch),
+                config, spec, evidence[1] if evidence else None))
             verify_params.extend(
                 _interleave_verify_params(clause, comments_union, comments_union_params, extra)
                 if "comments_text" in verify_scopes
@@ -349,6 +447,8 @@ def select_archive_threads(
 
     con = duckdb.connect(config=_duckdb_config(config))
     try:
+        for name, table in plain_tables.items():
+            con.register(name, table)
         where_clauses: list[str] = []
         params: list[Any] = []
 
@@ -550,7 +650,92 @@ def _allocate_daily_quotas(daily_counts: list[tuple[str, int]], limit: int) -> d
     return quotas
 
 
-def select_archive_for_analysis(
+# Only immutable archive retrieval may be shared. Online rows, study IDs,
+# user context, admission, embeddings and evidence never enter this cache.
+_SELECTIONS = OrderedDict()
+_CACHE_LOCK = threading.Lock()
+_IN_FLIGHT = {}
+_MAX_BYTES = 48 * 1024 * 1024
+
+
+def select_archive_for_analysis(packages, spec, *, config=None):
+    if not os.environ.get("ARCHIVE_POST_LOOKUP") or not packages:
+        return _select_for_analysis(packages, spec, config=config)
+    versions = []
+    for pkg in packages:
+        files = (pkg.posts_parquet, *pkg.fts_shards)
+        if spec.include_comments:
+            files += (pkg.comments_parquet,)
+        for path in files:
+            stat = path.stat()
+            versions.append((str(path), stat.st_size, stat.st_mtime_ns))
+    key = tuple(pkg.month for pkg in packages), tuple(versions), repr(spec), MAX_SHARD_RECALL, MAX_TOTAL_RECALL
+    while True:
+        with _CACHE_LOCK:
+            entry = _SELECTIONS.get(key)
+            if entry is not None:
+                _SELECTIONS.move_to_end(key)
+                break
+            pending = _IN_FLIGHT.get(key)
+            if pending is None:
+                _IN_FLIGHT[key] = threading.Event()
+                break
+        pending.wait()
+    if entry is not None:
+        return deepcopy(entry[0])
+    try:
+        result = _select_for_analysis(packages, spec, config=config)
+        # Bound by estimated resident Python strings/rows, not only number of queries.
+        size = sum(2048 + 4 * (len(r["body"] or "") + len(r["title"] or "")) for r in result.posts)
+        size += sum(1536 + 4 * len(r["body"] or "") for r in result.comments)
+        if size <= _MAX_BYTES // 2:
+            cached = deepcopy(result)
+            with _CACHE_LOCK:
+                _SELECTIONS[key] = cached, size
+                while len(_SELECTIONS) > 16 or sum(v[1] for v in _SELECTIONS.values()) > _MAX_BYTES:
+                    _SELECTIONS.popitem(last=False)
+        return result
+    finally:
+        with _CACHE_LOCK:
+            _IN_FLIGHT.pop(key).set()
+
+
+def _sparse_verification(packages, candidates, plain_tables, workers, with_comments):
+    """Read only the rows that still need a phrase/field check, with the original SQL predicate."""
+    if not os.getenv("ARCHIVE_POST_LOOKUP"):
+        return None
+    # Complete plain OR branches were already proved in FTS. All scope filters
+    # still run on the main relation. Nothing is skipped for negations or ANDs.
+    bypass = set()
+    for table in plain_tables.values():
+        bypass.update(zip(table["month"].to_pylist(), table["doc_id"].to_pylist()))
+    keys = {}
+    remaining = 0
+    for month, doc_id in candidates:
+        if (month, doc_id) in bypass:
+            continue
+        remaining += 1
+        if remaining > 32768:
+            return None
+        keys.setdefault(month, []).append(doc_id)
+    if not remaining:
+        return {}
+    from .post_lookup import fetch as fetch_posts
+    from .comment_lookup import fetch as fetch_comments
+    pkg_by_month = {p.month:p for p in packages}
+    posts = fetch_posts(pkg_by_month, keys, workers, as_arrow=True)
+    if posts is None:
+        return None
+    tables = {"check_posts":posts}
+    if with_comments:
+        comments = fetch_comments(pkg_by_month, keys, workers)
+        if comments is None:
+            return None
+        tables["check_comments"] = comments
+    return tables
+
+
+def _select_for_analysis(
     packages: list[MonthPackage],
     spec: QuerySpec,
     *,
@@ -580,6 +765,7 @@ def select_archive_for_analysis(
 
     tree = parse_boolean_query(spec.query)
     candidates: list[tuple[str, int]] | None = None
+    plain_tables = {}
     verification: list[str] = []
     verify_params: list[str] = []
 
@@ -595,7 +781,7 @@ def select_archive_for_analysis(
         narrow = set(spec.scopes) != set(ALL_SCOPES)
         need_verify = _has_phrase(tree) or narrow
         expr = _fts_expr(tree, relaxed=need_verify)
-        recalled = _recall_candidates(packages, expr, None, immutable=False)
+        recalled = _recall_candidates(packages, expr, None, immutable=False, scope=(normalized_subs, from_epoch, to_epoch), config=config, spec=spec)
         candidates = list(dict.fromkeys(recalled))
         if not candidates:
             return SelectionResult(
@@ -614,15 +800,30 @@ def select_archive_for_analysis(
         if need_verify:
             verify_scopes = spec.scopes if spec.include_comments else tuple(s for s in spec.scopes if s != "comments_text") or ("title", "body")
             clause, extra = _verification_sql(tree, verify_scopes, comments_union if "comments_text" in verify_scopes else "")
-            verification.append(clause)
-            verify_params.extend(
-                _interleave_verify_params(clause, comments_union, comments_union_params, extra)
-                if "comments_text" in verify_scopes
-                else extra
-            )
+            expression = _preserve_plain_branches(
+                tree, "{verified}", plain_tables, packages, (normalized_subs, from_epoch, to_epoch),
+                config, spec)
+            sparse = _sparse_verification(packages, candidates, plain_tables,
+                                          int(_duckdb_config(config)["threads"]), "comments_text" in verify_scopes)
+            if sparse is None:
+                verified = clause
+                verify_params.extend(
+                    _interleave_verify_params(clause, comments_union, comments_union_params, extra)
+                    if "comments_text" in verify_scopes else extra)
+            elif not sparse:
+                verified = "FALSE"
+            else:
+                plain_tables.update(sparse)
+                predicate, params = _verification_sql(tree, verify_scopes, "SELECT * FROM check_comments")
+                verified = ("(p.month,p.doc_id) IN (SELECT p.month,p.doc_id FROM check_posts p WHERE "
+                            + predicate + ")")
+                verify_params.extend(params)
+            verification.append(expression.format(verified=verified))
 
     con = duckdb.connect(config=_duckdb_config(config))
     try:
+        for name, table in plain_tables.items():
+            con.register(name, table)
         where_clauses: list[str] = []
         params: list[Any] = []
         pkg_by_month = {pkg.month: pkg for pkg in packages}
@@ -695,7 +896,7 @@ def select_archive_for_analysis(
                 f"""
                 CREATE TEMP TABLE matched_keys AS
                 SELECT p.month, p.doc_id, p.created_utc,
-                       strftime(to_timestamp(p.created_utc), '%Y-%m-%d') AS day
+                       strftime(to_timestamp(p.created_utc) AT TIME ZONE 'UTC', '%Y-%m-%d') AS day
                 {from_sql}
                 {where_sql}
                 """,
@@ -708,7 +909,7 @@ def select_archive_for_analysis(
             # Unscoped full-archive browse: aggregate daily counts without materializing 31M keys.
             daily_rows = con.execute(
                 f"""
-                SELECT strftime(to_timestamp(p.created_utc), '%Y-%m-%d') AS day, COUNT(*)::BIGINT AS cnt
+                SELECT strftime(to_timestamp(p.created_utc) AT TIME ZONE 'UTC', '%Y-%m-%d') AS day, COUNT(*)::BIGINT AS cnt
                 {from_sql}
                 {where_sql}
                 GROUP BY 1
@@ -773,7 +974,7 @@ def select_archive_for_analysis(
                            hash(p.month, p.doc_id) AS h
                     {from_sql}
                     INNER JOIN day_quotas dq
-                      ON strftime(to_timestamp(p.created_utc), '%Y-%m-%d') = dq.day
+                      ON strftime(to_timestamp(p.created_utc) AT TIME ZONE 'UTC', '%Y-%m-%d') = dq.day
                     {where_sql}
                 ),
                 filtered AS (
@@ -841,12 +1042,25 @@ def select_archive_for_analysis(
             FROM ({' UNION ALL '.join(fetch_parts)}) p
             ORDER BY p.created_utc DESC, p.month ASC, p.doc_id ASC
         """
-        cur = con.execute(post_sql, fetch_params)
-        col_names = [d[0] for d in cur.description]
-        posts = [dict(zip(col_names, row)) for row in cur.fetchall()]
+        from .post_lookup import fetch
+        posts = fetch(pkg_by_month, sel_by_month, int(_duckdb_config(config)["threads"]))
+        if posts is None:
+            cur = con.execute(post_sql, fetch_params)
+            col_names = [d[0] for d in cur.description]
+            posts = [dict(zip(col_names, row)) for row in cur.fetchall()]
 
         comments: list[dict[str, Any]] = []
         if spec.include_comments and spec.max_comments_per_post > 0 and posts:
+            from .comment_lookup import fetch as fetch_comments
+            # If verification loaded all candidate comments they also cover the
+            # sampled keys. An OR bypass, however, may have left some out.
+            replies = plain_tables.get("check_comments") if not any(
+                k.startswith("plain_postings_") for k in plain_tables) else None
+            if replies is None:
+                replies = fetch_comments(pkg_by_month, sel_by_month, int(_duckdb_config(config)["threads"]))
+            if replies is not None:
+                con.register("sampled_replies", replies)
+                comments_union, comments_union_params = "SELECT * FROM sampled_replies", []
             post_keys_tbl = pa.table({
                 "month": pa.array([p["month"] for p in posts], type=pa.string()),
                 "post_doc_id": pa.array([p["doc_id"] for p in posts], type=pa.uint32()),
@@ -933,7 +1147,7 @@ def discover_archive_fast(
 
     if tree is not None:
         expr = _fts_expr(tree, relaxed=needs_exact_verify)
-        recalled = _recall_candidates(packages, expr, None, immutable=True)
+        recalled = _recall_candidates(packages, expr, None, immutable=True, scope=(normalized_subs, from_epoch, to_epoch), config=config)
         candidates = list(dict.fromkeys(recalled))
         if not candidates:
             return {
@@ -1021,7 +1235,11 @@ def discover_archive_fast(
         if run_verify and tree is not None:
             # Verify against post title/body first (much faster than scanning all comment bodies)
             clause, extra = _verification_sql(tree, ("title", "body"), "")
-            where_clauses.append(clause)
+            plain_tables = {}
+            where_clauses.append(_preserve_plain_branches(
+                tree, clause, plain_tables, packages, (normalized_subs, from_epoch, to_epoch), config))
+            for name, table in plain_tables.items():
+                con.register(name, table)
             params.extend(extra)
 
         where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
@@ -1041,7 +1259,7 @@ def discover_archive_fast(
                 SELECT COUNT(*)::BIGINT,
                        MIN(created_utc)::BIGINT,
                        MAX(created_utc)::BIGINT,
-                       COUNT(DISTINCT strftime(to_timestamp(created_utc), '%Y-%m-%d'))::BIGINT,
+                       COUNT(DISTINCT strftime(to_timestamp(created_utc) AT TIME ZONE 'UTC', '%Y-%m-%d'))::BIGINT,
                        COALESCE(SUM(COALESCE(reported_comments, 0)), 0)::BIGINT
                 FROM disc_matched
                 """
@@ -1116,7 +1334,7 @@ def discover_archive_fast(
                 SELECT COUNT(*)::BIGINT,
                        MIN(p.created_utc)::BIGINT,
                        MAX(p.created_utc)::BIGINT,
-                       COUNT(DISTINCT strftime(to_timestamp(p.created_utc), '%Y-%m-%d'))::BIGINT,
+                       COUNT(DISTINCT strftime(to_timestamp(p.created_utc) AT TIME ZONE 'UTC', '%Y-%m-%d'))::BIGINT,
                        COALESCE(SUM(COALESCE(p.reported_comments, 0)), 0)::BIGINT
                 {from_sql}
                 {where_sql}

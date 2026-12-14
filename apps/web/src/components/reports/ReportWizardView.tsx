@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { commerceSectionOrder } from '../../../../../packages/contracts/src/report-reading';
 import {
   AlertTriangle,
   ArrowDown,
@@ -366,14 +367,17 @@ export function ReportWizardView({
   };
 
   // Step 3: Ordered sections
-  const [selectedSections, setSelectedSections] = useState<string[]>([]);
-  const recommendedSections = useMemo(
+  const [manualSections, setSelectedSections] = useState<string[]>([]);
+  const defaults = useMemo(
     () => isBulletin ? ['executive_summary','scope_overview','industry_events',
       ...(!pageScope?.cards ? ['industry_topics','industry_trend'] : []), 'business_actions','sources_appendix']
       .filter(id => modules.some(m => m.id === id)) :
       modules.filter((module) => module.defaultForTemplates.includes(template)).map((module) => module.id),
     [isBulletin, modules, pageScope?.cards, template],
   );
+  const recommendedSections = useMemo(() => template === 'commerce' && !isBulletin
+    ? commerceSectionOrder(defaults, focus.trim() || topic) : defaults, [defaults, template, focus, topic, isBulletin]);
+  const selectedSections = manualSections.length ? manualSections : recommendedSections;
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -389,18 +393,6 @@ export function ReportWizardView({
   const [idempotencyKey] = useState(() => `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const draftHydratedRef = useRef(false);
   const projectHydratedRef = useRef(false);
-
-  // Hydrate default sections whenever template or modules load
-  useEffect(() => {
-    if (!recommendedSections.length) return;
-    const timer = window.setTimeout(() => {
-      setSelectedSections((prev) => {
-        if (prev.length > 0 && urlDraftId) return prev;
-        return recommendedSections;
-      });
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [recommendedSections, urlDraftId]);
 
   // Restore draft if draftId present
   useEffect(() => {
@@ -610,7 +602,8 @@ export function ReportWizardView({
   const toggleModule = (id: string) => {
     const mod = modules.find((m) => m.id === id);
     if (mod?.pinned) return;
-    setSelectedSections((prev) => {
+    setSelectedSections((manual) => {
+      const prev = manual.length ? manual : recommendedSections;
       if (prev.includes(id)) return prev.filter((section) => section !== id);
       const appendix = prev.indexOf('sources_appendix');
       if (appendix < 0) return [...prev, id];
@@ -619,7 +612,8 @@ export function ReportWizardView({
   };
 
   const moveModule = (id: string, dir: -1 | 1) => {
-    setSelectedSections((prev) => {
+    setSelectedSections((manual) => {
+      const prev = manual.length ? manual : recommendedSections;
       const idx = prev.indexOf(id);
       if (idx < 0) return prev;
       const target = idx + dir;
@@ -1571,7 +1565,7 @@ export function ReportWizardView({
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <span className="text-xs text-text-secondary">可增减或移动分析章节，摘要、范围和证据保留。</span>
                   <button type="button" className="ds-btn ds-btn--quiet" disabled={!recommendedSections.length}
-                    onClick={() => setSelectedSections(recommendedSections)}>恢复推荐章节</button>
+                    onClick={() => setSelectedSections([])}>恢复推荐章节</button>
                 </div>
                 <div style={{ display: 'grid', gap: 6 }}>
                   {orderedModules

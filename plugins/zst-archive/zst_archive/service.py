@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import base64
 import hashlib
 import hmac
@@ -23,9 +24,11 @@ import pyarrow.parquet as parquet
 from pyarrow import ArrowInvalid
 
 from .analytics import (
+    _ensure_core_path,
     analyze_archive_scope,
     analyze_documents_payload,
     analytics_runtime_status,
+    compare_study_sources,
     get_analysis_progress,
     resolve_study_evidence,
     warmup_runtime,
@@ -298,16 +301,37 @@ class ArchiveServer(ThreadingHTTPServer):
         self.timeout = timeout
         self.slots = BoundedSemaphore(concurrency)
         self.config = config
+        _ensure_core_path()
+        try:
+            from cpu_runtime import cpu_policy
+            capacity = cpu_policy().workers
+        except ImportError:
+            capacity = max(1, (os.cpu_count() or 2) - 1)
+        self.base_threads = max(1, min(int(config.get("threads", 5)), capacity // concurrency))
+        self.spare = BoundedSemaphore(max(0, capacity - concurrency * self.base_threads))
+        self.auto_threads = os.getenv("ARCHIVE_DUCKDB_THREADS", "auto") == "auto"
         self._catalog_http_cache: tuple[float, tuple, dict] | None = None
         super().__init__(address, Handler)
+
+    @contextmanager
+    def query_config(self):
+        # Reserve a base for every slot. Do not resize live DuckDB connections.
+        extra = 0
+        try:
+            while self.auto_threads and self.spare.acquire(blocking=False):
+                extra += 1
+            yield {**self.config, "threads": str(self.base_threads + extra)}
+        finally:
+            for _ in range(extra):
+                self.spare.release()
 
     def run_query(self, operation, data):
         if not self.slots.acquire(blocking=False):
             return 503, {"code": "archive_busy"}
         try:
             ctx = multiprocessing.get_context("spawn")
-            with tempfile.TemporaryDirectory(prefix="r4-query-") as temp:
-                config = {**self.config, "temp_directory": Path(temp).as_posix()}
+            with tempfile.TemporaryDirectory(prefix="r4-query-") as temp, self.query_config() as lease:
+                config = {**lease, "temp_directory": Path(temp).as_posix()}
                 receiver, sender = ctx.Pipe(duplex=False)
                 worker = ctx.Process(target=_worker, args=(sender, self.root, operation, data, self.secret, config))
                 with receiver, sender:
@@ -385,7 +409,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._authorized():
             return
         operation = self.path.removeprefix("/")
-        if operation in {"analyze/documents", "analyze/archive", "analyze/evidence"}:
+        if operation in {"analyze/documents", "analyze/archive", "analyze/evidence", "analyze/overlap"}:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= length <= MAX_ANALYTICS_BODY_BYTES:
@@ -438,8 +462,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._respond(409, {"code": "archive_month_unavailable"})
                 return
             subreddits = tuple(str(s).lower() for s in (data.get("subreddits") or []) if isinstance(s, str) and SUBREDDIT.fullmatch(s))
-            with tempfile.TemporaryDirectory(prefix="r4-discover-") as temp:
-                duckdb_cfg = {**self.server.config, "temp_directory": Path(temp).as_posix()}
+            with tempfile.TemporaryDirectory(prefix="r4-discover-") as temp, self.server.query_config() as lease:
+                duckdb_cfg = {**lease, "temp_directory": Path(temp).as_posix()}
                 result = discover_archive_fast(
                     selected,
                     version=catalog["version"],
@@ -472,6 +496,14 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_analytics(self, operation, data):
         if not isinstance(data, dict):
             self._respond(400, {"code": "invalid_request"})
+            return
+        if operation == "analyze/overlap":
+            try:
+                self._respond(200, compare_study_sources(data))
+            except ValueError:
+                self._respond(400, {"code": "invalid_query"})
+            except Exception:
+                self._respond(503, {"code": "analytics_unavailable"})
             return
         if operation == "analyze/evidence":
             try:
@@ -513,8 +545,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._respond(409, {"code": "archive_month_unavailable"})
                 return
             subreddits = tuple(str(s).lower() for s in (data.get("subreddits") or []) if isinstance(s, str) and SUBREDDIT.fullmatch(s))
-            with tempfile.TemporaryDirectory(prefix="r4-analyze-") as temp:
-                duckdb_cfg = {**self.server.config, "temp_directory": Path(temp).as_posix()}
+            with tempfile.TemporaryDirectory(prefix="r4-analyze-") as temp, self.server.query_config() as lease:
+                duckdb_cfg = {**lease, "temp_directory": Path(temp).as_posix()}
                 result = analyze_archive_scope(
                     selected,
                     version=catalog["version"],
@@ -532,11 +564,13 @@ class Handler(BaseHTTPRequestHandler):
                     use_v2_sentiment=bool(data.get("useV2Sentiment", True)),
                     online_documents=data.get("onlineDocuments") if isinstance(data.get("onlineDocuments"), list) else None,
                     scope_namespace=str(data.get("scopeNamespace") or "")[:64],
-                    analysis_seeds=tuple(term.strip()[:120] for term in data["analysisSeeds"][:8]
+                    analysis_seeds=tuple(term.strip()[:120] for term in data["analysisSeeds"][:12 if data.get("fullReviewedSeeds") is True else 8]
                                          if isinstance(term, str) and term.strip())
                     if isinstance(data.get("analysisSeeds"), list) else (),
                     research_context=data.get("researchContext") if isinstance(data.get("researchContext"), dict) else None,
                     secondary_recall=data.get("secondaryRecall") is True,
+                    trial_term=data["trialTerm"][:80] if isinstance(data.get("trialTerm"), str) else None,
+                    trial_target=data.get("trialTarget") if isinstance(data.get("trialTarget"),str) else None,
                     legacy_ledger_dates=data.get("legacyLedgerDates") is True,
                     admission_version=data['admissionVersion'] if data.get('admissionVersion') in (2, 3, 4, 5) else 1,
                 )
@@ -582,7 +616,7 @@ def main():
         parser.error(f"{key} must be an integer in [1, {maximum}]")
 
     config = {
-        "threads": str(budget("ARCHIVE_DUCKDB_THREADS", 4, 32)),
+        "threads": "5" if os.getenv("ARCHIVE_DUCKDB_THREADS", "auto") == "auto" else str(budget("ARCHIVE_DUCKDB_THREADS", 5, 32)),
         "memory_limit": os.environ.get("ARCHIVE_DUCKDB_MEMORY_LIMIT", "4096MB"),
         "max_temp_directory_size": os.environ.get("ARCHIVE_DUCKDB_TEMP_LIMIT", "4GB"),
     }

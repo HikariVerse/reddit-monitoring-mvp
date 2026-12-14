@@ -24,8 +24,8 @@ export function ReportBrief({brief, open, jump, expand}: {
         {next && <p className="rw-next"><b>{t("下一步","Next")}</b> {next}</p>}
         <div className="rw-brief-meta">
           {denominator && <span>{denominator}</span>}
-          <button type="button" onClick={() => open(members, finding.title, populations.map(p=>p.evidenceId), sectionId)}>
-            {t("核对原文", "Review sources")} ({members.length})</button>
+          {members.length>0 && <button type="button" onClick={() => open(members, finding.title, populations.map(p=>p.evidenceId), sectionId)}>
+            {t("核对原文", "Review sources")} ({members.length})</button>}
           <button type="button" onClick={() => jump(sectionId)}>{t("查看分析", "View analysis")} ↗</button>
         </div>
         {point && <div className="rw-brief-proof">

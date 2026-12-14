@@ -178,7 +178,7 @@ export function sanitizeArchiveQuery(raw: string): string {
 
 export function appendArchiveAliases(base: string, aliases: readonly string[]): string {
   const clauses = base ? [`(${base})`] : [];
-  const seen = new Set<string>();
+  const seen = new Set(base.split(/\s+OR\s+/i).map(term=>term.replace(/[()"]/g,"").trim().toLowerCase()));
   for (const raw of aliases) {
     const alias = sanitizeArchiveQuery(raw).replace(/"/g, "");
     const key = alias.toLowerCase();

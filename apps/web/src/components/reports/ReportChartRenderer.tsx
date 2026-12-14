@@ -27,6 +27,7 @@ export function ReportChartRenderer({
     if (point.snapshotOnly) onSelectEvidence?.(point.savedEvidenceIds, point.label, [point.evidenceId]);
     else onSelectPoint?.(point);
   }
+  const allPoints=[...(chart.pointEvidence??[]),...chart.series.flatMap(series=>series.pointEvidence??[])];
   const hasPoints = chart.pointEvidence?.some(Boolean) && onSelectPoint && onSelectEvidence;
   const option = useMemo<EChartOption | null>(() => {
     if (chart.kind === 'table') return null;
@@ -34,19 +35,19 @@ export function ReportChartRenderer({
     if (chart.kind === 'heatmap' && chart.heatmap && chart.heatmap.xLabels.length > 0 && chart.heatmap.yLabels.length > 0) {
       const hm = chart.heatmap;
       const vals = hm.values.map((v) => v[2]);
-      const hasNeg = vals.some((v) => v < 0);
+      const hasNeg = chart.unit==='NSI' || vals.some((v) => v < 0);
       const minVal = hasNeg ? -1 : 0;
       const maxVal = hasNeg ? 1 : Math.max(1, ...vals);
       return {
         tooltip: {
-          position: 'top',
+          position: 'top', renderMode:'richText',
           formatter: (p: unknown) => {
             const d = (p as { data?: [number, number, number] })?.data;
             if (!d) return '';
             const xl = hm.xLabels[d[0]] ?? '';
             const yl = hm.yLabels[d[1]] ?? '';
             const valFmt = hasNeg ? (d[2] >= 0 ? `+${d[2].toFixed(2)}` : d[2].toFixed(2)) : String(d[2]);
-            return `${yl} × ${xl}<br/><strong>${valFmt}</strong> ${chart.unit}`;
+            return `${yl} × ${xl} · ${valFmt} ${chart.unit}`;
           },
         },
         grid: { left: 112, right: 24, top: 18, bottom: 78 },
@@ -269,13 +270,14 @@ export function ReportChartRenderer({
           <div className="rw-plot"><ResearchChartViewport
             option={option}
             ariaLabel={chart.title}
-            onEvents={onSelectPoint && chart.pointEvidence?.length ? { click: (params) => {
-              const event = params as { componentType?: string; dataIndex?: number };
+            onEvents={onSelectPoint && allPoints.length ? { click: (params) => {
+              const event = params as { componentType?: string; dataIndex?: number; seriesIndex?: number };
               if (event.componentType !== 'series' || typeof event.dataIndex !== 'number') return;
               const rawIdx = chart.kind === 'horizontal_bar' && chart.xLabels?.length
                 ? chart.xLabels.length - 1 - event.dataIndex
                 : event.dataIndex;
-              const point = chart.pointEvidence?.[rawIdx];
+              const series=event.seriesIndex ?? 0;
+              const point = (chart.series[series]?.pointEvidence ?? (series===0?chart.pointEvidence:undefined))?.[rawIdx];
               if (point) inspect(point);
             } } : undefined}
             height={
@@ -291,9 +293,9 @@ export function ReportChartRenderer({
           暂无足够的有效数据点绘制图表。
         </div>
       )}
-      {chart.kind !== 'table' && chart.pointEvidence?.some(Boolean) && onSelectPoint && <details style={{ marginTop: 8, fontSize: 12 }}>
+      {chart.kind !== 'table' && allPoints.some(Boolean) && onSelectPoint && <details style={{ marginTop: 8, fontSize: 12 }}>
         <summary>按数据点查看全部证据</summary>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>{chart.pointEvidence.map((point, index) => point &&
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>{allPoints.map((point, index) => point &&
           <button key={index} type="button" className="ds-btn ds-btn--quiet" onClick={() => inspect(point)}>{point.label}（{point.total}）</button>)}</div>
       </details>}
     </div>

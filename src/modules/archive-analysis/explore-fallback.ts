@@ -200,7 +200,8 @@ export function runBuiltinExploreAnalysis(
     const uniq = [...new Set(indices)].sort((a, b) => a - b);
     const id = "ev:" + stableHash([studyId, uniq.length, opts.discussionOnly ? uniq : uniq.slice(0, 8), predicate]);
     if (!evidences.has(id)) evidences.set(id, { indices: uniq, predicate });
-    return { id, member_count: uniq.length, predicate };
+    return { id, member_count: uniq.length, predicate,
+      ...(uniq.length ? {membership_key:stableHash([studyId,uniq]).slice(0,20)} : {}) };
   };
 
   // Dedupe exact normalized text
@@ -394,7 +395,7 @@ export function runBuiltinExploreAnalysis(
     "ready",
     "",
     {
-      before: allDocs.length,
+      before: allDocs.length, dedupe_mode: "content",
       kept: n,
       exact: exactRemoved,
       near: 0,

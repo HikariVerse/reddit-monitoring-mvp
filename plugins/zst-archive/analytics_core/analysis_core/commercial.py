@@ -728,14 +728,15 @@ def commercial(study, mid, ids, filters):
                 "evidence_ref": study.evidence(d_ids, brand_a=ba, brand_b=bb, relation=rel),
                 "examples": _sample_examples(study, items, limit=2),
             })
-        state = "ready" if len(pairs) >= 2 else ("exploratory" if pairs else "insufficient_data")
-        return state, ("" if pairs else "No explicit same-sentence brand comparisons detected"), {
+        models = target_facts.model_pairs(study, sig, ids) if attributed else []
+        state = "ready" if len(pairs) >= 2 else ("exploratory" if pairs or models else "insufficient_data")
+        return state, ("" if pairs or models else "No explicit same-sentence brand comparisons detected"), {
             "pairs": pairs[:20],
             "total_comparison_documents": len(comp_docs),
             "total_edges": len(pairs),
             "denominator": n,
             "layer": "direct_comparison_only",
-            **({"unconfirmed": target_facts.unconfirmed_pairs(study, sig, ids)} if attributed else {}),
+            **({"unconfirmed": target_facts.unconfirmed_pairs(study, sig, ids), "model_pairs": models} if attributed else {}),
         }
 
     # --- MI13: Brand Co-occurrence Network (Lift & NPMI, strictly separated from MI14) ---
@@ -895,7 +896,7 @@ def commercial(study, mid, ids, filters):
             "brands": top_brands,
             "attributes": top_attrs,
             "cells": cells,
-            **({"feedback": target_facts.feedback_groups(study, sig, ids)} if attributed else {}),
+            **(target_facts.feedback_groups(study, sig, ids) if attributed else {}),
             "denominator": n,
             "attribution_method": "clause_level_target_attribute_binding",
         }

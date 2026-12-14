@@ -58,6 +58,9 @@ export interface AnalysisChartCardProps {
   onTraceEvidence?: () => void;
   rowEvidenceIds?: Array<string | undefined>;
   onRowEvidence?: (evidenceId: string, row: Record<string, unknown>) => void;
+  scopeNote?: string;
+  additionalRowActions?: (index: number) => React.ReactNode;
+  selectedRow?: number;
   traceLabel?: string;
   exportDisabled?: boolean;
   defaultView?: 'chart' | 'table';
@@ -65,6 +68,10 @@ export interface AnalysisChartCardProps {
   tableOnly?: boolean;
   customBody?: React.ReactNode;
   className?: string;
+  meters?: Record<string,number>;
+  rowActionLabel?: string;
+  viewNote?: string;
+  exportScope?: string;
 }
 
 function formatScopeTimeLabel(block?: AnalysisBlock<unknown>): string {
@@ -95,6 +102,9 @@ export function AnalysisChartCard({
   onTraceEvidence,
   rowEvidenceIds,
   onRowEvidence,
+  scopeNote,
+  additionalRowActions,
+  selectedRow,
   traceLabel,
   exportDisabled = false,
   defaultView = 'chart',
@@ -102,6 +112,10 @@ export function AnalysisChartCard({
   tableOnly = false,
   customBody,
   className = '',
+  meters,
+  rowActionLabel,
+  viewNote,
+  exportScope,
 }: AnalysisChartCardProps) {
   const { t } = useI18n();
   const [viewMode, setViewMode] = useState<'chart' | 'table'>(tableOnly ? 'table' : defaultView);
@@ -116,17 +130,17 @@ export function AnalysisChartCard({
     () => ({
       projectName,
       analysisId: block?.analysisId ?? 'analysis',
-      analysisTitle: title,
+      analysisTitle: [title,exportScope].filter(Boolean).join(' · '),
       methodVersion: block?.methodVersion ?? '1.0.0',
       dataVersion: block?.dataVersion ?? '—',
       keywords: keywordLabels,
       batchesCount: block?.scope.selectedBatchIds.length ?? 0,
       timeRangeLabel: formatScopeTimeLabel(block),
       coverageLabel: block?.coverage.label ?? 'stored_sample',
-      methodologyNote: block?.methodology.notes.join(' ') || block?.methodology.denominatorLabel || '',
+      methodologyNote: [viewNote,block?.methodology.notes.join(' ') || block?.methodology.denominatorLabel].filter(Boolean).join(' '),
       generatedAt: block?.generatedAt ?? new Date().toISOString(),
     }),
-    [block, keywordLabels, projectName, title],
+    [block, keywordLabels, projectName, title, viewNote, exportScope],
   );
 
   const handleCopySummary = async () => {
@@ -149,12 +163,15 @@ export function AnalysisChartCard({
 
   const handleExportTxt = () => {
     setExportNote(null);
+    // Quoted text and model feedback can contain line breaks. Keep one TSV
+    // record per table row in the text report, just as in the CSV download.
     const txt = buildAnalysisTxt(
       traceMeta,
       effectiveSummary,
       block?.summaryBullets ?? [],
       columns,
-      rows,
+      exportScope ? rows.map(row=>Object.fromEntries(Object.entries(row).map(([key,value])=>
+        [key,typeof value==='string' ? value.replace(/[\t\r\n]+/g,' ') : value]))) : rows,
     );
     const slug = (block?.analysisId ?? 'analysis').toLowerCase();
     triggerBlobDownload(`siftline-${slug}-${traceMeta.dataVersion}.txt`, txt, 'text/plain;charset=utf-8');
@@ -173,7 +190,36 @@ export function AnalysisChartCard({
       backgroundColor: '#ffffff',
     });
     const slug = (block?.analysisId ?? 'analysis').toLowerCase();
-    triggerDataUrlDownload(`siftline-${slug}-${traceMeta.dataVersion}.png`, dataUrl);
+    const file=`siftline-${slug}-${traceMeta.dataVersion}.png`;
+    if (!exportScope) return triggerDataUrlDownload(file,dataUrl);
+    const source=new Image();
+    source.onload=()=>{
+      const canvas=document.createElement('canvas');
+      const ctx=canvas.getContext('2d');
+      if (!ctx) return triggerDataUrlDownload(file,dataUrl);
+      canvas.width=source.width;
+      const lines:string[]=[];
+      ctx.font='24px sans-serif';
+      for (const caption of [traceMeta.analysisTitle,traceMeta.coverageLabel+' · '+traceMeta.timeRangeLabel]) {
+        let text='';
+        for (const ch of caption) {
+          if (text && ctx.measureText(text+ch).width>canvas.width-40) {lines.push(text);text='';}
+          text+=ch;
+        }
+        lines.push(text);
+      }
+      const top=lines.length*34+28;
+      canvas.height=source.height+top;
+      ctx.fillStyle='#fff';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle='#26382f';
+      ctx.font='24px sans-serif';
+      lines.forEach((line,index)=>ctx.fillText(line,20,36+34*index));
+      ctx.drawImage(source,0,top);
+      triggerDataUrlDownload(file,canvas.toDataURL('image/png'));
+    };
+    source.onerror=()=>triggerDataUrlDownload(file,dataUrl);
+    source.src=dataUrl;
   };
 
   return (
@@ -212,12 +258,12 @@ export function AnalysisChartCard({
                   <div className="space-y-1 text-muted-foreground">
                     <div>
                       <span className="font-medium text-foreground">{t('Deduplication', '去重依据')}：</span>
-                      {block.methodology.dedupBasis === 'thread_root_anchor'
+                      {scopeNote ?? (block.methodology.dedupBasis === 'thread_root_anchor'
                         ? t('Thread-root anchor', '按讨论根帖去重')
-                        : t('Canonical content ID', '按内容唯一标识去重')}
+                        : t('Canonical content ID', '按内容唯一标识去重'))}
                     </div>
                     <div>
-                      <span className="font-medium text-foreground">{t('Denominator', '占比分母')}：</span>
+                      <span className="font-medium text-foreground">{scopeNote ? t('Population','统计范围') : t('Denominator', '占比分母')}：</span>
                       {block.methodology.denominatorLabel}（{block.methodology.denominatorValue.toLocaleString()}）
                     </div>
                     <div>
@@ -266,7 +312,7 @@ export function AnalysisChartCard({
                 {!tableOnly && !customBody && (
                   <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={handleExportPng}>
+                    <DropdownMenuItem disabled={viewMode !== 'chart'} onClick={handleExportPng}>
                       <Download size={12} />
                       <span>{t('Export Chart Image (PNG)', '导出图表图像 (PNG)')}</span>
                     </DropdownMenuItem>
@@ -304,6 +350,7 @@ export function AnalysisChartCard({
       </CardHeader>
 
       <CardContent className="space-y-3">
+        {viewNote && !isEmpty && !error && <p className="analysis-view-note">{viewNote}</p>}
         {isLoading ? (
           <div className="space-y-2 py-2">
             <Skeleton className="h-4 w-2/3" />
@@ -341,19 +388,24 @@ export function AnalysisChartCard({
                       {c.label}
                     </TableHead>
                   ))}
-                  {onRowEvidence && <TableHead>{t('Evidence', '证据')}</TableHead>}
+                  {(onRowEvidence || additionalRowActions) && <TableHead>{t('Evidence', '证据')}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((row, idx) => (
-                  <TableRow key={idx}>
+                  <TableRow key={idx} aria-current={idx === selectedRow ? true : undefined}>
                     {columns.map((c) => (
-                      <TableCell key={c.key} className="py-1.5 text-xs tabular-nums">
-                        {String(row[c.key] ?? '—')}
+                      <TableCell key={c.key} data-label={c.label} data-field={c.key} className="py-1.5 text-xs tabular-nums">
+                        {meters?.[c.key] && typeof row[c.key] === 'number' && Number.isFinite(row[c.key]) ?
+                          <span className="analysis-measure" data-negative={Number(row[c.key])<0}>
+                            <span aria-hidden="true"><i style={{width:Math.min(100,100*Math.abs(Number(row[c.key]))/meters[c.key])+'%'}} /></span>
+                            {String(row[c.key])}
+                          </span> :
+                          className.includes('explore-analysis') && c.key === 'excerpt' && String(row[c.key]).length > 90 ? <details><summary>{String(row[c.key]).slice(0,90)}…</summary>{String(row[c.key]).slice(90)}</details> : String(row[c.key] ?? '—')}
                       </TableCell>
                     ))}
-                    {onRowEvidence && <TableCell>{rowEvidenceIds?.[idx] && <Button type="button" size="xs" variant="ghost"
-                      onClick={() => onRowEvidence(rowEvidenceIds[idx]!, row)}>{t('Inspect row evidence', '查看本行原文')}</Button>}</TableCell>}
+                    {(onRowEvidence || additionalRowActions) && <TableCell data-field="actions">{onRowEvidence && rowEvidenceIds?.[idx] && <Button type="button" size="xs" variant="ghost"
+                      onClick={() => onRowEvidence(rowEvidenceIds[idx]!, row)}>{rowActionLabel ?? t('Inspect row evidence', '查看本行原文')}</Button>}{additionalRowActions?.(idx)}</TableCell>}
                   </TableRow>
                 ))}
               </TableBody>

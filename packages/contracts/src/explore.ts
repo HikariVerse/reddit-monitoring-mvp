@@ -204,6 +204,7 @@ export const ExploreStudyResult = Type.Object({
     archiveQuery: Type.Optional(Type.String()),
     onlineTerms: Type.Array(Type.String()),
     coreTerms: Type.Array(Type.String()),
+    relatedTerms: Type.Optional(Type.Array(Type.String())),
     warnings: Type.Array(Type.String()),
     method: Type.String(),
     model: Type.Optional(Type.String()),
@@ -230,6 +231,16 @@ export const ExploreStudyResult = Type.Object({
 
 export const ExploreAnalyzeResponse = Type.Object({
   ...ExploreStudyResult.properties,
+  sourceOverlap: Type.Optional(Type.Array(Type.Object({
+    method: Type.Literal("cross_source_v1"),
+    members: Type.Array(Type.Object({
+      studyId: Type.String(), evidenceId: Type.String(),
+      total: Type.Integer({ minimum: 1 }), checked: Type.Integer({ minimum: 0 }),
+      threads: Type.Integer({ minimum: 0 }),
+    }), { minItems: 2, maxItems: 3 }),
+    complete: Type.Boolean(),
+    exact: Type.Integer({ minimum: 0 }), near: Type.Integer({ minimum: 0 }), linked: Type.Integer({ minimum: 0 }),
+  }), { maxItems: 3 })),
   platformStudies: Type.Optional(Type.Array(Type.Object({
     platform: Type.Union([Type.Literal("web"), Type.Literal("reddit"), Type.Literal("x")]),
     study: Type.Union([ExploreStudyResult, Type.Null()]),

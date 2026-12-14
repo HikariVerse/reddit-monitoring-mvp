@@ -322,9 +322,10 @@ def get_sentiment_model(accel_override: str | None = None) -> OnnxMultilingualSe
         if cached is not None:
             return cached
         try:
-            from cpu_runtime import cpu_workers
+            from cpu_runtime import cpu_policy, SCHEDULER
 
-            threads = max(2, min(8, cpu_workers()))
+            # ONNX sessions retain their native thread count across changing leases.
+            threads = min(8, cpu_policy().workers // SCHEDULER._max_slots())
         except Exception:
             threads = 4
         try:

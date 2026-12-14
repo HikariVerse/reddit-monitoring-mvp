@@ -1,8 +1,23 @@
 import type { ExplorePanelResult } from "./explore";
 import type { ReportObservation } from "./reports";
+import { intent } from "./explore-intent";
 
 type Row = Record<string, unknown>;
 type Reference = {id: string; member_count: number};
+interface ModelSignal {
+  product: string;
+  direction: "positive" | "negative" | "mixed";
+  documents: number;
+  threads: number;
+  evidence_ref: Reference;
+}
+interface ModelComparison {
+  attribute: string;
+  attributeEn: string;
+  rows: ModelSignal[];
+  coverage?: { documents: number; threads: number; missing: number; shared?: number };
+  truncated: boolean;
+}
 export interface ResearchReading {
   id: string;
   section: string;
@@ -12,6 +27,10 @@ export interface ResearchReading {
   denominator: string;
   observation: ReportObservation;
   priority: number;
+  comparison?: ModelComparison;
+  needs?: { total: number; rows: Array<{ attribute:string; attributeEn:string; documents:number;
+    threads:number; direct:number; evidence_ref:Reference }> };
+  amounts?: Array<{kind:string; currency:string; documents:number; example:string; evidence_ref:Reference}>;
   evidence_ref?: Reference;
   supporting?: Array<{label: string; evidence_ref?: Reference}>;
 }
@@ -37,21 +56,125 @@ const attributes: Record<string, [RegExp, string, string, string]> = {
   "续航与电池": [/电池|续航|battery/i, "battery life", "相同负载和设置下的使用时长", "runtime under a matched load and settings"],
   "研磨与调节": [/研磨|调节|grind/i, "grind consistency", "同一豆种与刻度下的出粉均匀度", "consistency with the same beans and grind setting"],
   "音质表现": [/音质|sound|audio/i, "sound quality", "同音源和音量下的听感", "listening conditions with the same source and volume"],
-  "软件与App": [/软件|app|software/i, "software", "相同版本下的复现步骤", "reproduction steps on the same version"],
+  "软件与App": [/软件|\bapps?\b|software/i, "software", "相同版本下的复现步骤", "reproduction steps on the same version"],
   "价格与性价比": [/价格|价位|price|value/i, "value for money", "同一规格的实付记录", "receipts for the same specification"],
 };
+
+export function attributePhraseMatch(question:string, phrase:string):boolean | undefined {
+  const requested=Object.values(attributes).filter(([rx])=>rx.test(question));
+  if(!requested.length) return undefined;
+  return requested.some(([rx])=>rx.test(phrase)) ||
+    (/鞋楦|宽度|挤脚|width/i.test(question) && /wide|narrow|forefoot|midfoot|toe ?box/i.test(phrase));
+}
 
 export function purposeOrder(purpose: string) {
   const priorities: Array<[string, RegExp]> = [
     ["brand_attribute_matrix", /反馈|体验|舒适|鞋楦|尺码|耐用|属性|缓震|review|comfort|attribute|durab|feedback/i],
-    ["price_purchase", /价格|预算|多少钱|成本|购买价|报价|定价|price|pricing|budget|paid|cost/i],
+    ["price_purchase", /促销|折扣|discount|promotion|价格|预算|多少钱|成本|购买价|成交价|实付|报价|定价|price|pricing|budget|paid|cost/i],
     ["brand_competition", /品牌|竞品|竞对|替代|换牌|竞争|brand|compet|alternativ|switch/i],
-    ["discussion_trend", /趋势|热度|周期|季节|增长|同比|环比|trend|season|growth/i],
-    ["active_demand", /需求|痛点|场景|机会|求购|demand|needs?|pain|use cases?/i],
+    ["community_audience", /社区|渠道|受众|来源|communit|audience|channel/i],
+    ["topic_clusters", /主题|话题|用词|topic|theme|vocab/i],
+    ["scope_overview", /重复|去重|样本质量|dedup|duplicate/i],
+    ["discussion_trend", /异常|突发|波动|spike|anomal|趋势|热度|周期|季节|增长|同比|环比|trend|season|growth/i],
+    ["active_demand", /需求|求助|新手|明确诉求|痛点|场景|机会|求购|选购|推荐前|先问|购买条件|求推荐|demand|needs?|pain|use cases?|buying guide|what to ask|\b(?:beginners?|help|advice)\b/i],
     ["sentiment_reputation", /口碑|情感|差评|负面|sentiment|opinion|complaint/i],
   ];
-  return priorities.map(([section, rx]) => ({section, index: purpose.search(rx)}))
+  const attrIndex = Math.min(...Object.entries(attributes).filter(([name]) => name !== "价格与性价比")
+    .map(([, [rx]]) => purpose.search(rx)).filter(i => i >= 0));
+  const ordered=priorities.map(([section, rx]) => {
+    const index = purpose.search(rx);
+    return {section, index: section === "brand_attribute_matrix" && Number.isFinite(attrIndex)
+      ? Math.min(attrIndex, index < 0 ? Infinity : index) : index};
+  })
     .filter(({index}) => index >= 0).sort((a, b) => a.index - b.index).map(({section}) => section);
+  const kind=intent(purpose);
+  const primary=kind==="pain"?"pain_points":kind==="promotion"?"price_purchase":
+    kind==="trend"?"discussion_trend":kind==="need" && !ordered.length?"active_demand":
+    kind==="compare" && !ordered.length?"brand_competition":undefined;
+  return primary?[primary,...ordered.filter(section=>section!==primary)]:ordered;
+}
+
+// A general pain-point or usage study need not be a request for buying advice.
+export function isSelectionQuestion(purpose: string) {
+  return /如何选购|选购时|怎么选购|购买前先问|求推荐|what to ask/i.test(purpose) || /选购|求购|推荐前|先问|购买条件|求推荐|buying guide|what to ask/i.test(purpose) &&
+    purposeOrder(purpose)[0] === "active_demand";
+}
+
+const directionNames = {positive: ["正面", "positive"], negative: ["负面", "negative"], mixed: ["正负并存", "mixed"]};
+
+/** Compare only named models on one attribute within this study. Row counts overlap. */
+function modelComparison(cells: Row, purpose: string): ModelComparison | undefined {
+  const groups = new Map<string, ModelSignal[]>();
+  const feedback = list(cells.feedback);
+  for (const row of feedback) {
+    const ref = reference(row);
+    const direction = row.polarity;
+    if (!ref?.id || ref.member_count <= 0 || ref.member_count !== row.documents ||
+        !number(row.threads) || typeof row.attribute !== "string" || !row.attribute ||
+        typeof row.brand !== "string" || !row.brand.trim() || typeof row.model !== "string" || !row.model.trim() ||
+        (direction !== "positive" && direction !== "negative" && direction !== "mixed")) continue;
+    const rows = groups.get(row.attribute) ?? [];
+    rows.push({product: row.brand.trim() + " " + row.model.trim(), direction, documents:ref.member_count,
+      threads:number(row.threads), evidence_ref:ref});
+    groups.set(row.attribute, rows);
+  }
+  const matches = (attr: string) => purpose.includes(attr) ? 2 : Number(!!attributes[attr]?.[0].test(purpose));
+  const candidates = [...groups].map(([attribute, rows]) => ({
+    attribute, rows, models:new Set(rows.map(r => r.product)).size,
+  })).filter(g => g.models > 1).sort((a,b) =>
+    matches(b.attribute) - matches(a.attribute) || b.models - a.models);
+  const selected = candidates[0];
+  // Keep a directly requested single-model observation ahead of an unrelated comparison.
+  if (!selected || (!matches(selected.attribute) && feedback.some(r => matches(String(r.attribute))))) return;
+  const {attribute, rows} = selected;
+  const coverage = list(cells.feedback_coverage).find(r => r.attribute === attribute);
+  const complete = rows.length === feedback.filter(r => r.model && r.attribute === attribute).length;
+  return {
+    attribute, attributeEn:attributes[attribute]?.[1] ?? attribute, rows, truncated:cells.feedback_truncated === true,
+    coverage: complete && coverage && number(coverage.documents) > 0 ? {
+      documents:number(coverage.documents), threads:number(coverage.known_threads), missing:number(coverage.missing_thread_documents),
+      ...(typeof coverage.shared_documents === "number" ? {shared:coverage.shared_documents} : {}),
+    } : undefined,
+  };
+}
+
+function selectionReading(plan: Row, core:number): ResearchReading | undefined {
+  const total = number(plan.total);
+  if (plan.method !== "selection_conditions_v1" || !Number.isInteger(total) || total < 2 || total > core) return;
+  const rows = list(plan.rows).flatMap(row => {
+    const ref = reference(row);
+    const attribute = String(row.attribute ?? "");
+    const documents = number(row.documents);
+    const direct = number(row.direct);
+    const threads = number(row.threads);
+    if (![row.documents, row.direct, row.threads].every(Number.isInteger) || threads < 0 ||
+        !attribute || !ref?.id || ref.member_count !== documents || documents <= 0 || documents > total ||
+        direct < 0 || direct > documents || threads > documents) return [];
+    const same = reference({evidence_ref:row.direct_ref});
+    return [{ attribute, attributeEn:attributes[attribute]?.[1] ?? attribute, documents, direct, threads, evidence_ref:ref,
+      same: same?.id && same.member_count === direct && Number.isInteger(row.direct_threads) &&
+        number(row.direct_threads) >= 2 && number(row.direct_threads) <= Math.min(threads, direct) ? same : undefined }];
+  });
+  const top = rows.filter(row => row.direct >= 2 && row.same).slice(0, 2);
+  if (!top.length) return;
+  const describe = top.map(r => `${r.attribute}（${r.direct} 篇）`).join("、");
+  const describeEn = top.map(r => `${r.attributeEn} (${r.direct})`).join(", ");
+  const checks = top.map(r => r.attribute === "价格与性价比" ? "能接受的价格上限和币种" :
+    attributes[r.attribute]?.[2] ?? r.attribute).join("、");
+  return {
+    id:"M_NEED_CONDITIONS", section:"active_demand", priority:0, needs:{total,rows},
+    label:top[0].attribute + " · 与选购咨询同句", unit:"篇", value:top[0].direct,
+    denominator:`核心 ${core} 篇中识别 ${total} 篇选购咨询，含求推荐标题，独立于主动需求指标`,
+    evidence_ref:top[0].same,
+    supporting:top.slice(1).map(r => ({label:r.attribute + " · 与咨询同句",evidence_ref:r.same})),
+    observation:{
+      labelEn:"Questions to ask before recommending",
+      zh:`${total} 篇选购咨询中，与求助表达同句出现较多的条件有${describe}。仅在同篇其他位置出现的条件作为背景，不计入以上篇数`,
+      en:`In ${total} selection requests, conditions often mentioned in the request sentence included ${describeEn}. Mentions elsewhere in a post count as context only`,
+      checkZh:`推荐前先确认${checks}。用后续咨询验证这些问题能否缩小候选范围`,
+      checkEn:`Ask about ${top.map(r=>r.attributeEn).join(" and ")} before suggesting options. Check whether the answers narrow the shortlist`,
+    },
+  };
 }
 
 /** One calculation for Explore, pure-data prose, and the snapshot's offline findings. */
@@ -64,7 +187,10 @@ export function researchReadings(panels: readonly ExplorePanelResult[], purpose:
   };
   const readings: ResearchReading[] = [];
   const order = purposeOrder(purpose);
-  const rank = (section: string, fallback: number) => order.includes(section) ? order.indexOf(section) : fallback;
+  const plan = item(data("PR02")?.selection_conditions);
+  const needs = plan && isSelectionQuestion(purpose) ? selectionReading(plan, total) : undefined;
+  if (needs) readings.push(needs);
+  const rank = (section: string, fallback: number) => order.includes(section) ? order.indexOf(section) : order.length + fallback;
   const sentiment = data("SL09");
   const brandData = data("MI05");
   const cells = data("MI19");
@@ -97,12 +223,48 @@ export function researchReadings(panels: readonly ExplorePanelResult[], purpose:
   }
   if (cells?.feedback && sentiment?.target === "product_clauses") {
     const feedback = list(cells.feedback);
+    const comparison = modelComparison(cells, purpose);
     const relevance = (row: Row) =>
       (attributes[String(row.attribute)]?.[0].test(purpose) ? 8 : 0) +
       (row.polarity === "negative" ? 4 : 0) + (row.model ? 1 : 0) + (/\d/.test(String(row.model)) ? 1 : 0);
     const ordered = [...feedback].sort((a,b) => relevance(b) - relevance(a) || number(b.threads) - number(a.threads));
     const lead = ordered[0];
-    if (lead) {
+    const durability = attrs.filter(row => /耐用|磨损/.test(String(row.attribute)));
+    const weakWear = /耐用|磨损|寿命|durabil|longevity/i.test(purpose) && data("PR07") &&
+      durability.every(row => !number(row.opinion_denominator) && !number(row.mixed));
+    if (comparison) {
+      const {attribute, attributeEn, rows, coverage} = comparison;
+      const first = rows[0];
+      const second = rows.find(row => row.product !== first.product)!;
+      const pair = rows.filter(r => r.product === first.product || r.product === second.product);
+      const describe = (product: string, lang: 0 | 1) => {
+        const text = pair.filter(r => r.product === product).map(r => lang
+          ? r.documents + " " + directionNames[r.direction][1]
+          : directionNames[r.direction][0] + " " + r.documents + " 篇");
+        return product + (lang ? " (" : "（") + text.join(lang ? ", " : "、") + (lang ? ")" : "）");
+      };
+      const [, , checkZh, checkEn] = attributes[attribute] ?? [null, null, "相同场景下的使用反馈", "feedback in the same setting"];
+      const limited = pair.every(r => r.threads === 1);
+      const shared = coverage?.shared ? `，其中 ${coverage.shared} 篇涉及多款` : "";
+      readings.push({
+        id:"M_MODEL_FEEDBACK", section:"brand_attribute_matrix", priority:rank("brand_attribute_matrix",3),
+        label:first.product + " · " + attribute + " · " + directionNames[first.direction][0], unit:"篇", value:first.documents,
+        denominator: `核心样本 n=${n}，按型号和方向分别计篇` + (coverage ? `，该属性表共 ${coverage.documents} 篇去重原文${shared}` : ""),
+        comparison, evidence_ref:first.evidence_ref,
+        supporting:pair.slice(1).map(r => ({label:[r.product,attribute,directionNames[r.direction][0]].join(" · "), evidence_ref:r.evidence_ref})),
+        observation:{
+          labelEn:"Model feedback on " + attributeEn,
+          zh:`${attribute}方面，${describe(first.product, 0)}、${describe(second.product, 0)}。原文可重叠` +
+            (limited ? "，各项仅见个案，不能据此排名" : "，使用条件尚未对齐") +
+            (weakWear ? "。尚无足够的耐用性评价" : ""),
+          en:`Feedback on ${attributeEn} includes ${describe(first.product, 1)} and ${describe(second.product, 1)}. Sources may overlap` +
+            (limited ? ". Each signal is an individual case, insufficient for a ranking" : ". Conditions may differ") +
+            (weakWear ? ". Durability remains unconfirmed" : ""),
+          checkZh:`对照试用这两款，核对${checkZh}，再收集其他用户的不同体验`,
+          checkEn:`Test both models for ${checkEn}. Seek contrasting experiences from other users`,
+        },
+      });
+    } else if (lead) {
       const attr = String(lead.attribute);
       const product = [lead.brand, lead.model].filter(Boolean).join(" ");
       const threads = number(lead.threads);
@@ -110,9 +272,6 @@ export function researchReadings(panels: readonly ExplorePanelResult[], purpose:
       const quality = lead.polarity === "positive" ? ["正面", "positive"] :
         lead.polarity === "negative" ? ["负面", "negative"] : ["正负并存的", "mixed"];
       const [, en, verify, check] = attributes[attr] ?? [null, attr, "相同场景下的使用反馈", "performance under matched conditions"];
-      const durability = attrs.filter(row => /耐用|磨损/.test(String(row.attribute)));
-      const weakWear = /耐用|磨损|寿命|durabil|longevity/i.test(purpose) && data("PR07") &&
-        durability.every(row => !number(row.opinion_denominator) && !number(row.mixed));
       readings.push({
         id:"M_MODEL_FEEDBACK", section:"brand_attribute_matrix", priority:rank("brand_attribute_matrix", 3),
         label: `${product} · ${attr}`, unit:"篇", value:count, denominator: `核心样本 n=${n}，来自 ${threads} 个讨论串`,
@@ -134,28 +293,37 @@ export function researchReadings(panels: readonly ExplorePanelResult[], purpose:
   }
   if (Array.isArray(prices?.price_groups) && number(prices.fact_documents)) {
     const eligible = list(prices.cohorts).filter(c => c.kind === "实付" && c.amount_role === "point" &&
-      number(c.threads) > 1 && number(c.documents) === number(c.observations) && typeof c.median === "number" &&
+      number(c.threads) > 1 && number(c.documents) >= number(c.threads) && number(c.documents) === number(c.observations) &&
+      typeof c.median === "number" && Number.isFinite(c.median) && /^[A-Z]{3}$/.test(String(c.currency)) &&
+      c.target_label && (!c.target || String(c.target).startsWith("model:")) &&
       c.market && c.market !== "unknown" && c.publication_month && c.publication_month !== "unknown");
     const paid = [...eligible].sort((a,b) => number(b.documents) - number(a.documents))[0];
     const priceRows = list(prices.price_groups);
-    const budget = priceRows.find(c => c.kind === "预算" && !String(c.currency).startsWith("unknown"));
+    const amounts = priceRows.flatMap(row => {
+      const ref = reference(row);
+      if (!ref?.id || ref.member_count <= 0 || ref.member_count !== row.documents) return [];
+      return [{kind:String(row.kind), currency:String(row.currency), documents:ref.member_count,
+        example:String(list(row.examples)[0]?.raw ?? "").slice(0,42), evidence_ref:ref}];
+    }).sort((a,b) => Number(b.kind === "实付") - Number(a.kind === "实付"));
+    const budget = priceRows.find(c => c.kind === "预算" && !String(c.currency).startsWith("unknown") && reference(c)?.member_count);
     const example = list(budget?.examples)[0];
     const quoted = example && budget ? String(example.raw ?? "").trim().slice(0, 42) : "";
     const currency = paid ? String(paid.currency) : "";
     const amount = paid ? Number(paid.median).toLocaleString("en-US", {maximumFractionDigits:2}) : "";
-    const label = [paid?.target_label, paid?.specification !== "unspecified" && paid?.specification, paid?.market].filter(Boolean).join(" · ");
+    const spec = paid?.specification && !["unspecified","unknown"].includes(String(paid.specification)) ? paid.specification : undefined;
+    const label = [paid?.target_label, spec, paid?.market].filter(Boolean).join(" · ");
     const docs = paid ? number(paid.documents) : number(prices.fact_documents);
     const month = paid?.publication_month && paid.publication_month !== "unknown" ? String(paid.publication_month) : "";
     readings.push({
       id:"M_PAID_SUPPORT", section:"price_purchase", priority:rank("price_purchase",4),
-      label: paid ? "同款实付线索" : "含金额的原文", value:docs, unit:"篇", denominator: `核心样本 n=${n}`,
-      evidence_ref: reference(paid ?? prices),
+      label: paid ? "自述实付线索" : "含金额的原文", value:docs, unit:"篇", denominator: `核心样本 n=${n}`,
+      evidence_ref: reference(paid ?? prices), amounts,
       supporting: budget ? [{label:"用户预算", evidence_ref:reference(budget)}] : [],
       observation: {
         labelEn: paid ? "Reported payments" : "Items mentioning amounts",
-        zh: paid ? `${month ? month+" 发布的 " : ""}${docs} 篇原文自述购买 ${label}，同组实付中位金额为 ${currency} ${amount}，仍需订单复核` :
+        zh: paid ? `${month} 发布的 ${docs} 篇原文自述购买 ${label}，自述实付中位数为 ${currency} ${amount}。用订单核对${spec ? "套装与运费" : "尚未确认的规格、套装与运费"}` :
           `${docs} 篇提到金额${quoted ? "，其中「"+quoted+"」是预算" : ""}。同款实付证据不足，暂不能确定成交价区间`,
-        en: paid ? `${docs} posts${month ? " published in "+month : ""} reported paying a median of ${currency} ${amount} for ${label}. Verify against orders` :
+        en: paid ? `${docs} posts published in ${month} reported paying a median of ${currency} ${amount} for ${label}. ${spec ? "" : "Specification unknown. "}Check bundles and shipping against orders` :
           `${docs} items mention amounts${quoted ? ". “"+quoted+"” was a budget" : ""}. Too few comparable purchases to estimate a paid range`,
         checkZh: "先按市场、月份、币种和型号归集实际订单，剔除运费和套装差异。同款实付能在独立来源复现后，再与预算对照",
         checkEn: "Check orders by market, month, currency and model. Separate shipping and bundles before comparing independent receipts with budgets",

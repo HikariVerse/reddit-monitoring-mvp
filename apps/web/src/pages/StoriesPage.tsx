@@ -24,7 +24,7 @@ import {
 } from '../components/stories/ChannelInsightsPanel';
 import type { CompositionDimension } from '../components/stories/insightChartOptions';
 import { ReaderDrawer } from '../components/stories/ReaderDrawer';
-import type { ReaderPreview } from '../components/stories/readerTypes';
+import { eventPreview, type ReaderPreview } from '../components/stories/readerTypes';
 import { StoryMicrocharts } from '../components/stories/StoryMicrocharts';
 import type { ReportFeedSelection } from '../../../../packages/contracts/src/reports';
 import { bulletinPath } from '../../../../packages/contracts/src/feed-scope';
@@ -35,6 +35,7 @@ import type {
   Actor,
   SourceTier,
   StoryInsightsQuery,
+  StoryItem,
   StoryView,
 } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
@@ -160,7 +161,7 @@ export function StoriesPage({
   );
 
   const [density, setDensity] = useState<'comfortable' | 'compact'>(loadDensity);
-  const [reader, setReader] = useState<ReaderPreview | null>(null);
+  const [reader, setReader] = useState<(ReaderPreview & {story?: StoryItem; briefingPath?: string}) | null>(null);
   const annotations = useAnnotationsListQuery(Boolean(actor)).data?.annotations;
   const savedIds = useMemo(
     () => new Set(annotations?.filter((item) => item.favorite).map((item) => item.content_id)),
@@ -232,6 +233,9 @@ export function StoriesPage({
   const remaining = Math.max(0, totalCount - stories.length);
   const latestEdition = new Date().toISOString().slice(0, 10);
   const activeDate = date ?? (view === 'digest' ? pages[0]?.to.slice(0, 10) : null) ?? latestEdition;
+  const briefingPath = actor && !v2Mode && pages[0]?.to && totalCount && !storiesQuery.isError
+    ? bulletinPath({storyView:view, storyDate:activeDate, sourceGroup, feedSelection:{...eventFilters,asOf:pages[0].to}})
+    : undefined;
 
   const copyDigest = useCallback(async () => {
     const lines = [
@@ -252,7 +256,7 @@ export function StoriesPage({
     } catch {
       setStatusNotice(t('Clipboard unavailable in current context.', '当前环境不支持直接写入剪贴板。'));
     }
-  }, [activeDate, stories, t]);
+  }, [activeDate, stories, t, setStatusNotice]);
 
   const insightCutoff = insightsQuery.data?.to;
   const pushSearch = useCallback(
@@ -461,7 +465,7 @@ export function StoriesPage({
         setStatusNotice(formatApiError(err));
       }
     },
-    [actor, onOpenAuth, saveBookmark, t],
+    [actor, onOpenAuth, saveBookmark, t, setStatusNotice],
   );
 
   // Keyboard navigation: j/k step articles, m toggles related details
@@ -504,8 +508,8 @@ export function StoriesPage({
     : v2Mode === 'hot-v2' ? (scope === 'info' ? t('Popular web posts','资讯互动热榜') : t('Popular posts','社媒互动热榜'))
     : scope === 'social' ? (view === 'hot' ? t('Social coverage','社媒事件热榜') : t('Latest discussions','社媒精选'))
     : t(VIEW_META[view].titleEn, VIEW_META[view].titleZh);
-  const subHeading = overview ? t('All channels at a glance. Use the seven-day charts below to filter stories.',
-      '全频道近期动态。下方可按频道查看近 7 天的事件，并从图表筛选原文。')
+  const subHeading = overview ? t('The overview covers all channels. Filters below apply only to the seven-day story list.',
+      '顶部展示全频道动态。下方频道与图表只筛选近 7 天的事件列表。')
     : v2Mode === 'hot-v2' ? t('Ranked by engagement, recency and source coverage across up to 300 eligible posts.',
       '从最多 300 条候选中，结合互动、发布时间和来源覆盖排序。')
     : v2Mode === 'stream' ? (actor ? t('Suggestions reflect your preferences and reading history.','按偏好和阅读记录推荐，自动跳过已读内容。')
@@ -548,19 +552,10 @@ export function StoriesPage({
         </div>
 
         {!v2Mode && <div className="page-actions">
-          {actor && (
-            <button
-              type="button"
-              className="ds-btn ds-btn--brand"
-              disabled={storiesQuery.isFetching || !pages[0]?.to || !totalCount}
-              onClick={() => onNavigate(bulletinPath({
-                storyView:view, storyDate:activeDate, sourceGroup, feedSelection:{...eventFilters,asOf:pages[0]?.to},
-              }))}
-            >
-              <FileText size={13} />
-              <span>{t('Generate Briefing', '按当前条件生成简报')}</span>
-            </button>
-          )}
+          <button type="button" className="ds-btn ds-btn--ghost" disabled={!stories.length}
+            onClick={() => listRef.current?.querySelector<HTMLButtonElement>('.story-title-btn')?.focus()}>
+            <BookOpen size={13} />{t('Jump to stories', '跳到事件列表')}
+          </button>
           <div className="seg" role="group" aria-label={t('Reading density', '阅读密度')}>
             <button
               type="button"
@@ -820,10 +815,23 @@ export function StoriesPage({
         onRetry={() => void insightsQuery.refetch()}
       />
 
+      <div className="feed-event-head">
+        <div>
+          <h2>{t('Stories', '事件列表')} · {channelScope === 'all' ? t('All platforms','跨平台') :
+            scope === 'social' ? socialPlatform.toUpperCase() || t('Social','社媒') : activeGroupLabel || t('News','资讯')}</h2>
+          {pages[0] && <span>{t('Shanghai time', '上海时间')} {formatExactTime(pages[0].from)} – {formatExactTime(pages[0].to)}
+            {' · '}{t(`Showing ${stories.length} of ${totalCount}`, `已加载 ${stories.length} / ${totalCount} 个事件`)}</span>}
+        </div>
+        {actor && <button type="button" className="ds-btn ds-btn--brand"
+          disabled={storiesQuery.isFetching || !briefingPath}
+          onClick={() => briefingPath && onNavigate(briefingPath)}>
+          <FileText size={13} />{t('Generate Briefing', '按当前条件生成简报')}
+        </button>}
+      </div>
       {hasDrilldown && (
         <div className="ci-drilldown-bar" role="status">
           <div style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-            <strong>{t('Insights Filter:', '洞察联动筛选：')}</strong>
+            <strong>{t('List filters (charts retain their base sample)', '仅筛选列表，图表保留原范围')}</strong>
             {drillTerm && (
               <span className="tag tag--lilac">{t('Term:', '关键词：')}{drillTermLabel || drillTerm}</span>
             )}
@@ -898,21 +906,7 @@ export function StoriesPage({
             const showMicrocharts = story.sourceCount >= 2 || view === 'hot';
             const saved = Boolean(actor) && savedIds.has(item.id);
 
-            const openDrawer = () =>
-              setReader({
-                id: item.id,
-                title,
-                url: item.url,
-                author: item.author,
-                sourceLabel: item.sourceLabel,
-                tier: item.tier,
-                publishedAt: item.publishedAt,
-                discoveredAt: item.discoveredAt,
-                excerpt,
-                thumbnail: item.thumbnail,
-                platform: item.platform,
-                related: story.related,
-              });
+            const openDrawer = () => setReader(eventPreview(story, item.id, briefingPath));
 
             // 首条作为头条：大标题 + 完整摘要，给页面一个明确的视觉重心。
             // 其余条目保持紧凑，让一屏能读到更多资讯。
@@ -1044,20 +1038,7 @@ export function StoriesPage({
                             <button
                               type="button"
                               className="story-link-btn"
-                              onClick={() =>
-                                setReader({
-                                  id: rel.id,
-                                  title: relTitle,
-                                  url: rel.url,
-                                  author: rel.author,
-                                  sourceLabel: rel.sourceLabel,
-                                  tier: rel.tier,
-                                  publishedAt: rel.publishedAt,
-                                  discoveredAt: rel.discoveredAt,
-                                  thumbnail: rel.thumbnail,
-                                  platform: rel.platform,
-                                })
-                              }
+                              onClick={() => setReader(eventPreview(story, rel.id, briefingPath))}
                             >
                               {relTitle}
                             </button>
@@ -1103,20 +1084,9 @@ export function StoriesPage({
           preview={reader}
           actor={actor}
           onOpenAuth={onOpenAuth}
-          onSelectRelated={(rel) =>
-            setReader({
-              id: rel.id,
-              title: decodeHtmlEntities(rel.title),
-              url: rel.url,
-              author: rel.author,
-              sourceLabel: rel.sourceLabel,
-              tier: rel.tier,
-              publishedAt: rel.publishedAt,
-              discoveredAt: rel.discoveredAt,
-              thumbnail: rel.thumbnail,
-              platform: rel.platform,
-            })
-          }
+          onSelectRelated={(rel) => reader.story && setReader(eventPreview(reader.story, rel.id, reader.briefingPath))}
+          briefing={briefingPath && reader.briefingPath === briefingPath && !storiesQuery.isFetching
+            ? {totalCount, open:() => onNavigate(briefingPath)} : undefined}
           onOpenFullDetail={onOpenContentDetail}
           onClose={() => setReader(null)}
         />

@@ -166,6 +166,8 @@ export function ExploreControlPanel({
   const currentSourceEmpty = Boolean(capabilities) && !currentAvail.hasData;
   const projectMissing = sourceMode === 'project_content' && !projectId;
   const canExpand = modelAvailable && retrievalWidth !== 'exact' && !customRules;
+  const supportsExpansion = sourceMode === 'platforms' || sourceMode === 'reddit_pool' ||
+    (sourceMode === 'archive' && !scopeLocked);
   const canSubmit = !checkingArchive && !outsideArchive && !isAnalyzing && !previewBusy && !currentSourceEmpty && !projectMissing && (sourceMode !== 'platforms' || platforms.length > 0)
     && (!fromDate || !toDate || fromDate <= toDate);
 
@@ -244,14 +246,14 @@ export function ExploreControlPanel({
 
               <div className="explore-inline-options">
                 <div className="explore-inline-left">
-                  {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && !canExpand && (
+                  {supportsExpansion && !canExpand && (
                     <span className="text-xs text-text-secondary">
                       {customRules ? t('Using reviewed search terms', '已应用自定义检索规则')
                         : retrievalWidth === 'exact' ? t('Exact keywords only', '仅精确匹配原词')
                         : t('Local matching · AI expansion unavailable', '使用本地检索词 · AI 扩词未连接')}
                     </span>
                   )}
-                  {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && canExpand && (
+                  {supportsExpansion && canExpand && (
                     <label className="explore-inline-check">
                       <Checkbox
                         className="size-[18px] rounded-[4px] data-checked:border-signal data-checked:bg-signal"
@@ -262,7 +264,7 @@ export function ExploreControlPanel({
                       <span>{t('AI term expansion (may incur charges)', 'AI 扩展同义词与译名（可能收费）')}</span>
                     </label>
                   )}
-                  {(sourceMode === 'platforms' || sourceMode === 'reddit_pool') && canExpand && (
+                  {supportsExpansion && canExpand && (
                     <Popover>
                       <PopoverTrigger
                         render={<Button type="button" variant="ghost" size="xs" className="explore-help-dot" aria-label={t('What does AI expansion do?', '查看 AI 扩词说明')} />}

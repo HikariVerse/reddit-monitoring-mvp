@@ -34,6 +34,12 @@ export interface ReportEvidencePopulation {
   savedEvidenceIds: string[];
 }
 
+export interface ReportSourceCheck {
+  text:string;
+  expected?:number;
+  proofs:{summary:string; evidenceId:string; ids:string[]; total?:number}[];
+}
+
 export interface ReportEvidenceUse {
   moduleId: string;
   evidenceId: string;
@@ -54,6 +60,11 @@ export interface ReportObservation {
 }
 
 export interface ReportSectionScope {
+  state?: string;
+  method?: string;
+  engineLabel?: string;
+  sampleUnit?: string;
+  target?: string;
   scopeId: string;
   sourceLabel: string;
   stateMessage: string;
