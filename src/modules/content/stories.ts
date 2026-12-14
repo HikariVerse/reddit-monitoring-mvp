@@ -334,7 +334,8 @@ export async function readStoryWindow(
     FROM candidates k JOIN ${contentSourceTables} ON c.id=k.id
     ${linkHeadlineJoin}
     JOIN content_discovery d ON d.content_id=c.id JOIN collection_source cs ON cs.id=d.collection_source_id
-    WHERE ${discovery} ${excludeTrends} ${activeOnly} AND COALESCE(c.created_at_source,d.first_fetched_at) >= ${start}
+    WHERE ${discovery} ${excludeTrends} ${activeOnly} AND cs.feed_lane <> 'monitor_only'
+      AND COALESCE(c.created_at_source,d.first_fetched_at) >= ${start}
       AND d.first_fetched_at < ${fetchedBefore} ${publishedOnly} AND c.kind<>'comment' AND c.availability NOT IN ('removed','deleted')
       AND COALESCE(NULLIF(btrim(c.title),''),NULLIF(btrim(left(c.body_text,240)),''),link_preview.headline) IS NOT NULL ${platform} ${scopeSql} ${language}
     ORDER BY event_at,c.id,cs.tier,cs.id LIMIT $${values.push(MAX_STORY_DISCOVERIES + 1)}`, values);

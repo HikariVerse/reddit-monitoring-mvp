@@ -454,6 +454,20 @@ test("PG16 X01 content/feed/intelligence isolation across private batches and A0
   assert.equal(exportSharedKey.statusCode, 200, exportSharedKey.body);
   assert.deepEqual(extIdsOf(exportSharedKey.json().items), ["t3_crosssame", "t3_privb", "t3_shared"]);
 
+  // Discovery badges use public membership at this source, never private batches
+  // (even the caller's own), comments or monitoring-only sources.
+  for (const headers of [undefined,viewerAHeaders,ownerHeaders,sharedKeyHeaders]) {
+    const dir = await app.inject({url:"/v1/public/sources",headers});
+    assert.equal(dir.statusCode,200,dir.body);
+    const counts = new Map<string,number>(dir.json().sources.map((s:{id:string;count48h:number})=>[s.id,s.count48h]));
+    assert.equal(counts.get(sharedSourceId),2);
+    assert.equal(counts.get(otherSourceId),headers===sharedKeyHeaders ? undefined : 1);
+    assert.ok(!counts.has(monOnlySourceId));
+    const board = await app.inject({url:"/v1/content/stories?channelScope=social",headers});
+    assert.equal(board.statusCode,200,board.body);
+    assert.ok(!board.json().items.some((s:{representative:{id:string}})=>s.representative.id===contentIdOf("t3_mononly")));
+  }
+
   // Stories cache populated by Viewer A must not leak private batches to Viewer B or Guest
   const storiesA = await app.inject({ url: "/v1/content/stories?view=latest", headers: viewerAHeaders });
   assert.equal(storiesA.statusCode, 200, storiesA.body);

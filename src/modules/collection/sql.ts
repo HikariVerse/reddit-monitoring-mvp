@@ -9,6 +9,7 @@ import type {
   SourceListQuery,
   SourceTarget,
 } from "../../../packages/contracts/src/collection";
+import { contentVisibility } from "./batches";
 import { collectionDiagnostic } from "./diagnostics";
 import { fail } from "../../shared/errors";
 import { writeAuditLog } from "../access/index";
@@ -205,12 +206,12 @@ export async function listPublicSources(
   actor: Actor,
 ): Promise<Static<typeof PublicSourceDirectory>> {
   const [countsMap, { rows }] = await Promise.all([
-    countDiscoveriesBySourceSince(pool, 48),
+    countDiscoveriesBySourceSince(pool, 48, actor, contentVisibility),
     pool.query(
       `SELECT cs.id, cs.label, s.code AS platform, cs.source_group, cs.tier, cs.locale, cs.state, cs.feed_lane, cs.last_success_at, cs.created_at
        FROM collection_source cs
        JOIN source s ON s.id = cs.platform_id
-       WHERE cs.state = 'active' AND ($1::uuid[] IS NULL OR cs.id = ANY($1))`,
+       WHERE cs.state = 'active' AND cs.feed_lane <> 'monitor_only' AND ($1::uuid[] IS NULL OR cs.id = ANY($1))`,
       [actor.allowedSourceIds],
     ),
   ]);

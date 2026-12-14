@@ -60,14 +60,20 @@ export async function findRefreshablePostsForSource(
 export async function countDiscoveriesBySourceSince(
   db: Pool | PoolClient,
   hours: number,
+  actor: Actor,
+  resolveVisibility: ContentVisibilityResolver,
 ): Promise<Map<string, number>> {
+  const {discovery,values} = compileContentFilter(actor,{},undefined,{},false,resolveVisibility(actor,{publicOnly:true}));
   const rows = (
     await db.query<{ collection_source_id: string; cnt: number }>(
-      `SELECT collection_source_id, COUNT(*)::int AS cnt
-       FROM content_discovery
-       WHERE first_fetched_at >= NOW() - make_interval(hours => $1)
-       GROUP BY collection_source_id`,
-      [hours],
+      `SELECT d.collection_source_id, COUNT(*)::int AS cnt
+       FROM content_discovery d JOIN content c ON c.id=d.content_id JOIN collection_source cs ON cs.id=d.collection_source_id
+       WHERE d.first_fetched_at >= NOW() - make_interval(hours => $${values.push(hours)})
+         AND d.first_fetched_at < NOW() AND ${discovery}
+         AND c.kind IN ('article','post') AND c.availability='available'
+         AND cs.state='active' AND cs.feed_lane <> 'monitor_only'
+       GROUP BY d.collection_source_id`,
+      values,
     )
   ).rows;
   return new Map(rows.map((r) => [r.collection_source_id, Number(r.cnt)]));
