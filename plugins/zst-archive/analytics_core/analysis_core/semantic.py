@@ -223,6 +223,9 @@ def _signals(study):
                                 }]
             except Exception as exc:
                 v2_meta = {"available": False, "device": "rule_fallback", "fallbackReason": f"{type(exc).__name__}: {str(exc)[:100]}"}
+        if study.config.admission_version >= 5:
+            from .target_facts import bind_study
+            bind_study(study, result, parsed)
         study._v2_sentiment_meta = v2_meta
         return result
     return study._artifact("semantic_signals", build)
@@ -235,6 +238,10 @@ def replay_claim(study, index, predicate):
     if span:
         return {"start": span[0], "end": span[1], "excerpt": focus[span[0]:span[1]], "coordinate_space": "focus"}
     signals = _signals(study)[index]
+    if "targets" in signals and ("brand" in predicate or "attribute" in predicate or
+                                 ("brand_a" in predicate and "relation" in predicate)):
+        from .target_facts import target_claim
+        return target_claim(signals, predicate)
     if "pain_theme" in predicate:
         return {"pain_theme": predicate["pain_theme"], "matches": [hit.copy() for hit in signals["pain_spans"]
                                                                   if hit["label"] == predicate["pain_theme"]]}
@@ -242,7 +249,9 @@ def replay_claim(study, index, predicate):
         return {"stage": predicate["stage"], "matches": [hit.copy() for hit in signals["purchase"]
                                                         if hit["stage"] == predicate["stage"]]}
     if "sentiment" in predicate:
-        return {"classification": signals["sent"].copy(), "anchors": [hit.copy() for hit in signals["opinion"]]}
+        return {"classification": signals["sent"].copy(),
+                "anchors": [hit.copy() for hit in signals["opinion"] if not predicate.get("include_mixed")
+                            or hit["polarity"] in (predicate["sentiment"], "mixed")]}
     if "state" in predicate:
         return {"state": predicate["state"], "matches": [hit.copy() for hit in signals["demand_states"]
                                                         if hit["state"] == predicate["state"]]}
@@ -307,6 +316,8 @@ def sentiment(study, mid, ids, filters):
         polarity = [*pos, *neg]
         return {**predicate, "positive": len(pos), "negative": len(neg), "denominator": den, "research_documents": len(records),
                 "unknown": len(grouped["unknown"]), "non_opinion": len(grouped["non_opinion"]),
+                **({"mixed": len(grouped["mixed"]), "neutral": len(grouped["neutral"])}
+                   if study.config.admission_version >= 5 else {}),
                 "net_sentiment": (len(pos) - len(neg)) / den if den else None,
                 "positive_rate": len(pos) / den if den else None, "negative_rate": len(neg) / den if den else None,
                 "coverage": den / len(records) if records else None,
@@ -322,6 +333,21 @@ def sentiment(study, mid, ids, filters):
     result["methods"] = dict(Counter(sig[i]["sent"]["method"] for i in ids))
     result["runtime"] = getattr(study, "_v2_sentiment_meta", None)
     result["target"] = "in_scope_discussion"
+    if getattr(study, "target_domain", "general") != "general":
+        result["target"] = "product_clauses"
+        result["discussion_methods"] = dict(Counter(sig[i]["discussion_sentiment"]["method"] for i in ids))
+        # These two sets intentionally overlap. Keep both views separate from
+        # the mutually exclusive document denominator used for SL08 and SL09.
+        for direction in ("positive", "negative"):
+            mentions = [(i, obs) for i in ids for obs in sig[i]["opinion"]
+                        if obs["polarity"] in (direction, "mixed")]
+            indices = sorted({i for i, _ in mentions})
+            result[direction + "_signals"] = {
+                "documents": len(indices), "clauses": len(mentions),
+                "threads": len({study.rows[i]["thread_id"] or study.rows[i]["document_id"] for i in indices}),
+                "evidence_ref": study.evidence(indices, sentiment=direction, include_mixed=True),
+                "examples": _examples(study, mentions, limit=3),
+            }
     size = result["denominator"] if mid == "SL09" else sum(item["documents"] for item in result["labels"]
                                                           if item["label"] in {"negative", "positive", "mixed", "neutral"})
     return ("ready" if size >= 100 and result["coverage"] >= .15 else "exploratory" if size else "insufficient_data",

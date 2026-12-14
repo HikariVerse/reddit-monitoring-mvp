@@ -18,6 +18,8 @@ import math
 import re
 from typing import Any
 
+from . import target_facts
+
 from research import lexicon, semantics
 
 from . import corpus, semantic
@@ -366,7 +368,17 @@ def _commercial_signals(study) -> dict[str, Any]:
             if not text:
                 continue
             doc_sent = sig[i]["sent"].get("label", "未知")
-            brand_hits = _extract_brands_in_text(text, seed_set)
+            targets = sig[i].get("targets")
+            brand_hits = ([(hit["canonical"], hit["start"], hit["end"], hit["raw"]) for hit in targets["mentions"]]
+                          if targets else _extract_brands_in_text(text, seed_set))
+            if targets:
+                direct_comparisons.extend({"doc_idx": i, **rel} for rel in targets["relations"]
+                                          if rel["state"] == "reported")
+                for observation in targets["attributes"]:
+                    entry = {"doc_idx": i, **observation}
+                    attr_obs.append(entry)
+                    if entry["brand"]:
+                        brand_attr_obs.append(entry)
             unique_brands = list(dict.fromkeys(b for b, _, _, _ in brand_hits))
             if unique_brands:
                 doc_brands[i] = unique_brands
@@ -379,10 +391,13 @@ def _commercial_signals(study) -> dict[str, Any]:
             for m in _CANDIDATE_CTX_RE.finditer(text):
                 cand = m.group(1).strip("-")
                 low = cand.lower()
+                if targets and any(a <= m.start(1) < b for _, a, b, _ in brand_hits):
+                    continue
                 if len(cand) >= 3 and low not in _CANDIDATE_STOP and low not in known_brand_lowers:
                     candidate_docs[cand].add(i)
 
-            attrs = _extract_attributes_in_text(text, study_domain)
+            attrs = ([(x["attribute"], x["attribute_start"], x["attribute_end"]) for x in targets["attributes"]]
+                     if targets else _extract_attributes_in_text(text, study_domain))
             if attrs:
                 doc_attrs[i] = [a for a, _, _ in attrs]
 
@@ -397,7 +412,7 @@ def _commercial_signals(study) -> dict[str, Any]:
                     continue
 
                 # 1. Direct brand comparison (MI14)
-                s_brands = _extract_brands_in_text(sent_trim, seed_set)
+                s_brands = [] if targets else _extract_brands_in_text(sent_trim, seed_set)
                 s_unique_brands = list(dict.fromkeys(b for b, _, _, _ in s_brands))
                 if study_domain == "ai":
                     # Avoid treating host hardware ("use ChatGPT on MacBook/iPhone") as an AI competitor
@@ -426,7 +441,7 @@ def _commercial_signals(study) -> dict[str, Any]:
                 if not clauses:
                     clauses = [sent_trim]
 
-                for clause in clauses:
+                for clause in (() if targets else clauses):
                     c_attrs = _extract_attributes_in_text(clause, study_domain)
                     if not c_attrs:
                         continue
@@ -510,6 +525,7 @@ def _sample_examples(study, items: list[tuple[int, str]], limit: int = 3) -> lis
 def commercial(study, mid, ids, filters):
     id_set = set(ids)
     n = len(ids)
+    attributed = study.config.admission_version >= 5
 
     # --- PR01: Category discussion scale (posts/comments/threads split + sampled flag) ---
     if mid == "PR01":
@@ -557,8 +573,14 @@ def commercial(study, mid, ids, filters):
             for b in cs["doc_brands"].get(i, ()):
                 brand_docs[b].append(i)
         for b, b_ids in sorted(brand_docs.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:12]:
-            bp = sum(1 for i in b_ids if sig[i]["sent"]["label"] == "正面")
-            bn = sum(1 for i in b_ids if sig[i]["sent"]["label"] == "负面")
+            if attributed:
+                votes = {i: target_facts.summarize(obs["polarity"] for obs in sig[i]["targets"]["opinions"]
+                                                   if obs["brand"] == b) for i in b_ids}
+                bp = sum(v == "positive" for v in votes.values())
+                bn = sum(v == "negative" for v in votes.values())
+            else:
+                bp = sum(1 for i in b_ids if sig[i]["sent"]["label"] == "正面")
+                bn = sum(1 for i in b_ids if sig[i]["sent"]["label"] == "负面")
             bd = bp + bn
             by_brand.append({
                 "brand": b,
@@ -568,7 +590,8 @@ def commercial(study, mid, ids, filters):
                 "denominator": bd,
                 "net_sentiment": round((bp - bn) / bd, 4) if bd > 0 else None,
                 "low_support": bd < 5,
-                "evidence_ref": study.evidence(b_ids, brand=b, role="brand_nsi"),
+                "evidence_ref": study.evidence([i for i in b_ids if not attributed or votes[i] in ("negative", "positive")],
+                                               brand=b, role="brand_nsi"),
             })
 
         by_day = []
@@ -642,7 +665,8 @@ def commercial(study, mid, ids, filters):
                 "coverage_rate": cov,
                 "aliases_matched": sorted(brand_aliases[b])[:8],
                 "evidence_ref": study.evidence(b_ids, brand=b, role="brand_voice"),
-                "examples": _sample_examples(study, [(i, study.rows[i]["focus"][:220]) for i in b_ids[:6]], limit=2),
+                **(target_facts.brand_breakdown(study, sig, b, b_ids) if attributed else {
+                    "examples": _sample_examples(study, [(i, study.rows[i]["focus"][:220]) for i in b_ids[:6]], limit=2)}),
             })
 
         candidates = [
@@ -711,6 +735,7 @@ def commercial(study, mid, ids, filters):
             "total_edges": len(pairs),
             "denominator": n,
             "layer": "direct_comparison_only",
+            **({"unconfirmed": target_facts.unconfirmed_pairs(study, sig, ids)} if attributed else {}),
         }
 
     # --- MI13: Brand Co-occurrence Network (Lift & NPMI, strictly separated from MI14) ---
@@ -776,7 +801,7 @@ def commercial(study, mid, ids, filters):
         rows = []
         for attr, b in by_attr.items():
             # Strictly separate positive-only vs negative-only vs mixed for clean opinion denominator
-            both = b["pos"] & b["neg"]
+            both = (b["pos"] & b["neg"]) | (b["mix"] if attributed else set())
             pos_c = len(b["pos"] - both)
             neg_c = len(b["neg"] - both)
             mix_c = len(b["mix"] | both)
@@ -797,7 +822,7 @@ def commercial(study, mid, ids, filters):
                 "net_sentiment": nsi,
                 "low_support": denom < 5,
                 "evidence_ref": study.evidence(sorted(b["all"]), attribute=attr, role="pr07_attr"),
-                "negative_evidence_ref": study.evidence(sorted(b["neg"]), attribute=attr, role="pr07_attr_neg"),
+                "negative_evidence_ref": study.evidence(sorted(b["neg"] - both if attributed else b["neg"]), attribute=attr, role="pr07_attr_neg"),
                 "examples": _sample_examples(study, b["neg_ex"] or b["pos_ex"], limit=2),
             })
         rows.sort(key=lambda r: (-(r["negative_rate"] if r["negative_rate"] is not None and not r["low_support"] else -1.0), -r["documents"], r["attribute"]))
@@ -841,7 +866,7 @@ def commercial(study, mid, ids, filters):
                 c = cell_map.get((b, a))
                 if not c or not c["all"]:
                     continue
-                both = c["pos"] & c["neg"]
+                both = (c["pos"] & c["neg"]) | (c["mix"] if attributed else set())
                 pos_c = len(c["pos"] - both)
                 neg_c = len(c["neg"] - both)
                 mix_c = len(c["mix"] | both)

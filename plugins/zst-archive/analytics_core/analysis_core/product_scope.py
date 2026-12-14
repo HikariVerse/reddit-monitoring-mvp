@@ -72,7 +72,7 @@ RUNNING_PURPOSE = rx(r"\b(?:for (?:\d+k |a |my )?(?:runs?|running|jogging|traini
 
 
 def classify_shoe(doc, text, direct, anchor, expanded, purpose):
-    title = doc.title or text[:140].split("\n")[0]
+    title = doc.title or next(semantics.sentences(text[:140]), (0, 0, ""))[2]
     titled = bool(anchor.search(title) or MODEL.search(title))
     runner = bool(RUN_GROUP.search(doc.group))
     shoe = bool(SHOE.search(text) or MODEL.search(text))
@@ -88,7 +88,9 @@ def classify_shoe(doc, text, direct, anchor, expanded, purpose):
     purchasing = DECISION.search(title) or SHOE_INTENT.search(title) or re.search(r"\b(?:I|my)\b", title, re.I)
     if PROMOTION.search(title) or (PROMOTION.search(text[:440]) and not purchasing and not FOOT.search(text[:440])):
         return "core" if PROMO_INTENT.search(purpose) else "promotion"
-    if CHANNEL.search(title) or (CHANNEL.search(text) and not FOOT.search(text)):
+    feedback = any((anchor.search(sentence) or MODEL.search(sentence)) and not CHANNEL.search(sentence)
+                   and (EXPERIENCE.search(sentence) or FOOT.search(sentence)) for _, _, sentence in semantics.sentences(text))
+    if not feedback and (CHANNEL.search(title) or (CHANNEL.search(text) and not FOOT.search(text))):
         return "core" if CHANNEL_INTENT.search(purpose) else "channel"
     if COMPETING_TARGET.search(title) or (COMPETING_TARGET.search(text) and not (titled or FOOT.search(text) or BRAND.search(title) or SHOE_INTENT.search(title))) or (
             INCIDENTAL.search(text) and not (FOOT.search(text) or MODEL.search(title))):
@@ -108,7 +110,7 @@ def classify_shoe(doc, text, direct, anchor, expanded, purpose):
             return "adjacent"
     anchored = SHOE.search(title) or titled or (runner and (FOOT.search(title) or DECISION.search(title) or SHOE_INTENT.search(text)))
     interest = FOOT.search(text) or DECISION.search(text) or MONEY.search(text) or EXPERIENCE.search(text)
-    if anchored and interest:
+    if anchored and (interest or re.search(r"(?i)\bswitched?\b|换到|换了", text)):
         return "core"
     nearby = " ".join(text[max(0, hit.start() - 104):hit.end() + 110] for hit in anchor.finditer(text))
     if direct and (DECISION.search(nearby) or FOOT.search(nearby) or (BRAND.search(nearby) and EXPERIENCE.search(nearby))):
