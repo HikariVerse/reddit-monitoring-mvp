@@ -190,15 +190,15 @@ export function resolveBuiltinEvidence(
 
 export function runBuiltinExploreAnalysis(
   rawDocs: readonly CanonicalExploreDoc[],
-  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[]; coreDocumentIds?: string[]; qualifyOpinion?: boolean; stableInputHash?: boolean; legacyCommerce?: boolean },
+  opts: { dataVersion: string; groupBy: ExploreGroupBy; query: string; ownerUserId?: string; identityOnly?: boolean; redditIdentityOnly?: boolean; coreTerms?: string[]; coreDocumentIds?: string[]; qualifyOpinion?: boolean; stableInputHash?: boolean; legacyCommerce?: boolean; discussionOnly?: boolean },
 ) {
-  const studyId = stableHash([opts.legacyCommerce ? SCHEMA_VERSION : "first-batch/1.1", opts.ownerUserId ?? "anon", opts.dataVersion, opts.groupBy, opts.query,
-    rawDocs.map((doc) => [doc.document_id, doc.observed_at, doc.text, doc.engagement_channels])], opts.stableInputHash);
+  const studyId = stableHash([opts.discussionOnly ? "first-batch/1.2" : opts.legacyCommerce ? SCHEMA_VERSION : "first-batch/1.1", opts.ownerUserId ?? "anon", opts.dataVersion, opts.groupBy, opts.query,
+    opts.discussionOnly ? rawDocs : rawDocs.map((doc) => [doc.document_id, doc.observed_at, doc.text, doc.engagement_channels])], opts.stableInputHash);
   const evidences = new Map<string, CachedEvidenceBucket>();
 
   const registerEvidence = (indices: number[], predicate: Record<string, unknown>) => {
     const uniq = [...new Set(indices)].sort((a, b) => a - b);
-    const id = "ev:" + stableHash([studyId, uniq.length, uniq.slice(0, 8), predicate]);
+    const id = "ev:" + stableHash([studyId, uniq.length, opts.discussionOnly ? uniq : uniq.slice(0, 8), predicate]);
     if (!evidences.has(id)) evidences.set(id, { indices: uniq, predicate });
     return { id, member_count: uniq.length, predicate };
   };
@@ -652,6 +652,7 @@ export function runBuiltinExploreAnalysis(
     n > 0 ? "ready" : "insufficient_data",
     "",
     {
+      ...(opts.discussionOnly ? { target: "discussion_only" } : {}),
       labels: [
         { label: "positive", documents: posN, share: n > 0 ? posN / n : 0, evidence_ref: registerEvidence(sentBuckets.positive, { sentiment: "positive" }) },
         { label: "negative", documents: negN, share: n > 0 ? negN / n : 0, evidence_ref: registerEvidence(sentBuckets.negative, { sentiment: "negative" }) },
@@ -668,12 +669,13 @@ export function runBuiltinExploreAnalysis(
   );
   const sl09 = makeMetric(
     "SL09",
-    "正负口碑",
+    opts.discussionOnly ? "整篇讨论情绪" : "正负口碑",
     "documents",
     "positive_over_positive_and_negative",
     polDen > 0 ? "ready" : "insufficient_data",
     polDen > 0 ? "" : "当前样本中未识别出明确正/负面观点",
     {
+      ...(opts.discussionOnly ? { target: "discussion_only" } : {}),
       positive: posN,
       negative: negN,
       denominator: polDen,
@@ -843,12 +845,14 @@ export function runBuiltinExploreAnalysis(
   });
   const mi24 = makeMetric(
     "MI24",
-    "价格分布",
+    opts.discussionOnly ? "金额线索" : "价格分布",
     "price_mentions",
     "separate_currency_period_target_amount_role",
     cohortRows.length > 0 ? "exploratory" : "insufficient_data",
-    cohortRows.length > 0 ? "" : "当前样本中未提取出带明确币种的金额提及",
-    prices?.data ?? { cohorts: cohortRows },
+    opts.discussionOnly ? "基础模式仅支持金额线索，未验证商品与币种口径" : cohortRows.length > 0 ? "" : "当前样本中未提取出带明确币种的金额提及",
+    opts.discussionOnly
+      ? { ...prices?.data, cohorts: [], target: "discussion_only", unverified_groups: cohortRows.length }
+      : prices?.data ?? { cohorts: cohortRows },
   );
   const mi28 = makeMetric("MI28", "购买决策阶段", "documents", "descriptive_grounded_multilabel_purchase_stage", n > 0 ? "ready" : "insufficient_data", "", {
     stages: stageRows,

@@ -6,13 +6,13 @@ import purchaseCases from "../../plugins/zst-archive/tests/purchase-signals.json
 import corpus from "../../plugins/zst-archive/tests/commerce-feedback.json";
 import { resolveBuiltinEvidence, runBuiltinExploreAnalysis } from "../../src/modules/archive-analysis/explore-fallback";
 
-function analyze(texts: string[], legacyCommerce = false) {
+function analyze(texts: string[], legacyCommerce = false, discussionOnly = false) {
   const result = runBuiltinExploreAnalysis(texts.map((text, i) => ({
     source_id: "pg:x", source_type: "x", dataset_id: "commerce",
     document_id: String(i), thread_id: String(i), parent_id: "", author_key: String(i),
     group: "x", kind: "post", created_utc: 1795900000 + i, observed_at: 1795900001 + i,
     title: "", url: "", language: "en", text, engagement_channels: {},
-  })), { groupBy: "group", query: "Auraloop", dataVersion: "sample", legacyCommerce });
+  })), { groupBy: "group", query: "Auraloop", dataVersion: "sample", legacyCommerce, discussionOnly });
   const metric = (id: string) => result.panels.flatMap(p => p.metrics).find(m => m.metric_id === id)!.data;
   const members = (ref: { id: string }) => resolveBuiltinEvidence(result.studyId, ref.id, 0, 100)!.items.map(i => Number(i.document_id));
   const panelMap = Object.fromEntries(result.panels.map(p => [p.panel_id, p]));
@@ -120,4 +120,15 @@ test("amounts respect currency, decimals, role, period, omitted fees and range b
     assert.deepEqual(group.buckets.flatMap(b => members(b.evidence_ref)).sort(), members(group.evidence_ref).sort());
   }
   assert.equal(metric("MI24").omitted_mentions, 4);
+});
+
+test("basic engine labels discussion-level sentiment and keeps unverified quotes out of comparisons", () => {
+  const texts = ["I paid USD 70 for Auraloop.", "Auraloop cost USD 90.", "I hate the late delivery for Auraloop."];
+  const current = analyze(texts, false, true);
+  assert.notEqual(current.id, analyze(texts).id);
+  assert.equal(current.metric("SL09").target, "discussion_only");
+  assert.equal(current.metric("MI24").target, "discussion_only");
+  assert.deepEqual(current.metric("MI24").cohorts, []);
+  assert.ok(Number(current.metric("PR24").documents) > 0);
+  assert.ok(current.guidance.every(step => step.id !== "guide-negative-voice"));
 });

@@ -54,7 +54,7 @@ import {
 export type ExploreStoredRequest = ExploreAnalyzeRequest & {
   researchAccess?: ResearchAccess;
   modelExpansion?: ResearchQueryExpansion | null;
-  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6" | "v3.7";
+  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6" | "v3.7" | "v3.8";
 };
 
 export interface ExploreOnlineInput {
@@ -722,9 +722,10 @@ export async function executeExploreAnalysis(
   if (redditPool || body.sourceMode === 'archive') validateArchiveExclusions(body.retrievalPlan);
   const useResearchPlan = redditPool || body.sourceMode === "info_stream" || body.sourceMode === "x_api";
   const originalQuery = body.query.trim();
-  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.7";
-  const contextualAdmission = selectionVersion === 'v3.5' || selectionVersion === 'v3.6' || selectionVersion === 'v3.7';
-  const admissionVersion = selectionVersion === 'v3.7' ? 4 : selectionVersion === 'v3.6' ? 3 : contextualAdmission ? 2 : 1;
+  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.8";
+  const targetAdmission = selectionVersion === "v3.8";
+  const contextualAdmission = targetAdmission || selectionVersion === 'v3.5' || selectionVersion === 'v3.6' || selectionVersion === 'v3.7';
+  const admissionVersion = targetAdmission ? 5 : selectionVersion === 'v3.7' ? 4 : selectionVersion === 'v3.6' ? 3 : contextualAdmission ? 2 : 1;
   const freezeInputs = selectionVersion === 'v3.4' || contextualAdmission;
   const alignedSelection = selectionVersion === 'v3.3' || freezeInputs;
   const currentSelection = Boolean(selectionVersion);
@@ -819,11 +820,12 @@ export async function executeExploreAnalysis(
     method: modelExpansion ? "model_candidates_and_index_v1" : onlineTerms.length ? "indexed_bilingual_terms_v1" : "indexed_user_query_v1",
     model: modelExpansion?.model,
   } : undefined;
-  const researchContext = useResearchPlan && retrievalWidth !== "exact" && originalQuery
+  // Exact mode forbids recall expansion, but admission still needs the user's purpose.
+  const researchContext = (targetAdmission || useResearchPlan && retrievalWidth !== "exact") && originalQuery
     ? { query: originalQuery, purpose: body.purpose,
       ...(currentSelection ? { anchors: indexedTerms, candidateTerms: secondaryTerms } : {}),
       ...(body.retrievalPlan ? { reviewedPlan: true, exclusions: body.retrievalPlan.exclusions } : {}),
-      ...(alignedSelection ? { rolesVersion: 1 } : {}) }
+      ...(targetAdmission ? { rolesVersion: 2, width: booleanQuery ? "exact" : retrievalWidth } : alignedSelection ? { rolesVersion: 1 } : {}) }
     : undefined;
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
@@ -1197,6 +1199,7 @@ export async function executeExploreAnalysis(
     qualifyOpinion: currentSelection,
     stableInputHash: freezeInputs,
     legacyCommerce: admissionVersion < 4,
+    discussionOnly: targetAdmission,
   });
   const sourceProfile = summarizeSourceProfile(
     body.sourceMode,
@@ -1211,6 +1214,9 @@ export async function executeExploreAnalysis(
   if (newsEvents) sourceProfile.sampleUnit = "article_event";
   sourceProfile.timeRange = fallback.timeRange;
   sourceProfile.platformBreakdown = fallback.platformBreakdown;
+  if (targetAdmission && pg.docs.length) {
+    sourceProfile.impactNotes.unshift('基础模式按整篇讨论分析，未验证评价对象或同款价格。查看品牌与商品反馈需完整分析服务。');
+  }
   if (workerFailed) sourceProfile.impactNotes.unshift('完整分析服务本次未能完成，当前显示内置基础分析。部分商业专题不可用；可保留本次结果或稍后明确重新分析。');
   if (redditPool) sourceProfile.coverage = {
     cutoff, archive: poolArchiveState, archiveMatchedPosts: null, archiveRetrieved: 0,

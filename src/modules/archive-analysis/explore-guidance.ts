@@ -127,7 +127,7 @@ export function buildSourceImpactNotes(
 
   if (engine === "pg_builtin_fast") {
     notes.push(
-      "当前由主线内置快速分析引擎计算（外置 Python Potion 分析服务未连接）。词汇、趋势、异常、情感、需求与价格分析已就绪；需 Potion 语义向量的主题聚类（P05/P06）与语义痛点聚类（P11）将在连接外置分析 Worker 后自动解锁。",
+      "当前由主线内置快速分析引擎计算（外置 Python Potion 分析服务未连接）。可先核对趋势、词汇和原文。主题聚类和商品归因需连接完整分析服务后重新运行。",
     );
   } else if (!opts.potionModelReady) {
     notes.push(
@@ -203,7 +203,7 @@ export function buildDynamicGuidance(
       description: "核对原文中的使用条件和故障描述，再与退换货原因对照。",
       actionLabel: "查看体验线索", targetScenario: "voice", targetPanelId: "P11",
     });
-  } else if (negRate !== null && negCount !== null && opinions && opinions >= 5 && negCount >= 3 && negRate >= 0.3) {
+  } else if (sl09?.data.target !== "discussion_only" && negRate !== null && negCount !== null && opinions && opinions >= 5 && negCount >= 3 && negRate >= 0.3) {
     steps.push({
       id: "guide-negative-voice",
       priority: "high",
