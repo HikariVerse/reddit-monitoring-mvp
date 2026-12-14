@@ -4,7 +4,7 @@ import { evidenceExcerpt, evidenceSource, reportCoverageLine } from "../../packa
 import { evidenceUse } from "../../src/modules/reports/evidence-bindings";
 import { researchReadings } from "../../packages/contracts/src/research-readings";
 import type { ExplorePanelResult, ExploreEvidenceItem } from "../../packages/contracts/src/explore";
-import { validateAndGroundNarrative, buildPureDataNarrative, readReportLlmConfig, synthesizeExecutiveSummary } from "../../src/modules/reports/llm";
+import { synthesizeSectionNarrative, validateAndGroundNarrative, buildPureDataNarrative, readReportLlmConfig, synthesizeExecutiveSummary } from "../../src/modules/reports/llm";
 import type { ReportScopeSummary, ReportSectionData } from "../../src/modules/reports/types";
 
 test('online and offline report readers keep source identity and context without technical markers', () => {
@@ -134,4 +134,54 @@ test('commercial measurements do not convert prices, plans or mention counts int
     assert.equal(validateAndGroundNarrative({summary}, constraints).ok, false, summary);
   }
   assert.equal(validateAndGroundNarrative({summary:"品牌提及量不能证明销量领先。"}, constraints).ok, true);
+});
+
+test("each response is charged once even if repair fails, is truncated, or cannot be parsed", async () => {
+  const {data, scopes} = fixture([12]);
+  const config = readReportLlmConfig(null, {REPORT_LLM_BASE_URL:"https://research-model.example.test/v1",
+    REPORT_LLM_MODEL:"test", REPORT_LLM_API_KEY:"test"});
+  for (const level of ["chapter","digest"]) for (const problem of ["timeout","malformed","truncated","first_json"]) {
+    let count = 0;
+    const fetcher:typeof fetch = async () => {
+      count++;
+      if (count > 1 && problem === "timeout") throw new Error("no-response-private");
+      const content = problem === "first_json" || count > 1 && problem === "malformed" ? "{" :
+        JSON.stringify({summary: count > 1 ? "可核实" : "未绑定 57%"});
+      return new Response(JSON.stringify({ id:"req-"+count, model:"wire-model",
+        usage:{prompt_tokens:6,completion_tokens:2,total_tokens:8},
+        choices:[{finish_reason:count > 1 && problem === "truncated" ? "length" : "stop",message:{content}}]}));
+    };
+    const base = { template:"commerce" as const, topic:"test", language:"zh" as const, config,
+      question:"",focus:"",scopes,fetcher,evidence:[] };
+    const call = level === "chapter" ? (await synthesizeSectionNarrative({...base,section:data})).call :
+      (await synthesizeExecutiveSummary({...base,verifiedSections:[data],includeBusinessActions:false})).calls[0];
+    const responses = problem === "timeout" || problem === "first_json" ? 1 : 2;
+    assert.equal(count,problem === "first_json" ? 1 : 2,level+" "+problem);
+    assert.equal(call.model,"wire-model");
+    assert.equal(call.externalCalls,count,level+" "+problem);
+    assert.deepEqual(call.requestIds, Array.from({length:responses},(_,i)=>"req-"+(i+1)));
+    assert.equal(call.totalTokens,responses*8);
+    assert.equal(call.usageUnknown,problem === "timeout");
+    assert.notEqual(call.status,"ok");
+    assert.doesNotMatch(JSON.stringify(call),/no-response-private/);
+  }
+});
+
+test('unconfirmed usage never triggers a repair request and negative usage cannot replenish a budget', async () => {
+  const {data,scopes} = fixture([12]);
+  const config = readReportLlmConfig(null, {REPORT_LLM_BASE_URL:"https://research-model.example.test/v1",
+    REPORT_LLM_MODEL:"test", REPORT_LLM_API_KEY:"test"});
+  for (const usage of [undefined,{prompt_tokens:-8,completion_tokens:2,total_tokens:-6},
+    {prompt_tokens:5,completion_tokens:1,total_tokens:1}]) {
+    let requests = 0;
+    const result = await synthesizeSectionNarrative({template:"commerce",question:"",focus:"",language:"zh",
+      topic:"test",section:data,scopes,evidence:[],config,fetcher:async () => {
+        requests++;
+        return new Response(JSON.stringify({usage,choices:[{message:{content:JSON.stringify({summary:"伪造 70%"})}}]}));
+      }});
+    assert.equal(requests,1);
+    assert.equal(result.call.status,"fallback");
+    assert.equal(result.call.usageUnknown,true);
+    assert.ok(result.call.totalTokens >= result.call.promptTokens + result.call.completionTokens);
+  }
 });

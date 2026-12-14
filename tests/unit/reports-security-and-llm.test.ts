@@ -162,7 +162,7 @@ describe("reports security, grounding, HTML export & query parser", () => {
       scopes: [{ id: 'S1', sourceLabel: 'Reddit', analyzedCount: 12, analyzedUnit: '篇', range: { from: '2026-10-23', to: '2026-10-25', activeDays: 3 },
         requestedWindow: { from: '2026-10-23T00:00:00Z', to: '2026-10-26T00:00:00Z' } } as any], section, evidence: [],
       config: readReportLlmConfig(null, { REPORT_LLM_BASE_URL: 'https://research-model.example.test/v1', REPORT_LLM_API_KEY: 'fixture', REPORT_LLM_MODEL: 'fixture' }),
-      fetcher: async (_url, init) => { requests.push(JSON.parse(String(init?.body))); calls++; return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ summary: '讨论分散在少数活跃日期，呈间歇性分布。', findings: [] }) } }] })); } });
+      fetcher: async (_url, init) => { requests.push(JSON.parse(String(init?.body))); calls++; return new Response(JSON.stringify({ usage:{ prompt_tokens: 9, completion_tokens: 6 }, choices: [{ message: { content: JSON.stringify({ summary: '讨论分散在少数活跃日期，呈间歇性分布。', findings: [] }) } }] })); } });
     assert.equal(calls, 2, 'one generation and one bounded repair; no semantic reviewer can override measured coverage');
     assert.match(requests[1].messages[1].content, /Every displayed consecutive UTC day has a positive observed count/);
     assert.equal(result.call.status, 'fallback'); assert.doesNotMatch(result.narrative.summary, /少数活跃日期|间歇/);
