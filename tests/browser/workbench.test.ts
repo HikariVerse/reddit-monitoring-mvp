@@ -567,7 +567,17 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     report.subtitle.includes(scope.sourceLabel) && scope.rootStudyId === research.studyId));
   await page.getByText("ChatGPT", { exact: false }).first().waitFor();
   if (process.env.CAPTURE_V3_RESEARCH === "1") await page.screenshot({ path: `${target}/pure-data-report.png` });
-  const pointControls = page.locator('details').filter({ has: page.getByText('按数据点查看全部证据', { exact: true }) }).first();
+  const pointSection = report.sections.find((s: { charts: { kind: string; pointEvidence?: unknown[] }[] }) =>
+    s.charts.some(chart => chart.kind !== "table" && chart.pointEvidence?.some(Boolean)));
+  assert.ok(pointSection);
+  const chapter = page.locator("#report-sec-" + pointSection.id);
+  const directory = page.getByRole("navigation", { name: "报告目录" });
+  if (!await directory.isVisible()) await page.getByRole("button", {name:"展开目录"}).click();
+  await directory.locator('a[href="#report-sec-' + pointSection.id + '"]').click();
+  await chapter.getByRole('button',{expanded:true}).first().waitFor();
+  assert.equal(new URL(page.url()).hash,"#report-sec-" + pointSection.id);
+  await page.reload();
+  const pointControls = chapter.locator('details').filter({ has: page.getByText('按数据点查看全部证据', { exact: true }) }).first();
   await pointControls.locator('summary').click();
   const pointResponse = page.waitForResponse((response) => response.url().endsWith('/v1/explore/evidence') && response.request().method() === 'POST');
   await pointControls.getByRole('button').first().click();

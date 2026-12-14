@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from "../../packages/contracts/src/report-presentation";
+import { compareRows, sortValue, readingBrief, evidenceContexts } from "../../packages/contracts/src/report-reading";
+import { renderStandaloneReportHtml } from "../../src/modules/reports/html-export";
 import { evidenceUse } from "../../src/modules/reports/evidence-bindings";
 import { researchReadings } from "../../packages/contracts/src/research-readings";
 import type { ExplorePanelResult, ExploreEvidenceItem } from "../../packages/contracts/src/explore";
@@ -184,4 +186,43 @@ test('unconfirmed usage never triggers a repair request and negative usage canno
     assert.equal(result.call.usageUnknown,true);
     assert.ok(result.call.totalTokens >= result.call.promptTokens + result.call.completionTokens);
   }
+});
+
+test('reading keys distinguish dates, signs, currencies, and missing values',()=>{
+  const sorted = (rows: string[], d:1|-1=1) => rows.sort((a,b)=>compareRows(sortValue(a),sortValue(b),d));
+  assert.deepEqual(sorted(["2026-10-12","2026-10-02","2026-08-03"]),["2026-08-03","2026-10-02","2026-10-12"]);
+  assert.deepEqual(sorted(["0","—","1,567.65","−7","12"],-1),["1,567.65","12","0","−7","—"]);
+  assert.deepEqual(sorted(["USD 9","EUR 150","EUR 2","USD 1,002"]),["EUR 2","EUR 150","USD 9","USD 1,002"]);
+});
+
+test("the brief retains the evidence members and ignores unrelated contexts and action text",()=>{
+  const {data} = fixture([14]);
+  const f = {title:"Width",text:"One observation",kind:"observation",metricIds:[data.metrics[0].id],evidenceIds:["E2"],scopeIds:["S0"]};
+  const pop = {studyId:"study",evidenceId:"r",label:"Width",total:2,savedEvidenceIds:["E2","missing"]};
+  data.metrics[0].population=pop;
+  const plan = readingBrief({sections:[data,{...data,id:"executive_summary",metrics:[],narrative:{findings:[f],summary:"ok"}},
+    {...data,id:"business_actions",metrics:[],narrative:{summary:"next",findings:[{...f,evidenceIds:["E1"],text:"unrelated"}]}}],
+    evidence:[{id:"E2"}],provenance:{}});
+  assert.equal(plan.notes[0].next,undefined);
+  assert.deepEqual(plan.notes[0].populations[0].savedEvidenceIds,["E2"]);
+  assert.deepEqual(pop.savedEvidenceIds,["E2","missing"]);
+  const uses = ["r","other"].map(evidenceId=>({evidenceId,moduleId:"a",reason:"word",passage:evidenceId}));
+  assert.deepEqual(evidenceContexts(uses,["r"]).map(p=>p.passage),["r"]);
+});
+
+test('offline table keeps every row, escapes passages and binds evidence to the sorted row',()=>{
+  const {scopes,data} = fixture([6]);
+  data.scopeBreakdown![0].chartIds=["c"];
+  data.charts = [{id:"c",title:"Amount",kind:"table",unit:"items",xLabels:[],series:[],
+    table:{columns:["Price"], rows:Array.from({length:45},(_,i)=>["USD "+(i+1)])},
+    pointEvidence:[{studyId:"s",evidenceId:"r",label:"one",savedEvidenceIds:["E2"],total:3}]}];
+  const doc = {id:"test", title:"Test",mode:"pure_data",template:"custom",subtitle:"Test",summary:"A",provenance:{language:"en"},
+    createdAt:"2026-12-01T00:00:00Z",scopes,sections:[data],evidence:[{id:"E2",documentId:"d",scopeId:"S0",moduleId:"a",
+      platform:"web",sourceLabel:"Web",reason:"context",url:null,publishedAt:null,title:"test",excerpt:"test",
+      uses:[{evidenceId:"r",moduleId:"a",reason:"word",passage:"</script><img src=x onerror=alert(0)>"}]}]};
+  const html=renderStandaloneReportHtml(doc);
+  assert.match(html,/lang="en"/);
+  assert.match(html,/data-sort-key="45">USD 45/);
+  assert.match(html,/data-ref-ids=.*Saved 1\/3/);
+  assert.doesNotMatch(html,/<img src=x|onclick=/);
 });

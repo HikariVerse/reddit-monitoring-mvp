@@ -1,4 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { compareRows, sortValue } from '../../../../../packages/contracts/src/report-reading';
+import { EvidenceLinks, type InspectEvidence } from './ReportBrief';
 import type { EChartOption } from '../charts/EChartBox';
 import { ResearchChartViewport } from '../charts/ResearchChartViewport';
 import type { ReportChartSpec } from '../../api/reports';
@@ -12,10 +14,16 @@ export function ReportChartRenderer({
   onSelectPoint,
 }: {
   chart: ReportChartSpec;
-  onSelectEvidence?: (evidenceIds: string[], title: string) => void;
+  onSelectEvidence?: InspectEvidence;
   onSelectPoint?: (point: NonNullable<NonNullable<ReportChartSpec['pointEvidence']>[number]>) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const [sort,setSort] = useState<{column:number; direction:1|-1} | null>(null);
+  const rows = useMemo(() => {
+    const indexed = chart.table?.rows.map((row, index) => ({row,index,key:sortValue(row[sort?.column ?? 0] ?? "")})) ?? [];
+    return sort ? indexed.sort((a,b)=>compareRows(a.key,b.key,sort.direction) || a.index-b.index) : indexed;
+  }, [chart.table,sort]);
+  const hasPoints = chart.pointEvidence?.some(Boolean) && onSelectPoint && onSelectEvidence;
   const option = useMemo<EChartOption | null>(() => {
     if (chart.kind === 'table') return null;
 
@@ -230,35 +238,31 @@ export function ReportChartRenderer({
       </div>
 
       {chart.kind === 'table' && chart.table ? (
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-            <thead>
-              <tr>
-                {chart.table.columns.map((col) => (
-                  <th key={col} style={{ textAlign: 'left', padding: '7px 9px', borderBottom: '1px solid var(--line)', color: 'var(--muted)', fontWeight: 600 }}>
-                    {col}
-                  </th>
-                ))}
-                {chart.pointEvidence && onSelectPoint && <th>精确证据</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {chart.table.rows.map((row, ri) => (
-                <tr key={ri} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  {row.map((cell, ci) => (
-                    <td key={ci} style={{ padding: '7px 9px', color: 'var(--ink)' }}>
-                      {String(cell)}
-                    </td>
-                  ))}
-                  {chart.pointEvidence && onSelectPoint && <td style={{ padding: '7px 9px' }}>{chart.pointEvidence[ri] && <button type="button" className="ds-btn ds-btn--quiet"
-                    onClick={() => onSelectPoint(chart.pointEvidence![ri]!)}>查看本行全部证据（{chart.pointEvidence[ri]!.total}）</button>}</td>}
-                </tr>
+        <div className="rw-data-wrap" tabIndex={0} role="region" aria-label={chart.title}>
+          <table className="rw-data">
+            <caption>{t("Select a column to sort. Scroll horizontally for all fields.", "选择列名排序，横向滚动可查看其余列。")}</caption>
+            <thead><tr>
+              {chart.table.columns.map((col,i) => (
+                <th key={i} scope="col" aria-sort={sort?.column !== i ? "none" : sort.direction === 1 ? "ascending" : "descending"}>
+                  <button type="button" onClick={() => setSort({column:i,direction:sort?.column === i && sort.direction === 1 ? -1 : 1})}>
+                    {col} <span aria-hidden>{sort?.column !== i ? "↕" : sort.direction === 1 ? "↑" : "↓"}</span>
+                  </button>
+                </th>
               ))}
-            </tbody>
+              {hasPoints && <th scope="col">{t("Sources","原文")}</th>}
+            </tr></thead>
+            <tbody>{rows.map(({row,index}) => {
+              const point = chart.pointEvidence?.[index];
+              return <tr key={index}>
+                {row.map((cell,i) => <td key={i} data-number={typeof cell === "number" || undefined}>{String(cell)}</td>)}
+                {hasPoints && <td>{point ? <EvidenceLinks point={point} live={onSelectPoint!} open={onSelectEvidence!}
+                  en={lang === "en"}/> : "—"}</td>}
+              </tr>;
+            })}</tbody>
           </table>
         </div>
       ) : option ? (
-          <ResearchChartViewport
+          <div className="rw-plot"><ResearchChartViewport
             option={option}
             ariaLabel={chart.title}
             onEvents={onSelectPoint && chart.pointEvidence?.length ? { click: (params) => {
@@ -277,7 +281,7 @@ export function ReportChartRenderer({
                   ? Math.max(270, Math.min(380, (chart.heatmap?.yLabels.length ?? 6) * 32 + 96))
                   : 240
             }
-          />
+          /></div>
       ) : (
         <div style={{ padding: '18px 0', textAlign: 'center', fontSize: 12, color: 'var(--muted)' }}>
           暂无足够的有效数据点绘制图表。

@@ -1,3 +1,5 @@
+import { readingBrief, readingPurpose, sameObservations, shouldCollapse } from "../../../packages/contracts/src/report-reading";
+import { htmlEscape as esc, briefHtml, sortAttributes, readerStyles } from "./reader-export";
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from "../../../packages/contracts/src/report-presentation";
 import { formatReportWindow, summarizeReportScopes } from "../../../packages/contracts/src/reports";
 import type {
@@ -6,15 +8,6 @@ import type {
   ReportScopeSummary,
   ReportSectionData,
 } from "./types";
-
-function esc(value: unknown): string {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
 
 function safeJsonForScriptTag(data: unknown): string {
   return JSON.stringify(data)
@@ -62,20 +55,24 @@ function formatSummaryParagraphs(text: string): string {
   return chunks.map((p) => `<p>${esc(p)}</p>`).join("");
 }
 
-function renderOfflineSvgChart(chart: ReportChartSpec): string {
+function renderOfflineSvgChart(chart: ReportChartSpec, en = false): string {
   const pointAttrs = (index: number) => {
     const point = chart.pointEvidence?.[index];
-    return point?.savedEvidenceIds.length ? ` data-open-ev="${esc(point.savedEvidenceIds.join(','))}" data-ev-title="${esc(`${point.label} · 已保存代表原文 ${point.savedEvidenceIds.length} / 全部文档 ${point.total}`)}"` : '';
+    return point?.savedEvidenceIds.length ? ` data-open-ev="${esc(point.savedEvidenceIds.join(','))}" data-ref-ids="${esc(JSON.stringify([point.evidenceId]))}" data-ev-title="${esc(`${point.label} · 已保存代表原文 ${point.savedEvidenceIds.length} / 全部文档 ${point.total}`)}"` : '';
   };
   if (chart.kind === "table" && chart.table) {
-    const head = chart.table.columns
-      .map((c, ci) => `<th data-sort-col="${ci}" title="点击按此列排序">${esc(c)} <span class="sort-ind" aria-hidden="true">↕</span></th>`)
-      .join("");
-    const body = chart.table.rows
-      .slice(0, 30)
-      .map((r, index) => `<tr${pointAttrs(index)}>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`)
-      .join("");
-    return `<div class="table-wrap"><table class="sortable-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    const showMembers = chart.pointEvidence?.some(Boolean);
+    const head = chart.table.columns.map(c => `<th scope="col">${esc(c)}</th>`).join("");
+    const body = chart.table.rows.map((row,index) => {
+      const point = chart.pointEvidence?.[index];
+      const count = point ? point.savedEvidenceIds.length + "/" + point.total : "—";
+      return `<tr>${row.map(c => `<td ${sortAttributes(c)}>${esc(c)}</td>`).join("")}
+        ${showMembers ? `<td>${point?.savedEvidenceIds.length ?
+          `<button type="button" class="mini-btn"${pointAttrs(index)}>${en ? "Saved" : "已存"} ${count}</button>` : count}</td>` : ""}</tr>`;
+    }).join("");
+    return `<div class="table-wrap" tabindex="0" role="region" aria-label="${esc(chart.title)}">
+      <table class="sortable-table"><thead><tr>${head}${showMembers ? `<th data-keep scope="col">${en ? "Sources" : "原文"}</th>` : ""}</tr></thead>
+      <tbody>${body}</tbody></table></div>`;
   }
 
   if (chart.kind === "heatmap" && chart.heatmap && chart.heatmap.xLabels.length > 0 && chart.heatmap.yLabels.length > 0) {
@@ -274,6 +271,10 @@ export function renderStandaloneReportHtml(
   },
   options?: { scriptNonce?: string },
 ): string {
+  const brief = readingBrief(doc);
+  const {en} = brief;
+  const t = (zh:string,english:string) => en ? english : zh;
+  const purpose = readingPurpose(doc.provenance,doc.title);
   const evidenceById = new Map(doc.evidence.map((e) => [e.id, e]));
   const templateLabels: Record<string, string> = {
     industry: "行业情报简报",
@@ -306,7 +307,16 @@ export function renderStandaloneReportHtml(
               (m) => `<div class="kpi-card">
                 <div class="kpi-label">${esc(m.label)}</div>
                 <div class="kpi-val">${esc(m.formatted)}<span class="kpi-unit">${esc(m.unit)}</span></div>
-                ${m.denominator ? `<div class="kpi-sub">口径：${esc(m.denominator)}</div>` : ""}
+                ${m.denominator ? `<div class="kpi-sub">${esc(m.denominator)}</div>` : ""}
+                ${m.note ? `<div class="kpi-sub">${esc(m.note)}</div>` : ""}
+                ${[m.population,...(m.supporting ?? [])].map((p,i) => {
+                  if (!p) return "";
+                  const ids = p.savedEvidenceIds.filter(id => evidenceById.has(id));
+                  return `<div>${i ? esc(p.label) + " " : ""}` + (ids.length ?
+                    `<button type="button" class="mini-btn" data-ref-ids="${esc(JSON.stringify([p.evidenceId]))}"
+                      data-open-ev="${esc(ids.join(","))}" data-ev-title="${esc(p.label)}">${t("已存","Saved")} ${ids.length}/${p.total}</button>` :
+                    `<span class="kpi-sub">${t("已存","Saved")} 0/${p.total}</span>`) + "</div>";
+                }).join("")}
               </div>`,
             )
             .join("")}</div>`
@@ -343,16 +353,16 @@ export function renderStandaloneReportHtml(
               </div>
               ${ch.evidenceIds?.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(ch.evidenceIds.join(","))}" data-ev-title="${esc(ch.title)}">本图已保存代表证据 (${ch.evidenceIds.length})</button>` : ""}
             </div>
-            ${renderOfflineSvgChart(ch)}
-            ${ch.pointEvidence?.some(Boolean) ? `<p class="chart-sub">在线原报告支持按数据点回查全部文档。此离线文件只含已保存代表原文，点击有代表原文的数据点可查看该点的精确子集。</p>` : ''}
-            ${ch.pointEvidence?.some((point) => point?.savedEvidenceIds.length) ? `<details><summary>按数据点查看已保存代表原文</summary><div class="topic-pills">${ch.pointEvidence.map((point) => point?.savedEvidenceIds.length
-              ? `<button type="button" class="mini-btn" data-open-ev="${esc(point.savedEvidenceIds.join(','))}" data-ev-title="${esc(`${point.label} · 已保存代表原文 ${point.savedEvidenceIds.length} / 全部文档 ${point.total}`)}">${esc(point.label)}（${point.savedEvidenceIds.length} / ${point.total}）</button>` : '').join('')}</div></details>` : ''}
+            ${renderOfflineSvgChart(ch, en)}
+            ${ch.pointEvidence?.some(Boolean) ? `<p class="chart-sub">${t("已存数量 / 该项全部原文。离线仅能打开已保存的摘录。","Saved excerpts / matching items. Only saved excerpts are available offline.")}</p>` : ''}
+            ${ch.kind !== "table" && ch.pointEvidence?.some((point) => point?.savedEvidenceIds.length) ? `<details><summary>按数据点查看已保存代表原文</summary><div class="topic-pills">${ch.pointEvidence.map((point) => point?.savedEvidenceIds.length
+              ? `<button type="button" class="mini-btn" data-open-ev="${esc(point.savedEvidenceIds.join(','))}" data-ref-ids="${esc(JSON.stringify([point.evidenceId]))}" data-ev-title="${esc(`${point.label} · 已保存代表原文 ${point.savedEvidenceIds.length} / 全部文档 ${point.total}`)}">${esc(point.label)}（${point.savedEvidenceIds.length} / ${point.total}）</button>` : '').join('')}</div></details>` : ''}
           </div>`;
         })
         .join("");
 
       const resultHtml = (sec.scopeBreakdown ?? [null]).filter(scope => !scope || scope.sampleCount > 0 || sec.id === "scope_overview").map((scope) => {
-        const metrics = renderKpis(sec.metrics.filter((metric) => !scope || scope.metricIds.includes(metric.id)));
+        const metrics = renderKpis(sec.metrics.filter(m => (!scope || scope.metricIds.includes(m.id)) && (!m.detailOnly || !m.id.includes("M_PRICE_COHORT_"))));
         const charts = renderCharts(sec.charts.filter((chart) => !scope || scope.chartIds.includes(chart.id)));
         if (!scope) return metrics + charts;
         return `<div class="scope-result"><h3>${esc(scope.sourceLabel)}</h3>
@@ -414,6 +424,9 @@ export function renderStandaloneReportHtml(
 
       const summaryHtml = formatSummaryParagraphs(sec.narrative?.summary || sec.stateMessage);
       const isExec = sec.id === "executive_summary";
+      const collapsed = isExec && brief.notes.length > 0 || shouldCollapse(sec,doc.provenance.detailLevel === "compact");
+      const duplicate = sameObservations(sec.narrative?.summary ?? "",sec.narrative?.findings ?? []);
+      const id = "body-" + esc(sec.id);
       const chapterTag =
         sec.engineSource === "system"
           ? "核心综合"
@@ -422,20 +435,25 @@ export function renderStandaloneReportHtml(
               .replace(/^StoryInsights.*/i, "热点资讯聚类")
               .replace(/^SIFTLINE.*/i, "报告与溯源");
 
-      return `<section class="report-sec ${isExec ? "report-sec--exec" : ""}" id="sec-${esc(sec.id)}" data-sec-id="${esc(sec.id)}">
+      return `<section class="report-sec ${isExec ? "report-sec--exec" : ""}" id="sec-${esc(sec.id)}" data-sec-id="${esc(sec.id)}" tabindex="-1">
         <div class="sec-top">
           <div>
             <div class="sec-eyebrow">第 ${String(idx + 1).padStart(2, "0")} 章 · ${esc(chapterTag)}</div>
-            <h2>${esc(sec.narrative?.heading || sec.title)}</h2>
+            <h2><button type="button" class="chapter-toggle" aria-controls="${id}" aria-expanded="${!collapsed}">${esc(sec.narrative?.heading || sec.title)}</button></h2>
           </div>
           ${sec.evidenceIds.length > 0 ? `<button type="button" class="mini-btn" data-open-ev="${esc(sec.evidenceIds.join(","))}" data-ev-title="${esc(`${sec.title} · 关联原文证据`)}">本节证据 (${sec.evidenceIds.length})</button>` : ""}
         </div>
-        <div class="sec-summary ${isExec ? "sec-summary--callout" : ""}">${summaryHtml}</div>
+        <div id="${id}" class="chapter-body"${collapsed ? " hidden" : ""}>
+        ${duplicate ? "" : `<div class="sec-summary ${isExec ? "sec-summary--callout" : ""}">${summaryHtml}</div>`}
         ${topicPills}
         ${resultHtml}
         ${findings}
         ${evAccordion}
         ${limHtml}
+        <div class="chapter-links">
+          ${sec.method ? `<details><summary>${t("方法与口径","Method")}</summary>${esc(sec.method)}</details>` : ""}
+          <a href="#top">${t("回到报告开头","Back to top")} ↑</a>
+        </div></div>
       </section>`;
     })
     .join("");
@@ -446,9 +464,9 @@ export function renderStandaloneReportHtml(
         <td><code>${esc(s.id)}</code></td>
         <td>${esc(s.sourceLabel)}</td>
         <td>${esc(s.query || "全范围")}</td>
-        <td>${esc(s.range.from?.slice(0, 10) || "—")} ~ ${esc(s.range.to?.slice(0, 10) || "—")}</td>
-        <td>${esc(s.matchedCount ?? "未计算")} ${esc(s.matchedUnit)}</td>
-        <td>${esc(s.analyzedCount.toLocaleString())} ${esc(s.analyzedUnit)}</td>
+        <td ${sortAttributes(s.range.from ?? "—")}>${esc(s.range.from?.slice(0, 10) || "—")} ~ ${esc(s.range.to?.slice(0, 10) || "—")}</td>
+        <td ${sortAttributes(s.matchedCount ?? "—")}>${esc(s.matchedCount ?? "未计算")} ${esc(s.matchedUnit)}</td>
+        <td ${sortAttributes(s.analyzedCount)}>${esc(s.analyzedCount.toLocaleString())} ${esc(s.analyzedUnit)}</td>
         <td><code>${esc(s.dataVersion)}</code></td>
       </tr>`,
     )
@@ -466,6 +484,7 @@ export function renderStandaloneReportHtml(
       title: ev.title,
       excerpt: evidenceExcerpt(ev),
       reason: ev.reason,
+      uses:ev.uses?.map(({evidenceId,moduleId,label,reason,passage}) => ({evidenceId,moduleId,label,reason,passage})),
       url: safeUrl(ev.url),
       urlReason: ev.urlReason ?? null,
     })),
@@ -476,7 +495,7 @@ export function renderStandaloneReportHtml(
   );
 
   return `<!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="${en ? "en" : "zh-CN"}" data-theme="light">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -646,9 +665,10 @@ export function renderStandaloneReportHtml(
     .chart-card, .ev-item { break-inside:avoid; }
     details.ev-details { display:block; }
   }
+${readerStyles}
 </style>
 </head>
-<body>
+<body id="top">
 <div id="read-progress" aria-hidden="true"></div>
 <div class="layout">
   <aside class="toc">
@@ -669,7 +689,7 @@ export function renderStandaloneReportHtml(
         <button type="button" class="tool-btn" id="btn-copy-summary">复制核心摘要</button>
         <textarea hidden id="copy-fallback" aria-label="可复制的报告摘要" readonly rows="6"></textarea>
         <button type="button" class="tool-btn" id="btn-toggle-ev">展开 / 收起内联证据</button>
-        <button type="button" class="tool-btn" onclick="window.print()">打印 / 导出 PDF</button>
+        <button type="button" class="tool-btn" id="btn-print">打印 / 导出 PDF</button>
       </div>
     </div>
   </aside>
@@ -683,22 +703,18 @@ export function renderStandaloneReportHtml(
           <span class="tag">生成于 ${esc(doc.createdAt.slice(0, 16).replace("T", " "))} UTC</span>
         </div>
         <h1>${esc(doc.title)}</h1>
+        ${purpose ? `<p class="hero-purpose">${esc(purpose)}</p>` : ""}
         <p class="hero-sub">${esc(coverageLine || doc.summary)}</p>
         <details class="hero-scope-line">
-          <summary>查看各来源样本与研究范围</summary>
+          <summary>${esc(rangeLabel)} · ${doc.sections.length} ${t("章","chapters")} · ${doc.evidence.length} ${t("条原文快照","saved sources")} · ${t("研究范围","Scope")}</summary>
           <ul>${doc.scopes.map((s) => `<li>${esc(s.sourceLabel)} · ${esc(s.analyzedCount)} ${esc(s.analyzedUnit)}
             ${s.range.from || s.range.to ? ` · ${esc(formatReportWindow(s.range))}` : ""}
             ${s.requestedWindow && (s.requestedWindow.from || s.requestedWindow.to) ? `<div>研究窗口（截止不含） ${esc(formatReportWindow(s.requestedWindow))}</div>` : ""}</li>`).join("")}</ul>
         </details>
-        <div class="hero-kpis">
-          <div class="hero-kpi"><small>${coverage.analyzedCount === null ? '独立研究范围' : '核心有效样本'}</small><strong>${coverage.analyzedCount === null ? `${coverage.scopeCount} 个（分开计算）` : esc(coverage.analyzedCount.toLocaleString())}</strong></div>
-          <div class="hero-kpi"><small>实际发表范围</small><strong>${esc(rangeLabel)}</strong></div>
-          <div class="hero-kpi"><small>研究章节</small><strong>${doc.sections.length} 章</strong></div>
-          <div class="hero-kpi"><small>可溯源原文证据</small><strong>${doc.evidence.length} 条</strong></div>
-        </div>
       </div>
     </header>
 
+    ${briefHtml(brief)}
     <div class="filter-bar" role="region" aria-label="结论筛选与检索">
       <div class="filter-pills" id="kind-filters">
         <button type="button" class="fpill on" data-kind="all">全部观点</button>
@@ -790,6 +806,7 @@ export function renderStandaloneReportHtml(
     });
   });
 
+  document.getElementById('btn-print').addEventListener('click',()=>window.print());
   // 3. Copy Executive Summary
   document.getElementById('btn-copy-summary').addEventListener('click', async () => {
     try {
@@ -822,6 +839,36 @@ export function renderStandaloneReportHtml(
       tocToggleBtn.setAttribute('aria-expanded', String(!collapsed));
     });
   }
+  const chapters = Array.from(document.querySelectorAll('.chapter-toggle'));
+  function reveal(chapter, visible) {
+    const control = chapter.querySelector('.chapter-toggle');
+    if (!control) return;
+    control.setAttribute('aria-expanded', String(visible));
+    document.getElementById(control.getAttribute('aria-controls')).hidden = !visible;
+  }
+  chapters.forEach(btn => {
+    btn.dataset.fold = btn.getAttribute('aria-expanded');
+    btn.addEventListener('click', () => {
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.dataset.fold = String(open);
+      reveal(btn.closest('section'),open);
+    });
+  });
+  function jumpChapter(hash) {
+    if (!hash.startsWith('#sec-')) return;
+    const target = document.getElementById(hash.slice(1));
+    if (!target) return;
+    const btn = target.querySelector('.chapter-toggle');
+    if (btn) btn.dataset.fold='true';
+    reveal(target,true);
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'start'});
+  }
+  window.addEventListener('hashchange',()=>jumpChapter(location.hash));
+  document.getElementById('btn-toggle-ev').addEventListener('click',()=>{
+    if(evExpanded) document.querySelectorAll('.ev-details').forEach(d=>reveal(d.closest('section'),true));
+  });
+  const brief = document.querySelector('.decision-brief');
   let activeKind = 'all';
   let searchQ = '';
   const findings = Array.from(document.querySelectorAll('.finding[data-finding-kind]'));
@@ -838,10 +885,13 @@ export function renderStandaloneReportHtml(
       el.classList.toggle('is-hidden', !vis);
       if (vis) shownFindings++;
     });
+    if (brief) brief.hidden = Boolean(q || activeKind !== 'all');
     reportSecs.forEach(sec => {
       const hit = activeKind !== 'all' ? Boolean(sec.querySelector('.finding:not(.is-hidden)')) :
         !q || sec.textContent.toLowerCase().includes(q);
       sec.classList.toggle('is-search-hidden', !hit);
+      const button = sec.querySelector('.chapter-toggle');
+      if (button) reveal(sec,Boolean(q || activeKind !== 'all') || button.dataset.fold === 'true');
       if (hit) shownSecs++;
     });
     document.getElementById('clear-filter').hidden = activeKind === 'all' && !q;
@@ -875,15 +925,16 @@ export function renderStandaloneReportHtml(
     changeKind('all');
   }
   document.getElementById('clear-filter').addEventListener('click', resetFilters);
-  tocLinks.forEach(link => link.addEventListener('click', () => {
+  document.querySelectorAll('.toc-link, .chapter-jump').forEach(link => link.addEventListener('click', () => {
     resetFilters();
+    jumpChapter(link.hash);
     if (tocBody && tocToggleBtn && getComputedStyle(tocToggleBtn).display !== 'none') {
       tocBody.classList.add('is-collapsed');
       tocToggleBtn.setAttribute('aria-expanded', 'false');
     }
   }));
   changeKind('all');
-
+  jumpChapter(location.hash);
   // 6. Interactive SVG hover tooltips
   const tip = document.getElementById('svg-tooltip');
   document.querySelectorAll('[data-tip-title]').forEach(el => {
@@ -907,24 +958,47 @@ export function renderStandaloneReportHtml(
     el.addEventListener('mouseleave', () => { tip.style.opacity = '0'; });
   });
 
-  // 7. Sortable tables
+  // Keep full rows and their evidence triggers together while sorting.
   document.querySelectorAll('table.sortable-table').forEach(tbl => {
     const ths = Array.from(tbl.querySelectorAll('thead th'));
-    ths.forEach((th, colIdx) => {
-      let asc = true;
-      th.addEventListener('click', () => {
-        const tbody = tbl.querySelector('tbody');
-        const rows = Array.from(tbody.querySelectorAll('tr'));
-        rows.sort((a, b) => {
-          const av = (a.children[colIdx]?.textContent || '').trim();
-          const bv = (b.children[colIdx]?.textContent || '').trim();
-          const an = parseFloat(av.replace(/[,%]/g, ''));
-          const bn = parseFloat(bv.replace(/[,%]/g, ''));
-          if (!Number.isNaN(an) && !Number.isNaN(bn)) return asc ? an - bn : bn - an;
-          return asc ? av.localeCompare(bv, 'zh-CN') : bv.localeCompare(av, 'zh-CN');
+    const cell = el => {
+      const group = el?.dataset.sortGroup || 'label';
+      const value = el?.dataset.sortKey || el?.textContent.trim() || '';
+      return {group, key:group.startsWith('number/') || group==='date' ? Number(value) : value};
+    };
+    const tbody = tbl.querySelector('tbody');
+    const sourceRows = Array.from(tbody.rows);
+    ths.forEach((th,col) => {
+      if (th.hasAttribute('data-keep')) return;
+      const label = th.textContent;
+      const btn = document.createElement('button');
+      btn.type='button';
+      const mark = document.createElement('span');
+      mark.className='sort-ind';
+      mark.setAttribute('aria-hidden','true');
+      mark.textContent=' ↕';
+      btn.textContent=label;
+      btn.append(mark);
+      th.replaceChildren(btn);
+      th.setAttribute('aria-sort','none');
+      btn.addEventListener('click',()=>{
+        const asc = th.getAttribute('aria-sort')!=='ascending';
+        ths.forEach(other=>{
+          const ind=other.querySelector('.sort-ind');
+          if (ind) { ind.textContent=' ↕'; other.setAttribute('aria-sort','none'); }
         });
-        rows.forEach(r => tbody.appendChild(r));
-        asc = !asc;
+        th.setAttribute('aria-sort',asc?'ascending':'descending');
+        mark.textContent = asc ? ' ↑' : ' ↓';
+        const rows=sourceRows.map(row=>({row,...cell(row.cells[col])}));
+        rows.sort((a,b) => {
+          if (a.group!==b.group) {
+            if (a.group==='missing'||b.group==='missing') return a.group==='missing'?1:-1;
+            return a.group.localeCompare(b.group);
+          }
+          return (asc?1:-1)*(typeof a.key==='number' && typeof b.key==='number' ? a.key-b.key :
+            String(a.key).localeCompare(String(b.key),'zh-CN',{numeric:true,sensitivity:'base'}));
+        });
+        tbody.append(...rows.map(entry=>entry.row));
       });
     });
   });
@@ -935,11 +1009,17 @@ export function renderStandaloneReportHtml(
   const drawerBody = document.getElementById('drawer-body');
   const drawerFilter = document.getElementById('drawer-filter');
   let currentDrawerItems = evidenceList;
+  let currentRefs = [], currentSection = '';
+  function contexts(ev) {
+    return (ev.uses||[]).filter(u => currentRefs.length ? currentRefs.includes(u.evidenceId) :
+      !currentSection || u.moduleId===currentSection);
+  }
 
   function renderDrawer(items){
     drawerBody.textContent = '';
     const q = (drawerFilter.value || '').trim().toLowerCase();
-    const list = q ? items.filter(it => (it.id + ' ' + it.title + ' ' + it.excerpt + ' ' + it.community + ' ' + it.sourceLabel).toLowerCase().includes(q)) : items;
+    const list = q ? items.filter(it => (it.id + ' ' + it.title + ' ' + it.excerpt + ' ' + it.community + ' ' + it.sourceLabel + ' ' + it.documentId + ' ' +
+      contexts(it).map(u=>[u.label,u.passage,u.reason].join(' ')).join(' ')).toLowerCase().includes(q)) : items;
     if (!list.length) {
       const empty = document.createElement('div');
       empty.style.cssText = 'padding:24px;text-align:center;color:var(--muted);font-size:13px;';
@@ -956,6 +1036,22 @@ export function renderStandaloneReportHtml(
       meta.appendChild(b);
       meta.appendChild(document.createTextNode(' · ' + ev.sourceLabel + (ev.publishedAt ? ' · ' + ev.publishedAt : '')));
       card.appendChild(meta);
+      const parts = contexts(ev);
+      const keys = new Set();
+      const more = document.createElement('details');
+      const desc = document.createElement('summary');
+      desc.textContent='其他引用';
+      more.append(desc);
+      parts.forEach((part,idx) => {
+        const text=[part.label||part.reason,part.passage].filter(Boolean).join('\\n');
+        if(keys.has(text)) return;
+        keys.add(text);
+        const node = document.createElement('div');
+        node.className='ev-passage';
+        node.textContent=text;
+        (idx>0 && !currentRefs.length ? more : card).appendChild(node);
+      });
+      if(more.childElementCount>1)card.append(more);
       if (ev.title) {
         const tl = document.createElement('div');
         tl.className = 'ev-title';
@@ -968,7 +1064,7 @@ export function renderStandaloneReportHtml(
       card.appendChild(ex);
       const ft = document.createElement('div');
       ft.className = 'ev-foot';
-      const rs = document.createElement('span'); rs.textContent = ev.reason;
+      const rs = document.createElement('span'); rs.textContent = ev.uses?.length ? "" : ev.reason;
       ft.appendChild(rs);
       if (ev.url) {
         const a = document.createElement('a');
@@ -995,7 +1091,10 @@ export function renderStandaloneReportHtml(
       lastDrawerTrigger = null;
     }
   }
-  function openDrawer(ids, title){
+  function openDrawer(ids, title, refs, sectionId){
+    currentRefs = refs ? JSON.parse(refs) : [];
+    currentSection = sectionId || "";
+    drawerBody.scrollTop = 0;
     if (!drawerWrap.classList.contains("open")) lastDrawerTrigger = document.activeElement;
     const picked = ids ? ids.split(',').map(id => evMap.get(id.trim())).filter(Boolean) : evidenceList;
     currentDrawerItems = picked;
@@ -1009,7 +1108,16 @@ export function renderStandaloneReportHtml(
   }
 
   document.querySelectorAll('[data-open-ev]').forEach(btn => {
-    btn.addEventListener('click', () => openDrawer(btn.dataset.openEv, btn.dataset.evTitle));
+    if (btn.tagName.toLowerCase()!=='button') {
+      btn.setAttribute('tabindex','0');
+      btn.setAttribute('role','button');
+      btn.setAttribute('aria-label',btn.dataset.evTitle || '原文');
+      btn.addEventListener('keydown',e => {
+        if(e.key==='Enter'||e.key===' ') {e.preventDefault();btn.dispatchEvent(new Event('click'));}
+      });
+    }
+    btn.addEventListener('click', () => openDrawer(btn.dataset.openEv, btn.dataset.evTitle,btn.dataset.refIds,
+      btn.dataset.module || btn.closest('section')?.dataset.secId));
   });
   document.getElementById('btn-all-ev').addEventListener('click', () => openDrawer(null, '本报告全部原文证据（' + evidenceList.length + ' 条）'));
   document.getElementById('drawer-show-all').addEventListener('click', () => openDrawer(null, '本报告全部原文证据（' + evidenceList.length + ' 条）'));

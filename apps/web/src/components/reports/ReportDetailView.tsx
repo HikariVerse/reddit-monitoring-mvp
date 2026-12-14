@@ -1,4 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { evidenceContexts, readingBrief, readingPurpose, sameObservations, shouldCollapse } from '../../../../../packages/contracts/src/report-reading';
+import { ReportBrief, EvidenceLinks, EvidencePassages, type InspectEvidence } from './ReportBrief';
+import './reader.css';
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from '../../../../../packages/contracts/src/report-presentation';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { formatReportWindow, summarizeReportScopes } from '../../../../../packages/contracts/src/reports';
@@ -70,9 +73,13 @@ export function ReportDetailView({
   reportId: string;
   onNavigate: (path: string) => void;
 }) {
+  return <Reader key={reportId} reportId={reportId} onNavigate={onNavigate} />;
+}
+
+function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string)=>void}) {
   const detailQuery = useReportDetailQuery(reportId);
   const runActionMut = useReportRunActionMutation();
-  const [drawerState, setDrawerState] = useState<{ title: string; items: ReportEvidenceItem[] } | null>(null);
+  const [drawerState, setDrawerState] = useState<{ title: string; items: ReportEvidenceItem[]; refs?: string[]; sectionId?: string } | null>(null);
   const [pointEvidence, setPointEvidence] = useState<NonNullable<NonNullable<ReportChartSpec['pointEvidence']>[number]> | null>(null);
   const [drawerSearch, setDrawerSearch] = useState('');
   const [regenNotice, setRegenNotice] = useState<string | null>(null);
@@ -83,16 +90,65 @@ export function ReportDetailView({
   const [tocOpen, setTocOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth >= 960));
 
   const report = detailQuery.data?.report;
+  const [fold, setFold] = useState<Record<string,boolean>>(() =>
+    location.hash.startsWith("#report-sec-") ? {[location.hash.slice("#report-sec-".length)]:false} : {});
+  const [printing, setPrinting] = useState(false);
+  const [dark,setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const drawerTrigger = useRef<HTMLElement | null>(null);
+  const [activeSection, setActive] = useState(() => location.hash.slice('#report-sec-'.length));
+  useEffect(() => {
+    const narrow = window.matchMedia('(max-width: 959px)');
+    const resize = () => setTocOpen(!narrow.matches);
+    const before = () => setPrinting(true);
+    const after = () => setPrinting(false);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    narrow.addEventListener('change', resize);
+    return () => {
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+      narrow.removeEventListener('change', resize);
+    };
+  }, []);
+  const jump = useCallback((id: string) => {
+    if (window.innerWidth < 960) setTocOpen(false);
+    setKindFilter('all');
+    setFindingQuery('');
+    setActive(id);
+    setFold(prev => ({...prev,[id]:false}));
+    history.replaceState(history.state, "", "#report-sec-" + id);
+    requestAnimationFrame(() => {
+      const target = document.getElementById('report-sec-' + id);
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'start'});
+    });
+  },[]);
+  const loaded = Boolean(report);
+  useEffect(() => {
+    if (!loaded) return;
+    const followAnchor = () => {
+      if (location.hash.startsWith("#report-sec-") && document.getElementById(location.hash.slice(1))) {
+        jump(location.hash.slice("#report-sec-".length));
+      }
+    };
+    const frame = requestAnimationFrame(followAnchor);
+    window.addEventListener("hashchange",followAnchor);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("hashchange",followAnchor);
+    };
+  },[loaded,jump]);
   const evidenceMap = useMemo(
     () => new Map((report?.evidence ?? []).map((e) => [e.id, e])),
     [report?.evidence],
   );
 
-  const openEvidence = (ids: string[], title: string) => {
+  const openEvidence: InspectEvidence = (ids, title, refs, sectionId) => {
+    drawerTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const items = ids.map((id) => evidenceMap.get(id)).filter((x): x is ReportEvidenceItem => Boolean(x));
     setDrawerSearch('');
     setPointEvidence(null);
-    setDrawerState({ title, items });
+    setDrawerState({ title, items, refs, sectionId });
   };
 
   const filteredDrawerItems = useMemo(() => {
@@ -100,7 +156,7 @@ export function ReportDetailView({
     const q = drawerSearch.trim().toLowerCase();
     if (!q) return drawerState.items;
     return drawerState.items.filter((ev) =>
-      `${ev.id} ${ev.title} ${ev.excerpt} ${ev.community ?? ''} ${ev.sourceLabel}`.toLowerCase().includes(q),
+      `${ev.id} ${ev.title} ${ev.excerpt} ${ev.community ?? ''} ${ev.sourceLabel} ${ev.documentId} ${evidenceContexts(ev.uses, drawerState.refs, drawerState.sectionId).map(row => [row.title,row.reason,row.passage].join(' ')).join(' ')}`.toLowerCase().includes(q),
     );
   }, [drawerSearch, drawerState]);
 
@@ -154,9 +210,15 @@ export function ReportDetailView({
     model?: string | null;
     usage?: { totalTokens?: number; callCount?: number; requestIds?: string[]; hasUnknownUsage?: boolean };
   };
+  const brief = readingBrief(report);
+  const {en} = brief;
+  const t = (zh:string, english:string) => en ? english : zh;
+  const showBrief = brief.notes.length > 0 && !findingQuery.trim() && kindFilter === 'all';
+  const purpose = readingPurpose(report.provenance,report.title);
   const coverage = summarizeReportScopes(report.scopes);
   const coverageLine = reportCoverageLine(report.scopes) || report.subtitle;
-  const copyText = [report.title, coverageLine, '', report.sections[0]?.narrative?.summary || report.summary].join('\n');
+  const copyText = [report.title, purpose, coverageLine, '', brief.executive?.narrative?.summary || report.summary,
+    ...brief.notes.flatMap(note=>note.next ? [note.next] : [])].join('\n');
   const studyId = report.scopes.find((scope) => scope.rootStudyId)?.rootStudyId ?? report.scopes[0]?.studyId;
 
   const handleCopySummary = async () => {
@@ -171,7 +233,7 @@ export function ReportDetailView({
   };
 
   return (
-    <div className="ds-page rw-reader" style={{ display: 'grid', gap: 16 }}>
+    <div className="ds-page rw-reader" data-reading-dark={dark || undefined} id="report-top" tabIndex={-1} style={{ display: 'grid', gap: 16 }}>
       {/* Top Action Bar */}
       <div
         className="ds-card rw-reader-actions"
@@ -250,12 +312,10 @@ export function ReportDetailView({
               <a
                 key={sec.id}
                 href={`#report-sec-${sec.id}`}
+                  aria-current={sec.id === activeSection ? "location" : undefined}
                 onClick={event => {
                   event.preventDefault();
-                  if (window.innerWidth < 960) setTocOpen(false);
-                  setKindFilter('all');
-                  setFindingQuery('');
-                  requestAnimationFrame(() => document.getElementById('report-sec-' + sec.id)?.scrollIntoView({ block: 'start' }));
+                    jump(sec.id);
                 }}
                 style={{
                   display: 'flex',
@@ -282,8 +342,7 @@ export function ReportDetailView({
                   className="ds-btn ds-btn--ghost"
                   style={{ marginTop: 6, width: '100%', justifyContent: 'center', fontSize: 12 }}
                   onClick={() => {
-                    setDrawerSearch('');
-                    setDrawerState({ title: '本报告全部代表性原文证据', items: report.evidence });
+                    openEvidence(report.evidence.map(e=>e.id), '本报告全部代表性原文证据');
                   }}
                 >
                   查看全部证据清单 →
@@ -297,9 +356,11 @@ export function ReportDetailView({
             <div className="rw-reader-overline">
               <span>{TEMPLATE_LABELS[report.template] ?? report.template}</span>
               <span>{report.mode === 'llm_verified' ? 'AI 归纳已校验' : report.mode === 'partial_llm' ? '部分章节已归纳' : '纯数据统计版'}</span>
-              <span>快照 v{report.reportVersion}</span>
+              <span>{t("快照","Snapshot")} v{report.reportVersion}</span>
+              <button className="rw-mode-toggle" type="button" aria-pressed={dark} onClick={()=>setDark(!dark)}>{t("深色阅读","Dark mode")}</button>
             </div>
             <h1>{report.title}</h1>
+            {purpose && <p className="rw-question">{purpose}</p>}
             <p className="rw-cover-sources">{coverageLine}</p>
             <details>
               <summary>
@@ -320,9 +381,10 @@ export function ReportDetailView({
             {report.projectDeleted && <span>关联研究已删除，快照仍完整保留</span>}
           </header>
 
+          {showBrief && <ReportBrief brief={brief} open={openEvidence} jump={jump} expand={() => jump("executive_summary")}/>}
           {/* Finding Filter & Search Toolbar */}
           {totalFindingsCount > 0 && (
-            <div
+            <div className="rw-filter"
               style={{
                 display: 'flex',
                 justifyContent: 'space-between',
@@ -418,28 +480,38 @@ export function ReportDetailView({
             }
 
             return renderedSections.map(({ sec, idx, isExec, paragraphs, visibleFindings }) => {
+              const collapsed = !isFiltering && !printing && (fold[sec.id] ?? (isExec && showBrief ||
+                shouldCollapse(sec, report.provenance.detailLevel === 'compact')));
+              const duplicateText = sameObservations(sec.narrative?.summary ?? "", visibleFindings);
+              const state = (report.provenance.sectionStatuses as Record<string,string> | undefined)?.[sec.id];
+              const available = ["ready","exploratory"].includes(sec.state);
               return (
               <section
                 key={sec.id}
-                id={`report-sec-${sec.id}`}
+                id={`report-sec-${sec.id}`} className="rw-chapter" tabIndex={-1}
                 style={{ borderBottom: '1px solid var(--line)', paddingBottom: 24, display: 'grid', gap: 12 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
                   <div>
                     <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.07em', color: 'var(--wb-purple-deep)' }}>
-                      CHAPTER {String(idx + 1).padStart(2, '0')}
+                      {t(`第 ${idx + 1} 章`,`Chapter ${idx + 1}`)}
+                      {state && <span> · {state === 'ok' ? t("AI 归纳","AI reviewed") : t("数据版","Data only")}</span>}
                     </div>
                     <h2 style={{ fontSize: 19, fontWeight: 750, margin: '3px 0 0' }}>
-                      {sec.narrative?.heading || sec.title}
+                      <button type="button" aria-expanded={!collapsed} aria-controls={"body-" + sec.id}
+                        disabled={isFiltering} onClick={() => setFold(prev=>({...prev,[sec.id]:!collapsed}))}>
+                        {sec.narrative?.heading || sec.title}
+                        <span aria-hidden="true">{collapsed ? '＋' : '−'}</span>
+                      </button>
                     </h2>
                   </div>
-                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                  <div className="rw-section-tools" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                     {sec.evidenceIds.length > 0 && (
                       <button
                         type="button"
                         className="ds-btn ds-btn--ghost"
                         style={{ fontSize: 11.5 }}
-                        onClick={() => openEvidence(sec.evidenceIds, `${sec.title} · 关联原文证据`)}
+                        onClick={() => openEvidence(sec.evidenceIds, `${sec.title} · 关联原文证据`, undefined, sec.id)}
                       >
                         查看本节证据 ({sec.evidenceIds.length})
                       </button>
@@ -472,8 +544,12 @@ export function ReportDetailView({
                   </div>
                 </div>
 
-                {/* Scannable Executive Callout / Readable Paragraphs */}
-                <div
+                {collapsed && <p className="rw-preview">
+                  {!available ? sec.stateMessage : isExec ? t("查看完整摘要和引用","Read summary and references") :
+                    sec.narrative?.findings[0]?.text || sec.narrative?.summary || sec.stateMessage}
+                </p>}
+                <div id={"body-" + sec.id} className="rw-chapter-body" hidden={collapsed}>
+                {!duplicateText && <div
                   style={
                     isExec
                       ? {
@@ -504,6 +580,7 @@ export function ReportDetailView({
                   ))}
                 </div>
 
+                }
                 {/* Named Topic Labels Pills */}
                 {sec.narrative?.topicLabels && sec.narrative.topicLabels.length > 0 && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -530,9 +607,9 @@ export function ReportDetailView({
                       {!!group.evidenceIds.length && <button type="button" className="ds-btn ds-btn--ghost"
                         onClick={() => openEvidence(group.evidenceIds, group.sourceLabel)}>查看来源证据 ({group.evidenceIds.length})</button>}
                     </div>}
-                {sec.metrics.some((m) => !group || group.metricIds.includes(m.id)) && (
+                {sec.metrics.some((m) => (!group || group.metricIds.includes(m.id)) && (!m.detailOnly || !m.id.includes("M_PRICE_COHORT_"))) && (
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-                    {sec.metrics.filter((m) => !group || group.metricIds.includes(m.id)).map((m) => (
+                    {sec.metrics.filter((m) => (!group || group.metricIds.includes(m.id)) && (!m.detailOnly || !m.id.includes("M_PRICE_COHORT_"))).map((m) => (
                       <div
                         key={m.id}
                         style={{
@@ -548,7 +625,11 @@ export function ReportDetailView({
                           {m.formatted}
                           {m.unit && <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--muted)', marginLeft: 4 }}>{m.unit}</span>}
                         </div>
-                        {m.denominator && <div style={{ fontSize: 12, color: 'var(--faint)', marginTop: 2 }}>口径：{m.denominator}</div>}
+                        {m.denominator && <div className="rw-metric-note">{m.denominator}</div>}
+                        {m.note && <div className="rw-metric-note">{m.note}</div>}
+                        {m.population && <EvidenceLinks point={m.population} live={setPointEvidence} open={openEvidence} en={en}/>}
+                        {m.supporting?.map(p => <div key={p.evidenceId} className="rw-metric-note">{p.label}
+                          <EvidenceLinks point={p} live={setPointEvidence} open={openEvidence} en={en}/></div>)}
                       </div>
                     ))}
                   </div>
@@ -589,7 +670,7 @@ export function ReportDetailView({
                             border: '1px solid var(--line)',
                             borderLeft: `4px solid ${meta.color}`,
                             borderRadius: 9,
-                            background: '#fcfefd',
+                            background: 'var(--reading-surface, #fcfefd)',
                           }}
                         >
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
@@ -617,7 +698,12 @@ export function ReportDetailView({
                                   type="button"
                                   className="tag tag--mint"
                                   style={{ cursor: 'pointer', fontSize: 10.5, fontFamily: 'var(--font-mono)' }}
-                                  onClick={() => openEvidence([eid], f.title)}
+                                  onClick={() => {
+                                  const source = report.sections.find(s => s.metrics.some(m => f.metricIds.includes(m.id)));
+                                  const refs = source?.metrics.filter(m => f.metricIds.includes(m.id))
+                                    .flatMap(m => [m.population, ...(m.supporting ?? [])]).flatMap(p => p?.savedEvidenceIds.includes(eid) ? [p.evidenceId] : []);
+                                  openEvidence([eid], f.title, refs, source?.id ?? sec.id);
+                                }}
                                 >
                                   {eid}
                                 </button>
@@ -637,6 +723,11 @@ export function ReportDetailView({
                     {[...new Set([...(sec.narrative?.limitations ?? []), ...sec.warnings])].slice(0, 4).map(text => text.replace(/[；。]$/, '')).join('；')}
                   </div>
                 )}
+                <footer className="rw-chapter-foot">
+                  {sec.method && <details><summary>{t("方法与口径","Method")}</summary><p>{sec.method}</p></details>}
+                  <a href="#report-top">{t("回到报告开头","Back to top")} ↑</a>
+                </footer>
+                </div>
               </section>
             );
             });
@@ -671,7 +762,7 @@ export function ReportDetailView({
         onClose={() => setPointEvidence(null)} />}
       {drawerState && (
         <Dialog open onOpenChange={open => { if (!open) setDrawerState(null); }}>
-          <DialogContent className="rw-evidence-panel" showCloseButton={false}>
+          <DialogContent finalFocus={drawerTrigger} data-reading-dark={dark || undefined} className="rw-evidence-panel" showCloseButton={false}>
             <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--wb-purple-deep)' }}>EVIDENCE SNAPSHOT · 原文证据快照</div>
@@ -681,7 +772,7 @@ export function ReportDetailView({
                 <X size={16} />
               </button>
             </div>
-            <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--line)', background: '#f8fafc', display: 'flex', gap: 8 }}>
+            <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--line)', background: 'var(--wb-side)', display: 'flex', gap: 8 }}>
               <input
                 type="search"
                 className="wb-input"
@@ -719,12 +810,13 @@ export function ReportDetailView({
                         </span>
                         <span>{ev.publishedAt ? ev.publishedAt.slice(0, 16).replace('T', ' ') + ' UTC' : ''}</span>
                       </div>
+                      <EvidencePassages uses={ev.uses} refs={drawerState.refs} sectionId={drawerState.sectionId} />
                       {ev.title && <div style={{ fontWeight: 600, fontSize: 13 }}>{ev.title}</div>}
                       <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
                         {evidenceExcerpt(ev)}
                       </p>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--faint)' }}>
-                        <span>{ev.reason}</span>
+                        <span>{!ev.uses?.length && ev.reason} {!href && (ev.urlReason || t('暂无原文链接','Link unavailable'))}</span>
                         {href && (
                           <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--wb-purple-deep)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                             <span>原文链接</span>

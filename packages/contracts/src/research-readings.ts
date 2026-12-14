@@ -85,7 +85,9 @@ export function researchReadings(panels: readonly ExplorePanelResult[], purpose:
         {label:"单向负面评价", evidence_ref:reference({evidence_ref:sentiment.negative_evidence})},
         {label:"正负并存", evidence_ref:reference(list(data("SL07")?.labels).find(row => row.label === "mixed"))}],
       observation: {
-        labelEn: "Reports of negative experiences",
+        labelEn: "Product sentiment and coverage",
+        checkZh: "同时阅读正负并存的评价，分清称赞和不满分别针对哪项体验。补充同场景的独立评价后再判断口碑",
+        checkEn: "Identify which features each mixed review praises or criticizes. Check independent reviews under similar conditions before drawing conclusions.",
         zh: `${n} 篇中，${positive} 篇仅有正面评价，${number(sentiment.negative)} 篇仅有负面评价，${mixed} 篇正负并存` +
           (single < 5 ? "。单向评价太少，暂不判断总体口碑" : `。单向评价覆盖 ${single}/${n}`),
         en: `Of ${n} items, ${positive} were positive only, ${number(sentiment.negative)} negative only and ${mixed} mixed` +
@@ -122,7 +124,7 @@ export function researchReadings(panels: readonly ExplorePanelResult[], purpose:
               (weakWear ? "。尚无足够的耐用性评价" : ""),
           en: `${product} received ${count} ${quality[1]} observation${count === 1 ? "" : "s"} about ${en} in ${threads} thread${threads === 1 ? "" : "s"}` +
               (threads <= 1 ? ". Treat this as an individual case" : "") + (weakWear ? ". Durability remains unconfirmed" : ""),
-          checkZh: `复核 ${product} 的${verify}。对照不同用户的试用记录与退换原因，确认同一问题是否重复出现` +
+          checkZh: `核对 ${product}，重点看${verify}。结合不同用户的试用和退换记录确认反馈能否复现` +
             (weakWear ? "。另按实际使用时长或里程跟踪磨损" : ""),
           checkEn: `Verify ${check} for ${product}. Look for recurrence in separate users' trials and returns` +
             (weakWear ? ". Track wear by hours or distance separately" : ""),
