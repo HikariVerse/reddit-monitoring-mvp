@@ -1,3 +1,4 @@
+import { exploreEvidenceUrl } from "../../connectors/reddit/evidence-link";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -1257,11 +1258,15 @@ export async function executeExploreEvidence(
   const saved = await authorizeStudyEvidence(pool, bridge, studyId, actor);
   if (saved && [evidenceId, ...intersectEvidenceIds].some((id) =>
     !includesEvidenceReference([saved.response.panels, saved.response.semanticContext], id))) fail(404, "evidence_not_found");
-  const read = async () => {
+  const resolve = async () => {
     const local = resolveBuiltinEvidence(studyId, evidenceId, offset, limit, actor.userId, intersectEvidenceIds);
     if (local) return local;
     if (saved?.response.sourceProfile.engine === "pg_builtin_fast") fail(404, "evidence_not_found");
     return callPythonWorker<ExploreEvidenceResponse>(bridge, "analyze/evidence", { studyId, evidenceId, intersectEvidenceIds, offset, limit, representativeLimit: options?.representativeLimit });
+  };
+  const read = async () => {
+    const page = await resolve();
+    return { ...page, items: page.items.map((item) => ({ ...item, url: exploreEvidenceUrl(item) ?? undefined })) };
   };
   try {
     return await read();

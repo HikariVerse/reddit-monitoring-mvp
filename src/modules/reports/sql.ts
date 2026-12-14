@@ -1,3 +1,4 @@
+import { evidenceUrl } from "../../connectors/reddit/evidence-link";
 import { randomUUID } from "node:crypto";
 import { Value } from "@sinclair/typebox/value";
 import type { Pool, PoolClient } from "pg";
@@ -772,7 +773,10 @@ export function formatReportDetail(row: ReportDocumentRow) {
     scopes,
     scopeMeta: { ...row.scope_json, scopes },
     sections: row.sections_json ?? [],
-    evidence: row.evidence_json ?? [],
+    evidence: (row.evidence_json ?? []).map((item) => {
+      const url = evidenceUrl(item);
+      return { ...item, url, urlReason: url ? undefined : item.urlReason || "来源未提供可核验的原文链接" };
+    }),
     provenance: row.provenance_json ?? {},
   };
 }

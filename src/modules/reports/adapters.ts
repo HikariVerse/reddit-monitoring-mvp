@@ -1,3 +1,4 @@
+import { exploreEvidenceUrl } from "../../connectors/reddit/evidence-link";
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { ExploreAnalyzeResponse, ExploreMetricResult, ExplorePanelResult } from "../../../packages/contracts/src/explore";
@@ -539,17 +540,11 @@ export async function adaptExploreAnalysis(
         seenDocIds.add(key);
         const id = scopeId === "S1" ? `E-${String(evidence.length + 1).padStart(2, "0")}`
           : `${scopeId}-E-${String(evidence.length + 1).padStart(2, "0")}`;
-        const resolvedUrl = item.url || (() => {
-          if ((item.source_type === "reddit_archive" || item.source_type === "reddit") && item.group && item.thread_id) {
-            const m = /^(?:t3_)?([a-z0-9]{4,12})$/i.exec(String(item.thread_id).trim());
-            if (m) return `https://www.reddit.com/r/${encodeURIComponent(item.group)}/comments/${m[1]}/`;
-          }
-          return null;
-        })();
+        const resolvedUrl = exploreEvidenceUrl(item);
         const urlReason = resolvedUrl
           ? undefined
           : item.source_type === "reddit_archive"
-            ? "历史归档未保存原帖链接或讨论串 ID"
+            ? "归档缺少可核验的原帖链接或 Reddit 编号"
             : "上游来源未提供原文链接";
         evidence.push({
           id,
