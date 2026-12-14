@@ -26,6 +26,8 @@ import type { CompositionDimension } from '../components/stories/insightChartOpt
 import { ReaderDrawer } from '../components/stories/ReaderDrawer';
 import type { ReaderPreview } from '../components/stories/readerTypes';
 import { StoryMicrocharts } from '../components/stories/StoryMicrocharts';
+import type { ReportFeedSelection } from '../../../../packages/contracts/src/reports';
+import { bulletinPath } from '../../../../packages/contracts/src/feed-scope';
 import { FeedV2View } from '../components/feed/FeedV2View';
 import type {
   Actor,
@@ -129,6 +131,7 @@ export function StoriesPage({
     onNavigate(`${basePath}?${next}`, { replace: true });
   }, [basePath, invalidSocialDigest, onNavigate, sp]);
 
+  const asOf = !v2Mode && view !== 'digest' ? sp.get('asOf') || undefined : undefined;
   const drillTerm = sp.get('storyTerm') ?? '';
   const drillTermLabel = sp.get('storyTermLabel') ?? '';
   const drillTopicId = sp.get('storyTopic') ?? '';
@@ -191,35 +194,22 @@ export function StoriesPage({
     [publicSources, sourceId],
   );
 
-  const baseInsightsQuery = useMemo<StoryInsightsQuery>(
-    () => ({
-      view,
-      channelScope,
-      ...(socialPlatform ? { platform: socialPlatform } : {}),
-      ...(date ? { date } : {}),
-      ...(sourceGroup ? { sourceGroup } : {}),
-      ...(tier ? { tier } : {}),
-      ...(language ? { language } : {}),
-      ...(sourceId ? { sourceId } : {}),
-      lang,
-    }),
-    [channelScope, date, lang, language, socialPlatform, sourceGroup, sourceId, tier, view],
-  );
-
+  const baseFilters = useMemo<ReportFeedSelection>(() => ({
+    channelScope,
+    ...(socialPlatform ? {platform: socialPlatform} : {}),
+    ...(tier ? {tier} : {}), ...(language ? {language} : {}), ...(sourceId ? {sourceId} : {}),
+    ...(sp.has('includeTrends') ? {includeTrends: sp.get('includeTrends') === 'true'} : {}),
+    ...(sp.get('diverse') === 'false' ? {diverse:false} : {}),
+  }), [channelScope, language, socialPlatform, sourceId, sp, tier]);
+  const baseInsightsQuery = useMemo<StoryInsightsQuery>(() => ({
+    view, channelScope, lang, ...(asOf ? {asOf} : {}), ...(date ? {date} : {}), ...(sourceGroup ? {sourceGroup} : {}),
+    ...(socialPlatform ? {platform:socialPlatform} : {}), ...(tier ? {tier} : {}),
+    ...(language ? {language} : {}), ...(sourceId ? {sourceId} : {}),
+    ...(baseFilters.includeTrends !== undefined ? {includeTrends:baseFilters.includeTrends} : {}),
+  }), [view,channelScope,lang,date,asOf,sourceGroup,socialPlatform,tier,language,sourceId,baseFilters]);
   const insightsQuery = useStoryInsightsQuery(baseInsightsQuery, !v2Mode);
-
-  const storiesQuery = useInfiniteStoriesQuery(
-    {
-      view,
-      channelScope,
-      ...(socialPlatform ? { platform: socialPlatform } : {}),
-      ...(date ? { date } : {}),
-      limit: 25,
-      ...(view === 'latest' ? { diverse: true } : {}),
-      ...(sourceGroup ? { sourceGroup } : {}),
-      ...(tier ? { tier } : {}),
-      ...(language ? { language } : {}),
-      ...(sourceId ? { sourceId } : {}),
+  const eventFilters: ReportFeedSelection = {
+      ...baseFilters, ...(asOf ? {asOf} : {}),
       ...(drillTerm ? { term: drillTerm } : {}),
       ...(drillTopicId ? { topicId: drillTopicId } : {}),
       ...(drillFrom ? { bucketFrom: drillFrom } : {}),
@@ -228,15 +218,17 @@ export function StoriesPage({
       ...(drillGroup ? { insightSourceGroup: drillGroup } : {}),
       ...(drillLang ? { insightLanguage: drillLang } : {}),
       ...(drillSourceId ? { insightSourceId: drillSourceId } : {}),
-    },
-    !v2Mode,
+  };
+  const storiesQuery = useInfiniteStoriesQuery(
+    {view, ...eventFilters, ...(date ? {date} : {}), ...(sourceGroup ? {sourceGroup} : {}), limit: 25}, !v2Mode,
   );
 
   const pages = useMemo(() => storiesQuery.data?.pages ?? [], [storiesQuery.data?.pages]);
   const stories = useMemo(() => pages.flatMap((p) => p.items), [pages]);
   const totalCount = pages[0]?.totalCount ?? stories.length;
   const remaining = Math.max(0, totalCount - stories.length);
-  const activeDate = date ?? new Date().toISOString().slice(0, 10);
+  const latestEdition = new Date().toISOString().slice(0, 10);
+  const activeDate = date ?? (view === 'digest' ? pages[0]?.to.slice(0, 10) : null) ?? latestEdition;
 
   const copyDigest = useCallback(async () => {
     const lines = [
@@ -259,14 +251,20 @@ export function StoriesPage({
     }
   }, [activeDate, stories, t]);
 
+  const insightCutoff = insightsQuery.data?.to;
   const pushSearch = useCallback(
     (mutator: (next: URLSearchParams) => void) => {
       const next = new URLSearchParams(initialSearchString);
       mutator(next);
+      const drilled = ['storyTerm','storyTopic','storyFrom','storyTo','drillTier','drillGroup','drillLang','drillSourceId']
+        .some(key => next.has(key));
+      if (!drilled) next.delete('asOf');
+      else if (view === 'digest') next.set('date', activeDate);
+      else if (insightCutoff && !next.has('asOf')) next.set('asOf', insightCutoff);
       const qs = next.toString();
       onNavigate(qs ? `${basePath}?${qs}` : basePath);
     },
-    [basePath, initialSearchString, onNavigate],
+    [basePath, initialSearchString, onNavigate, insightCutoff, view, activeDate],
   );
 
   const stripDrilldownParams = useCallback((next: URLSearchParams) => {
@@ -292,6 +290,7 @@ export function StoriesPage({
     if (nextScope === scope) return;
     pushSearch((next) => {
       next.set('scope', nextScope);
+      for (const key of ['window','offset','mode','includeNews','includeTrends']) next.delete(key);
       next.delete('date');
       next.delete('sourceId');
       stripDrilldownParams(next);
@@ -312,6 +311,9 @@ export function StoriesPage({
       if (channelScope !== 'all' || nextView === 'stream' || nextView === 'hot-v2') next.set('scope', scope);
       if (nextView === 'latest' && scope === 'info') next.delete('view');
       else next.set('view', nextView);
+      next.delete('offset');
+      if (nextView !== 'hot-v2') next.delete('window');
+      if (nextView !== 'stream') { next.delete('mode'); next.delete('includeNews'); }
       if (nextView === 'digest' && nextDate) next.set('date', nextDate);
       else next.delete('date');
       stripDrilldownParams(next);
@@ -320,6 +322,8 @@ export function StoriesPage({
 
   const setFilterParam = (key: 'sourceGroup' | 'tier' | 'language' | 'sourceId' | 'platform', val: string) => {
     pushSearch((next) => {
+      next.delete('offset');
+      if (key === 'sourceGroup' || key === 'platform') next.delete('sourceId');
       if (val) next.set(key, val);
       else next.delete(key);
       stripDrilldownParams(next);
@@ -530,6 +534,7 @@ export function StoriesPage({
                 {totalCount.toLocaleString()} {t('stories', '条报道')}
               </span>
             )}
+            {asOf && <span className="tag tag--line">{t('Through ', '截止 ')}{formatExactTime(asOf)}</span>}
             {activeSource && !v2Mode && (
               <span className="tag tag--lilac" style={{ gap: 5 }}>
                 <span>{activeSource.label}</span>
@@ -548,19 +553,14 @@ export function StoriesPage({
         </div>
 
         <div className="page-actions">
-          {actor && (
+          {actor && !v2Mode && (
             <button
               type="button"
               className="ds-btn ds-btn--brand"
-              style={{ height: 32, fontSize: 12 }}
-              onClick={() => {
-                const next = new URLSearchParams({ template: 'industry', from: 'feed', view });
-                if (sourceGroup) next.set('sourceGroup', sourceGroup);
-                if (language) next.set('language', language);
-                if (date) next.set('date', date);
-                if (activeGroupLabel) next.set('topic', `${activeGroupLabel} 行业简报`);
-                onNavigate(`/reports/new?${next.toString()}`);
-              }}
+              disabled={storiesQuery.isFetching || !pages[0]?.to || !totalCount}
+              onClick={() => onNavigate(bulletinPath({
+                storyView:view, storyDate:activeDate, sourceGroup, feedSelection:{...eventFilters,asOf:pages[0]?.to},
+              }))}
             >
               <FileText size={13} />
               <span>{t('Generate Briefing', '按当前条件生成简报')}</span>
@@ -587,10 +587,15 @@ export function StoriesPage({
             className="icon-square"
             style={{ width: 32, height: 32 }}
             onClick={() => {
+              if (asOf) {
+                pushSearch(stripDrilldownParams);
+                setStatusNotice(t('Returned to current data and cleared chart filters.', '已回到当前数据并清除图表筛选。'));
+                return;
+              }
               void storiesQuery.refetch();
               void insightsQuery.refetch();
             }}
-            title={t('Refresh feed', '刷新信息流')}
+            title={asOf ? t('Clear drilldown and refresh', '清除图表筛选并刷新') : t('Refresh feed', '刷新信息流')}
           >
             <RefreshCw size={13} />
           </button>
@@ -695,11 +700,14 @@ export function StoriesPage({
               <ChevronLeft size={13} />
               <span>{t('Prev Day', '前一日')}</span>
             </button>
-            <span className="tag tag--line tabular-nums" style={{ height: 28 }}>{activeDate}</span>
+            <input className="wb-input tabular-nums" type="date" aria-label={t('Edition date (Shanghai)','日报日期（上海时间）')}
+              style={{width:'auto',minWidth:0,height:30}} max={latestEdition} value={activeDate}
+              onChange={e => { if (e.target.value && e.target.value <= latestEdition) setView('digest',e.target.value); }} />
             <button
               type="button"
               className="ds-btn ds-btn--ghost"
               style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
+              disabled={activeDate >= latestEdition}
               onClick={() => setView('digest', shiftUtcDate(activeDate, 1))}
             >
               <span>{t('Next Day', '后一日')}</span>
@@ -718,8 +726,6 @@ export function StoriesPage({
           </div>
         )}
 
-        {!v2Mode && (
-          <>
         {scope === 'info' && (
           <select
             className="wb-input"
@@ -758,6 +764,7 @@ export function StoriesPage({
                 next.delete('language');
                 next.delete('sourceId');
                 next.delete('platform');
+                for (const key of ['includeNews', 'offset', 'includeTrends', 'diverse']) next.delete(key);
                 stripDrilldownParams(next);
               })
             }
@@ -765,27 +772,31 @@ export function StoriesPage({
             {t('Reset filters', '重置筛选')}
           </button>
         )}
-          </>
-        )}
       </div>
 
       {v2Mode ? (
         <FeedV2View
-          key={`${scope}-${v2Mode}`}
+          key={`${scope}-${v2Mode}-${socialPlatform}-${sourceGroup}-${tier}-${sourceId}-${language}`}
+          params={sp}
+          filters={baseFilters}
+          sourceGroup={sourceGroup}
+          onNavigate={onNavigate}
+          onUpdate={pushSearch}
           actor={actor}
           modeView={v2Mode}
           channelScope={scope}
           onOpenAuth={onOpenAuth}
-          onOpenDetail={(contentId) =>
+          onOpenDetail={(card) =>
             setReader({
-              id: contentId,
-              title: '',
-              url: null,
-              author: null,
-              sourceLabel: '',
-              publishedAt: null,
+              id: card.id,
+              title: card.headline,
+              url: card.url,
+              author: card.author?.displayName || card.author?.handle || null,
+              sourceLabel: card.source.label,
+              publishedAt: card.publishedAt,
               thumbnail: null,
-              platform: '',
+              platform: card.platform,
+              excerpt: card.tldr,
             })
           }
         />
@@ -914,13 +925,19 @@ export function StoriesPage({
         </div>
       )}
 
-      {storiesQuery.isPending ? (
+      {storiesQuery.isError && !stories.length ? null : storiesQuery.isPending ? (
         <div className="ds-card" style={{ padding: 36, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>
           {t('Loading stories stream...', '正在读取信息流…')}
         </div>
       ) : stories.length === 0 ? (
         <div className="ds-card" style={{ padding: 36, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>
-          {t('No stories match the current filter.', '当前筛选条件下暂无事件报道。')}
+          <p>{view === 'digest' ? t('No stories met these filters by 08:00 Shanghai time. Later arrivals are in Latest.',
+            '上海时间 08:00 结算时没有符合筛选的事件。之后收录的内容可在精选中查看。') :
+            t('No stories match the current filter.', '当前筛选条件下暂无事件报道。')}</p>
+          {view !== 'latest' && <button type="button" className="ds-btn ds-btn--ghost"
+            onClick={() => setView('latest')}>{t('Show latest','查看精选')}</button>}
+          {hasDrilldown && <button type="button" className="auth-link"
+            onClick={() => pushSearch(stripDrilldownParams)}>{t('Clear chart filters','清除图表筛选')}</button>}
         </div>
       ) : (
         <div className="story-stream" ref={listRef}>
@@ -928,6 +945,7 @@ export function StoriesPage({
             const item = story.representative;
             const title = decodeHtmlEntities(item.title);
             const excerpt = decodeHtmlEntities(story.excerpt);
+            const summary = excerpt.startsWith(title) ? excerpt.slice(title.length).trim() : excerpt;
             const href = safeHttpUrl(item.url);
             const thumb = safeHttpUrl(item.thumbnail);
             const timestamp = item.publishedAt ?? item.discoveredAt;
@@ -974,6 +992,7 @@ export function StoriesPage({
                   >
                     {item.sourceLabel}
                   </button>
+                  {item.titleFromLink && <span className="story-flag">{t('Shared link', '分享链接')}</span>}
                   {item.author && item.author !== item.sourceLabel && (
                     <>
                       <span aria-hidden="true" className="story-dot">·</span>
@@ -1009,7 +1028,7 @@ export function StoriesPage({
                         {title}
                       </button>
                     </h2>
-                    {density === 'comfortable' && excerpt && <p className="story-excerpt">{excerpt}</p>}
+                    {density === 'comfortable' && summary && <p className="story-excerpt">{summary}</p>}
                   </div>
                   {thumb && (
                     <button

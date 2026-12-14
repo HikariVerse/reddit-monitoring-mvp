@@ -9,11 +9,11 @@ import {
   compileContentFilter,
   contentSourceTables,
   contentTables,
-  readStoryWindow,
 } from "../content/index";
+import { selectBulletin, selectCardPage } from "./bulletin-selection";
 import { listMonitors } from "../intelligence/index";
 import { listProjects } from "../projects/index";
-import { appendArchiveAliases, matchesResearchTerm, parseResearchQuery, validateArchiveExclusions, type ParsedResearchQuery } from "../../shared/text/research-query";
+import { appendArchiveAliases, parseResearchQuery, validateArchiveExclusions, type ParsedResearchQuery } from "../../shared/text/research-query";
 
 export interface DiscoveredBatchCandidate {
   batchId: string;
@@ -110,6 +110,14 @@ export interface ResourceDiscoveryResponse {
   };
   storiesChannel: {
     status: "exact" | "empty" | "unavailable";
+    label?: string;
+    unit?: '事件' | '条';
+    candidateCount?: number;
+    capped?: boolean;
+    excluded?: number;
+    unavailable?: number;
+    dataVersion?: string;
+    message?: string;
     eventCount: number;
     independentSourceCount: number;
     windowFrom: string;
@@ -604,46 +612,30 @@ async function discoverStoriesChannel(
   pool: Pool,
   actor: Actor,
   req: ResourceDiscoverRequestType,
-  parsed: ParsedResearchQuery,
 ): Promise<ResourceDiscoveryResponse["storiesChannel"]> {
   const t0 = Date.now();
   try {
-    const win = await readStoryWindow(
-      pool,
-      actor,
-      {
-        channelScope: "info",
-        view: req.storyView ?? "latest",
-        ...(req.storyView === "digest" && req.storyDate ? { date: req.storyDate } : {}),
-        ...(req.sourceGroup ? { sourceGroup: req.sourceGroup } : {}),
-        ...(req.languages?.[0] ? { language: req.languages[0] } : {}),
-      },
-      Date.now(),
-      contentVisibility,
-      req.from || req.to ? { from: req.from, to: req.to } : undefined,
-    );
-
-    const needles = discoveryTerms(parsed);
-    const allItems = req.storyView === "hot" || req.storyView === "digest" ? win.hottest : win.latest;
-    const filtered =
-      req.template === "industry" && (!parsed.originalTopic || needles.length === 0)
-        ? allItems
-        : needles.length > 0
-          ? allItems.filter((item) => {
-              const hay = `${item.representative.title} ${item.excerpt ?? ""}`;
-              return needles.some((n) => matchesResearchTerm(hay, n));
-            })
-          : allItems;
-
-    const exclusions = req.retrievalPlan?.exclusions ?? [];
-    const effective = filtered.filter((item) => {
-      const hay = `${item.representative.title} ${item.excerpt ?? ""}`;
-      return !exclusions.some((term) => matchesResearchTerm(hay, term));
-    });
-    const sources = new Set<string>();
+    if (req.feedSelection?.cards) {
+      const { selected, from, to, scope, sourceCount, excluded, unavailable, version } = await selectCardPage(pool, actor, req);
+      const counts = new Map<string, number>();
+      for (const row of selected) counts.set(row.platform, (counts.get(row.platform) ?? 0) + 1);
+      return {
+        status: selected.length ? "exact" : "empty",
+        eventCount: selected.length, independentSourceCount: sourceCount,
+        candidateCount: req.feedSelection.cards.ids.length, unit: "条", label: scope,
+        excluded, unavailable, dataVersion: version, windowFrom: from, windowTo: to,
+        topChannels: [...counts].map(([channel, count]) => ({channel, count})),
+        samples: selected.slice(0, 5).map(row => ({
+          storyKey: row.id, title: row.title || row.cleanExcerpt?.slice(0, 120) || "无标题",
+          sourceLabel: row.sourceLabel, tier: row.sourceTier, publishedAt: row.publishedAt,
+          url: row.url, sourceCount: 1,
+        })),
+        elapsedMs: Date.now() - t0,
+      };
+    }
+    const { win, list, stories: effective, sourceIds: sources, capped, label, version } = await selectBulletin(pool, actor, req);
     const channelCounts = new Map<string, number>();
     for (const s of effective) {
-      sources.add(s.representative.sourceId);
       const meta = win.metaByStoryKey.get(s.storyKey);
       const ch = meta?.sourceGroup || "general";
       channelCounts.set(ch, (channelCounts.get(ch) ?? 0) + 1);
@@ -651,6 +643,7 @@ async function discoverStoriesChannel(
 
     return {
       status: effective.length > 0 ? "exact" : "empty",
+      label, dataVersion: version, candidateCount: list.length, capped, unit: "事件", excluded: list.length - effective.length,
       eventCount: effective.length,
       independentSourceCount: sources.size,
       windowFrom: win.from,
@@ -670,13 +663,12 @@ async function discoverStoriesChannel(
       })),
       elapsedMs: Date.now() - t0,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof AppError && error.statusCode < 500) throw error;
     return {
-      status: "unavailable",
-      eventCount: 0,
-      independentSourceCount: 0,
-      windowFrom: new Date(Date.now() - 7 * 86_400_000).toISOString(),
-      windowTo: new Date().toISOString(),
+      status: "unavailable", eventCount: 0, independentSourceCount: 0, windowFrom: "", windowTo: "",
+      message: error instanceof AppError && error.message.includes("too large")
+        ? "候选过多，请按来源或频道缩小范围。" : "列表读取失败，请重试。暂时无法确认命中量。",
       topChannels: [],
       samples: [],
       elapsedMs: Date.now() - t0,
@@ -711,7 +703,7 @@ export async function discoverResearchResources(
     retrievalPlan: req.retrievalPlan,
   });
   const needsChineseAutoExpand = parsed.hasChinese && parsed.translationSource === "fallback" && !/[a-z0-9]{2,}/i.test(parsed.englishQuery);
-  const shouldExpandWithModel = !req.retrievalPlan && req.retrievalWidth !== "exact" && req.topic.trim() && !/\b(?:AND|OR|NOT)\b|["()]/i.test(req.topic)
+  const shouldExpandWithModel = !req.feedSelection && !req.retrievalPlan && req.retrievalWidth !== "exact" && req.topic.trim() && !/\b(?:AND|OR|NOT)\b|["()]/i.test(req.topic)
     && (req.useModelTerms === true || (req.useModelTerms !== false && needsChineseAutoExpand));
   if (req.retrievalWidth === "exact" && !req.retrievalPlan) {
     parsed.aliases = [];
@@ -730,11 +722,15 @@ export async function discoverResearchResources(
     }
   }
 
-  const layouts = req.platforms?.length ? req.platforms : req.template === "industry" ? ["web"] : ["web", "reddit", "x"];
+  const layouts = req.feedSelection ? [] : req.platforms?.length ? req.platforms : req.template === "industry" ? ["web"] : ["web", "reddit", "x"];
   const skipArchive = !layouts.includes("reddit");
 
   const [pgChannel, archiveChannel, storiesChannel] = await Promise.all([
-    discoverPgChannel(pool, actor, req, parsed, recentFrom),
+    req.feedSelection ? Promise.resolve<ResourceDiscoveryResponse["pgChannel"]>({
+      status: "unavailable", matchedContentCount: 0, undatedCount: 0, dateRange: { earliest: null, latest: null },
+      byPlatform: [], byKind: [], topCommunities: [], batches: [], projects: [], continuousSources: [],
+      samples: [], elapsedMs: 0, note: "按所选列表核对，未检索其他资料。",
+    }) : discoverPgChannel(pool, actor, req, parsed, recentFrom),
     skipArchive
       ? Promise.resolve<ResourceDiscoveryResponse["archiveChannel"]>({
           status: "unavailable",
@@ -754,7 +750,7 @@ export async function discoverResearchResources(
           message: "本次研究范围不包含 Reddit。",
         })
       : discoverArchiveChannel(archiveRuntime, actor, req, parsed),
-    discoverStoriesChannel(pool, actor, req, parsed),
+    discoverStoriesChannel(pool, actor, req),
   ]);
 
   const template = req.template ?? "commerce";
@@ -816,20 +812,25 @@ export async function discoverResearchResources(
   let rationale = "";
   let suggestCollection = false;
 
-  if (template === "industry") {
+  if (req.feedSelection || template === "industry") {
     primarySource = "stories";
-    primaryLabel = "平台行业资讯流（去重事件与多源印证）";
-    if (storiesChannel.eventCount >= 8) {
-      readiness = "strong";
-      rationale = `当前窗口内已有 ${storiesChannel.eventCount} 个去重行业事件（覆盖 ${storiesChannel.independentSourceCount} 个独立来源），可直接生成行业情报简报。`;
-    } else if (storiesChannel.eventCount > 0) {
-      readiness = "preliminary";
-      rationale = `当前窗口内匹配到 ${storiesChannel.eventCount} 条行业资讯事件，适合生成精简简报。`;
-      gaps.push("近期相关资讯事件偏少，可扩大时间范围或调整频道。");
+    primaryLabel = storiesChannel.label || "当前资讯范围";
+    const unit = storiesChannel.unit === "条" ? "条内容" : "个去重事件";
+    if (storiesChannel.status === "unavailable") {
+      rationale = storiesChannel.message || "暂时无法核对当前列表，请重试。";
+      gaps.push(rationale);
+    } else if (storiesChannel.eventCount) {
+      const ample = storiesChannel.eventCount >= 8 && storiesChannel.independentSourceCount > 1;
+      readiness = ample ? "strong" : "preliminary";
+      rationale = `本次将分析 ${storiesChannel.eventCount} ${unit}，来自 ${storiesChannel.independentSourceCount} 个来源。` +
+        (req.feedSelection?.cards ? "仅反映这一页，不能推断全平台热度。" : ample ? "可对照不同来源的报道。" : "适合核查具体线索。");
+      if (storiesChannel.capped) gaps.push("事件数较多，已按当前列表的候选上限截取。缩短时间或指定来源可以进一步核查。");
+      if (storiesChannel.unavailable) gaps.push(`${storiesChannel.unavailable} 条已失效、不可见或不在当前范围。`);
     } else {
-      readiness = "needs_collection";
-      rationale = "当前筛选范围内暂无已入库的行业资讯，请先调整频道/时间或由管理员刷新资讯源。";
-      gaps.push("当前时间窗内暂无匹配的资讯事件。");
+      rationale = storiesChannel.candidateCount
+        ? storiesChannel.unavailable === storiesChannel.candidateCount ? "本页条目已失效、不可见或不再符合条件，请返回原列表刷新。" : "当前关键词没有匹配项，请调整关键词后重新预检。"
+        : "此范围没有可见的事件，请调整日期、来源或下钻条件。";
+      gaps.push(rationale);
     }
     if (pgChannel.matchedContentCount > 0) supplementalSources.push(`站内社媒讨论 ${pgChannel.matchedContentCount} 条`);
   } else if (req.projectId && pgChannel.projects.some((p) => p.projectId === req.projectId && p.totalItems > 0)) {

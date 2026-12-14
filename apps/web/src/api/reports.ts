@@ -272,6 +272,14 @@ export interface ResourceDiscoveryResponse {
   };
   storiesChannel: {
     status: 'exact' | 'empty' | 'unavailable';
+    label?: string;
+    unit?: '事件' | '条';
+    candidateCount?: number;
+    capped?: boolean;
+    excluded?: number;
+    unavailable?: number;
+    dataVersion?: string;
+    message?: string;
     eventCount: number;
     independentSourceCount: number;
     windowFrom: string;
@@ -412,8 +420,8 @@ export const reportsApi = {
       '/reports/modules',
     );
   },
-  listDrafts() {
-    return liveFetch<{ drafts: ReportDraftDto[] }>('/reports/drafts');
+  listDrafts(id?: string) {
+    return liveFetch<{ drafts: ReportDraftDto[] }>('/reports/drafts' + (id ? '?id=' + encodeURIComponent(id) : ''));
   },
   upsertDraft(body: ReportDraftUpsertInputType) {
     return liveFetch<{ draft: ReportDraftDto }>('/reports/drafts', {
@@ -499,8 +507,8 @@ export function useReportModulesQuery(enabled = true) {
   return useQuery({ queryKey: ['reportModules'], queryFn: () => reportsApi.getModules(), enabled, staleTime: 60_000 });
 }
 
-export function useReportDraftsQuery(enabled = true) {
-  return useQuery({ queryKey: ['reportDrafts'], queryFn: () => reportsApi.listDrafts(), enabled });
+export function useReportDraftsQuery(enabled = true, id?: string) {
+  return useQuery({ queryKey: ['reportDrafts', id], queryFn: () => reportsApi.listDrafts(id), enabled });
 }
 
 export function useUpsertReportDraftMutation() {

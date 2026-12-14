@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useUpsertReportDraftMutation } from '../../api/reports';
+import type { ReportFeedSelection } from '../../../../../packages/contracts/src/reports';
 import {
   Bookmark,
   Flame,
@@ -27,7 +29,6 @@ import type {
   FeedCardDto,
   FeedEventType,
   FeedMode,
-  Platform,
 } from '../../contracts/api';
 import { useI18n } from '../../i18n/translations';
 import { formatRelativeTime, safeHttpUrl } from '../../lib/sourceLabels';
@@ -35,16 +36,21 @@ import { formatRelativeTime, safeHttpUrl } from '../../lib/sourceLabels';
 interface FeedV2ViewProps {
   actor: Actor | null;
   modeView: 'stream' | 'hot-v2';
-  channelScope?: ChannelScope;
+  channelScope: ChannelScope;
+  params: URLSearchParams;
+  filters: ReportFeedSelection;
+  sourceGroup: string;
+  onUpdate: (update: (next: URLSearchParams) => void) => void;
+  onNavigate: (url: string) => void;
   onOpenAuth: (tab?: 'login' | 'register', reason?: string) => void;
-  onOpenDetail?: (contentId: string) => void;
+  onOpenDetail?: (card: FeedCardDto) => void;
 }
 
 const STREAM_MODES: Array<{ value: FeedMode; en: string; zh: string }> = [
-  { value: 'foryou', en: 'For You Mix', zh: '破茧混排' },
+  { value: 'foryou', en: 'For you', zh: '为你推荐' },
   { value: 'hot', en: 'Hot Signals', zh: '热门讨论' },
   { value: 'following', en: 'Following', zh: '关注主题' },
-  { value: 'explore', en: 'Cross-Domain Explore', zh: '跨域探索' },
+  { value: 'explore', en: 'Discover', zh: '发现新主题' },
 ];
 
 const HOT_WINDOWS: Array<'6h' | '24h' | '48h' | '7d'> = ['6h', '24h', '48h', '7d'];
@@ -101,14 +107,15 @@ function FeedCardItem({
   sparkline?: number[];
   authenticated: boolean;
   onFeedback: (card: FeedCardDto, eventType: FeedEventType) => void;
-  onOpenDetail?: (id: string) => void;
+  onOpenDetail?: (card: FeedCardDto) => void;
   onRegisterVisible: (el: HTMLElement | null, id: string) => void;
 }) {
   const { lang, t } = useI18n();
   const safeUrl = safeHttpUrl(card.url);
   const firstImage = card.media.find((m) => m.type === 'image' && safeHttpUrl(m.previewUrl || m.url));
   const firstImgUrl = firstImage ? safeHttpUrl(firstImage.previewUrl || firstImage.url) : null;
-  const firstLinkDomain = card.media.find((m) => m.domain)?.domain;
+  const firstLinkDomain = card.media.find((m) => m.type === 'link' && m.domain)?.domain;
+  const summary = card.tldr?.startsWith(card.headline) ? card.tldr.slice(card.headline.length).trim() : card.tldr;
 
   return (
     <article
@@ -127,6 +134,7 @@ function FeedCardItem({
           )}
           <span className="tag tag--line">{card.platform.toUpperCase()}</span>
           <span className="tag tag--lilac">{card.reason.label}</span>
+          {card.titleFromLink && <span className="tag">{t('Shared link', '分享链接')}</span>}
           {card.intentTag && <span className="tag">{card.intentTag}</span>}
           {card.source.community && <span className="tag">r/{card.source.community}</span>}
           {card.source.flair && <span className="tag">{card.source.flair}</span>}
@@ -179,7 +187,7 @@ function FeedCardItem({
               type="button"
               onClick={() => {
                 if (authenticated) onFeedback(card, 'open');
-                onOpenDetail(card.id);
+                onOpenDetail(card);
               }}
               style={{
                 border: 0,
@@ -212,8 +220,8 @@ function FeedCardItem({
           )}
         </div>
 
-        {card.tldr && (
-          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'var(--ink-2)' }}>{card.tldr}</p>
+        {summary && (
+          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'var(--ink-2)' }}>{summary}</p>
         )}
 
         {card.cardLayout === 'link_preview' && firstLinkDomain && (
@@ -318,43 +326,38 @@ function FeedCardItem({
   );
 }
 
-export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAuth, onOpenDetail }: FeedV2ViewProps) {
+export function FeedV2View({ actor, modeView, channelScope, params, filters, sourceGroup, onUpdate, onNavigate, onOpenAuth, onOpenDetail }: FeedV2ViewProps) {
   const { t } = useI18n();
   const authenticated = Boolean(actor && actor.clientKind === 'browser');
 
-  const [streamMode, setStreamMode] = useState<FeedMode>('foryou');
-  const [platform, setPlatform] = useState<'' | Platform>('');
-  const [includeNews, setIncludeNews] = useState(false);
+  const streamMode = STREAM_MODES.find(m => m.value === params.get('mode'))?.value ?? 'foryou';
+  const hotWindow = HOT_WINDOWS.find(w => w === params.get('window')) ?? '48h';
+  const hotOffset = Math.min(275, Math.max(0, Math.floor((Number(params.get('offset')) || 0) / 25) * 25));
+  const choice = params.get('includeNews');
+  const includeNews = choice === 'true' ? true : choice === 'false' ? false : undefined;
   const [excludeIds, setExcludeIds] = useState<string[]>([]);
-  const [hotWindow, setHotWindow] = useState<'6h' | '24h' | '48h' | '7d'>('48h');
-  const [hotOffset, setHotOffset] = useState(0);
   const [prefsOpen, setPrefsOpen] = useState(false);
+  const [pendingRatio, setPendingRatio] = useState<number | null>(null);
   const [muteKeywordInput, setMuteKeywordInput] = useState('');
   const [actionMsg, setActionMsg] = useState<string | null>(null);
-
-  const effectivePlatform: '' | Platform =
-    channelScope === 'info' ? '' : channelScope === 'social' && platform === 'web' ? '' : platform;
-  const effectiveIncludeNews = channelScope === 'social' ? false : includeNews;
-
+  const {platform: effectivePlatform, language, sourceId, tier} = filters;
+  const listScope = {channelScope, platform: effectivePlatform, topic: sourceGroup || undefined, language, sourceId, tier};
+  const draft = useUpsertReportDraftMutation();
+  const change = (key: string, value: string) => {
+    setExcludeIds([]);
+    onUpdate(next => {
+      next.delete('offset');
+      if (key === 'platform') next.delete('sourceId');
+      if (value) next.set(key, value);
+      else next.delete(key);
+    });
+  };
   const streamQ = useFeedStreamQuery(
-    {
-      mode: streamMode,
-      platform: effectivePlatform || undefined,
-      channelScope,
-      includeNews: effectiveIncludeNews,
-      limit: 20,
-      excludeIds: excludeIds.length ? excludeIds : undefined,
-    },
+    {...listScope, mode: streamMode, includeNews, limit: 20, excludeIds: excludeIds.length ? excludeIds : undefined},
     modeView === 'stream',
   );
   const hotQ = useFeedHotQuery(
-    {
-      window: hotWindow,
-      platform: effectivePlatform || undefined,
-      channelScope,
-      limit: 25,
-      offset: hotOffset,
-    },
+    {...listScope, window: hotWindow, limit: 25, offset: hotOffset},
     modeView === 'hot-v2',
   );
 
@@ -455,6 +458,36 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
   const explorePct = Math.round((prefs?.exploreRatio ?? streamQ.data?.meta.exploreRatio ?? 0.2) * 100);
   const items = useMemo(() => streamQ.data?.items ?? [], [streamQ.data?.items]);
   const hotItems = useMemo(() => hotQ.data?.items ?? [], [hotQ.data?.items]);
+  const defaultNews = !prefs || prefs.newsByChannel ? channelScope === 'info' : prefs.includeNewsLane;
+  const effectiveIncludeNews = includeNews ?? streamQ.data?.includeNews ?? defaultNews;
+  const savedRatio = Math.round((prefs?.exploreRatio ?? 0.2) * 100);
+  const saveRatio = () => {
+    if (pendingRatio == null || updatePrefsMut.isPending) return;
+    const ratio = pendingRatio;
+    if (savedRatio === ratio) setPendingRatio(null);
+    else updatePrefsMut.mutate({exploreRatio:ratio / 100}, {onSettled: () => setPendingRatio(null)});
+  };
+  const active = modeView === 'stream' ? streamQ : hotQ;
+  const pageIds = modeView === 'stream' ? items.map(card => card.id) : hotItems.map(r => r.card.id);
+  const brief = () => {
+    if (!pageIds.length || !active.data?.to || draft.isPending) return;
+    const feedSelection: ReportFeedSelection = {
+      ...filters, channelScope, asOf: active.data.to,
+      cards: modeView === 'stream'
+        ? {kind: 'stream', mode: streamMode, includeNews: effectiveIncludeNews, ids: pageIds}
+        : {kind: 'hot-v2', window: hotWindow, ids: pageIds},
+    };
+    const label = (channelScope === 'info' ? '资讯' : '社媒') + (modeView === 'stream' ? '推荐' : '互动热榜');
+    draft.mutate({
+      template: 'industry', title: label + '简报 · ' + active.data.to.slice(0, 10),
+      input: {topic: '', sourceGroup, storyView: 'latest', feedSelection, skipLlm: true, detailLevel: 'compact'},
+      plan: {primarySource: 'stories'},
+      sections: ['executive_summary', 'scope_overview', 'industry_events', 'business_actions', 'sources_appendix'],
+    }, {
+      onSuccess: ({draft}) => onNavigate('/reports/new?from=feed&template=industry&draftId=' + encodeURIComponent(draft.id)),
+      onError: err => setActionMsg(formatApiError(err)),
+    });
+  };
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
@@ -467,7 +500,7 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
                   key={m.value}
                   type="button"
                   className={streamMode === m.value ? 'on' : ''}
-                  onClick={() => { setExcludeIds([]); setStreamMode(m.value); }}
+                  onClick={() => { change('mode', m.value); }}
                 >
                   {t(m.en, m.zh)}
                 </button>
@@ -480,7 +513,7 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
                   key={w}
                   type="button"
                   className={hotWindow === w ? 'on' : ''}
-                  onClick={() => { setHotOffset(0); setHotWindow(w); }}
+                  onClick={() => { change('window', w); }}
                 >
                   {w}
                 </button>
@@ -493,8 +526,8 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
               <select
                 className="wb-select"
                 aria-label={t('Platform filter', '平台筛选')}
-                value={effectivePlatform}
-                onChange={(e) => { setHotOffset(0); setExcludeIds([]); setPlatform(e.target.value as '' | Platform); }}
+                value={effectivePlatform ?? ''}
+                onChange={(e) => { change('platform', e.target.value); }}
                 style={{ minWidth: 110 }}
               >
                 <option value="">{channelScope === 'social' ? t('All social platforms', '全部社媒') : t('All platforms', '全平台')}</option>
@@ -507,16 +540,12 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
 
             {modeView === 'stream' && (
               <>
-                {channelScope !== 'social' && (
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={effectiveIncludeNews}
-                      onChange={(e) => { setExcludeIds([]); setIncludeNews(e.target.checked); }}
-                    />
-                    <span>{t('Include News lane', '含 news 渠道')}</span>
-                  </label>
-                )}
+                <label style={{display:'inline-flex', alignItems:'center', gap:5, fontSize:13}}>
+                  <input type="checkbox" checked={effectiveIncludeNews} onChange={e => change('includeNews', String(e.target.checked))} />
+                  {t('Include news', '包含新闻稿')}
+                </label>
+                {includeNews !== undefined && <button type="button" className="auth-link"
+                  onClick={() => change('includeNews','')}>{t('Follow preference', '恢复默认')}</button>}
                 <button
                   type="button"
                   className={`ds-btn ${prefsOpen ? '' : 'ds-btn--ghost'}`}
@@ -529,15 +558,22 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
                   }}
                 >
                   <Sliders size={13} />
-                  <span>{t(`Explore ${explorePct}%`, `破茧探索 ${explorePct}%`)}</span>
+                  <span>{t(`Explore ${explorePct}%`, `推荐偏好 · 探索 ${explorePct}%`)}</span>
                 </button>
               </>
             )}
 
+            {authenticated && <button type="button" className="ds-btn ds-btn--brand"
+              disabled={active.isFetching || !active.data?.to || !pageIds.length || draft.isPending}
+              title={t('Save the current page to your drafts and review its scope.', '把本页条目保存为个人草稿，核对范围后再生成。')}
+              onClick={brief}>
+              {draft.isPending ? t('Saving…','保存中…') : t(`Brief this page (${pageIds.length})`, `按本页生成简报（${pageIds.length}）`)}
+            </button>}
             <button
               type="button"
               className="ds-btn ds-btn--ghost"
-              onClick={() => (modeView === 'stream' ? streamQ.refetch() : hotQ.refetch())}
+              disabled={active.isFetching}
+              onClick={() => void active.refetch()}
             >
               <RefreshCw size={13} />
               <span>{t('Refresh', '刷新')}</span>
@@ -548,13 +584,13 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
         {modeView === 'stream' && streamQ.data && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 11.5, color: 'var(--muted)' }}>
             <span className="tag tag--line tabular-nums">
-              {t(`Candidates: ${streamQ.data.meta.candidateCount}`, `候选池：${streamQ.data.meta.candidateCount}`)}
+              {t(`Candidates: ${streamQ.data.meta.candidateCount}`, `${streamMode === 'explore' ? 120 : 72} 小时内候选 ${streamQ.data.meta.candidateCount} 条`)}
             </span>
             <span className="tag tag--line tabular-nums">
-              {t(`Unseen: ${streamQ.data.meta.unseenRemaining}`, `未读剩余：${streamQ.data.meta.unseenRemaining}`)}
+              {t(`Unseen: ${streamQ.data.meta.unseenRemaining}`, `本轮剩余 ${streamQ.data.meta.unseenRemaining} 条`)}
             </span>
             {Object.entries(streamQ.data.meta.channelMix).map(([k, v]) => (
-              <span key={k} className="tag tabular-nums">{k}: {v}</span>
+              <span key={k} className="tag tabular-nums">{t(k, ({affinity:'兴趣相近', following:'已关注', hot:'热门', explore:'探索', rising:'升温'} as Record<string,string>)[k] ?? k)} {v}</span>
             ))}
           </div>
         )}
@@ -562,29 +598,47 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
         {modeView === 'hot-v2' && hotQ.data && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5, color: 'var(--muted)' }} className="tabular-nums">
             <span className="tag tag--line">
-              {t(`Total ranked: ${hotQ.data.totalCount}`, `上榜总量：${hotQ.data.totalCount}`)}
+              {t(`Total ranked: ${hotQ.data.totalCount}`, `参与排序 ${hotQ.data.totalCount} 条`)}
             </span>
+            <span>{t('Up to 300 visible posts, ranked by engagement and recency.', '最多选取 300 条可见候选，按互动表现与发布时间排序。')}</span>
             <span>{t('Window', '统计窗')}: {new Date(hotQ.data.from).toLocaleString()} ~ {new Date(hotQ.data.to).toLocaleString()}</span>
           </div>
         )}
 
+        {prefsOpen && prefsQ.isError && <div role="alert" className="wb-alert wb-alert--error">{formatApiError(prefsQ.error)}</div>}
+        {prefsOpen && resetPrefsMut.isError && <div role="alert" className="wb-alert wb-alert--error">{formatApiError(resetPrefsMut.error)}</div>}
+        {prefsOpen && updatePrefsMut.isError && <div role="alert" className="wb-alert wb-alert--error">{formatApiError(updatePrefsMut.error)}</div>}
         {prefsOpen && authenticated && prefs && (
           <div style={{ borderTop: '1px solid var(--line)', paddingTop: 10, display: 'grid', gap: 10 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 12.5 }}>
+              <label style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 10, fontSize: 12.5 }}>
                 <Sparkles size={13} />
-                <span>{t('Filter-bubble explore ratio (0% - 50%)', '跨池探索比例（0%–50%）')}</span>
+                <span>{t('Explore new topics', '探索新主题的比例')}</span>
                 <input
-                  type="range"
-                  min={0}
-                  max={50}
-                  step={5}
-                  value={Math.round(prefs.exploreRatio * 100)}
-                  onChange={(e) => updatePrefsMut.mutate({ exploreRatio: Number(e.target.value) / 100 })}
+                  type="range" min={0} max={50} step={5} value={pendingRatio ?? savedRatio}
+                  aria-valuetext={(pendingRatio ?? savedRatio) + '%'}
+                  onChange={e => setPendingRatio(Number(e.target.value))}
+                  onPointerUp={saveRatio} onKeyUp={saveRatio} onBlur={saveRatio}
+                  onPointerCancel={() => setPendingRatio(null)}
+                  disabled={updatePrefsMut.isPending}
                 />
-                <strong className="tabular-nums">{Math.round(prefs.exploreRatio * 100)}%</strong>
+                <strong className="tabular-nums">{pendingRatio ?? savedRatio}%</strong>
               </label>
-
+              <label style={{display:'inline-flex', alignItems:'center', gap:6, fontSize:13, flexWrap:'wrap'}}>
+                {t('News in recommendations', '推荐中的新闻稿')}
+                <select className="wb-select"
+                  value={prefs.newsByChannel ? 'channel' : prefs.includeNewsLane ? 'include' : 'exclude'}
+                  disabled={updatePrefsMut.isPending}
+                  onChange={e => updatePrefsMut.mutate(e.target.value === 'channel'
+                    ? {newsByChannel:true} : {includeNewsLane:e.target.value === 'include'}, {onSuccess:() => {
+                    if (includeNews !== undefined) change('includeNews','');
+                    setActionMsg(t('News preference saved.', '已保存新闻偏好。'));
+                  }})}>
+                  <option value="channel">{t('News channel only', '跟随频道（仅资讯包含）')}</option>
+                  <option value="include">{t('Always include', '始终包含')}</option>
+                  <option value="exclude">{t('Always exclude', '始终排除')}</option>
+                </select>
+              </label>
               <button
                 type="button"
                 className="ds-btn ds-btn--ghost"
@@ -668,10 +722,12 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
       {modeView === 'stream' ? (
         <>
           {streamQ.isError && <div className="wb-alert wb-alert--error">{formatApiError(streamQ.error)}</div>}
-          {streamQ.isPending && <div className="wb-card" style={{ padding: 20 }}>{t('Loading multi-pool feed stream…', '正在加载四池破茧信息流…')}</div>}
+          {streamQ.isPending && <div className="wb-card" style={{ padding: 20 }}>{t('Loading multi-pool feed stream…', '正在加载推荐…')}</div>}
           {streamQ.isSuccess && items.length === 0 && (
             <div className="wb-card" style={{ padding: 28, textAlign: 'center', color: 'var(--muted)' }}>
-              {t('No matching cards remain in the active stream pool.', '当前筛选与去重条件下暂无更多候选卡片，可重置兴趣或换个模式查看。')}
+              {t('No matching cards remain in the active stream pool.', '当前筛选下没有更多未读推荐。可查看精选列表，或更换平台。')}
+              <button type="button" className="auth-link" onClick={() => change('view','latest')}>{t('See latest', '查看精选')}</button>
+              {!effectiveIncludeNews && <button type="button" className="auth-link" onClick={() => change('includeNews','true')}>{t('Include news', '包含新闻稿')}</button>}
             </div>
           )}
           <div style={{ display: 'grid', gap: 12 }}>
@@ -731,7 +787,7 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
                 type="button"
                 className="ds-btn ds-btn--ghost"
                 disabled={hotOffset === 0}
-                onClick={() => setHotOffset(Math.max(0, hotOffset - 25))}
+                onClick={() => change('offset', String(Math.max(0, hotOffset - 25)))}
               >
                 {t('Prev page', '上一页')}
               </button>
@@ -740,7 +796,7 @@ export function FeedV2View({ actor, modeView, channelScope = 'social', onOpenAut
                 className="ds-btn"
                 disabled={hotQ.data.nextOffset === null}
                 onClick={() => {
-                  if (hotQ.data?.nextOffset != null) setHotOffset(hotQ.data.nextOffset);
+                  if (hotQ.data?.nextOffset != null) change('offset', String(hotQ.data.nextOffset));
                 }}
               >
                 {t('Next page', '下一页')}

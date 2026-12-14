@@ -48,12 +48,13 @@ import { ResearchTermEditor } from '../research/ResearchTermEditor';
 import { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
 import type { ResearchSupplementalMaterial } from '../../../../../packages/contracts/src/retrieval';
 import { Value } from '@sinclair/typebox/value';
-import { ReportCollectionPlanItem, ReportRunCreateInput } from '../../../../../packages/contracts/src/reports';
+import { FeedSelection, ReportCollectionPlanItem, ReportRunCreateInput } from '../../../../../packages/contracts/src/reports';
 import type { ReportRunCreateInputType } from '../../../../../packages/contracts/src/reports';
 import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/exploreSources';
 import { reportReadiness } from './reportReadiness';
 import '../../styles/explore.css';
-import { SOURCE_GROUPS } from '../../lib/sourceLabels';
+import { BulletinFields, BulletinReview } from './BulletinFields';
+import { describeBulletin, readBulletinPath } from '../../../../../packages/contracts/src/feed-scope';
 
 const TEMPLATE_OPTIONS: Array<{ id: ReportTemplateType; label: string; desc: string }> = [
   { id: 'industry', label: '行业情报简报', desc: '基于资讯流与官方动态生成日/周/专题简报' },
@@ -211,15 +212,17 @@ export function ReportWizardView({
   const [urlStudyId, setStudyId] = useState(sp.get('studyId') || '');
   const [urlMonitorId, setMonitorId] = useState(sp.get('monitorId') || '');
   const urlDraftId = sp.get('draftId') || '';
-  const urlSourceGroup = sp.get('sourceGroup') || '';
-  const urlStoryView = (['latest', 'hot', 'digest'].includes(sp.get('storyView') || '')
-    ? sp.get('storyView')
-    : 'latest') as 'latest' | 'hot' | 'digest';
-  const urlStoryDate = sp.get('storyDate') || '';
-  const urlTopic = sp.get('topic') || '';
+  const fromFeed = readBulletinPath(sp);
+  const urlSourceGroup = fromFeed.sourceGroup || '';
+  const urlStoryView = fromFeed.storyView;
+  const urlStoryDate = fromFeed.storyDate || '';
+  const urlTopic = fromFeed.topic;
+  const [draftRevision, setDraftRevision] = useState<number>();
+  const [draftInvalid, setDraftInvalid] = useState(false);
+  const [feedSelection, setFeedSelection] = useState(fromFeed.feedSelection);
 
   const modulesQuery = useReportModulesQuery(true);
-  const draftsQuery = useReportDraftsQuery(Boolean(urlDraftId));
+  const draftsQuery = useReportDraftsQuery(Boolean(urlDraftId), urlDraftId);
   const projectsQuery = useProjectsQuery(true);
   const upsertDraftMut = useUpsertReportDraftMutation();
   const createRunMut = useCreateReportRunMutation();
@@ -235,7 +238,7 @@ export function ReportWizardView({
   const snapshot = studyQuery.data?.response;
   const [topicInput, setTopic] = useState(urlTopic);
   const topic = snapshot?.query ?? topicInput;
-  const [withAnalysis, setWithAnalysis] = useState(true);
+  const [withAnalysis, setWithAnalysis] = useState(!fromFeed.feedSelection);
   const aiConfigured = modulesQuery.data?.llm.configured === true;
   const writeWithAI = withAnalysis && aiConfigured;
   const [title, setTitle] = useState('');
@@ -284,10 +287,19 @@ export function ReportWizardView({
         ? 'monitor'
         : urlProjectId
           ? 'project'
-          : 'platforms',
+          : fromFeed.feedSelection ? 'stories' : 'platforms',
   );
   const effectiveSource = primarySource === 'platforms' && template === 'industry' && platforms.length === 1 && platforms[0] === 'web'
     ? 'stories' : primarySource;
+  const isBulletin = effectiveSource === 'stories';
+  const pageScope = isBulletin ? feedSelection : undefined;
+  const bulletinScope = {storyView, storyDate:storyDate || null, sourceGroup, feedSelection:pageScope};
+  const scopeLabel = isBulletin ? discovery?.storiesChannel.label || describeBulletin(bulletinScope) : '';
+  const fixedDates = isBulletin && (storyView === 'digest' || !!pageScope);
+  const storyRequest = isBulletin ? {
+    storyView, storyDate: storyView === 'digest' ? storyDate || new Date().toISOString().slice(0,10) : undefined,
+    feedSelection:pageScope, sourceGroup:sourceGroup || undefined,
+  } : {};
   const [selectedBatchIds, setSelectedBatchIds] = useState<string[]>([]);
 
   // Optional Extra Collection (Step 2)
@@ -306,15 +318,15 @@ export function ReportWizardView({
   const [scheduleCadence, setScheduleCadence] = useState<'daily' | 'weekly'>('daily');
   const planSignature = JSON.stringify([topic, focus, template, mode, platforms, fromDate, toDate, englishQuery, projectId,
     extraCollect, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays, includeComments, scheduleCadence, useModelTerms, retrievalWidth, retrievalPlan, coreCollectSelected, collectionRows,
-    primarySource, selectedBatchIds, scopeSourceIds, scopeBatchIds, scopeArchiveRefId, scopeSupplementalMaterial, scopeExecution]);
+    primarySource, storyRequest, selectedBatchIds, scopeSourceIds, scopeBatchIds, scopeArchiveRefId, scopeSupplementalMaterial, scopeExecution]);
   const confirmPaidOrTracking = confirmedPlan === planSignature;
-  const selectedCollectionItems: ReportCollectionPlanItem[] = !extraCollect || template === 'industry' ? [] : [
+  const selectedCollectionItems: ReportCollectionPlanItem[] = !extraCollect || isBulletin || template === 'industry' ? [] : [
     ...(coreCollectSelected ? [{ id: 'core', role: 'core' as const, action: { enabled: true, confirmed: true, platform: collectPlatform,
       targetType: collectTargetType, targetValue: collectTargetValue.trim(), limit: collectLimit, lookbackDays: collectLookbackDays, includeComments } }] : []),
     ...collectionRows.filter((item) => item.action.enabled).map((item) => ({ ...item, action: { ...item.action, confirmed: true } })),
   ];
   const hasSelectedCollection = selectedCollectionItems.length > 0;
-  const queryPlan = retrievalPlan ?? (englishQuery.trim() && (primarySource === 'platforms' || primarySource === 'reddit_pool')
+  const queryPlan = pageScope ? undefined : retrievalPlan ?? (englishQuery.trim() && (primarySource === 'platforms' || primarySource === 'reddit_pool')
     ? { aliases: [], related: [], exclusions: [], archiveQuery: englishQuery.trim() } : undefined);
   const canExpand = Boolean(modulesQuery.data?.llm.configured) && retrievalWidth !== 'exact' && !queryPlan && effectiveSource === 'platforms';
   const availability = reportReadiness(effectiveSource, discovery, snapshot);
@@ -356,8 +368,11 @@ export function ReportWizardView({
   // Step 3: Ordered sections
   const [selectedSections, setSelectedSections] = useState<string[]>([]);
   const recommendedSections = useMemo(
-    () => modules.filter((module) => module.defaultForTemplates.includes(template)).map((module) => module.id),
-    [modules, template],
+    () => isBulletin ? ['executive_summary','scope_overview','industry_events',
+      ...(!pageScope?.cards ? ['industry_topics','industry_trend'] : []), 'business_actions','sources_appendix']
+      .filter(id => modules.some(m => m.id === id)) :
+      modules.filter((module) => module.defaultForTemplates.includes(template)).map((module) => module.id),
+    [isBulletin, modules, pageScope?.cards, template],
   );
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -395,9 +410,14 @@ export function ReportWizardView({
     const timer = window.setTimeout(() => {
       draftHydratedRef.current = true;
       setDraftId(found.id);
+      setDraftRevision(found.revision);
       setTemplate(found.template);
       setTitle(found.title);
       const inp = found.input ?? {};
+      if (inp.feedSelection !== undefined) {
+        if (!Value.Check(FeedSelection, inp.feedSelection)) { setDraftInvalid(true); return; }
+        setFeedSelection(inp.feedSelection);
+      } else setFeedSelection(undefined);
       if (typeof inp.topic === 'string') setTopic(inp.topic);
       if (typeof inp.focus === 'string') setFocus(inp.focus);
       if (typeof inp.skipLlm === 'boolean') setWithAnalysis(!inp.skipLlm);
@@ -472,10 +492,13 @@ export function ReportWizardView({
 
   const effectiveTitle = useMemo(() => {
     if (title.trim()) return title.trim();
+    if (pageScope && !topic.trim()) return (describeBulletin({
+      storyView, storyDate:storyDate || null, sourceGroup, feedSelection:pageScope,
+    }).slice(0, 144) + ' · 简报');
     const base = topic.trim().slice(0, 154) || (template === 'industry' ? '行业情报简报' : '专题研究报告');
     const suffix = template === 'industry' ? (storyView === 'digest' ? '日报' : '简报') : '研究报告';
     return base.includes('报告') || base.includes('简报') ? base : `${base}${suffix}`;
-  }, [title, topic, template, storyView]);
+  }, [title, topic, template, storyView, storyDate, sourceGroup, pageScope]);
 
   const runDiscovery = async (opts?: { overrideEnglish?: string; verifyPhrase?: boolean }) => {
     discoverAbortRef.current?.abort();
@@ -498,8 +521,7 @@ export function ReportWizardView({
         {
           topic: topic.trim(),
           useModelTerms: canExpand && useModelTerms,
-          storyView: template === 'industry' ? storyView : undefined,
-          storyDate: template === 'industry' && storyView === 'digest' && storyDate ? storyDate : undefined,
+          ...storyRequest,
           retrievalWidth,
           retrievalPlan: queryPlan,
           sourceIds: scopeSourceIds, batchIds: scopeBatchIds, archiveRefId: scopeArchiveRefId,
@@ -507,11 +529,10 @@ export function ReportWizardView({
           template,
           mode,
           englishQuery: (opts?.overrideEnglish ?? englishQuery).trim() || undefined,
-          from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
-          to: toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
+          from: !fixedDates && fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
+          to: !fixedDates && toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
           platforms: primarySource === 'platforms' ? platforms : undefined,
           subreddits: subs.length ? subs : undefined,
-          sourceGroup: sourceGroup || undefined,
           projectId: projectId || undefined,
           verifyArchivePhrase: Boolean(opts?.verifyPhrase),
           includeSamples: true,
@@ -519,6 +540,9 @@ export function ReportWizardView({
         ac.signal,
       );
       if (ac.signal.aborted) return;
+      if (pageScope && !pageScope.asOf && res.storiesChannel.windowTo) {
+        setFeedSelection({...pageScope, asOf: res.storiesChannel.windowTo});
+      }
       setDiscovery(res);
       setSelectedBatchIds(primarySource === 'pg_content' ? scopeBatchIds ?? res.recommendation.recommendedBatchIds : []);
       if (!collectTargetValue && (res.parsedQuery.englishQuery || topic.trim())) {
@@ -537,7 +561,7 @@ export function ReportWizardView({
   };
 
   const handleGoStep2 = async () => {
-    if ((primarySource === 'platforms' && !platforms.length) || (fromDate && toDate && fromDate > toDate)) {
+    if ((primarySource === 'platforms' && !platforms.length) || (!fixedDates && fromDate && toDate && fromDate > toDate)) {
       setSubmitErr('请选择至少一个平台，并核对研究日期范围。');
       return;
     }
@@ -550,7 +574,7 @@ export function ReportWizardView({
       setStep(3);
       return;
     }
-    if (template !== 'industry' && !topic.trim() && !projectId && !urlStudyId) {
+    if (!isBulletin && template !== 'industry' && !topic.trim() && !projectId && !urlStudyId) {
       setSubmitErr('请先填写研究对象或专题关键词。');
       return;
     }
@@ -563,10 +587,10 @@ export function ReportWizardView({
     setNotice(null);
     try {
       const res = await upsertDraftMut.mutateAsync({
-        id: draftId,
+        id: draftId, revision:draftRevision,
         template,
         title: effectiveTitle,
-        input: { topic, focus, mode, studyId: urlStudyId, monitorId: urlMonitorId, language, skipLlm: !writeWithAI, detailLevel: detailChoice, scheduleCadence, storyDate, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan,
+        input: { topic, focus, mode, feedSelection:pageScope, studyId: urlStudyId, monitorId: urlMonitorId, language, skipLlm: !writeWithAI, detailLevel: detailChoice, scheduleCadence, storyDate, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan,
           extraCollect, coreCollectSelected, collectionRows, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays,
           sourceIds: scopeSourceIds, batchIds: scopeBatchIds, archiveRefId: scopeArchiveRefId, supplementalMaterial: scopeSupplementalMaterial, includeComments, ...scopeExecution },
         // Scope restrictions survive draft handoff and resume; association alone does not expand them.
@@ -576,6 +600,7 @@ export function ReportWizardView({
         projectId: projectId || null,
       });
       setDraftId(res.draft.id);
+      setDraftRevision(res.draft.revision);
       setNotice('草稿已保存，可随时从报告工作台恢复。');
     } catch (err) {
       setSubmitErr(formatApiError(err));
@@ -626,7 +651,7 @@ export function ReportWizardView({
 
     try {
       const res = await createRunMut.mutateAsync({
-        draftId,
+        draftId, draftRevision,
         idempotencyKey,
         template,
         title: effectiveTitle,
@@ -644,12 +669,11 @@ export function ReportWizardView({
         retrievalPlan: queryPlan,
         englishQuery: englishQuery.trim() || undefined,
         subreddits: subs.length ? subs : undefined,
-        from: fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
-        to: toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
+        from: !fixedDates && fromDate ? new Date(`${fromDate}T00:00:00Z`).toISOString() : null,
+        to: !fixedDates && toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
         platforms: primarySource === 'platforms' ? platforms : undefined,
-        sourceGroup: sourceGroup || undefined,
-        storyView: template === 'industry' ? storyView : undefined,
-        storyDate: template === 'industry' && storyView === 'digest' && storyDate ? storyDate : null,
+        ...storyRequest,
+        expectedFeedVersion: pageScope ? discovery?.storiesChannel.dataVersion : undefined,
         batchIds: selectedBatchIds.length ? selectedBatchIds : scopeBatchIds,
         sourceIds: scopeSourceIds, archiveRefId: scopeArchiveRefId,
         supplementalMaterial: scopeSupplementalMaterial,
@@ -658,7 +682,7 @@ export function ReportWizardView({
         sampleLimit,
         profile,
         useModelTerms: canExpand && useModelTerms,
-        retrievalWidth: effectiveSource === 'platforms' ? retrievalWidth : undefined,
+        retrievalWidth: effectiveSource === 'platforms' || isBulletin ? retrievalWidth : undefined,
         includeComments,
         sections: selectedSections.length ? selectedSections : undefined,
         ...(hasSelectedCollection
@@ -696,7 +720,7 @@ export function ReportWizardView({
     </div>
   );
   if (urlDraftId && draftsQuery.isPending) return <div className="ds-page" role="status">正在恢复研究条件…</div>;
-  if (urlDraftId && !draftsQuery.data?.drafts.some(draft => draft.id === urlDraftId)) return (
+  if (draftInvalid || urlDraftId && !draftsQuery.data?.drafts.some(draft => draft.id === urlDraftId)) return (
     <div className="ds-page"><p role="alert">无法读取这份草稿。请刷新重试，或返回报告工作台选择其他草稿。</p>
       <button className="ds-btn" onClick={() => onNavigate('/reports')}>返回报告工作台</button></div>
   );
@@ -824,6 +848,7 @@ export function ReportWizardView({
                         onClick={() => {
                           if (opt.id === template) return;
                           setTemplate(opt.id);
+                          setSelectedSections([]);
                           setConfirmedPlan(null);
                           setExtraCollect(false);
                           setMode('comprehensive');
@@ -847,7 +872,7 @@ export function ReportWizardView({
 
               <div className="wb-grid-2">
                 <div className="wb-field">
-                  <label htmlFor="report-research-keywords">{template === 'industry' ? '研究关键词（可选）' : '研究关键词'}</label>
+                  <label htmlFor="report-research-keywords">{isBulletin || template === 'industry' ? '研究关键词（可选）' : '研究关键词'}</label>
                   <ResearchKeywordsInput
                     id="report-research-keywords"
                     value={topic}
@@ -866,7 +891,7 @@ export function ReportWizardView({
                       setTopic(e.target.value);
                       setDiscovery(null);
                     }}
-                    placeholder={template === 'industry' ? '例如：AI 大模型、科技硬件（留空汇总全频道）' : '例如：开放式耳机、便携式电源、Grok、Claude'}
+                    placeholder={isBulletin ? '留空保留所选范围，输入关键词进一步筛选' : '例如：开放式耳机、便携式电源、Grok、Claude'}
                   />
                 </div>
                 <div className="wb-field">
@@ -929,7 +954,11 @@ export function ReportWizardView({
                 <span>研究目的（可选）</span>
                 <input className="wb-input" maxLength={600} value={focus} onChange={event => setFocus(event.target.value)} />
               </label> : <>
-              <ResearchScopeFields purpose={focus} onPurposeChange={(value) => { setFocus(value); setDiscovery(null); }}
+              {pageScope ? <label className="wb-field">
+                <span>研究目的（可选）</span>
+                <textarea className="wb-input" rows={2} maxLength={600} value={focus}
+                  placeholder="这组内容与哪项业务决定有关？" onChange={e => { setFocus(e.target.value); setDiscovery(null); }}/>
+              </label> : <ResearchScopeFields purpose={focus} onPurposeChange={(value) => { setFocus(value); setDiscovery(null); }}
                 platforms={primarySource === 'platforms' ? platforms : undefined}
                 onTogglePlatform={(value) => {
                   setPlatforms((current) => current.includes(value) ? current.filter((item) => item !== value) : [...current, value]);
@@ -937,32 +966,32 @@ export function ReportWizardView({
                 }}
                 fromDate={fromDate} onFromDateChange={(value) => { setFromDate(value); setDiscovery(null); }}
                 toDate={toDate} onToDateChange={(value) => { setToDate(value); setDiscovery(null); }}
-                profile={profile} onProfileChange={setProfile} />
+                fixedDates={fixedDates} profile={isBulletin ? undefined : profile} onProfileChange={setProfile} />}
               {(scopeSourceIds?.length || scopeBatchIds?.length || scopeArchiveRefId) && <p className="text-xs text-muted-foreground">
                 已继承原研究的资料范围；扩大范围时，请返回探索重新选择资料。
               </p>}
 
-              {template === 'industry' ? (
-                <div className="wb-grid-2">
-                  <div className="wb-field">
-                    <label>简报周期口径</label>
-                    <select className="wb-select" value={storyView} onChange={(e) => setStoryView(e.target.value as 'latest' | 'hot' | 'digest')}>
-                      <option value="latest">近 7 天行业动态（周报/专题）</option>
-                      <option value="hot">近 48 小时热点事件</option>
-                      <option value="digest">08:00 每日简报（24 小时窗口）</option>
-                    </select>
-                  </div>
-                  <div className="wb-field">
-                    <label>资讯频道筛选</label>
-                    <select className="wb-select" value={sourceGroup} onChange={(e) => setSourceGroup(e.target.value)}>
-                      <option value="">全部资讯频道</option>
-                      {Object.entries(SOURCE_GROUPS).map(([key, meta]) => (
-                        <option key={key} value={key}>{meta.zh}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              ) : (
+              {isBulletin ? <BulletinFields scope={bulletinScope} update={next => {
+                discoverAbortRef.current?.abort();
+                setStoryDate(next.storyDate || '');
+                setSourceGroup(next.sourceGroup || '');
+                setStoryView(next.storyView);
+                setFeedSelection(next.feedSelection);
+                if (next.storyView === 'digest') { setFromDate(''); setToDate(''); }
+                if (Boolean(next.feedSelection?.cards) !== Boolean(feedSelection?.cards)) setSelectedSections([]);
+                setDiscovery(null);
+                setConfirmedPlan(null);
+              }} exit={() => {
+                setFeedSelection(undefined);
+                setPrimarySource('platforms');
+                setPlatforms([]);
+                setSourceGroup('');
+                setStoryView('latest');
+                setStoryDate('');
+                setSelectedSections([]);
+                setDiscovery(null);
+                setNotice('已退出列表范围，请重新选择研究平台。');
+              }}/> : (
                 <>
                   <div>
                     <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>研究方式</label>
@@ -999,8 +1028,7 @@ export function ReportWizardView({
 
                 </>
               )}
-
-              <div>
+              {!pageScope && <div>
                 <button
                   type="button"
                   className="ds-btn ds-btn--quiet"
@@ -1017,7 +1045,11 @@ export function ReportWizardView({
                         <label htmlFor="report-advanced-source">资料范围方式</label>
                         <select id="report-advanced-source" className="wb-select" value={primarySource}
                           disabled={Boolean(urlStudyId)}
-                          onChange={(event) => { setPrimarySource(event.target.value as typeof primarySource); setDiscovery(null); setSelectedBatchIds([]); }}>
+                          onChange={(event) => {
+                            setPrimarySource(event.target.value as typeof primarySource);
+                            setDiscovery(null); setSelectedBatchIds([]); setExtraCollect(false);
+                            if (event.target.value === 'stories') setMode('comprehensive');
+                          }}>
                           {SOURCE_MODE_OPTIONS.filter(({ id }) => (id !== 'explore_study' || urlStudyId) && (id !== 'monitor' || urlMonitorId))
                             .map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
                         </select>
@@ -1057,7 +1089,7 @@ export function ReportWizardView({
                     </div>
                   </div>
                 )}
-              </div>
+              </div>}
 
               </>}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 6 }}>
@@ -1086,11 +1118,11 @@ export function ReportWizardView({
               </div>
 
               {/* Editable English query for archive/cross-lingual discovery */}
-              {!urlStudyId && <ResearchTermEditor plan={retrievalPlan} disabled={discovering}
+              {!isBulletin && !urlStudyId && <ResearchTermEditor plan={retrievalPlan} disabled={discovering}
                 proposed={{ aliases: discovery?.parsedQuery.aliases ?? [], related: discovery?.parsedQuery.expandedTerms ?? [],
                   archiveQuery: englishQuery || discovery?.parsedQuery.englishExactQuery || undefined }}
                 onApply={(plan) => { setRetrievalPlan(plan); setDiscovery(null); setSelectedBatchIds([]); }} />}
-              {template !== 'industry' && !retrievalPlan && (
+              {!isBulletin && template !== 'industry' && !retrievalPlan && (
                 <div style={{ padding: 12, background: '#f8fafc', borderRadius: 8, border: '1px solid var(--line)', display: 'grid', gap: 8 }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                     <div className="wb-field" style={{ flex: 1, minWidth: 220, margin: 0 }}>
@@ -1133,13 +1165,14 @@ export function ReportWizardView({
 
               {discovering && (
                 <div style={{ padding: 26, textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
-                  正在并行查询站内已存资料、历史讨论归档与行业资讯流…
+                  {isBulletin ? '正在核对列表中当前可见的资料…' : '正在查询已授权的数据来源…'}
                 </div>
               )}
 
               {discoveryErr && <div className="wb-alert wb-alert--error">{discoveryErr}</div>}
 
-              {discovery && !discovering && !verifyingPhrase && (
+              {isBulletin && discovery && !discovering && !verifyingPhrase && <BulletinReview discovery={discovery}/>}
+              {!isBulletin && discovery && !discovering && !verifyingPhrase && (
                 <div style={{ display: 'grid', gap: 12 }}>
                   {/* Recommendation Banner */}
                   <div
@@ -1463,7 +1496,7 @@ export function ReportWizardView({
                 </div>
               )}
 
-              {noMaterial && <div role="status" className="rw-material-notice">
+              {!isBulletin && noMaterial && <div role="status" className="rw-material-notice">
                 <strong>{availability === 'empty' ? '暂时没有可分析的资料' : '暂未确认可用资料'}</strong>
                 <p>{availabilityHint}{template !== 'industry' && '如需补采，请选择核心研究词并核对额度。'}</p>
               </div>}
@@ -1506,8 +1539,8 @@ export function ReportWizardView({
               <div className="wb-grid-2">
                 <div className="wb-field">
                   <span>本次资料范围</span>
-                  <strong>{primarySource === 'platforms' ? platforms.map((item) => EXPLORE_PLATFORMS[item][1]).join('、')
-                    : SOURCE_MODE_OPTIONS.find(({ id }) => id === primarySource)?.label}</strong>
+                  <strong>{scopeLabel || (primarySource === 'platforms' ? platforms.map((item) => EXPLORE_PLATFORMS[item][1]).join('、')
+                    : SOURCE_MODE_OPTIONS.find(({ id }) => id === primarySource)?.label)}</strong>
                 </div>
                 <div className="wb-field">
                   <label>报告语言与详略</label>
@@ -1542,7 +1575,7 @@ export function ReportWizardView({
                 </div>
                 <div style={{ display: 'grid', gap: 6 }}>
                   {orderedModules
-                    .filter((mod) => template === 'custom' || mod.pinned || mod.defaultForTemplates.includes(template) || selectedSections.includes(mod.id))
+                    .filter((mod) => isBulletin ? recommendedSections.includes(mod.id) : template === 'custom' || mod.pinned || mod.defaultForTemplates.includes(template) || selectedSections.includes(mod.id))
                     .map((mod) => {
                     const checked = selectedSections.includes(mod.id);
                     const idx = selectedSections.indexOf(mod.id);
@@ -1617,7 +1650,7 @@ export function ReportWizardView({
         {/* Right column: Visual Structured Report Outline */}
         {(() => {
           const tplVis = TEMPLATE_VISUAL_META[template];
-          const sourceLabel = SOURCE_MODE_OPTIONS.find((s) => s.id === primarySource)?.label ?? '自动推荐主资料';
+          const sourceLabel = scopeLabel || SOURCE_MODE_OPTIONS.find((s) => s.id === primarySource)?.label || '自动推荐主资料';
           return (
             <aside
               className="ds-card rw-outline-card"

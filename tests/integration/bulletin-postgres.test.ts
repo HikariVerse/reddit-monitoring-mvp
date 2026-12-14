@@ -1,0 +1,181 @@
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { buildApp } from "../../apps/api/src/app";
+import { bootstrapOwner } from "../../src/modules/access/sql";
+import type { StoryFeed, StoryInsights } from "../../packages/contracts/src/content-stories";
+import type { ReportSectionData } from "../../src/modules/reports/types";
+import { seedBulletin } from "../helpers/bulletin-fixtures";
+import { testDatabase } from "../helpers/database";
+
+test("historical edition, insight filters and social card selections preserve authorized members from preflight to report", async t => {
+  const db = await testDatabase();
+  t.after(db.close);
+  const origin = "http://bulletin.test";
+  const credentials = {email:"owner@example.test", password:"fixture-password-123"};
+  await bootstrapOwner(db.pool, credentials.password, credentials.email);
+  const app = await buildApp({pool:db.pool, origin, secureCookies:false, publicRead:true, publicRegistration:true, sessionSecret:"bulletin-test".repeat(5)});
+  await app.ready();
+  t.after(() => app.close());
+  const login = await app.inject({method:"POST", url:"/v1/auth/login", headers:{origin}, payload:credentials});
+  assert.equal(login.statusCode, 200, login.body);
+  const headers = {cookie: login.headers["set-cookie"]!.toString().split(";")[0], origin};
+  const get = async (url: string) => {
+    const res = await app.inject({url, headers});
+    assert.equal(res.statusCode, 200, res.body);
+    return res.json();
+  };
+  const post = async (url: string, payload: object, code = 200) => {
+    const res = await app.inject({method:"POST", url, headers, payload});
+    assert.equal(res.statusCode, code, res.body);
+    return res.json();
+  };
+  const discover = "/v1/research/resources/discover";
+  const run = async (payload: object, expectedFeedVersion: string, changed = false) => {
+    const {run} = await post("/v1/reports/runs", {
+      ...payload, title:"所选范围简报", primarySource:"stories", skipLlm:true, expectedFeedVersion,
+    });
+    for (let i=0; i<180; i++) {
+      const state = (await get("/v1/reports/runs/" + run.id)).run;
+      if (changed && state.state === "needs_action") {
+        assert.equal(state.errorCode, "feed_selection_changed");
+        assert.equal(state.reportId, null);
+        return;
+      }
+      assert.ok(!["failed","needs_action"].includes(state.state), JSON.stringify([state.state,state.errorCode,state.errorMessage]));
+      if (state.state === "ready") {
+        assert.ok(!changed);
+        const report = (await get("/v1/reports/" + state.reportId)).report;
+        const sections = report.sections as ReportSectionData[];
+        assert.equal(report.scopes[0].dataVersion, expectedFeedVersion);
+        const chapter = sections.find(s => s.id === "industry_events")!;
+        const first = chapter.metrics.find(m => m.id.startsWith("M_LEAD"))!;
+        assert.ok(first.population?.snapshotOnly);
+        assert.ok(chapter.charts[0].pointEvidence!.some(p => p?.savedEvidenceIds.includes(first.evidenceIds![0])));
+        assert.ok(sections.find(s => s.id === "executive_summary")!.narrative?.findings.some(f => f.metricIds.includes(first.id)));
+        return report;
+      }
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    assert.fail("bulletin report timed out");
+  };
+  const {date, at, follow, title, linkTitle, linkSource} = await seedBulletin(db.pool);
+  const query = "?view=digest&channelScope=info&sourceGroup=tech-media&date=" + date;
+  const list: StoryFeed = await get("/v1/content/stories" + query);
+  assert.equal(list.totalCount, 2);
+  assert.deepEqual([list.from, list.to], [at(24),at(0)]);
+  assert.equal(list.items.find(s => s.representative.title === title)?.representative.sourceId, follow);
+  const insights: StoryInsights = await get("/v1/content/stories/insights" + query);
+  for (const term of insights.hotKeywords.items) {
+    const filtered: StoryFeed = await get("/v1/content/stories" + query + "&term=" + encodeURIComponent(term.term));
+    assert.equal(filtered.totalCount, term.eventCount);
+  }
+  const filters = {topic:"", template:"industry", storyView:"digest", storyDate:date, sourceGroup:"tech-media",
+    feedSelection:{channelScope:"info", tier:"T2", insightSourceId:follow, asOf:list.to}};
+  const preflight = await post(discover, filters);
+  const preview = preflight.storiesChannel;
+  assert.deepEqual(preflight.platforms, []);
+  assert.equal(preview.eventCount, 1);
+  assert.equal(preview.samples[0].title, title);
+  assert.deepEqual([preview.windowFrom,preview.windowTo], [at(24), at(0)]);
+  const report = await run(filters, preview.dataVersion);
+  assert.equal(report.evidence[0].title, title);
+  assert.equal(report.scopes[0].range.activeDays, 1);
+  assert.deepEqual(report.scopes[0].requestedWindow, {from:at(24), to:at(0)});
+  assert.ok(!JSON.stringify(report).includes("Original wire"));
+  assert.equal((await post(discover, {...filters, topic:"glacier"})).storiesChannel.excluded, 1);
+  await post(discover, {...filters, storyDate:"2026-02-30"}, 422);
+  await post(discover, {...filters, feedSelection:{...filters.feedSelection,channelScope:"social"}}, 422);
+
+  const social: StoryFeed = await get("/v1/content/stories?view=latest&channelScope=social&platform=reddit");
+  assert.equal(social.totalCount, 4);
+  const links = social.items.filter(s => s.representative.titleFromLink);
+  assert.equal(links.length, 1);
+  assert.equal(links[0].representative.title, linkTitle);
+  assert.equal(links[0].representative.sourceId, linkSource);
+  assert.match(links[0].representative.url!, /abc24/);
+  assert.equal(links[0].excerpt, null);
+  const pref = "/v1/feed/preferences";
+  const patch = async (payload:object) => {
+    const res = await app.inject({method:"PATCH", url:pref, headers, payload});
+    assert.equal(res.statusCode, 200, res.body);
+    return res.json();
+  };
+  const stream = (scope:string, extra="") => get("/v1/feed/stream?mode=explore&channelScope=" + scope + extra);
+  assert.equal((await get(pref)).newsByChannel, true);
+  assert.equal((await stream("info")).includeNews, true);
+  assert.equal((await stream("social")).includeNews, false);
+  const shared = (await stream("social","&sourceId=" + linkSource)).items[0];
+  assert.equal(shared.headline, linkTitle);
+  assert.equal(shared.titleFromLink, true);
+  assert.equal(shared.url, links[0].representative.url);
+  await Promise.all([patch({exploreRatio:0.35}),patch({mutedKeywords:["SolarBright"]})]);
+  const after = await get(pref);
+  assert.equal(after.exploreRatio, 0.35);
+  assert.equal(after.newsByChannel, true);
+  assert.equal((await stream("social","&sourceId=" + linkSource)).items.length, 0);
+  await patch({mutedKeywords:[],includeNewsLane:false});
+  assert.equal((await stream("info")).includeNews, false);
+  assert.equal((await stream("info","&includeNews=true")).includeNews, true);
+  await patch({includeNewsLane:true});
+  assert.equal((await stream("social")).includeNews, true);
+  assert.equal((await stream("social","&includeNews=false")).includeNews, false);
+  assert.equal((await patch({newsByChannel:true})).newsByChannel,true);
+  assert.equal((await stream("info")).includeNews, true);
+  assert.equal((await stream("social")).includeNews, false);
+  assert.equal((await get("/v1/content/stories?offset=575&limit=25")).items.length, 0);
+  const ids = [social.items.find(s => s.representative.title.includes("winter"))!.representative.id,
+    social.items.find(s => s.representative.title.includes("Budget"))!.representative.id];
+  const selection = {channelScope:"social", platform:"reddit", asOf:social.to,
+    cards:{kind:"hot-v2", window:"24h", ids:[...ids,randomUUID(),list.items[0].representative.id]}};
+  const cards = {topic:"", template:"industry", feedSelection:selection};
+  const page = (await post(discover, cards)).storiesChannel;
+  assert.equal(page.eventCount, 2, JSON.stringify(page));
+  assert.equal(page.unavailable, 2);
+  assert.deepEqual(page.samples.map((s:{storyKey:string}) => s.storyKey), ids);
+  const socialReport = await run(cards, page.dataVersion);
+  assert.deepEqual(socialReport.evidence.map((s:{documentId:string}) => s.documentId), ids);
+  const peak = (socialReport.sections as ReportSectionData[]).find(s=>s.id==="industry_events")!.metrics[0];
+  assert.equal(peak.value,38);
+  assert.match(peak.observation!.zh,/中位数为 22/);
+  assert.equal(peak.population?.savedEvidenceIds[0],socialReport.evidence[1].id);
+  assert.equal(peak.supporting![0].total,2);
+  await run({...cards,topic:"winter"}, page.dataVersion, true);
+  await post(discover, {...cards,feedSelection:{...selection,cards:{kind:"stream",ids:[ids[0],ids[0]]}}}, 400);
+  await post("/v1/reports/runs", {...cards,title:"冲突范围",primarySource:"platforms",skipLlm:true},422);
+
+  const drafts = "/v1/reports/drafts";
+  const body = {template:"industry", title:"Test draft", input:cards, plan:{primarySource:"stories"}};
+  const {draft} = await post(drafts,body);
+  for (let n=0; n<20; n++) await post(drafts,{...body,title:"Newer " + n});
+  assert.ok(!(await get(drafts)).drafts.some((d:{id:string}) => d.id===draft.id));
+  assert.deepEqual((await get(drafts+"?id="+draft.id)).drafts[0].input,cards);
+  const second = await app.inject({method:"POST",url:"/v1/auth/register",headers:{origin},
+    payload:{email:"other@example.test",password:randomUUID()}});
+  assert.equal(second.statusCode,200);
+  const other = {origin,cookie:second.headers["set-cookie"]!.toString().split(";")[0]};
+  const hidden = await app.inject({url:drafts+"?id="+draft.id,headers:other});
+  assert.equal(hidden.statusCode,200);
+  assert.deepEqual(hidden.json().drafts,[]);
+  const edit = {...body,id:draft.id,revision:draft.revision,title:"Edited"};
+  const {draft:updated} = await post(drafts,edit);
+  await post(drafts,edit,409);
+  const request = {...cards,title:"Submit once",primarySource:"stories",skipLlm:true,expectedFeedVersion:page.dataVersion,
+    draftId:draft.id,draftRevision:draft.revision};
+  await post("/v1/reports/runs",request,409);
+  const submit = (who:typeof headers) => app.inject({method:"POST",url:"/v1/reports/runs",headers:who,
+    payload:{...request,draftRevision:updated.revision,idempotencyKey:randomUUID()}});
+  const foreign = await submit(other);
+  assert.equal(foreign.statusCode,409);
+  const results = await Promise.all([submit(headers),submit(headers)]);
+  assert.deepEqual(results.map(r=>r.statusCode).sort(),[200,409],JSON.stringify(results.map(r=>r.statusCode)));
+  assert.equal((await get(drafts+"?id="+draft.id)).drafts.length,0);
+  const result = results.find(r=>r.statusCode===200)!.json().run;
+  for (let i=0; i<160; i++) {
+    const state = (await get("/v1/reports/runs/"+result.id)).run.state;
+    if (state==="ready") return;
+    assert.ok(!["failed","needs_action"].includes(state),state);
+    await new Promise(resolve=>setTimeout(resolve,40));
+  }
+  assert.fail("draft run timed out");
+});

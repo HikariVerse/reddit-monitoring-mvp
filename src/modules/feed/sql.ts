@@ -55,14 +55,14 @@ interface LoadedFeedState {
   mutedSources: string[];
   mutedAuthors: string[];
   mutedKeywords: string[];
-  includeNewsLane: boolean;
+  includeNewsLane?: boolean;
 }
 
 async function loadUserFeedState(pool: Pool, actor: Actor): Promise<LoadedFeedState> {
   if (!isAuthenticatedUser(actor)) {
     return {
       profile: { authenticated: false, exploreRatio: 0.2, followedTopics: [], affinities: [] },
-      seenIds: [], mutedSources: [], mutedAuthors: [], mutedKeywords: [], includeNewsLane: false,
+      seenIds: [], mutedSources: [], mutedAuthors: [], mutedKeywords: [],
     };
   }
   const [prefRes, seenRes, affRes] = await Promise.all([
@@ -97,7 +97,7 @@ async function loadUserFeedState(pool: Pool, actor: Actor): Promise<LoadedFeedSt
     mutedSources: pref?.muted_sources ?? [],
     mutedAuthors: pref?.muted_authors ?? [],
     mutedKeywords: pref?.muted_keywords ?? [],
-    includeNewsLane: Boolean(pref?.include_news_lane),
+    includeNewsLane: pref?.include_news_lane ?? undefined,
   };
 }
 
@@ -124,15 +124,19 @@ export async function readFeedStream(
 ) {
   const state = await loadUserFeedState(pool, actor);
   const mode = query.mode ?? "foryou";
+  const cutoff = new Date();
+  const lookbackHours = mode === "explore" ? 120 : 72;
+  const includeNews = query.includeNews ?? state.includeNewsLane ?? (query.channelScope === "info");
   const limit = query.limit ?? 20;
   const mergedExclude = [...new Set([...state.seenIds, ...excludeIds])].slice(0, 2200);
   const publicVisibility = resolveContentVisibility?.(actor, { publicOnly: true });
   const [candidates, baselines] = await Promise.all([
     queryFeedCandidates(pool, actor, {
-      lookbackHours: mode === "explore" ? 120 : 72,
+      lookbackHours, cutoff,
       limit: Math.max(160, limit * 8),
       topic: query.topic, platform: query.platform, channelScope: query.channelScope, language: query.language,
-      includeNews: query.includeNews ?? state.includeNewsLane,
+      sourceId: query.sourceId, tier: query.tier,
+      includeNews,
       excludeContentIds: mergedExclude,
       mutedSourceIds: state.mutedSources, mutedAuthors: state.mutedAuthors, mutedKeywords: state.mutedKeywords,
       visibility: publicVisibility,
@@ -153,6 +157,7 @@ export async function readFeedStream(
   return {
     mode,
     personalized: state.profile.authenticated,
+    from: new Date(cutoff.getTime() - lookbackHours * 3_600_000).toISOString(), to: cutoff.toISOString(), includeNews,
     items: picks.map((p) => formatFeedCard(p, commentsMap.get(p.row.id) ?? [], viewerStateMap.get(p.row.id) ?? { bookmarked: false, useful: false })),
     meta: {
       candidateCount: candidates.length,
@@ -177,9 +182,9 @@ export async function readFeedHotBoard(
   const publicVisibility = resolveContentVisibility?.(actor, { publicOnly: true });
   const [candidates, baselines] = await Promise.all([
     queryFeedCandidates(pool, actor, {
-      lookbackHours: hours,
+      lookbackHours: hours, cutoff: new Date(nowMs),
       limit: 300,
-      topic: query.topic,
+      topic: query.topic, language: query.language, sourceId: query.sourceId, tier: query.tier,
       platform: query.platform,
       channelScope: query.channelScope,
       includeNews: false,
@@ -334,6 +339,10 @@ export async function recordFeedEvents(
 
 export async function getFeedPreferences(pool: Pool, actor: Actor): Promise<Static<typeof FeedPreferences>> {
   const row = (await pool.query("SELECT * FROM feed_user_preference WHERE user_id=$1", [actor.userId])).rows[0];
+  return formatFeedPreferences(row);
+}
+
+function formatFeedPreferences(row?: import("pg").QueryResultRow): Static<typeof FeedPreferences> {
   return {
     exploreRatio: row?.explore_ratio ?? 0.2,
     followedTopics: row?.followed_topics ?? [],
@@ -341,6 +350,7 @@ export async function getFeedPreferences(pool: Pool, actor: Actor): Promise<Stat
     mutedKeywords: row?.muted_keywords ?? [],
     mutedAuthors: row?.muted_authors ?? [],
     includeNewsLane: Boolean(row?.include_news_lane),
+    newsByChannel: row?.include_news_lane == null,
     updatedAt: row?.updated_at?.toISOString() ?? null,
   };
 }
@@ -348,26 +358,26 @@ export async function getFeedPreferences(pool: Pool, actor: Actor): Promise<Stat
 export async function updateFeedPreferences(
   pool: Pool, actor: Actor, patch: Static<typeof FeedPreferencesPatch>,
 ): Promise<Static<typeof FeedPreferences>> {
-  const current = await getFeedPreferences(pool, actor);
-  const next = {
-    exploreRatio: patch.exploreRatio ?? current.exploreRatio,
-    followedTopics: patch.followedTopics ?? current.followedTopics,
-    mutedSources: patch.mutedSources ?? current.mutedSources,
-    mutedKeywords: patch.mutedKeywords?.map((k) => k.trim().toLowerCase()).filter(Boolean) ?? current.mutedKeywords,
-    mutedAuthors: patch.mutedAuthors?.map((a) => a.replace(/^[@u/]+/i, "").toLowerCase()).filter(Boolean) ?? current.mutedAuthors,
-    includeNewsLane: patch.includeNewsLane ?? current.includeNewsLane,
-  };
+  if (patch.newsByChannel && patch.includeNewsLane !== undefined) fail(422, "conflicting_feed_news_preference");
+  // Merge only the supplied fields to preserve edits and mutes in other tabs.
   const { rows } = await pool.query(
-    `INSERT INTO feed_user_preference(user_id, explore_ratio, followed_topics, muted_sources, muted_keywords, muted_authors, include_news_lane, updated_at)
-     VALUES($1,$2,$3,$4,$5,$6,$7,NOW())
+    `INSERT INTO feed_user_preference AS p
+       (user_id, explore_ratio, followed_topics, muted_sources, muted_keywords, muted_authors, include_news_lane, updated_at)
+     VALUES($1, COALESCE($2::real,0.20), COALESCE($3::text[],'{}'), COALESCE($4::uuid[],'{}'),
+            COALESCE($5::text[],'{}'), COALESCE($6::text[],'{}'), $7::boolean, NOW())
      ON CONFLICT (user_id) DO UPDATE SET
-       explore_ratio=EXCLUDED.explore_ratio, followed_topics=EXCLUDED.followed_topics,
-       muted_sources=EXCLUDED.muted_sources, muted_keywords=EXCLUDED.muted_keywords,
-       muted_authors=EXCLUDED.muted_authors, include_news_lane=EXCLUDED.include_news_lane, updated_at=NOW()
-     RETURNING updated_at`,
-    [actor.userId, next.exploreRatio, next.followedTopics, next.mutedSources, next.mutedKeywords, next.mutedAuthors, next.includeNewsLane],
+       explore_ratio=COALESCE($2,p.explore_ratio), followed_topics=COALESCE($3,p.followed_topics),
+       muted_sources=COALESCE($4,p.muted_sources), muted_keywords=COALESCE($5,p.muted_keywords),
+       muted_authors=COALESCE($6,p.muted_authors),
+       include_news_lane=CASE WHEN $8::boolean THEN NULL ELSE COALESCE($7,p.include_news_lane) END,
+       updated_at=NOW()
+     RETURNING *`,
+    [actor.userId, patch.exploreRatio, patch.followedTopics, patch.mutedSources,
+      patch.mutedKeywords?.map(k => k.trim().toLowerCase()).filter(Boolean),
+      patch.mutedAuthors?.map(a => a.replace(/^(?:@|u\/)+/i, "").toLowerCase()).filter(Boolean),
+      patch.includeNewsLane, patch.newsByChannel ?? false],
   );
-  return { ...next, updatedAt: rows[0].updated_at.toISOString() };
+  return formatFeedPreferences(rows[0]);
 }
 
 export async function resetFeedProfile(pool: Pool, actor: Actor): Promise<{ reset: true }> {

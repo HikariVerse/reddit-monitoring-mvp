@@ -1,6 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
 import {
-  ChannelScope, DateTime, Id, NullableText, Platform, SourceGroupPattern, SourceLocalePattern,
+  ChannelScope, DateTime, Id, NullableText, Platform, SourceGroupPattern, SourceLocalePattern, SourceTier,
 } from "./common";
 import { CardLayout, IntentTag } from "./content";
 
@@ -36,6 +36,7 @@ export const FeedCard = Type.Object({
   platform: Platform,
   cardLayout: CardLayout,
   headline: Type.String(),
+  titleFromLink: Type.Optional(Type.Boolean()),
   tldr: NullableText,
   url: NullableText,
   media: Type.Array(Type.Object({
@@ -94,6 +95,8 @@ export const FeedStreamQuery = Type.Object({
   topic: Type.Optional(Type.String({ pattern: SourceGroupPattern })),
   platform: Type.Optional(Platform),
   channelScope: Type.Optional(ChannelScope),
+  sourceId: Type.Optional(Id),
+  tier: Type.Optional(SourceTier),
   language: Type.Optional(Type.String({ pattern: SourceLocalePattern })),
   includeNews: Type.Optional(Type.Boolean()),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 40 })),
@@ -102,6 +105,7 @@ export const FeedStreamQuery = Type.Object({
 }, { additionalProperties: false });
 
 export const FeedStreamResponse = Type.Object({
+  from: DateTime, to: DateTime, includeNews: Type.Boolean(),
   mode: FeedMode,
   personalized: Type.Boolean(),
   items: Type.Array(FeedCard),
@@ -117,7 +121,10 @@ export const FeedHotQuery = Type.Object({
   window: Type.Optional(Type.Union([Type.Literal("6h"), Type.Literal("24h"), Type.Literal("48h"), Type.Literal("7d")])),
   platform: Type.Optional(Platform),
   channelScope: Type.Optional(ChannelScope),
+  sourceId: Type.Optional(Id),
+  tier: Type.Optional(SourceTier),
   topic: Type.Optional(Type.String({ pattern: SourceGroupPattern })),
+  language: Type.Optional(Type.String({ pattern: SourceLocalePattern })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 60 })),
   offset: Type.Optional(Type.Integer({ minimum: 0, maximum: 300 })),
 }, { additionalProperties: false });
@@ -152,6 +159,7 @@ export const FeedPreferences = Type.Object({
   mutedKeywords: Type.Array(Type.String()),
   mutedAuthors: Type.Array(Type.String()),
   includeNewsLane: Type.Boolean(),
+  newsByChannel: Type.Boolean(),
   updatedAt: Type.Union([DateTime, Type.Null()]),
 });
 
@@ -162,6 +170,7 @@ export const FeedPreferencesPatch = Type.Object({
   mutedKeywords: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { maxItems: 50, uniqueItems: true })),
   mutedAuthors: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { maxItems: 100, uniqueItems: true })),
   includeNewsLane: Type.Optional(Type.Boolean()),
+  newsByChannel: Type.Optional(Type.Literal(true)),
 }, { additionalProperties: false });
 
 export type FeedCardDto = Static<typeof FeedCard>;

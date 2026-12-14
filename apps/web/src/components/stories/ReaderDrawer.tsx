@@ -107,8 +107,11 @@ export function ReaderDrawer({
   }, []);
 
   const full: PublicContent | undefined = detailQuery.data?.content;
+  const shared = full?.media.find((m) => m.type === 'link' && m.altText?.trim() && safeHttpUrl(m.url));
+  const sharedUrl = safeHttpUrl(shared?.url);
+  const linkOnly = shared && !full?.title?.trim() && !full?.text?.trim();
   const title = decodeHtmlEntities(
-    full?.title ||
+    full?.title || (linkOnly && shared.altText) ||
       preview.title ||
       (detailQuery.isPending ? t('Loading article...', '正在加载内容…') : t('Untitled content', '无标题内容')),
   );
@@ -252,7 +255,9 @@ export function ReaderDrawer({
             )}
             {paragraphs.length > 0 ? (
               paragraphs.map((para, idx) => <p key={idx}>{para}</p>)
-            ) : !detailQuery.isPending ? (
+            ) : linkOnly ? (
+              <p>{t('No post text. The headline comes from the shared link.', '原帖没有正文，标题来自分享的链接。')}</p>
+            ) : !detailQuery.isPending && !detailQuery.error ? (
               <p style={{ color: 'var(--muted)' }}>
                 {t(
                   'Only title/excerpt is stored for this record. Open the original link above for full coverage.',
@@ -261,6 +266,12 @@ export function ReaderDrawer({
               </p>
             ) : null}
           </div>
+
+          {shared && sharedUrl && sharedUrl !== sourceUrl && (
+            <a href={sharedUrl} target="_blank" rel="noopener noreferrer" className="story-source-btn" style={{overflowWrap:'anywhere'}}>
+              {t('Open shared link', '打开分享链接')} · {linkOnly ? new URL(sharedUrl).hostname : decodeHtmlEntities(shared.altText)}
+            </a>
+          )}
 
           {preview.related && preview.related.length > 0 && (
             <section style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>

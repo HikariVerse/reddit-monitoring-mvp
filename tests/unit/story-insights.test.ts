@@ -115,6 +115,12 @@ test("Channel Insights: bilingual phrases, duplicate-in-doc dedup, rising terms,
 
   assert.equal(insights.sample.analyzedCount, 14);
   assert.equal(insights.activityTrend.bucketGranularity, "day");
+  const days = insights.activityTrend.buckets;
+  assert.equal(days[0].from,new Date(fromMs).toISOString());
+  assert.equal(days[0].to,"2026-11-18T16:00:00.000Z"); // midnight, Shanghai
+  assert.equal(days[0].isPartial,true);
+  assert.equal(days.at(-1)!.isPartial,true);
+  assert.equal(days.reduce((count,b)=>count+b.count,0),docs.length);
   assert.ok(insights.activityTrend.summaryText.length > 0);
 
   // Repeating "AI Agent" 3x inside s7 must still yield document frequency <= matching event count

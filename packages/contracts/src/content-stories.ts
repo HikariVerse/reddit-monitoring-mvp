@@ -5,9 +5,11 @@ import {
 
 const View = Type.Union([Type.Literal("latest"), Type.Literal("hot"), Type.Literal("digest")]);
 export const MAX_STORY_LIMIT = 100;
-export const MAX_STORY_OFFSET = 500;
+export const MAX_STORED_STORIES = 600;
+export const MAX_STORY_OFFSET = MAX_STORED_STORIES - 1;
 export const StoryQuery = Type.Object({
   view: Type.Optional(View),
+  asOf: Type.Optional(DateTime),
   date: Type.Optional(Type.String({ format: "date" })),
   limit: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_STORY_LIMIT })),
   offset: Type.Optional(Type.Integer({ minimum: 0, maximum: MAX_STORY_OFFSET })),
@@ -32,6 +34,7 @@ export const StoryQuery = Type.Object({
 
 export const StoryInsightsQuery = Type.Object({
   view: Type.Optional(View),
+  asOf: Type.Optional(DateTime),
   date: Type.Optional(Type.String({ format: "date" })),
   sourceId: Type.Optional(Id),
   platform: Type.Optional(Platform),
@@ -48,6 +51,7 @@ const Evidence = Type.Object({
   id: Id,
   platform: Platform,
   title: Type.String(),
+  titleFromLink: Type.Optional(Type.Boolean()),
   url: nullableText,
   author: nullableText,
   thumbnail: nullableText,

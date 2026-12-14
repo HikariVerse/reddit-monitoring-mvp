@@ -6,27 +6,21 @@ import type { Actor } from "../../../packages/contracts/src/access";
 import type { ExploreAnalyzeResponse, ExploreMetricResult, ExplorePanelResult } from "../../../packages/contracts/src/explore";
 import type { ReportRunCreateInputType, ReportWindow } from "../../../packages/contracts/src/reports";
 import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
-import { contentVisibility } from "../collection/index";
-import { computeStoryInsights, readStoryWindow } from "../content/index";
+import { selectBulletin } from "./bulletin-selection";
+import { adaptCardPage, activityRange, savedPoint } from "./bulletin-page";
 import { getMonitorOverview, listMonitorPosts, listResearchTasks, runL2ResearchComparison } from "../intelligence/index";
 import { runL1ResearchOverview } from "../projects/index";
-import { matchesResearchTerm, parseResearchQuery } from '../../shared/text/research-query';
 import { contextualEvidenceText } from '../../shared/text/research-evidence';
 import { priceCohortLabel, pricePeriodLabel, priceAmountRoleLabel } from '../../../packages/contracts/src/price-presentation';
 import type {
+  AdaptedAnalysisBundle,
   ModuleAvailabilityState,
   ReportEvidenceItem,
   ReportScopeSummary,
   ReportSectionData,
 } from "./types";
 
-export interface AdaptedAnalysisBundle {
-  scopes: ReportScopeSummary[];
-  sectionsById: Map<string, ReportSectionData>;
-  evidence: ReportEvidenceItem[];
-  dataVersion: string;
-  studyId?: string | null;
-}
+export type { AdaptedAnalysisBundle } from "./types";
 
 const reportAmountLimit = 20;
 const newsExploreModules = new Set(["scope_overview", "discussion_trend", "lexical_features", "topic_clusters",
@@ -72,47 +66,13 @@ export async function adaptStoriesAnalysis(
   actor: Actor,
   req: ReportRunCreateInputType,
 ): Promise<AdaptedAnalysisBundle> {
-  const view = req.storyView ?? "latest";
-  const win = await readStoryWindow(
-    pool,
-    actor,
-    {
-      channelScope: "info",
-      view,
-      ...(req.storyDate && view === "digest" ? { date: req.storyDate } : {}),
-      ...(req.sourceGroup ? { sourceGroup: req.sourceGroup } : {}),
-    },
-    Date.now(),
-    contentVisibility,
-    req.from || req.to ? { from: req.from, to: req.to } : undefined,
-  );
-
-  const list = view === "latest" ? win.latest : win.hottest;
-  const topicFilter = (req.topic || "").trim().toLowerCase();
-  const topicWords = req.retrievalPlan ? [...parseResearchQuery({ topic: req.topic, retrievalPlan: req.retrievalPlan }).coreTerms, ...req.retrievalPlan.aliases].map((term) => term.toLowerCase()) : topicFilter
-    .replace(/(行业情报|简报|日报|周报|行业|资讯|动态|报告|本期|本周|今日|昨日|全站|速览)/g, " ")
-    .replace(/\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b/g, " ")
-    .split(/[\s,，/：:·]+/)
-    .filter((w) => w.length >= 2);
-  const matchedList =
-    topicWords.length > 0
-      ? list.filter((s) => {
-          const hay = `${s.representative.title} ${s.excerpt ?? ""}`;
-          return topicWords.some((w) => matchesResearchTerm(hay, w));
-        })
-      : list;
-  const exclusions = req.retrievalPlan?.exclusions ?? [];
-  const effectiveStories = matchedList.filter((story) => {
-    const hay = `${story.representative.title} ${story.excerpt ?? ""}`;
-    return !exclusions.some((term) => matchesResearchTerm(hay, term));
-  });
-  const matchedIds = new Set(effectiveStories.map((story) => story.storyKey));
-  const matchedWindow = { ...win, latest: win.latest.filter((story) => matchedIds.has(story.storyKey)),
-    hottest: win.hottest.filter((story) => matchedIds.has(story.storyKey)) };
-  const { insights } = computeStoryInsights(matchedWindow, { view, sourceGroup: req.sourceGroup, lang: req.language ?? "zh" }, Date.now());
+  if (req.feedSelection?.cards) return adaptCardPage(pool, actor, req);
+  const {view, win, stories: effectiveStories, list, matches, insights, keywordStoryKeys, topicStoryKeys,
+    sourceIds, dates, version, label, capped, count} = await selectBulletin(pool, actor, req);
+  const supplementary = !req.feedSelection && !req.sourceGroup;
 
   // Query published AI release events in window (if any) from ai_release_event
-  const aiEventsRaw = await pool
+  const aiEventsRaw = !supplementary ? {rows: []} : await pool
     .query<{
       id: string;
       title: string;
@@ -143,37 +103,27 @@ export async function adaptStoriesAnalysis(
       return { rows: [] };
     });
   const aiEventsRes = {
-    rows: (topicWords.length > 0
-      ? aiEventsRaw.rows.filter((ev) => {
-          const hay = `${ev.title} ${ev.vendor_slug} ${ev.summary_zh ?? ""}`;
-          return topicWords.some((w) => matchesResearchTerm(hay, w)) || topicWords.some((w) => /^ai$/i.test(w));
-        })
-      : aiEventsRaw.rows
-    ).slice(0, 8),
+    rows: aiEventsRaw.rows.filter(ev => matches(`${ev.title} ${ev.vendor_slug} ${ev.summary_zh ?? ""}`)).slice(0, 8),
   };
 
   const scopeId = "S1";
   const scope: ReportScopeSummary = {
     id: scopeId,
     sourceKind: "stories",
-    sourceLabel: req.sourceGroup ? `行业资讯流（频道：${req.sourceGroup}）` : "全站行业资讯流（多源去重事件）",
-    query: req.topic || "全频道行业动态",
-    range: {
-      from: win.from,
-      to: win.to,
-      activeDays: Math.max(1, insights.activityTrend.buckets.filter((b) => b.count > 0).length),
-    },
-    dataVersion: `stories:${view}:${win.to.slice(0, 13)}`,
-    matchedCount: topicWords.length ? effectiveStories.length : win.totalRankedCount,
+    sourceLabel: label,
+    query: req.topic || "当前列表",
+    requestedWindow: {from: win.from, to: win.to},
+    range: activityRange(dates),
+    dataVersion: version,
+    matchedCount: effectiveStories.length,
     matchedUnit: "去重事件",
-    matchedStatus: topicWords.length && win.totalRankedCount > list.length ? "truncated" : "exact",
+    matchedStatus: capped ? "truncated" : "exact",
     analyzedCount: effectiveStories.length,
     analyzedUnit: "去重事件",
-    samplingNote:
-      view === "digest"
-        ? "沿用上海时间 08:00 截止的 24 小时日报窗口，按去重事件聚合。"
-        : `分析窗口覆盖 ${win.from.slice(0, 10)} 至 ${win.to.slice(0, 10)}，共 ${insights.quality.activeSourceCount} 个独立来源。`,
-    engineLabel: "StoryFeed + StoryInsights 资讯分析引擎",
+    samplingNote: `${label}。列表中有 ${list.length} 个候选，关键词排除 ${list.length - effectiveStories.length} 个。` +
+      (capped ? `原窗口共有 ${win.totalRankedCount} 个事件，按列表上限从前 ${count} 个中筛选。` : "") +
+      `按事件最后活动时间统计，覆盖 ${sourceIds.size} 个参与来源。保存前 ${Math.min(12, effectiveStories.length)} 篇代表稿。`,
+    engineLabel: "事件合并与来源分析",
     researchAccess: { onlineDocumentIds: [...new Set(effectiveStories.flatMap((story) =>
       [story.representative.id, ...story.related.map((item) => item.id)]))] },
   };
@@ -185,24 +135,42 @@ export async function adaptStoriesAnalysis(
     return id;
   };
 
+  // Snapshot the displayed events and a small, explicit set of related records.
+  // Each measurement links only to its members, including after sorting or export.
   const eventEvidenceIds: string[] = [];
+  const eventIds = new Map<string, string>();
   for (const st of effectiveStories.slice(0, 12)) {
     const eid = addEv({
-      scopeId,
-      moduleId: "industry_events",
-      groupLabel: st.representative.sourceLabel,
-      title: st.representative.title,
-      excerpt: (st.excerpt ?? st.representative.title).slice(0, 420),
-      sourceLabel: st.representative.sourceLabel,
-      platform: st.representative.platform,
-      author: st.representative.author,
-      publishedAt: st.representative.publishedAt ?? st.updatedAt,
-      url: st.representative.url,
-      documentId: st.representative.id,
-      reason: `多源事件代表报道（${st.sourceCount} 个独立来源印证，热度 ${st.heat48h.toFixed(1)}）`,
+      scopeId, moduleId: "industry_events", groupLabel: st.representative.sourceLabel,
+      title: st.representative.title, excerpt: (st.excerpt ?? st.representative.title).slice(0, 420),
+      sourceLabel: st.representative.sourceLabel, platform: st.representative.platform, author: st.representative.author,
+      publishedAt: st.representative.publishedAt, url: st.representative.url, documentId: st.representative.id,
+      reason: (st.representative.titleFromLink ? "链接卡片标题，原帖无正文。" : "") + `事件代表稿，${st.sourceCount} 个来源跟进` +
+        (st.representative.publishedAt ? "" : "。发布时间未知，按首次收录时间纳入"),
     });
     eventEvidenceIds.push(eid);
+    eventIds.set(st.storyKey, eid);
   }
+  const lead = effectiveStories[0];
+  const leadIds = eventEvidenceIds.slice(0,1);
+  for (const item of lead?.related.slice(0, 3) ?? []) {
+    const id = addEv({
+      scopeId, moduleId: "industry_events", groupLabel: "相关报道", title: item.title, excerpt: item.title,
+      sourceLabel: item.sourceLabel, platform: item.platform, author: item.author, publishedAt: item.publishedAt,
+      url: item.url, documentId: item.id, reason: (item.titleFromLink ? "链接卡片标题，原帖无正文。" : "") + "与首条事件归为同组，核查是否为同一原稿的转载。",
+    });
+    eventEvidenceIds.push(id);
+    leadIds.push(id);
+  }
+  const maxHeat = Math.max(0, ...effectiveStories.map(s => s.heat48h));
+  const multiple = effectiveStories.filter(s => s.sourceCount >= 2);
+  const point = (key: string, name: string, count: number, member?: Set<string>) => {
+    if (!member || !count || member.size !== count) return null;
+    const ids = [...member].flatMap(id => eventIds.get(id) ?? []);
+    return ids.length ? savedPoint(version, key, name, count, ids) : null;
+  };
+  const byStory = (key: string, name: string, count: number, matches: (s: typeof lead) => boolean) =>
+    point(key, name, count, new Set(effectiveStories.filter(matches).map(s => s.storyKey)));
 
   for (const aiEv of aiEventsRes.rows.slice(0, 4)) {
     const eid = addEv({
@@ -227,23 +195,23 @@ export async function adaptStoriesAnalysis(
     id: "scope_overview",
     moduleId: "scope_overview",
     title: "研究范围与本期概况",
-    description: "窗口覆盖、独立来源数量与去重事件统计",
+    description: "窗口覆盖、参与来源数量与去重事件统计",
     scopeId,
     state: effectiveStories.length > 0 ? "ready" : "insufficient_data",
-    stateMessage: effectiveStories.length > 0 ? `本期共汇总 ${effectiveStories.length} 个去重行业事件，覆盖 ${insights.quality.activeSourceCount} 个独立来源。` : "当前窗口内暂无已入库资讯事件。",
+    stateMessage: effectiveStories.length > 0 ? `本期共汇总 ${effectiveStories.length} 个去重事件，覆盖 ${sourceIds.size} 个参与来源。` : "当前窗口内暂无已入库资讯事件。",
     engineSource: "StoryInsights",
     unit: "事件",
     denominatorLabel: "窗口内去重事件",
     sampleCount: effectiveStories.length,
     metrics: [
-      { id: "M_EVENTS", label: "去重行业事件", value: effectiveStories.length, formatted: fmtInt(effectiveStories.length), unit: "件" },
-      { id: "M_SOURCES", label: "参与独立来源", value: insights.quality.activeSourceCount, formatted: fmtInt(insights.quality.activeSourceCount), unit: "个" },
+      { id: "M_EVENTS", label: "去重事件", value: effectiveStories.length, formatted: fmtInt(effectiveStories.length), unit: "件" },
+      { id: "M_SOURCES", label: "参与来源", value: sourceIds.size, formatted: fmtInt(sourceIds.size), unit: "个" },
       { id: "M_TEXT_COV", label: "文本有效覆盖率", value: insights.quality.textCoveragePct, formatted: `${insights.quality.textCoveragePct.toFixed(1)}%`, unit: "" },
-      { id: "M_AI_EVENTS", label: "关联已发布 AI 事件", value: aiEventsRes.rows.length, formatted: fmtInt(aiEventsRes.rows.length), unit: "项" },
+      ...(supplementary ? [{ id: "M_AI_EVENTS", label: "附录中的 AI 发布动态", value: aiEventsRes.rows.length, formatted: fmtInt(aiEventsRes.rows.length), unit: "项" }] : []),
     ],
     charts: [],
     evidenceIds: eventEvidenceIds.slice(0, 4),
-    method: "按标准化标题与链接去重聚簇为事件，按独立来源等级（T1/T1.5/T2）与时间衰减排序。",
+    method: "按标准化标题与链接合并同一事件。参与来源按来源编号去重，转载可能来自同一原稿。",
     warnings: effectiveStories.length < 5 ? ["当前窗口内资讯事件偏少，趋势与主题区分度有限。"] : [],
     pinned: true,
   });
@@ -251,18 +219,36 @@ export async function adaptStoriesAnalysis(
   sectionsById.set("industry_events", {
     id: "industry_events",
     moduleId: "industry_events",
-    title: "重点行业事件与动态",
-    description: "按热度与多源印证排序的核心行业事件",
+    title: req.feedSelection?.channelScope === "social" ? "社媒重点讨论" : "重点行业事件与动态",
+    description: view === "latest" ? "按精选列表顺序保留" : "按事件热度和列表的来源排序保留",
     scopeId,
     state: effectiveStories.length > 0 ? "ready" : "insufficient_data",
-    stateMessage: effectiveStories.length > 0 ? `已筛选前 ${Math.min(12, effectiveStories.length)} 个高关注行业事件及关联官方动态。` : "当前窗口无重点事件。",
+    stateMessage: effectiveStories.length > 0 ? `已筛选前 ${Math.min(12, effectiveStories.length)} 个事件的原稿。` : "当前窗口无重点事件。",
     engineSource: "StoryFeed",
     unit: "事件",
     denominatorLabel: "窗口内去重事件",
     sampleCount: effectiveStories.length,
     metrics: [
-      { id: "M_TOP_HEAT", label: "最高事件热度", value: effectiveStories[0]?.heat48h ?? 0, formatted: (effectiveStories[0]?.heat48h ?? 0).toFixed(1), unit: "" },
-      { id: "M_MULTI_SRC", label: "多源印证事件", value: effectiveStories.filter((s) => s.sourceCount >= 2).length, formatted: fmtInt(effectiveStories.filter((s) => s.sourceCount >= 2).length), unit: "件" },
+      ...(lead ? [{
+        id: "M_LEAD_EVENT", label: "本期首条事件", value: lead.representative.title, formatted: lead.representative.sourceLabel, unit: "",
+        denominator: `列表中 ${effectiveStories.length} 个事件之一`,
+        evidenceIds: leadIds, population: savedPoint(version, "lead", "同组原稿", 1 + lead.relatedCount, leadIds),
+        observation: {
+          labelEn: "First event in scope",
+          zh: `「${lead.representative.title.slice(0, 108)}」` + (lead.sourceCount >= 2
+            ? `有 ${lead.sourceCount} 个来源跟进。多处发布可能沿用相同原稿。`
+            : `仅见 ${lead.representative.sourceLabel} 这一处来源，先作为个案核查。`),
+          en: `“${lead.representative.title.slice(0, 108)}” appears in ${lead.sourceCount} source(s). Coverage may include syndication.`,
+          checkZh: lead.sourceCount >= 2 ? "对照发布日期与最初出处，区分独立进展和转载，再判断是否影响你的业务。" :
+            "核对原稿日期和适用地区，并查找当事方公告或其他独立来源。",
+          checkEn: "Check the first publication date, affected markets and primary announcement before acting.",
+        },
+      }] : []),
+      { id: "M_TOP_HEAT", label: "最高事件热度", value: maxHeat, formatted: maxHeat.toFixed(1), unit: "",
+        note: view === "digest" ? "仅计当期 24 小时内的来源贡献" : "最近 48 小时内的来源贡献，按时间衰减",
+        evidenceIds: effectiveStories.filter(s => s.heat48h === maxHeat).flatMap(s => eventIds.get(s.storyKey) ?? []) },
+      { id: "M_MULTI_SRC", label: "多来源跟进事件", value: multiple.length, formatted: fmtInt(multiple.length), unit: "件",
+        evidenceIds: multiple.flatMap(s => eventIds.get(s.storyKey) ?? []) },
     ],
     charts: [
       {
@@ -273,20 +259,22 @@ export async function adaptStoriesAnalysis(
         xLabels: [],
         series: [],
         table: {
-          columns: ["事件标题", "代表来源", "等级", "印证来源数", "发布时间 (UTC)"],
+          columns: ["事件标题", "代表来源", "等级", "跟进来源数", "发布时间 (UTC)"],
           rows: effectiveStories.slice(0, 12).map((st) => [
             st.representative.title.slice(0, 72),
             st.representative.sourceLabel,
             st.representative.tier,
             st.sourceCount,
-            (st.representative.publishedAt ?? st.updatedAt).slice(0, 16).replace("T", " "),
+            st.representative.publishedAt?.slice(0, 16).replace("T", " ") ?? "—",
           ]),
         },
-        evidenceIds: eventEvidenceIds.slice(0, 8),
+        pointEvidence: effectiveStories.slice(0, 12).map(st => savedPoint(version, "story:" + st.storyKey,
+          st.representative.title, 1, [eventIds.get(st.storyKey)!])),
+        evidenceIds: eventEvidenceIds.slice(0, 12),
       },
     ],
     evidenceIds: eventEvidenceIds,
-    method: "优先保留 T1/T1.5 独立来源印证事件；AI 事件仅纳入已审核发布台账。",
+    method: "跟进数量按来源主体去重。事件热度是来源等级与时间衰减的加权值，不能推断销量或赞同率。",
     warnings: [],
   });
 
@@ -318,7 +306,8 @@ export async function adaptStoriesAnalysis(
               title: "本期资讯高频关键词（去重事件提及数）",
               kind: "horizontal_bar" as const,
               unit: "件",
-              denominator: `有效事件 N=${effectiveStories.length}`,
+              denominator: `有效文本事件 N=${insights.quality.textReadyCount}`,
+              pointEvidence: hotItems.map(h => point("term:" + h.term, h.displayTerm, h.eventCount, keywordStoryKeys.get(h.term))),
               xLabels: hotItems.map((h) => h.displayTerm),
               series: [{ name: "提及事件数", data: hotItems.map((h) => h.eventCount), color: "#0f766e" }],
               evidenceIds: eventEvidenceIds.slice(0, 6),
@@ -330,6 +319,7 @@ export async function adaptStoriesAnalysis(
             {
               id: "C_TOPICS_TBL",
               title: "主题聚簇概览",
+              pointEvidence: topicItems.map(t => point("topic:" + t.topicId, t.label, t.docCount, topicStoryKeys.get(t.topicId))),
               kind: "table" as const,
               unit: "事件",
               xLabels: [],
@@ -379,6 +369,8 @@ export async function adaptStoriesAnalysis(
               kind: "line" as const,
               unit: "事件",
               xLabels: trendBuckets.map((b) => b.bucket),
+              pointEvidence: trendBuckets.map(b => byStory("bucket:" + b.from, b.bucket, b.count,
+                s => s.updatedAt >= b.from && s.updatedAt < b.to)),
               series: [{ name: "去重事件数", data: trendBuckets.map((b) => b.count), color: "#0f766e" }],
             },
           ]
@@ -387,17 +379,19 @@ export async function adaptStoriesAnalysis(
         ? [
             {
               id: "C_SRC_COMP",
-              title: "主要资讯来源分布",
+              title: "代表稿来源分布",
               kind: "horizontal_bar" as const,
               unit: "事件",
               xLabels: compSources.map((s) => s.label),
+              pointEvidence: compSources.map(source => byStory("source:" + source.key, source.label, source.count,
+                s => source.isOther ? !compSources.some(c => c.key === s.representative.sourceId) : s.representative.sourceId === source.key)),
               series: [{ name: "事件数", data: compSources.map((s) => s.count), color: "#2563eb" }],
             },
           ]
         : []),
     ],
     evidenceIds: eventEvidenceIds.slice(0, 4),
-    method: "按事件发布或首次观测时间落入对应 UTC 时间桶统计。",
+    method: "每个事件按最后一条更新的发布时间或首次收录时间计入一个 UTC 时段。",
     warnings: [],
   });
 

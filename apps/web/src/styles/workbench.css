@@ -3086,6 +3086,28 @@
   padding-right: 12px;
 }
 
+.ci-data { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.ci-data summary { cursor: pointer; padding-block: 6px; width: fit-content; }
+.ci-data > div { display: grid; gap: 3px; max-height: 240px; overflow: auto; padding: 3px; }
+.ci-data button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  color: var(--ink-2);
+  border-radius: 5px;
+  background: transparent;
+  border: 1px solid var(--line);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+.ci-data button span { overflow-wrap: anywhere; }
+.ci-data button:disabled { color: var(--muted); cursor: default; }
+.ci-data button[aria-pressed=true], .ci-data button:enabled:hover { background: var(--tint); border-color: var(--wb-teal); color: var(--ink); }
+.ci-data button:focus-visible, .ci-data summary:focus-visible { outline: 2px solid var(--wb-teal); outline-offset: 1px; }
+
 .ci-dim-tabs {
   display: inline-flex;
   align-items: center;

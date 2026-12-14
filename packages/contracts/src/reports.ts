@@ -1,9 +1,23 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Id, Platform } from "./common";
+import { StoryQuery } from "./content-stories";
+import { FeedMode } from "./feed";
 import { ResearchRetrievalPlan, ResearchSupplementalMaterial } from './retrieval';
 import { ExploreGroupBy } from './explore';
 
 const strict = { additionalProperties: false };
+
+export const FeedSelection = Type.Object({
+  ...Type.Omit(StoryQuery, ["date","view","sourceGroup","offset","limit"]).properties,
+  cards: Type.Optional(Type.Object({
+    kind: Type.Union([Type.Literal("stream"),Type.Literal("hot-v2")]),
+    mode: Type.Optional(FeedMode),
+    window: Type.Optional(Type.Union([Type.Literal("6h"),Type.Literal("24h"),Type.Literal("48h"),Type.Literal("7d")])),
+    includeNews: Type.Optional(Type.Boolean()),
+    ids: Type.Array(Id,{minItems:1,maxItems:60,uniqueItems:true}),
+  },strict)),
+},strict);
+export type ReportFeedSelection = Static<typeof FeedSelection>;
 
 export interface ReportWindow {
   from: string | null;
@@ -12,6 +26,7 @@ export interface ReportWindow {
 
 /** A measurement's actual population, independently of any excerpts shipped offline. */
 export interface ReportEvidencePopulation {
+  snapshotOnly?: boolean;
   studyId: string;
   evidenceId: string;
   label: string;
@@ -134,6 +149,7 @@ export const ResourceDiscoverRequest = Type.Object(
     platforms: Type.Optional(Type.Array(Platform, { maxItems: 6 })),
     subreddits: Type.Optional(Type.Array(Type.String({ maxLength: 64 }), { maxItems: 32 })),
     languages: Type.Optional(Type.Array(Type.String({ maxLength: 16 }), { maxItems: 8 })),
+    feedSelection: Type.Optional(FeedSelection),
     storyView: Type.Optional(Type.Union([Type.Literal("latest"), Type.Literal("hot"), Type.Literal("digest")])),
     storyDate: Type.Optional(Type.Union([Type.String({ maxLength: 16 }), Type.Null()])),
     sourceGroup: Type.Optional(Type.String({ maxLength: 64 })),
@@ -179,6 +195,8 @@ export type ReportCollectionPlanItem = Static<typeof ReportCollectionPlanItem>;
 
 export const ReportRunCreateInput = Type.Object(
   {
+    draftRevision: Type.Optional(Type.Integer({ minimum: 1 })),
+    expectedFeedVersion: Type.Optional(Type.String({ maxLength: 128 })),
     draftId: Type.Optional(Id),
     idempotencyKey: Type.Optional(Type.String({ minLength: 4, maxLength: 120 })),
     template: ReportTemplate,
@@ -213,6 +231,7 @@ export const ReportRunCreateInput = Type.Object(
     to: Type.Optional(Type.Union([Type.String({ maxLength: 35 }), Type.Null()])),
     platforms: Type.Optional(Type.Array(Platform, { maxItems: 6 })),
     sourceGroup: Type.Optional(Type.String({ maxLength: 64 })),
+    feedSelection: Type.Optional(FeedSelection),
     storyView: Type.Optional(Type.Union([Type.Literal("latest"), Type.Literal("hot"), Type.Literal("digest")])),
     storyDate: Type.Optional(Type.Union([Type.String({ maxLength: 16 }), Type.Null()])),
     batchIds: Type.Optional(Type.Array(Id, { maxItems: 100 })),

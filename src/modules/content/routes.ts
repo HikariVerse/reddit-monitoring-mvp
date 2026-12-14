@@ -34,7 +34,7 @@ import {
   type ContentVisibilityResolver,
 } from "./search";
 import { contentFromRow } from "./sql";
-import { readStoryWindow, selectStoryFeed, type StoryDrilldownFilter } from "./stories";
+import { readStoryWindow, selectStoryFeed, storyDrilldown } from "./stories";
 import { computeStoryInsights, type ComputedStoryInsights } from "./story-insights";
 import { readThread } from "./thread";
 
@@ -165,6 +165,7 @@ function storyCacheKey(query: Static<typeof StoryQuery>) {
     query.language ?? "",
     query.includeTrends === undefined ? "" : query.includeTrends ? "1" : "0",
     query.date ?? "",
+    query.asOf ?? "",
   ].join("|");
 }
 
@@ -201,15 +202,17 @@ export async function contentRoutes(
   };
 
   const resolveStoryWindow = (actor: Actor, query: Static<typeof StoryQuery>, now = Date.now()) => {
+    const cutoff = query.asOf ? Date.parse(query.asOf) : now;
+    if (!Number.isFinite(cutoff) || cutoff > now) fail(422, "invalid_feed_cutoff");
     if (actor.allowedSourceIds !== null || query.sourceId) {
-      return loadStoryWindow(pool, actor, query, undefined, resolveContentVisibility);
+      return loadStoryWindow(pool, actor, query, cutoff, resolveContentVisibility);
     }
     const slot = Math.floor(now / 30_000);
     const cacheKey = storyCacheKey(query);
     let saved = storyWindows.get(cacheKey);
     if (saved) touchLru(storyWindows, cacheKey, saved, MAX_STORY_WINDOW_CACHE);
     if (saved?.slot !== slot) {
-      const result = loadStoryWindow(pool, actor, query, now, resolveContentVisibility).catch((error) => {
+      const result = loadStoryWindow(pool, actor, query, cutoff, resolveContentVisibility).catch((error) => {
         if (storyWindows.get(cacheKey)?.result === result) storyWindows.delete(cacheKey);
         throw error;
       });
@@ -269,54 +272,16 @@ export async function contentRoutes(
     { config: publicReadAuth, schema: { querystring: StoryQuery, response: { 200: StoryFeed } } },
     async (request) => {
       const actor = request.actor!;
-      const {
-        view = "latest",
-        limit = 30,
-        offset = 0,
-        sourceId,
-        diverse,
-        term,
-        topicId,
-        bucketFrom,
-        bucketTo,
-        insightTier,
-        insightSourceGroup,
-        insightLanguage,
-        insightSourceId,
-      } = request.query;
+      const {view = "latest", limit = 30, offset = 0, sourceId, diverse, topicId} = request.query;
       const mix = diverse !== false && !sourceId;
-      const hasDrilldown = Boolean(
-        term ||
-          topicId ||
-          bucketFrom ||
-          bucketTo ||
-          insightTier ||
-          insightSourceGroup ||
-          insightLanguage ||
-          insightSourceId,
-      );
-      const win = await resolveStoryWindow(actor, request.query);
-      let drilldown: StoryDrilldownFilter | undefined;
-      if (hasDrilldown) {
-        let topicStoryKeys: Set<string> | undefined;
-        if (topicId) {
-          const computed = await resolveComputedInsights(actor, request.query);
-          topicStoryKeys = computed.topicStoryKeys.get(topicId) ?? new Set<string>();
-        }
-        const parsedFrom = bucketFrom ? Date.parse(bucketFrom) : NaN;
-        const parsedTo = bucketTo ? Date.parse(bucketTo) : NaN;
-        drilldown = {
-          term,
-          topicId,
-          topicStoryKeys,
-          bucketFrom: Number.isFinite(parsedFrom) ? parsedFrom : undefined,
-          bucketTo: Number.isFinite(parsedTo) ? parsedTo : undefined,
-          insightTier,
-          insightSourceGroup,
-          insightLanguage,
-          insightSourceId,
-        };
-      }
+      const now = Date.now();
+      const win = await resolveStoryWindow(actor, request.query, now);
+      const topics = topicId || request.query.term
+        ? actor.allowedSourceIds !== null || sourceId
+          ? computeStoryInsights(win, request.query, now)
+          : await resolveComputedInsights(actor, request.query, now)
+        : undefined;
+      const drilldown = storyDrilldown(request.query, topics);
       return selectStoryFeed(win, view, limit, offset, mix, drilldown);
     },
   );

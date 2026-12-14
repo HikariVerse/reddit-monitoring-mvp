@@ -1083,7 +1083,9 @@ async function synthesizeExecutiveSummaryImpl(params: {
   const covered = params.scopes.filter(s => s.analyzedCount > 0);
   const individual = covered.length > 0 && covered.every(s => s.analyzedCount === 1);
   const selected = selectExecutiveFindings(params.template, params.verifiedSections, params.scopes, params.focus || params.question);
-  const topFindings = individual ? [] : selected.slice(0, params.detailLevel === "compact" ? 3 : 5).map(item => item.finding);
+  const topFindings = (individual ? selected.filter(item => item.section === "industry_events" &&
+    item.observation && item.finding.evidenceIds.length && item.finding.metricIds.some(id => /M_LEAD_(?:EVENT|CARD)$/.test(id))) : selected)
+    .slice(0, params.detailLevel === "compact" ? 3 : 5).map(item => item.finding);
   const headlinePoints = topFindings.slice(0, 3).map(f => f.text.trim().replace(/[。.]$/u, ""))
     .join(params.language === "zh" ? "。" : ". ");
   const dataChapterCount = params.verifiedSections.filter((section) => !['executive_summary', 'business_actions', 'sources_appendix'].includes(section.id)).length;

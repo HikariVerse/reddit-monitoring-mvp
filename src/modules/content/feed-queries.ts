@@ -1,4 +1,5 @@
 import { scoreObservation } from "./enrich";
+import { linkHeadlineJoin } from "./link-headline";
 import { groupStories } from "./story-groups";
 import type { BatchMembership } from "./search";
 import type { Pool, PoolClient } from "pg";
@@ -13,6 +14,7 @@ export interface FeedCandidateRow {
   kind: string;
   externalId: string;
   title: string | null;
+  titleFromLink?: boolean;
   cleanExcerpt: string | null;
   url: string | null;
   language: string | null;
@@ -118,6 +120,7 @@ function mapCandidateRow(row: import("pg").QueryResultRow): FeedCandidateRow {
     kind: row.kind,
     externalId: row.external_id,
     title: row.title ?? null,
+    ...(row.title_from_link ? {titleFromLink:true} : {}),
     cleanExcerpt: row.clean_excerpt ?? null,
     url: row.permalink ?? row.url ?? null,
     language: row.language ?? null,
@@ -148,6 +151,10 @@ export async function queryFeedCandidates(
   actor: Actor,
   input: {
     lookbackHours: number;
+    cutoff?: Date;
+    onlyIds?: readonly string[];
+    sourceId?: string;
+    tier?: FeedCandidateRow["sourceTier"];
     limit: number;
     topic?: string;
     platform?: ContentPlatform;
@@ -186,6 +193,12 @@ export async function queryFeedCandidates(
   const visSql = input.visibility
     ? ` AND ${input.visibility.contains((v) => `$${values.push(v)}`, "d.content_id")}`
     : "";
+  const cutoff = input.cutoff ? "$" + values.push(input.cutoff) + "::timestamptz" : "NOW()";
+  const selection = [
+    input.onlyIds && " AND c.id=ANY($" + values.push(input.onlyIds) + "::uuid[])",
+    input.sourceId && " AND cs.id=$" + values.push(input.sourceId) + "::uuid",
+    input.tier && " AND cs.tier=$" + values.push(input.tier),
+  ].filter(Boolean).join("");
   const scopeSql = input.channelScope === "info"
     ? " AND s.code = 'web'"
     : input.channelScope === "social"
@@ -200,7 +213,8 @@ export async function queryFeedCandidates(
          s.code AS platform,
          c.kind,
          c.external_id,
-         c.title,
+         COALESCE(NULLIF(btrim(c.title),''),link_preview.headline) AS title,
+         (link_preview.headline IS NOT NULL) AS title_from_link,
          c.clean_excerpt,
          c.url,
          c.permalink,
@@ -238,16 +252,19 @@ export async function queryFeedCandidates(
        JOIN source s ON s.id = c.source_id
        JOIN content_discovery d ON d.content_id = c.id
        JOIN collection_source cs ON cs.id = d.collection_source_id
+       ${linkHeadlineJoin}
        WHERE c.availability = 'available'
          AND c.kind IN ('post', 'article')
-         AND COALESCE(c.created_at_source, c.first_seen_at) >= NOW() - ($3::integer * interval '1 hour')
+         AND COALESCE(c.created_at_source, c.first_seen_at) >= ${cutoff} - ($3::integer * interval '1 hour')
+         AND COALESCE(c.created_at_source, c.first_seen_at) < ${cutoff}
+         AND d.first_fetched_at <= ${cutoff}${selection}
          AND cs.state = 'active'
          AND cs.feed_lane = ANY($2::text[])
          AND ($1::uuid[] IS NULL OR cs.id = ANY($1))
          AND NOT (c.id = ANY($4::uuid[]))
          AND NOT (cs.id = ANY($5::uuid[]))
          AND ($6::text[] = '{}' OR c.author_handle IS NULL OR NOT (c.author_handle = ANY($6::text[])))
-         AND ($7::text[] = '{}' OR NOT EXISTS (SELECT 1 FROM UNNEST($7::text[]) AS pat WHERE LOWER(COALESCE(c.title, '') || ' ' || COALESCE(c.clean_excerpt, '')) LIKE pat ESCAPE '\\'))
+         AND ($7::text[] = '{}' OR NOT EXISTS (SELECT 1 FROM UNNEST($7::text[]) AS pat WHERE LOWER(COALESCE(NULLIF(btrim(c.title),''),link_preview.headline, '') || ' ' || COALESCE(c.clean_excerpt, '')) LIKE pat ESCAPE '\\'))
          AND ($8::text IS NULL OR cs.source_group = $8)
          AND ($9::text IS NULL OR s.code = $9)
          AND ($10::text IS NULL OR c.language = $10)${scopeSql}${visSql}

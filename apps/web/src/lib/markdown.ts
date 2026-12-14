@@ -16,7 +16,7 @@ export interface DocHeading {
 
 const CODE_TOKEN = '\u0001';
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')

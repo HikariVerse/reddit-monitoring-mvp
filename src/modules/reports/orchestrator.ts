@@ -817,6 +817,14 @@ export async function executeReportRun(
 
       }
 
+      if (plan.expectedFeedVersion && plan.expectedFeedVersion !== bundle.dataVersion) {
+        await updateRunState(pool, runId, {
+          state: "needs_action", stageLabel: "请重新预检来源", errorCode: "feed_selection_changed",
+          errorMessage: "列表内容或访问权限在预检后发生变化。请返回报告向导重新核对范围和条数。",
+          stepProgress: { ...progress, analyzedDocuments: 0, evidenceCount: 0, stageIndex: 2 },
+        });
+        return;
+      }
       if (!bundle.scopes.some((scope) => scope.analyzedCount > 0)) {
         await updateRunState(pool, runId, {
           state: "needs_action", stageLabel: "当前范围暂无可分析资料", errorCode: "research_no_usable_material",
@@ -1178,6 +1186,9 @@ export async function startOrReuseReportRun(
   extra?: { scheduleId?: string | null; scheduleSlot?: string | null; executionKind?: "report" | "analysis" | "collection" },
 ) {
   const { pool } = deps;
+  if (input.feedSelection && (input.primarySource !== "stories" || input.collectionAction?.enabled || input.collectionActions?.some(item => item.action.enabled) ||
+      input.mode === "continuous" || input.tracking || input.supplementalMaterial?.length)) fail(422, "invalid_feed_source");
+  if (input.expectedFeedVersion && !input.feedSelection) fail(422, "feed_scope_required");
   if (input.tracking && input.mode !== "continuous") fail(400, "continuous_tracking_not_enabled");
   const collection = validateReportCollectionItems(input);
   const findExisting = async () => {
@@ -1211,6 +1222,8 @@ export async function startOrReuseReportRun(
 
   const scopeHash = createHash("sha256")
     .update(JSON.stringify([actor.userId, input.template, input.primarySource, input.topic, input.englishQuery ?? "", input.projectId ?? null, input.from ?? null, input.to ?? null, input.batchIds ?? [], input.archiveRefId ?? null, input.sections ?? []]))
+    .update(input.primarySource === "stories" ? JSON.stringify([input.storyView, input.storyDate, input.sourceGroup,
+      input.platforms, input.feedSelection, input.expectedFeedVersion, input.retrievalWidth]) : "")
     .update(input.primarySource === "explore_study" ? input.reuseStudyId! : "")
     .update(input.retrievalPlan ? JSON.stringify(input.retrievalPlan) : '')
     .digest("hex")
@@ -1218,12 +1231,23 @@ export async function startOrReuseReportRun(
 
   const runId = randomUUID();
   const { rows: [inserted] } = await pool.query<ReportRunRow>(
-    `INSERT INTO report_run (
+    `WITH owned AS (
+       SELECT id FROM report_draft
+       WHERE id=$3::uuid AND owner_user_id=$2 AND status='draft' AND ($12::int IS NULL OR revision=$12)
+       FOR UPDATE
+     ), inserted AS (
+     INSERT INTO report_run (
        id, owner_user_id, draft_id, schedule_id, schedule_slot, idempotency_key,
        template, title, project_id, scope_hash, plan_json, state, stage_label
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,'preparing','已提交研究任务，准备启动')
+     ) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,'preparing','已提交研究任务，准备启动'
+     WHERE $3::uuid IS NULL OR EXISTS (SELECT 1 FROM owned)
      ON CONFLICT DO NOTHING
-     RETURNING *`,
+     RETURNING *
+     ), submitted AS (
+       UPDATE report_draft SET status='submitted', updated_at=NOW()
+       WHERE id IN (SELECT draft_id FROM inserted) AND owner_user_id=$2
+     )
+     SELECT * FROM inserted`,
     [
       runId,
       actor.userId,
@@ -1235,20 +1259,14 @@ export async function startOrReuseReportRun(
       input.title.trim(),
       input.projectId ?? null,
       scopeHash,
-      JSON.stringify({ ...input, executionKind: extra?.executionKind }),
+      JSON.stringify({ ...input, executionKind: extra?.executionKind }), input.draftRevision ?? null,
     ],
   );
   if (!inserted) {
     const existing = await findExisting();
+    if (!existing && input.draftId) fail(409, "草稿已更新、不可用或已提交，请返回报告工作台核对。");
     if (!existing) fail(409, "report_run_conflict");
     return existing;
-  }
-
-  if (input.draftId) {
-    await pool.query("UPDATE report_draft SET status = 'submitted', updated_at = NOW() WHERE id = $1 AND owner_user_id = $2", [
-      input.draftId,
-      actor.userId,
-    ]);
   }
 
   scheduleRunWork(deps, runId, () => executeReportRun(deps, runId));
@@ -1326,6 +1344,7 @@ export async function handleReportRunAction(
   await assertRunAccessReverified(pool, actor, run, deps.archiveRuntime);
   if (activeRunIds.has(runId) || queuedRunIds.has(runId) || run.cancel_requested) return formatRunForActor(pool, actor, run, deps.archiveRuntime);
   const attempt = run.step_progress_json?.modelAttempt as { pending?: unknown[] } | undefined;
+  if (run.error_code === "feed_selection_changed") fail(409, "feed_selection_changed");
   if (run.error_code === 'research_no_usable_material' && action.action === 'continue_with_partial') {
     fail(409, 'research_no_usable_material');
   }

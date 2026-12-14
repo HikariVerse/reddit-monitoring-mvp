@@ -48,7 +48,7 @@ export function ReportRunProgressView({
   const run = runQuery.data?.run;
   const isTerminal = Boolean(run && ['ready', 'pure_data_ready', 'failed', 'canceled'].includes(run.state));
   const isNeedsAction = run?.state === 'needs_action';
-  const empty = run?.errorCode === 'research_no_usable_material';
+  const empty = run?.errorCode === 'research_no_usable_material' || run?.errorCode === 'feed_selection_changed';
   const curRank = empty ? stateRank('analyzing') : run ? stateRank(run.state) : 0;
   const attempt = run?.stepProgress?.modelAttempt as { pending?: unknown[]; updatedAt?: string } | undefined;
   const needsModelAcknowledgement = Boolean((isNeedsAction || run?.state === 'failed') &&

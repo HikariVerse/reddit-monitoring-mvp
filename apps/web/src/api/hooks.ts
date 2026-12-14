@@ -57,13 +57,14 @@ export function useStoryInsightsQuery(query: import('../contracts/api').StoryIns
 export function useInfiniteStoriesQuery(query: Omit<StoryQuery, 'offset'>, enabled = true) {
   return useInfiniteQuery({
     queryKey: ['storiesInfinite', query],
-    initialPageParam: 0,
+    initialPageParam: {offset: 0, asOf: query.asOf},
     queryFn: ({ pageParam }) =>
       apiClient.getStories({
-        ...query,
-        offset: pageParam > 0 ? pageParam : undefined,
+        ...query, asOf:pageParam.asOf,
+        offset: pageParam.offset || undefined,
       }),
-    getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
+    getNextPageParam: lastPage => lastPage.nextOffset == null ? undefined :
+      {offset:lastPage.nextOffset, asOf:lastPage.to},
     enabled,
   });
 }
@@ -1023,6 +1024,8 @@ export function useFeedStreamQuery(
     topic?: string;
     platform?: Platform;
     channelScope?: import('../contracts/api').ChannelScope;
+    sourceId?: string;
+    tier?: import('../contracts/api').SourceTier;
     language?: string;
     includeNews?: boolean;
     limit?: number;
@@ -1033,6 +1036,8 @@ export function useFeedStreamQuery(
   return useQuery({
     queryKey: ['feedStream', params],
     queryFn: () => apiClient.getFeedStream(params),
+    staleTime: 90_000,
+    refetchOnWindowFocus: false,
     enabled,
   });
 }
@@ -1043,6 +1048,9 @@ export function useFeedHotQuery(
     platform?: Platform;
     channelScope?: import('../contracts/api').ChannelScope;
     topic?: string;
+    sourceId?: string;
+    tier?: import('../contracts/api').SourceTier;
+    language?: string;
     limit?: number;
     offset?: number;
   },
@@ -1067,7 +1075,7 @@ export function useUpdateFeedPreferencesMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (patch: Partial<Pick<FeedPreferencesDto,
-      'exploreRatio' | 'followedTopics' | 'mutedSources' | 'mutedKeywords' | 'mutedAuthors' | 'includeNewsLane'
+      'exploreRatio' | 'followedTopics' | 'mutedSources' | 'mutedKeywords' | 'mutedAuthors' | 'includeNewsLane' | 'newsByChannel'
     >>) => apiClient.updateFeedPreferences(patch),
     onSuccess: (data) => {
       qc.setQueryData(['feedPreferences'], data);

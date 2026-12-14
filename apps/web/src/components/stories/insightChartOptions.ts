@@ -1,3 +1,4 @@
+import { escapeHtml } from '../../lib/markdown';
 import type { EChartOption } from '../charts/EChartBox';
 import type { StoryInsights } from '../../contracts/api';
 
@@ -39,11 +40,11 @@ export function buildActivityTrendOption(
         if (!bucket) return '';
         const partialNote = bucket.isPartial
           ? lang === 'zh'
-            ? '（进行中）'
-            : ' (in progress)'
+            ? '（非完整时段）'
+            : ' (partial interval)'
           : '';
         const unit = lang === 'zh' ? ' 条去重事件' : ' unique stories';
-        return `<div style="font-size:12px;"><strong>${bucket.bucket}</strong>${partialNote}<br/>${bucket.count}${unit}</div>`;
+        return `<div style="font-size:12px;"><strong>${escapeHtml(bucket.bucket)}</strong>${partialNote}<br/>${bucket.count}${unit}</div>`;
       },
     },
     xAxis: {
@@ -100,7 +101,7 @@ export function buildHotKeywordsOption(
         const entry = typeof p.dataIndex === 'number' ? top[p.dataIndex] : undefined;
         if (!entry) return '';
         const unit = lang === 'zh' ? '条事件提及' : 'stories mention';
-        return `<div style="font-size:12px;"><strong>${entry.displayTerm}</strong><br/>${entry.eventCount} ${unit} (${entry.sharePct}%)</div>`;
+        return `<div style="font-size:12px;"><strong>${escapeHtml(entry.displayTerm)}</strong><br/>${entry.eventCount} ${unit} (${entry.sharePct}%)</div>`;
       },
     },
     xAxis: {
@@ -167,7 +168,7 @@ export function buildCompositionOption(
         const entry = typeof p.dataIndex === 'number' ? top[p.dataIndex] : undefined;
         if (!entry) return '';
         const unit = lang === 'zh' ? '条' : 'items';
-        return `<div style="font-size:12px;"><strong>${entry.label}</strong><br/>${entry.count} ${unit} (${entry.sharePct}%)</div>`;
+        return `<div style="font-size:12px;"><strong>${escapeHtml(entry.label)}</strong><br/>${entry.count} ${unit} (${entry.sharePct}%)</div>`;
       },
     },
     xAxis: { type: 'value', show: false },
@@ -228,11 +229,11 @@ export function buildTopicsTreemapOption(
         const kws = entry.keywords.slice(0, 4).join(' · ');
         const titles = entry.sampleTitles
           .slice(0, 2)
-          .map((s) => `<div style="margin-top:2px;color:#cbd5e1;font-size:11px;max-width:240px;white-space:normal;">• ${s}</div>`)
+          .map((s) => `<div style="margin-top:2px;color:#cbd5e1;font-size:11px;max-width:240px;white-space:normal;">• ${escapeHtml(s)}</div>`)
           .join('');
         const unit = lang === 'zh' ? '条事件' : 'stories';
-        return `<div style="font-size:12px;"><strong>${entry.label}</strong> (${entry.docCount} ${unit} · ${entry.sharePct}%)${
-          kws ? `<div style="font-size:11px;opacity:0.9;">${kws}</div>` : ''
+        return `<div style="font-size:12px;"><strong>${escapeHtml(entry.label)}</strong> (${entry.docCount} ${unit} · ${entry.sharePct}%)${
+          kws ? `<div style="font-size:11px;opacity:0.9;">${escapeHtml(kws)}</div>` : ''
         }${titles}</div>`;
       },
     },

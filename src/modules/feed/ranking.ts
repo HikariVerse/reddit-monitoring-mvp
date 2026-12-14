@@ -278,6 +278,7 @@ export function formatFeedCard(
     platform: row.platform,
     cardLayout: row.cardLayout,
     headline: row.title ?? row.cleanExcerpt?.slice(0, 110) ?? `${row.sourceLabel} Discussion`,
+    ...(row.titleFromLink ? {titleFromLink:true} : {}),
     tldr: row.cleanExcerpt,
     url: row.url,
     media: row.media.map((m) => ({ ...m, domain: hostFromUrl(m.url) })),

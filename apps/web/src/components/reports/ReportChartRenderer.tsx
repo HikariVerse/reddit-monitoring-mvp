@@ -23,6 +23,10 @@ export function ReportChartRenderer({
     const indexed = chart.table?.rows.map((row, index) => ({row,index,key:sortValue(row[sort?.column ?? 0] ?? "")})) ?? [];
     return sort ? indexed.sort((a,b)=>compareRows(a.key,b.key,sort.direction) || a.index-b.index) : indexed;
   }, [chart.table,sort]);
+  function inspect(point: NonNullable<NonNullable<ReportChartSpec['pointEvidence']>[number]>) {
+    if (point.snapshotOnly) onSelectEvidence?.(point.savedEvidenceIds, point.label, [point.evidenceId]);
+    else onSelectPoint?.(point);
+  }
   const hasPoints = chart.pointEvidence?.some(Boolean) && onSelectPoint && onSelectEvidence;
   const option = useMemo<EChartOption | null>(() => {
     if (chart.kind === 'table') return null;
@@ -272,7 +276,7 @@ export function ReportChartRenderer({
                 ? chart.xLabels.length - 1 - event.dataIndex
                 : event.dataIndex;
               const point = chart.pointEvidence?.[rawIdx];
-              if (point) onSelectPoint(point);
+              if (point) inspect(point);
             } } : undefined}
             height={
               chart.kind === 'horizontal_bar'
@@ -290,7 +294,7 @@ export function ReportChartRenderer({
       {chart.kind !== 'table' && chart.pointEvidence?.some(Boolean) && onSelectPoint && <details style={{ marginTop: 8, fontSize: 12 }}>
         <summary>按数据点查看全部证据</summary>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>{chart.pointEvidence.map((point, index) => point &&
-          <button key={index} type="button" className="ds-btn ds-btn--quiet" onClick={() => onSelectPoint(point)}>{point.label}（{point.total}）</button>)}</div>
+          <button key={index} type="button" className="ds-btn ds-btn--quiet" onClick={() => inspect(point)}>{point.label}（{point.total}）</button>)}</div>
       </details>}
     </div>
   );

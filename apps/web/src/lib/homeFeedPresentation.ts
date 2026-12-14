@@ -1,8 +1,9 @@
+import { MAX_STORY_OFFSET } from '../../../../packages/contracts/src/content-stories.js';
 import type { SourceTier, StoryEvidence, StoryFeed, StoryItem } from '../contracts/api.js';
 import { decodeHtmlEntities, safeHttpUrl } from './sourceLabels.js';
 
 export const HOME_FEED_PAGE_SIZE = 18;
-export const MAX_STORY_OFFSET_LIMIT = 500;
+export const MAX_STORY_OFFSET_LIMIT = MAX_STORY_OFFSET;
 export const HOME_HOT_DISPLAY_LIMIT = 5;
 
 export type FeaturedReasonKey = 'multi_source_momentum' | 'recent_firsthand' | 'recent_focus';

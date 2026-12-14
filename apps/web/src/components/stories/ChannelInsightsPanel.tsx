@@ -173,6 +173,23 @@ export function ChannelInsightsPanel({
     return activeDrilldown.insightSourceId;
   }, [activeDim, activeDrilldown]);
 
+  const dataOptions = (title:string, items: Array<{
+    key:string; name:string; count:number; selected?:boolean; onChoose?:() => void;
+  }>) => (
+    <details className="ci-data">
+      <summary aria-label={title}>{t('View data and filter', '查看数值并筛选')}</summary>
+      <div>
+        {items.map(item => (
+          <button key={item.key} type="button" aria-pressed={!!item.selected} disabled={!item.onChoose}
+            onClick={item.onChoose}>
+            <span>{item.name}</span>
+            <strong className="tabular-nums">{item.count}</strong>
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+
   const renderPanelCard = (decision: InsightPanelDecision) => {
     if (!insights) return null;
     const id: InsightPanelId = decision.id;
@@ -193,7 +210,7 @@ export function ChannelInsightsPanel({
             <div className="ci-card-title-wrap">
               <Activity size={13} className="ci-icon" />
               <CardTitle className="ci-card-title">{t('Activity Trend', '资讯活跃趋势')}</CardTitle>
-              <Badge variant="outline" className="ci-pill-badge">{granularityLabel}</Badge>
+              <Badge variant="outline" className="ci-pill-badge">{granularityLabel} · {t('Shanghai','上海时间')}</Badge>
             </div>
             <p className="ci-card-sub">{insights.activityTrend.summaryText}</p>
           </CardHeader>
@@ -210,6 +227,10 @@ export function ChannelInsightsPanel({
                 },
               }}
             />
+            {dataOptions(t('Activity by time', '分时事件数'), topBuckets.map(b => ({
+              key:b.from, name:b.bucket + (b.isPartial ? t(' (partial)', '（非完整时段）') : ''), count:b.count,
+              selected:b.from === activeDrilldown.bucketFrom, onChoose:() => onSelectBucket(b.from,b.to,b.bucket),
+            })))}
           </CardContent>
         </Card>
       );
@@ -245,6 +266,10 @@ export function ChannelInsightsPanel({
                 },
               }}
             />
+            {dataOptions(t('Keyword mentions', '关键词提及数'), insights.hotKeywords.items.map(item => ({
+              key:item.term, name:item.displayTerm, count:item.eventCount, selected:item.term === activeDrilldown.term,
+              onChoose:() => onSelectTerm(item.term,item.displayTerm),
+            })))}
           </CardContent>
         </Card>
       );
@@ -275,6 +300,7 @@ export function ChannelInsightsPanel({
                       key={d.id}
                       type="button"
                       className={`ci-dim-btn ${activeDim === d.id ? 'on' : ''}`}
+                      aria-pressed={activeDim === d.id}
                       onClick={() => setDimOverride(d.id)}
                     >
                       {d.label}
@@ -285,8 +311,8 @@ export function ChannelInsightsPanel({
             <p className="ci-card-sub">
               {activeDim === 'source'
                 ? t(
-                    `${insights.composition.allParticipatingSourceCount} participating sources (incl. corroborated)`,
-                    `共 ${insights.composition.allParticipatingSourceCount} 个来源参与报道（含合并印证）`,
+                    `${insights.composition.allParticipatingSourceCount} participating sources · grouped by lead source`,
+                    `共 ${insights.composition.allParticipatingSourceCount} 个来源参与，按代表来源归类`,
                   )
                 : t('Share of deduplicated events', '去重事件构成占比')}
             </p>
@@ -304,6 +330,10 @@ export function ChannelInsightsPanel({
                 },
               }}
             />
+            {dataOptions(t('Composition counts', '构成事件数'), compositionItems.map(item => ({
+              key:item.key, name:item.label, count:item.count, selected:item.key === activeCompositionKey,
+              onChoose:item.isOther ? undefined : () => onSelectComposition(activeDim,item.key,item.label),
+            })))}
           </CardContent>
         </Card>
       );
@@ -338,6 +368,7 @@ export function ChannelInsightsPanel({
                   <button
                     key={item.term}
                     type="button"
+                    aria-pressed={selected}
                     className={`ci-rising-row ${selected ? 'on' : ''}`}
                     onClick={() => onSelectTerm(item.term, item.displayTerm)}
                   >
@@ -392,6 +423,10 @@ export function ChannelInsightsPanel({
               },
             }}
           />
+          {dataOptions(t('Topic counts', '话题事件数'), insights.topics.items.map(item => ({
+            key:item.topicId, name:item.label, count:item.docCount, selected:item.topicId === activeDrilldown.topicId,
+            onChoose:() => onSelectTopic(item.topicId,item.label),
+          })))}
         </CardContent>
       </Card>
     );
@@ -455,7 +490,7 @@ export function ChannelInsightsPanel({
             <span className="ci-muted-note">
               {t(
                 `Too few matching events (${insights.sample.analyzedCount}) for reliable analytics.`,
-                `当前筛选样本较少（${insights.sample.analyzedCount} 条去重事件），暂自动收敛分析图表以聚焦阅读。`,
+                `当前筛选样本较少（${insights.sample.analyzedCount} 个事件），暂不展示图表。`,
               )}
             </span>
           </span>
@@ -504,15 +539,15 @@ export function ChannelInsightsPanel({
                 <TooltipContent>
                   <div>
                     {t(
-                      `Anchored by published/discovered time (${insights.sample.coverage}). Text coverage ${insights.quality.textCoveragePct}% across ${insights.quality.activeSourceCount} sources.`,
-                      `统计口径：按事件发布/发现时间锚定（${insights.sample.coverage}）。当前有效文本覆盖率 ${insights.quality.textCoveragePct}% ，涉及 ${insights.quality.activeSourceCount} 个主信息源。`,
+                      `Stored sample, using publication time or first discovery. Text coverage ${insights.quality.textCoveragePct}% across ${insights.quality.activeSourceCount} sources.`,
+                      `按已收录事件的发布时间统计，缺失时用首次发现时间。文本覆盖率 ${insights.quality.textCoveragePct}% ，涉及 ${insights.quality.activeSourceCount} 个主信息源。`,
                     )}
                   </div>
                 </TooltipContent>
               </Tooltip>
               <span className="ci-interact-tip">
                 <MousePointerClick size={12} />
-                <span>{t('Click any chart to filter stories', '点击图表可以进行筛选交互')}</span>
+                <span>{t('Select a chart or value to filter', '点选图表或数值筛选')}</span>
               </span>
             </div>
 
@@ -521,6 +556,7 @@ export function ChannelInsightsPanel({
                 <button
                   type="button"
                   className="ci-head-btn"
+                  aria-expanded={showMore}
                   onClick={() => setShowMore((prev) => !prev)}
                 >
                   <span>

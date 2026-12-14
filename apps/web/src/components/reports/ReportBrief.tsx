@@ -43,7 +43,7 @@ export function EvidenceLinks({point, open, live, en}: {point: ReportEvidencePop
   return <div className="rw-proof">
     {saved.length > 0 && <button type="button" onClick={() => open(saved, point.label, [point.evidenceId])}>
       {en ? "Saved" : "已存"} {saved.length}/{point.total}</button>}
-    {point.total > 0 && <button type="button" onClick={() => live(point)}>{en ? "All members" : "全部原文"} ({point.total})</button>}
+    {!point.snapshotOnly && point.total > 0 && <button type="button" onClick={() => live(point)}>{en ? "All members" : "全部原文"} ({point.total})</button>}
   </div>;
 }
 

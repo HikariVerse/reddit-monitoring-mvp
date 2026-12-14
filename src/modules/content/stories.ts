@@ -1,6 +1,7 @@
 import type { Static } from "@sinclair/typebox";
 import type { Pool, PoolClient } from "pg";
-import type { StoryEvidence, StoryFeed, StoryQuery } from "../../../packages/contracts/src/content-stories";
+import { linkHeadlineJoin } from "./link-headline";
+import { MAX_STORED_STORIES, type StoryEvidence, type StoryFeed, type StoryQuery } from "../../../packages/contracts/src/content-stories";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { ContentAuthor } from "../../../packages/contracts/src/content";
 import { fail } from "../../shared/errors";
@@ -10,12 +11,11 @@ import { compileContentFilter, contentSourceTables, type ContentVisibilityResolv
 import { groupStories, type StoryTitle } from "./story-groups";
 
 const hour = 3_600_000;
-const MAX_STORED_STORIES = 600;
 const MAX_STORY_DISCOVERIES = 10_000;
 const tierWeight = { T1: 3, T1_5: 2, T2: 1 };
 type Query = Static<typeof StoryQuery>;
 type Row = {
-  id: string; platform: StoryEvidence["platform"]; title: string; url: string | null;
+  id: string; platform: StoryEvidence["platform"]; title: string; title_from_link: boolean; url: string | null;
   excerpt: string | null; author: ContentAuthor | null; language: string | null; links: string[];
   thumbnail: string | null; published_at: Date | null; event_at: Date; first_fetched_at: Date;
   source_id: string; label: string; source_group: string; tier: StoryEvidence["tier"]; participant: string; comparable: boolean;
@@ -35,6 +35,7 @@ export interface StoryDrilldownFilter {
   term?: string;
   topicId?: string;
   topicStoryKeys?: Set<string>;
+  keywordStoryKeys?: Set<string>;
   bucketFrom?: number;
   bucketTo?: number;
   insightTier?: StoryEvidence["tier"];
@@ -55,6 +56,7 @@ type Entry = StoryTitle & {
 function evidence(row: Row): StoryEvidence {
   return {
     id: row.id, platform: row.platform, title: row.title, url: row.url,
+    ...(row.title_from_link ? {titleFromLink:true} : {}),
     author: row.author?.displayName ?? row.author?.handle ?? null,
     thumbnail: row.thumbnail ?? null,
     sourceId: row.source_id, sourceLabel: row.label, tier: row.tier,
@@ -100,12 +102,28 @@ function storyMicrocharts(group: Entry[], to: number, activeFrom: number) {
   };
 }
 
+export function storyDrilldown(query: Query, computed?: {
+  topicStoryKeys: ReadonlyMap<string, Set<string>>;
+  keywordStoryKeys: ReadonlyMap<string, Set<string>>;
+}): StoryDrilldownFilter | undefined {
+  const {term, topicId, bucketFrom, bucketTo, insightTier, insightSourceGroup, insightLanguage, insightSourceId} = query;
+  if (!(term || topicId || bucketFrom || bucketTo || insightTier || insightSourceGroup || insightLanguage || insightSourceId)) return;
+  const start = bucketFrom ? Date.parse(bucketFrom) : undefined;
+  const end = bucketTo ? Date.parse(bucketTo) : undefined;
+  if ((start !== undefined && !Number.isFinite(start)) || (end !== undefined && !Number.isFinite(end)) ||
+      (start !== undefined && end !== undefined && !(start < end))) fail(422, "invalid_story_bucket");
+  return {term, topicId, keywordStoryKeys: term ? computed?.keywordStoryKeys.get(term) : undefined,
+    topicStoryKeys: topicId ? computed?.topicStoryKeys.get(topicId) ?? new Set<string>() : undefined,
+    bucketFrom: start, bucketTo:end, insightTier, insightSourceGroup, insightLanguage, insightSourceId};
+}
+
 function dateWindow(query: Query, now: number) {
   const view = query.view ?? "latest";
   if (query.date && view !== "digest") fail(422, "date is only available for the digest");
   // The publication cutoff is 08:00 Asia/Shanghai, currently 00:00 UTC.
   const midnight = Math.floor(now / (24 * hour)) * 24 * hour;
   const to = view !== "digest" ? now : query.date ? Date.parse(`${query.date}T00:00:00Z`) : midnight;
+  if (!Number.isFinite(to) || query.date && new Date(to).toISOString().slice(0,10) !== query.date) fail(422,"invalid_digest_date");
   if (to > now) fail(422, "The requested digest has not been published yet");
   const spanHours = view === "latest" ? 168 : view === "digest" ? 24 : 48;
   const lookbackHours = view === "latest" ? 174 : 54;
@@ -260,8 +278,8 @@ export async function readStoryWindow(
 ) {
   const defaultWindow = dateWindow(query, now);
   const { view } = defaultWindow;
-  const from = researchWindow?.from ? Date.parse(researchWindow.from) : defaultWindow.from;
   const to = researchWindow?.to ? Date.parse(researchWindow.to) : defaultWindow.to;
+  const from = researchWindow?.from ? Date.parse(researchWindow.from) : to - (defaultWindow.to - defaultWindow.from);
   if (!Number.isFinite(from) || !Number.isFinite(to) || from >= to) fail(400, "invalid_story_research_window");
   const lookback = researchWindow ? from : defaultWindow.lookback;
   const toDate = new Date(to);
@@ -296,7 +314,8 @@ export async function readStoryWindow(
       SELECT undated.id FROM content_discovery recent JOIN content undated ON undated.id=recent.content_id
       WHERE recent.first_fetched_at >= ${start} AND recent.first_fetched_at < ${end} AND undated.created_at_source IS NULL
     )
-    SELECT c.id,p.code AS platform,COALESCE(NULLIF(btrim(c.title),''),left(c.body_text,240)) AS title,
+    SELECT c.id,p.code AS platform,COALESCE(NULLIF(btrim(c.title),''),NULLIF(btrim(left(c.body_text,240)),''),link_preview.headline) AS title,
+      (link_preview.headline IS NOT NULL) AS title_from_link,
       COALESCE(c.permalink,c.url) AS url,left(c.body_text,300) AS excerpt,c.content_author AS author,c.language,
       ARRAY(SELECT m->>'url' FROM jsonb_array_elements(c.content_media) m WHERE m->>'type'='link' LIMIT 3) AS links,
       (SELECT m->>'url' FROM jsonb_array_elements(c.content_media) m WHERE m->>'type'='image' LIMIT 1) AS thumbnail,
@@ -313,10 +332,11 @@ export async function readStoryWindow(
         AND (NOT (cs.schedule @> '{"enabled":true}') OR COALESCE(cs.last_checked_at >= ${end}::timestamptz -
           make_interval(secs => GREATEST(21600,2*COALESCE((cs.schedule->>'intervalSeconds')::int,(cs.schedule->>'cadenceSeconds')::int,3600))),false))) AS comparable
     FROM candidates k JOIN ${contentSourceTables} ON c.id=k.id
+    ${linkHeadlineJoin}
     JOIN content_discovery d ON d.content_id=c.id JOIN collection_source cs ON cs.id=d.collection_source_id
     WHERE ${discovery} ${excludeTrends} ${activeOnly} AND COALESCE(c.created_at_source,d.first_fetched_at) >= ${start}
       AND d.first_fetched_at < ${fetchedBefore} ${publishedOnly} AND c.kind<>'comment' AND c.availability NOT IN ('removed','deleted')
-      AND COALESCE(NULLIF(btrim(c.title),''),NULLIF(btrim(left(c.body_text,240)),'')) IS NOT NULL ${platform} ${scopeSql} ${language}
+      AND COALESCE(NULLIF(btrim(c.title),''),NULLIF(btrim(left(c.body_text,240)),''),link_preview.headline) IS NOT NULL ${platform} ${scopeSql} ${language}
     ORDER BY event_at,c.id,cs.tier,cs.id LIMIT $${values.push(MAX_STORY_DISCOVERIES + 1)}`, values);
   if (rows.length > MAX_STORY_DISCOVERIES)
     fail(503, "Story window is too large to rank; narrow by source or channel");
@@ -342,7 +362,9 @@ export async function readStoryWindow(
       });
     }
   }
-  const activeFrom = Math.min(from, to - 48 * hour);
+  // A prior article may explain the change in heat. It cannot be the
+  // representative, a related article or a source of today's edition.
+  const activeFrom = view === "digest" ? from : Math.min(from, to - 48 * hour);
   const metaByStoryKey = new Map<string, StoryInsightMeta>();
   const ranked = groupStories([...entries.values()]).flatMap(group => {
     const active = group.filter(item => item.discoveries.some(row => row.event_at.getTime() >= activeFrom));
@@ -362,7 +384,7 @@ export async function readStoryWindow(
       .sort((a, b) => b.time - a.time || a.id.localeCompare(b.id));
     const latestRecentMs = recent.reduce((latest, item) => Math.max(latest, item.time), from);
     const updatedAt = new Date(latestRecentMs).toISOString();
-    const activeSources = current.count || new Set(
+    const activeSources = new Set(
       active.flatMap(item => item.discoveries
         .filter(row => row.event_at.getTime() >= activeFrom && row.event_at.getTime() < to)
         .map(row => row.participant)),
@@ -373,9 +395,8 @@ export async function readStoryWindow(
       ...storyMicrocharts(active, to, activeFrom),
       sourceCount: activeSources, heat48h: current.heat, change6h: change, trend, badges: badge ? [badge] : [], updatedAt,
     };
-    const combinedRaw = [representative.title, representative.excerpt ?? ""]
-      .filter(Boolean)
-      .join(" ");
+    const combinedRaw = representative.excerpt?.startsWith(representative.title)
+      ? representative.excerpt : [representative.title, representative.excerpt].filter(Boolean).join(" ");
     const cleanText = cleanTextForAnalysis(combinedRaw, true);
     const tokens = tokenizeText(cleanText, { preserveTechPhrases: true, maxTokensPerDoc: 120 });
     metaByStoryKey.set(story.storyKey, {
@@ -424,15 +445,16 @@ export function selectStoryFeed(
         const meta = window.metaByStoryKey?.get(story.storyKey);
         if (drilldown.insightTier && story.representative.tier !== drilldown.insightTier) return false;
         if (drilldown.insightSourceId && story.representative.sourceId !== drilldown.insightSourceId) return false;
-        if (drilldown.insightSourceGroup !== undefined && meta?.sourceGroup !== drilldown.insightSourceGroup) return false;
+        if (drilldown.insightSourceGroup !== undefined && (meta?.sourceGroup || "other") !== drilldown.insightSourceGroup) return false;
         if (drilldown.insightLanguage && meta?.language !== drilldown.insightLanguage) return false;
-        if (drilldown.bucketFrom !== undefined && drilldown.bucketTo !== undefined) {
+        if (drilldown.bucketFrom !== undefined || drilldown.bucketTo !== undefined) {
           const ts = meta?.eventTimeMs ?? Date.parse(story.updatedAt);
-          if (ts < drilldown.bucketFrom || ts >= drilldown.bucketTo) return false;
+          if (ts < (drilldown.bucketFrom ?? -Infinity) || ts >= (drilldown.bucketTo ?? Infinity)) return false;
         }
         if (drilldown.topicId && drilldown.topicStoryKeys && !drilldown.topicStoryKeys.has(story.storyKey)) {
           return false;
         }
+        if (drilldown.keywordStoryKeys) return drilldown.keywordStoryKeys.has(story.storyKey);
         if (drilldown.term) {
           const needle = drilldown.term.trim().toLowerCase();
           const needleAlias = needle.replace(/[\s-]+/g, "_");

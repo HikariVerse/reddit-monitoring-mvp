@@ -383,12 +383,12 @@ export async function cleanupProjectReportsOnDelete(
 
 // ---------------- Drafts ----------------
 
-export async function listDrafts(pool: Pool, actor: Actor) {
+export async function listDrafts(pool: Pool, actor: Actor, id?: string) {
   const { rows } = await pool.query<ReportDraftRow>(
     `SELECT * FROM report_draft
-     WHERE owner_user_id = $1 AND status = 'draft'
+     WHERE owner_user_id = $1 AND status = 'draft' AND ($2::uuid IS NULL OR id=$2)
      ORDER BY updated_at DESC LIMIT 20`,
-    [actor.userId],
+    [actor.userId, id ?? null],
   );
   return rows.map(formatDraft);
 }
@@ -400,7 +400,7 @@ export async function upsertDraft(pool: Pool, actor: Actor, input: ReportDraftUp
        SET template = $3, title = $4, input_json = $5::jsonb, discovery_json = $6::jsonb,
            plan_json = $7::jsonb, sections_json = $8::jsonb, project_id = $9,
            revision = revision + 1, updated_at = NOW()
-       WHERE id = $1 AND owner_user_id = $2
+       WHERE id = $1 AND owner_user_id = $2 AND status='draft' AND ($10::int IS NULL OR revision=$10)
        RETURNING *`,
       [
         input.id,
@@ -411,9 +411,10 @@ export async function upsertDraft(pool: Pool, actor: Actor, input: ReportDraftUp
         input.discovery ? JSON.stringify(input.discovery) : null,
         input.plan ? JSON.stringify(input.plan) : null,
         JSON.stringify(input.sections ?? []),
-        input.projectId ?? null,
+        input.projectId ?? null, input.revision ?? null,
       ],
     );
+    if (!rows[0] && input.revision) fail(409, "草稿已更新或已提交，请刷新后重新核对。");
     if (!rows[0]) fail(404, "Draft not found");
     return formatDraft(rows[0]);
   }
@@ -495,7 +496,7 @@ export async function getRunForActor(pool: Pool, actor: Actor, runId: string, ar
   if (!rows[0]) fail(404, "Research run not found");
   const row = rows[0];
   const run = await formatRunForActor(pool, actor, row, archiveRuntime);
-  if (run.dataAccess !== 'available' || row.error_code !== 'research_no_usable_material' || row.schedule_id) return run;
+  if (run.dataAccess !== 'available' || !['research_no_usable_material','feed_selection_changed'].includes(row.error_code ?? '') || row.schedule_id) return run;
 
   // Only editable inputs. Never copy an authorization decision, charges, a schedule or an execution key.
   const plan = row.plan_json as unknown as ReportRunCreateInputType;
@@ -512,7 +513,7 @@ export async function getRunForActor(pool: Pool, actor: Actor, runId: string, ar
       fromDate: date(plan.from), toDate: date(plan.to, true), platforms: plan.platforms,
       sourceIds: plan.sourceIds, batchIds: plan.batchIds, archiveRefId: plan.archiveRefId,
       supplementalMaterial: plan.supplementalMaterial, subredditsText: plan.subreddits?.join(', '),
-      storyDate: plan.storyDate, storyView: plan.storyView, sourceGroup: plan.sourceGroup,
+      storyDate: plan.storyDate, storyView: plan.storyView, sourceGroup: plan.sourceGroup, feedSelection:plan.feedSelection,
       englishQuery: plan.englishQuery, retrievalPlan: plan.retrievalPlan, retrievalWidth: plan.retrievalWidth,
       sampleLimit: plan.sampleLimit, profile: plan.profile, groupBy: plan.groupBy, includeComments: plan.includeComments,
       useModelTerms: false, accelMode: plan.accelMode, useV2Sentiment: plan.useV2Sentiment,

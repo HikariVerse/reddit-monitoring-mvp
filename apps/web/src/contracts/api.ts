@@ -82,6 +82,7 @@ export type CredentialProviderName = 'apify' | 'twitterapis' | 'scrapebadger';
 export type { StoryInsights, StoryInsightsQuery } from '../../../../packages/contracts/src/content-stories.js';
 
 export interface StoryQuery {
+  asOf?: string;
   view?: StoryView;
   date?: string;
   limit?: number;
@@ -105,6 +106,7 @@ export interface StoryQuery {
 }
 
 export interface StoryEvidence {
+  titleFromLink?: boolean;
   id: string;
   platform: Platform;
   title: string;
@@ -927,6 +929,7 @@ export type FeedEventType =
   | 'mute_author';
 
 export interface FeedCardDto {
+  titleFromLink?: boolean;
   id: string;
   platform: Platform;
   cardLayout: FeedCardLayout;
@@ -972,6 +975,9 @@ export interface FeedCardDto {
 }
 
 export interface FeedStreamResponseDto {
+  from: string;
+  to: string;
+  includeNews: boolean;
   mode: FeedMode;
   personalized: boolean;
   items: FeedCardDto[];
@@ -1004,6 +1010,7 @@ export interface FeedPreferencesDto {
   mutedKeywords: string[];
   mutedAuthors: string[];
   includeNewsLane: boolean;
+  newsByChannel: boolean;
   updatedAt: string | null;
 }
 

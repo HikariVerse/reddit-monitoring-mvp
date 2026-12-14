@@ -1,15 +1,7 @@
 import type { SourceTier } from '../contracts/api.js';
 
-export const SOURCE_GROUPS = {
-  'ai-firsthand': { zh: 'AI 一手与研发', en: 'AI Firsthand' },
-  'dev-infra': { zh: '工程与基础', en: 'Dev & Infra' },
-  'tech-media': { zh: '科技与数码', en: 'Tech Media' },
-  science: { zh: '科研与科普', en: 'Science' },
-  'public-affairs': { zh: '公共与文化', en: 'Public Affairs' },
-  'design-visual': { zh: '设计与视觉', en: 'Design & Visual' },
-  lifestyle: { zh: '生活与旅行', en: 'Lifestyle' },
-  'social-trends': { zh: '热榜与趋势', en: 'Social Trends' },
-} as const;
+import { SOURCE_GROUPS } from '../../../../packages/contracts/src/feed-scope.js';
+export { SOURCE_GROUPS };
 
 export type SourceGroupKey = keyof typeof SOURCE_GROUPS;
 
@@ -51,7 +43,13 @@ export function formatRelativeTime(iso: string | null | undefined): string {
 
 export function safeHttpUrl(url: string | null | undefined): string | null {
   if (!url) return null;
-  return /^https?:\/\//i.test(url) ? url : null;
+  if (!/^https?:\/\//i.test(url)) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.username || parsed.password ? null : url;
+  } catch {
+    return null;
+  }
 }
 
 const NAMED_ENTITIES: Record<string, string> = {

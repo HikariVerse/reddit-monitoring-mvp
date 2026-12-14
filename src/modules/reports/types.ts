@@ -1,6 +1,14 @@
 import type { ReportEvidencePopulation, ReportEvidenceUse, ReportObservation, ReportSectionScope, ReportTemplateType, ReportWindow } from "../../../packages/contracts/src/reports";
 import type { ResearchAccess } from "../archive-analysis/index";
 
+export interface AdaptedAnalysisBundle {
+  scopes: ReportScopeSummary[];
+  sectionsById: Map<string, ReportSectionData>;
+  evidence: ReportEvidenceItem[];
+  dataVersion: string;
+  studyId?: string | null;
+}
+
 export interface ReportScopeSummary {
   id: string;
   sourceKind: "stories" | "archive" | "pg_content" | "project" | "monitor" | "ai_events";

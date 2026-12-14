@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import type { Pool } from "pg";
-import { ParamsId } from "../../../packages/contracts/src/common";
+import { Type } from "@sinclair/typebox";
+import { ParamsId, Id } from "../../../packages/contracts/src/common";
 import {
   ReportDraftUpsertInput,
   ReportListQuery,
@@ -90,8 +91,8 @@ export async function registerReportsRoutes(
   });
 
   // 3. Drafts
-  api.get("/v1/reports/drafts", { config: read }, async (request) => ({
-    drafts: await listDrafts(pool, request.actor!),
+  api.get("/v1/reports/drafts", { config: read, schema: {querystring: Type.Object({id:Type.Optional(Id)})} }, async (request) => ({
+    drafts: await listDrafts(pool, request.actor!, request.query.id),
   }));
 
   api.post(

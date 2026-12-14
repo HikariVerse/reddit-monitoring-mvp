@@ -1,3 +1,4 @@
+import { SOURCE_GROUPS } from "../../../packages/contracts/src/feed-scope";
 import type { StoryEvidence, StoryInsights, StoryInsightsQuery } from "../../../packages/contracts/src/content-stories";
 import {
   buildStemCanonicalMap,
@@ -10,16 +11,7 @@ import type { readStoryWindow } from "./stories";
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 
-const CHANNEL_LABELS: Record<string, { zh: string; en: string }> = {
-  "ai-firsthand": { zh: "AI 一手与研发", en: "AI Firsthand" },
-  "dev-infra": { zh: "工程与基础", en: "Dev & Infra" },
-  "tech-media": { zh: "科技与数码", en: "Tech Media" },
-  science: { zh: "科研与科普", en: "Science" },
-  "public-affairs": { zh: "公共与文化", en: "Public Affairs" },
-  "design-visual": { zh: "设计与视觉", en: "Design & Visual" },
-  lifestyle: { zh: "生活与旅行", en: "Lifestyle" },
-  "social-trends": { zh: "热榜与趋势", en: "Social Trends" },
-};
+const CHANNEL_LABELS: Record<string, { zh: string; en: string }> = SOURCE_GROUPS;
 
 const TIER_LABELS: Record<StoryEvidence["tier"], string> = {
   T1: "T1",
@@ -30,6 +22,7 @@ const TIER_LABELS: Record<StoryEvidence["tier"], string> = {
 export interface ComputedStoryInsights {
   insights: StoryInsights;
   topicStoryKeys: Map<string, Set<string>>;
+  keywordStoryKeys: Map<string, Set<string>>;
 }
 
 function pct(count: number, total: number): number {
@@ -44,14 +37,15 @@ function buildTrendBuckets(
 ): Array<{ bucket: string; fromMs: number; toMs: number; isPartial: boolean }> {
   const stepMs = view === "digest" ? 2 * HOUR_MS : view === "hot" ? 6 * HOUR_MS : DAY_MS;
   const buckets: Array<{ bucket: string; fromMs: number; toMs: number; isPartial: boolean }> = [];
-  const start = view === "latest" ? Math.floor(fromMs / DAY_MS) * DAY_MS : fromMs;
+  const shanghai = 8 * HOUR_MS;
+  const start = view === "latest" ? Math.floor((fromMs + shanghai) / DAY_MS) * DAY_MS - shanghai : fromMs;
 
   for (let t = start; t < toMs; t += stepMs) {
     const end = Math.min(toMs, t + stepMs);
-    const iso = new Date(t).toISOString();
+    const iso = new Date(t + shanghai).toISOString();
     const label = view === "latest" ? iso.slice(5, 10) : `${iso.slice(5, 10)} ${iso.slice(11, 16)}`;
-    const isPartial = view !== "digest" && end > nowMs - 60_000 && t < nowMs;
-    buckets.push({ bucket: label, fromMs: t, toMs: end, isPartial });
+    const isPartial = t < fromMs || end < t + stepMs || end > nowMs;
+    buckets.push({ bucket: label, fromMs: Math.max(t, fromMs), toMs: end, isPartial });
   }
   return buckets;
 }
@@ -587,5 +581,7 @@ export function computeStoryInsights(
       },
     },
     topicStoryKeys,
+    keywordStoryKeys: new Map([...keywordItems, ...risingItems].map(({ term }) =>
+      [term, new Set(Array.from(dfSets.get(term) ?? [], i => records[i].storyKey))])),
   };
 }

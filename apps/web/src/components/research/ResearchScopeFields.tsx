@@ -20,13 +20,14 @@ export function ResearchKeywordsInput(props: ComponentProps<typeof Input>) {
  */
 export function ResearchScopeFields({
   purpose, onPurposeChange, platforms, onTogglePlatform, fromDate, onFromDateChange, toDate, onToDateChange,
-  profile, onProfileChange, disabled, capabilities,
+  profile, onProfileChange, disabled, capabilities, fixedDates,
 }: {
   purpose: string; onPurposeChange: (value: string) => void;
   platforms?: readonly ExploreResearchPlatform[]; onTogglePlatform?: (platform: ExploreResearchPlatform) => void;
   fromDate: string; onFromDateChange: (value: string) => void;
   toDate: string; onToDateChange: (value: string) => void;
-  profile: string; onProfileChange: (value: 'fast' | 'deep') => void;
+  fixedDates?: boolean;
+  profile?: string; onProfileChange: (value: 'fast' | 'deep') => void;
   disabled?: boolean;
   capabilities?: ExploreCapabilitiesResponse;
 }) {
@@ -36,7 +37,9 @@ export function ResearchScopeFields({
     <div className="grid gap-[18px] text-sm">
       {/* 研究目标与分析深度是补充项，收进可展开区域，
           让首屏的视觉重心留在关键词输入与平台/时间范围上。 */}
-      <details className="explore-scope-more">
+      {!profile ? <Field label={t('Research purpose (optional)', '研究目的（可选）')}>
+        <Input value={purpose} maxLength={600} onChange={e => onPurposeChange(e.target.value)} placeholder={t('What will you use this for?', '这组内容与哪项业务决定有关？')}/>
+      </Field> : <details className="explore-scope-more">
         <summary>
           <span>{t('Research goal & analysis depth', '补充研究目标与分析深度')}</span>
           <span className="explore-scope-more-hint">
@@ -70,7 +73,7 @@ export function ResearchScopeFields({
             </Select>
           </Field>
         </div>
-      </details>
+      </details>}
 
       {platforms && onTogglePlatform && (
         <section className="explore-block explore-block--split">
@@ -89,16 +92,16 @@ export function ResearchScopeFields({
         </section>
       )}
 
-      <section className="explore-block">
+      {!fixedDates && <section className="explore-block">
         <TimeRangePicker
           fromDate={fromDate}
           toDate={toDate}
           onFromDateChange={onFromDateChange}
           onToDateChange={onToDateChange}
           disabled={disabled}
-          allHint={t('Covers all available dates for the selected sources', '不限日期，自动覆盖所选平台全部可用时间')}
+          allHint={profile ? t('Covers all available dates for the selected sources', '不限日期，自动覆盖所选平台全部可用时间') : t('Use the selected edition window', '留空沿用简报周期，指定日期后以自选范围为准')}
         />
-      </section>
+      </section>}
     </div>
   );
 }

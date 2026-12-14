@@ -889,6 +889,8 @@ export const apiClient = {
     topic?: string;
     platform?: Platform;
     channelScope?: import('../contracts/api').ChannelScope;
+    sourceId?: string;
+    tier?: import('../contracts/api').SourceTier;
     language?: string;
     includeNews?: boolean;
     limit?: number;
@@ -900,6 +902,8 @@ export const apiClient = {
     if (params.platform) qs.set('platform', params.platform);
     if (params.channelScope) qs.set('channelScope', params.channelScope);
     if (params.language) qs.set('language', params.language);
+    if (params.sourceId) qs.set('sourceId', params.sourceId);
+    if (params.tier) qs.set('tier', params.tier);
     if (params.includeNews !== undefined) qs.set('includeNews', String(params.includeNews));
     if (params.limit) qs.set('limit', String(params.limit));
     if (params.excludeIds?.length) qs.set('excludeIds', params.excludeIds.slice(0, 120).join(','));
@@ -912,6 +916,9 @@ export const apiClient = {
     platform?: Platform;
     channelScope?: import('../contracts/api').ChannelScope;
     topic?: string;
+    sourceId?: string;
+    tier?: import('../contracts/api').SourceTier;
+    language?: string;
     limit?: number;
     offset?: number;
   }): Promise<FeedHotResponseDto> {
@@ -920,6 +927,9 @@ export const apiClient = {
     if (params.platform) qs.set('platform', params.platform);
     if (params.channelScope) qs.set('channelScope', params.channelScope);
     if (params.topic) qs.set('topic', params.topic);
+    if (params.sourceId) qs.set('sourceId', params.sourceId);
+    if (params.tier) qs.set('tier', params.tier);
+    if (params.language) qs.set('language', params.language);
     if (params.limit) qs.set('limit', String(params.limit));
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
     const q = qs.toString();
@@ -943,7 +953,7 @@ export const apiClient = {
   },
 
   async updateFeedPreferences(patch: Partial<Pick<FeedPreferencesDto,
-    'exploreRatio' | 'followedTopics' | 'mutedSources' | 'mutedKeywords' | 'mutedAuthors' | 'includeNewsLane'
+    'exploreRatio' | 'followedTopics' | 'mutedSources' | 'mutedKeywords' | 'mutedAuthors' | 'includeNewsLane' | 'newsByChannel'
   >>): Promise<FeedPreferencesDto> {
     return liveFetch('/feed/preferences', {
       method: 'PATCH',
