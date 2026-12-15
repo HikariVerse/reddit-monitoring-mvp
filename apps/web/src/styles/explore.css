@@ -1884,7 +1884,26 @@
 }
 
 /* 问题与证据放在同一阅读流。来源和工具只改变明细的范围。 */
-.explore-guide-slot:empty, .explore-guide-slot:not(:empty) + .usage-guide { display:none; }
+.explore-guide-slot:empty, .explore-guide-slot:not(:empty) + .explore-side-help { display:none; }
+.explore-side-help { margin:6px 0; }
+.explore-side-help summary { display:flex; list-style:none; align-items:center; gap:10px; cursor:pointer; font-size:13px; color:var(--ds-text-secondary); padding:10px 12px; }
+.explore-side-help summary:hover { color:var(--ds-text); }
+.explore-side-help summary svg:last-child { margin-left:auto; }
+.explore-side-help[open] summary svg:last-child { transform:rotate(180deg); }
+.explore-side-help summary::-webkit-details-marker { display:none; }
+.explore-search-first .explore-input-surface { padding:0 !important; }
+.explore-search-first .explore-config-form { padding:clamp(14px,2vw,28px); }
+.explore-search-first .explore-topic>.explore-block-head { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); }
+.explore-search-first .explore-search-box { background:var(--ds-surface); border-radius:10px; }
+.explore-search-first .explore-search-icon { color:var(--ex-primary); }
+.explore-search-first .explore-topic { gap:12px; }
+.explore-search-first .explore-extras { gap:4px; }
+.explore-search-first .explore-extras .explore-inline-options { padding-block:0; border:0; }
+@media (max-width:620px) {
+  .explore-search-first .explore-config-form { padding:12px; }
+  .explore-search-first .explore-search-box { height:45px; }
+  .explore-search-first .explore-topic { gap:6px; }
+}
 .explore-reading, .explore-support, .explore-tool-directory {
   min-width:0;
   display:grid;

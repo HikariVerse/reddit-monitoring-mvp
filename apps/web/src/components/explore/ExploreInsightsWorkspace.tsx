@@ -588,8 +588,9 @@ export function ExploreInsightsWorkspace({
     <a href="/explore" className="ds-btn ds-btn--ghost">{t('New study','新建研究')}</a>
   </section>;
 
+  const searchFirst=!embedded&&!hasOriginProject&&!initialSavedQuery&&!initialStudyId&&!result&&!analyzeMut.isPending&&resolvedSourceMode==='platforms';
   return (
-    <section className="explore-page-wrap">
+    <section className={searchFirst?'explore-page-wrap explore-search-first':'explore-page-wrap'}>
       {/* Project Context Inheritance Banner (when entered from a research study) */}
       {hasOriginProject && (!result || editResearch || Boolean(archiveRefId)) && (!embedded || inheritProjectScope || !savedProjectStudy) && (
         <div
@@ -662,7 +663,8 @@ export function ExploreInsightsWorkspace({
       )}
 
       {/* Top Header */}
-      {!savedProjectStudy && (
+      {searchFirst && <h1 className="sr-only">{t('Search and explore', '搜索与探索')}</h1>}
+      {!savedProjectStudy && !searchFirst && (
         <PageHeader
           breadcrumbs={<span>{t('Explore / Smart Insights', '探索 / 智能洞察探索')}</span>}
           title={t('Smart Insights Explore', '智能洞察探索')}
@@ -816,6 +818,7 @@ export function ExploreInsightsWorkspace({
         </p>
       )}
       {(!result || editResearch) && !analyzeMut.isPending && <ExploreControlPanel
+        searchFirst={searchFirst}
         queryText={queryText}
         onQueryChange={updateTopic}
         quick={!embedded && onNavigate && !hasOriginProject && !initialSavedQuery && !initialStudyId &&
@@ -937,7 +940,7 @@ export function ExploreInsightsWorkspace({
         />
       )}
 
-      {!result && !analyzeMut.isPending && (
+      {!result && !analyzeMut.isPending && !(searchFirst&&queryText.trim()) && (
         <ExploreCapabilityPreview hasTopic={!!queryText.trim()}
           onSelectTemplate={(q, p) => {
             if(!queryText.trim())updateTopic(q);

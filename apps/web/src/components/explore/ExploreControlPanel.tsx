@@ -65,6 +65,7 @@ export interface ExploreControlPanelProps {
   modelAvailable: boolean;
   customRules: boolean;
   quick?:React.ReactNode;
+  searchFirst?:boolean;
   onPreview?: () => void;
   previewBusy?: boolean;
   previewContent?: React.ReactNode;
@@ -117,6 +118,7 @@ export function ExploreControlPanel({
   modelAvailable,
   customRules,
   quick,
+  searchFirst,
   onPreview,
   previewBusy,
   previewContent,
@@ -194,7 +196,7 @@ export function ExploreControlPanel({
     : `${t(currentMeta.shortEn, currentMeta.shortZh)} · ${currentAvail.label}`;
   return (
     <>
-      <Card className="explore-surface-card gap-0 py-0 shadow-xs">
+      <Card className="explore-surface-card explore-input-surface gap-0 py-0 shadow-xs">
         <CardContent className="p-0">
           {/* Search & Configuration Form */}
           <div className="explore-config-form">
@@ -207,7 +209,7 @@ export function ExploreControlPanel({
             }}
           >
             {/* ① 研究主题 —— 页面唯一的视觉起点，后面的平台、时间都是它的修饰 */}
-            <section className="explore-block">
+            <section className="explore-block explore-topic">
               <div className="explore-block-head">
                 <h2 className="explore-block-title">
                   {t('Research topic', '研究主题')}
@@ -224,12 +226,12 @@ export function ExploreControlPanel({
                     disabled={isAnalyzing}
                     value={queryText}
                     onChange={(e) => onQueryChange(e.target.value)}
-                    placeholder=""
+                    placeholder={searchFirst ? t('Search a brand, category or keyword', '搜索品牌、品类或关键词') : ''}
                     className="explore-search-input"
                   />
                   {/* 示例研究对象轮流出现在文字起点上，与下方「示例研究」同一来源；
                       点击只填入输入框、不直接开跑，避免滚动途中误触就触发一次分析。 */}
-                  {!queryText.trim() && (
+                  {!searchFirst && !queryText.trim() && (
                     <RotatingHint
                       items={EXPLORE_QUICK_PROMPTS}
                       onPick={(term) => {
@@ -255,6 +257,76 @@ export function ExploreControlPanel({
               </div>
 
               {quick}
+            </section>
+
+            {/* ② 研究平台 —— 与报告新建共用同一套平台卡 */}
+            <section className="explore-block explore-block--split">
+              <div className="explore-block-head">
+                <h2 className="explore-block-title">
+                  {t('Research platforms', '研究平台')}
+                  <small>
+                    {sourceMode === 'platforms'
+                      ? t('Stored totals before keyword and date filters', '站内总量，尚未按关键词和日期筛选')
+                      : scopeLocked ? t('Limited to the selected study', '仅分析已选研究范围')
+                      : t('Single source selected · change it in advanced settings', '已选单一来源 · 可在高级设置中更改')}
+                  </small>
+                </h2>
+              </div>
+
+              {sourceMode === 'platforms' && onPlatformSet && <div className="em-presets">
+                <span>{t('Select','快捷选择')}</span>
+                {([
+                  {name:t('All three','全部平台'),ids:['web','reddit','x']},
+                  {name:t('Social discussions','社区讨论'),ids:['reddit','x']},
+                  {name:t('News only','仅看资讯'),ids:['web']},
+                ] as {name:string;ids:ExploreResearchPlatform[]}[]).map(item=>
+                  <button type="button" key={item.name}
+                    disabled={isAnalyzing || (!!linkedArchive && !item.ids.includes('reddit'))}
+                    aria-pressed={item.ids.length===platforms.length && item.ids.every(id=>platforms.includes(id))}
+                    onClick={()=>onPlatformSet(item.ids)}>{item.name}</button>)}
+                <span>{platforms.includes('web') && platforms.length>1?
+                  t('News events and posts are counted separately.','资讯按事件归并，社区帖子分别计数。'):
+                  platforms[0]==='web'?t('Good for tracking events.','适合核对事件时间线。'):t('Check original feedback and offers.','适合回查用户反馈与报价。')}</span>
+              </div>}
+              {sourceMode === 'platforms' ? (
+                <PlatformCards
+                  platforms={platforms}
+                  onToggle={onTogglePlatform}
+                  lockReddit={Boolean(linkedArchive)}
+                  capabilities={capabilities}
+                  disabled={isAnalyzing}
+                />
+              ) : (
+                <div className="explore-single-source">
+                  <div className="explore-single-source-main">
+                    <span className="explore-single-source-label">{t('Current source', '当前来源')}</span>
+                    <strong>{t(currentMeta.titleEn, currentMeta.titleZh)}</strong>
+                    <span className="explore-single-source-status">{currentAvail.label}</span>
+                  </div>
+                  {!scopeLocked && <Button type="button" variant="outline" size="xs" onClick={() => onSourceModeChange('platforms')}>
+                    {t('Back to platforms', '切回按平台')}
+                  </Button>}
+                </div>
+              )}
+            </section>
+
+            {/* ③ 时间范围 —— 与报告新建共用同一套区间选择 */}
+            <section className="explore-block">
+              <TimeRangePicker
+                fromDate={fromDate}
+                toDate={toDate}
+                onFromDateChange={onFromDateChange}
+                onToDateChange={onToDateChange}
+                disabled={isAnalyzing || checkingArchive}
+                bounds={bounds}
+                allHint={bounds ? t(`Archive window · ${bounds.first} – ${bounds.last} UTC`, `归档时段 · ${bounds.first} 至 ${bounds.last} UTC`) : undefined}
+              />
+              {outsideArchive && <p className="m-0 text-xs text-danger" role="alert">
+                {t('These dates do not overlap the archive. Select an available month or clear the dates.', '所选日期不在可用归档时段内。请改选已关联月份或清除日期。')}
+              </p>}
+            </section>
+
+            <section className="explore-block explore-extras">
               <div className="explore-inline-options">
                 <div className="explore-inline-left">
                   {supportsExpansion && !canExpand && (
@@ -342,74 +414,6 @@ export function ExploreControlPanel({
                 </div>
               )}
             </section>
-
-            {/* ② 研究平台 —— 与报告新建共用同一套平台卡 */}
-            <section className="explore-block explore-block--split">
-              <div className="explore-block-head">
-                <h2 className="explore-block-title">
-                  {t('Research platforms', '研究平台')}
-                  <small>
-                    {sourceMode === 'platforms'
-                      ? t('Stored totals before keyword and date filters', '站内总量，尚未按关键词和日期筛选')
-                      : scopeLocked ? t('Limited to the selected study', '仅分析已选研究范围')
-                      : t('Single source selected · change it in advanced settings', '已选单一来源 · 可在高级设置中更改')}
-                  </small>
-                </h2>
-              </div>
-
-              {sourceMode === 'platforms' && onPlatformSet && <div className="em-presets">
-                <span>{t('Select','快捷选择')}</span>
-                {([
-                  {name:t('All three','全部平台'),ids:['web','reddit','x']},
-                  {name:t('Social discussions','社区讨论'),ids:['reddit','x']},
-                  {name:t('News only','仅看资讯'),ids:['web']},
-                ] as {name:string;ids:ExploreResearchPlatform[]}[]).map(item=>
-                  <button type="button" key={item.name}
-                    disabled={isAnalyzing || (!!linkedArchive && !item.ids.includes('reddit'))}
-                    aria-pressed={item.ids.length===platforms.length && item.ids.every(id=>platforms.includes(id))}
-                    onClick={()=>onPlatformSet(item.ids)}>{item.name}</button>)}
-                <span>{platforms.includes('web') && platforms.length>1?
-                  t('News events and posts are counted separately.','资讯按事件归并，社区帖子分别计数。'):
-                  platforms[0]==='web'?t('Good for tracking events.','适合核对事件时间线。'):t('Check original feedback and offers.','适合回查用户反馈与报价。')}</span>
-              </div>}
-              {sourceMode === 'platforms' ? (
-                <PlatformCards
-                  platforms={platforms}
-                  onToggle={onTogglePlatform}
-                  lockReddit={Boolean(linkedArchive)}
-                  capabilities={capabilities}
-                  disabled={isAnalyzing}
-                />
-              ) : (
-                <div className="explore-single-source">
-                  <div className="explore-single-source-main">
-                    <span className="explore-single-source-label">{t('Current source', '当前来源')}</span>
-                    <strong>{t(currentMeta.titleEn, currentMeta.titleZh)}</strong>
-                    <span className="explore-single-source-status">{currentAvail.label}</span>
-                  </div>
-                  {!scopeLocked && <Button type="button" variant="outline" size="xs" onClick={() => onSourceModeChange('platforms')}>
-                    {t('Back to platforms', '切回按平台')}
-                  </Button>}
-                </div>
-              )}
-            </section>
-
-            {/* ③ 时间范围 —— 与报告新建共用同一套区间选择 */}
-            <section className="explore-block">
-              <TimeRangePicker
-                fromDate={fromDate}
-                toDate={toDate}
-                onFromDateChange={onFromDateChange}
-                onToDateChange={onToDateChange}
-                disabled={isAnalyzing || checkingArchive}
-                bounds={bounds}
-                allHint={bounds ? t(`Archive window · ${bounds.first} – ${bounds.last} UTC`, `归档时段 · ${bounds.first} 至 ${bounds.last} UTC`) : undefined}
-              />
-              {outsideArchive && <p className="m-0 text-xs text-danger" role="alert">
-                {t('These dates do not overlap the archive. Select an available month or clear the dates.', '所选日期不在可用归档时段内。请改选已关联月份或清除日期。')}
-              </p>}
-            </section>
-
             {analysisFocus && <FocusNote value={analysisFocus} eventsOnly={sourceMode==='info_stream'||(sourceMode==='platforms'&&platforms.length===1&&platforms[0]==='web')}/>}
             {/* ④ 操作栏 —— 配置类动作靠左，唯一启动动作靠右 */}
             <div className="explore-actions">

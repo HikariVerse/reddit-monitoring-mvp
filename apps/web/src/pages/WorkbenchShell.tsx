@@ -841,7 +841,10 @@ export function WorkbenchShell({
                 </button>
               </div>
               <div className="explore-guide-slot" ref={setExploreGuideHost} onClickCapture={()=>setMobileSideOpen(false)}/>
-              <ExploreUsageGuide />
+              <details className="explore-side-help">
+                <summary><BookOpen size={15}/>{t('How to explore', '探索使用说明')}<ChevronDown size={14}/></summary>
+                <ExploreUsageGuide />
+              </details>
             </>
           )}
           {activeDomain === 'feed' && (
