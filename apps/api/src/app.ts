@@ -54,6 +54,7 @@ import { cleanupProjectAssetsOnDelete, registerWorkspaceModule } from "../../../
 import type { DeclarativeRouteAuth } from "../../../src/platform/route-auth";
 import { fail } from "../../../src/shared/errors";
 import { resolveRoutePolicy } from "./route-policy";
+import { registerPersonalMcp } from "../../../src/modules/access/personal-mcp";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -394,6 +395,7 @@ export async function buildApp(options: {
     },
   });
   options.onArchiveRuntime?.(archiveRuntime);
+  registerPersonalMcp(app, options.pool, archiveRuntime, origin);
   await registerProjectsModule(app, options.pool, providers, archiveRuntime.projectStudySummaries, async (client, actor, projectId, opts) => {
     await cleanupProjectReportsOnDelete(client, actor, projectId, opts.keepReports);
     await cleanupProjectAssetsOnDelete(client, actor, projectId, opts.keepAssets);
