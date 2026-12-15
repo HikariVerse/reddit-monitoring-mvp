@@ -204,7 +204,6 @@ export function ExploreControlPanel({
             className="explore-scope-form"
             onSubmit={(e) => {
               e.preventDefault();
-              if (quick && document.activeElement===searchRef.current) return;
               if (canSubmit) onSubmit();
             }}
           >
@@ -226,6 +225,12 @@ export function ExploreControlPanel({
                     disabled={isAnalyzing}
                     value={queryText}
                     onChange={(e) => onQueryChange(e.target.value)}
+                    onKeyDown={e=>{
+                      if(e.key!=='Enter' || e.nativeEvent.isComposing || e.keyCode===229) return;
+                      if (!queryText.trim() && !searchFirst) return;
+                      e.preventDefault();
+                      if(canSubmit && queryText.trim() && !e.repeat) onSubmit();
+                    }}
                     placeholder={searchFirst ? t('Search a brand, category or keyword', '搜索品牌、品类或关键词') : ''}
                     className="explore-search-input"
                   />
@@ -254,6 +259,10 @@ export function ExploreControlPanel({
                     <X size={15} />
                   </Button>
                 )}
+                {(searchFirst || quick) && !!queryText.trim() &&
+                  <Button type="submit" size="sm" className="explore-keyword-submit" disabled={!canSubmit}>
+                    {t('Explore','搜索')} <kbd aria-hidden="true">↵</kbd>
+                  </Button>}
               </div>
 
               {quick}

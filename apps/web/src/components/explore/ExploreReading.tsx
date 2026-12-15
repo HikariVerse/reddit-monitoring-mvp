@@ -21,7 +21,9 @@ import { Button } from '../ui/button';
 
 export type TrialAction = (term:string,studyId?:string)=>void;
 
-export function ExploreReading({scope,expandDates,onCatalog,onReport,sources,selected,onSelect,onEvidence,onPanel,onGuide,onRefine,exposures,onApplyPlan,trialRef,review,setReview,platformActions}:{
+export function ExploreReading({scope,expandDates,onCatalog,onReport,sources,selected,onSelect,onEvidence,onPanel,onGuide,onRefine,exposures,onApplyPlan,trialRef,review,setReview,platformActions,studyResults,dateControl}:{
+  studyResults?:React.ReactNode;
+  dateControl?:React.ReactNode;
   scope?:ExploreAnalyzeRequest;
   expandDates?:(from:string,to:string)=>void;
   platformActions?:React.ReactNode;
@@ -44,6 +46,9 @@ export function ExploreReading({scope,expandDates,onCatalog,onReport,sources,sel
   const [expanded,setExpanded]=useState(false);
   const [showSources,setShowSources]=useState(false);
   const multi=sources.length>1;
+  // Keep screen positions stable when coverage or the ranking of findings changes.
+  const order=scope?.platforms?.length?scope.platforms:['web','reddit','x'];
+  const tabs=studyResults?[...sources].sort((a,b)=>order.indexOf(a.platform!)-order.indexOf(b.platform!)):sources;
   const wider=expandSingleDay(scope);
   const visible=selected ? sources.filter(s=>s.platform===selected) : sources;
   const testable=visible.filter(s=>s.study?.query.trim() &&
@@ -85,13 +90,14 @@ export function ExploreReading({scope,expandDates,onCatalog,onReport,sources,sel
       reading.current?.scrollIntoView({block:'start'});
       reading.current?.focus({preventScroll:true});
     }} catalog={onCatalog} trial={canPreview?openTrial:undefined} report={onReport}/>
-    <div className="explore-reading-title">
+    {!studyResults && <div className="explore-reading-title">
       <h2>{question || t('What stands out in this material?', '这批资料中有哪些值得追查的线索？')}</h2>
       {multi && <small>{t('Each source is counted separately.', '各来源分别统计')}</small>}
-    </div>
-    {multi && <div className="explore-read-sources" role="group" aria-label={t('Platform results','分平台查看结果')}>
+    </div>}
+    {(multi || dateControl) && <div className="explore-read-sources" role="group" aria-label={t('Platform results','分平台查看结果')}>
+      {multi && <>
       <Button type="button" variant={!selected?'default':'outline'} size="xs" aria-pressed={!selected} onClick={()=>onSelect(null)}>{t('All sources','全部来源')}</Button>
-      {sources.map(s=>{
+      {tabs.map(s=>{
         const profile=s.study?.sourceProfile;
         return <Button key={s.platform} type="button" size="xs" variant={selected===s.platform?'default':'outline'} aria-pressed={selected===s.platform} disabled={!s.study}
             onClick={()=>onSelect(s.platform ?? null)}>
@@ -103,8 +109,9 @@ export function ExploreReading({scope,expandDates,onCatalog,onReport,sources,sel
       <Button type="button" size="xs" variant="ghost" aria-expanded={showSources} onClick={()=>setShowSources(!showSources)}>
         {t('Source details','来源详情')} <ChevronDown aria-hidden="true" className={showSources?'rotate-180':''}/>
       </Button>
+      </>}
+      {dateControl}
     </div>}
-    {platformActions}
     {multi && (showSources || sources.some(s=>!s.study)) && <dl className="explore-source-windows">
       {sources.filter(s=>showSources || !s.study).map(s=>{
         const profile=s.study?.sourceProfile;
@@ -120,6 +127,12 @@ export function ExploreReading({scope,expandDates,onCatalog,onReport,sources,sel
         </div>;
       })}
     </dl>}
+    {studyResults}
+    {platformActions}
+    {studyResults && <div className="explore-reading-title study-detail-title">
+      <h2>{question || t('Sample and analysis','样本与分析')}</h2>
+      <small>{t('Full scope for the selected sources and dates','统计覆盖当前来源与日期内的全部含义')}</small>
+    </div>}
     {multi && !selected && <ExploreSynthesis checks={comparisons} onEvidence={onEvidence} onPanel={onPanel}/>}
     {sequence.indirectPair ? <p className="explore-reading-gap">
       {t('No direct comparison between identified models. Mentions or separate reviews cannot establish a preference.',

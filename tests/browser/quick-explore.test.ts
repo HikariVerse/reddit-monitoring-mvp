@@ -5,14 +5,16 @@ import {seedApple} from "../helpers/apple-fixtures";
 import type {QuickSearchResponse} from "../../packages/contracts/src/quick-search";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
-import test from "node:test";
+import test,{type TestContext} from "node:test";
+import type {Locator} from "playwright";
+import type {ExploreAnalyzeResponse,ExploreEvidenceResponse} from "../../packages/contracts/src/explore";
 import { chromium } from "playwright";
 import { buildApp } from "../../apps/api/src/app";
 import { bootstrapOwner } from "../../src/modules/access/sql";
 import { testDatabase } from "../helpers/database";
 
 
-test("switch Apple contexts, review exact articles, bookmark and keep the selected date range",{timeout:90000},async t=>{
+async function exploreFixture(t:TestContext){
   const db=await testDatabase();
   t.after(db.close);
   const email="preflight-browser@example.test",password="test-preflight-browser-fixture";
@@ -42,7 +44,7 @@ test("switch Apple contexts, review exact articles, bookmark and keep the select
   page.setDefaultTimeout(15000);
   await page.route("**/*",route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
 
-  await seedApple(db.pool,new Date("2026-01-15T12:00:00Z"));
+  const seeded=await seedApple(db.pool,new Date("2026-01-15T12:00:00Z"));
   const errors:string[]=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',e=>{if(e.type()==='error')t.diagnostic(e.text().slice(0,1400));});
@@ -51,6 +53,11 @@ test("switch Apple contexts, review exact articles, bookmark and keep the select
     if(process.env.AUTOMATION_SCREENSHOTS)await page.screenshot({path:'output/playwright/automation/'+name+'.png',animations:'disabled'});
   };
   await page.goto(origin+'/explore');
+  return {page,seeded,errors,shot};
+}
+
+test("switch Apple contexts in the input preview without submitting a study",{timeout:90000},async t=>{
+  const {page,errors,shot}=await exploreFixture(t);
   const input=page.locator('.explore-search-input');
   await page.getByRole('button',{name:'自定义',exact:true}).click();
   await page.getByLabel("开始日期（UTC）").fill('2026-01-01');
@@ -59,7 +66,6 @@ test("switch Apple contexts, review exact articles, bookmark and keep the select
   let analyses=0;
   page.on('request',r=>{if(r.url().endsWith('/v1/explore/analyze'))analyses++;});
   await input.fill('Apple');
-  await input.press('Enter');
   const response=await finish;
   assert.equal(response.status(),200,await response.text());
   const body:QuickSearchResponse=await response.json();
@@ -254,5 +260,133 @@ test("switch Apple contexts, review exact articles, bookmark and keep the select
   assert.equal(await leads.count(),0);
   assert.equal(await cards.count(),4);
   assert.equal(await quick.getByText('这批结果里的讨论线索').count(),0);
+  assert.deepEqual(errors,[]);
+});
+
+test("submitted exploration keeps evidence tied to the current study through date, meaning and fast source changes",{timeout:90000},async t=>{
+  const {page,errors,seeded}=await exploreFixture(t);
+  const input=page.getByRole('textbox',{name:'研究关键词'});
+  // Delay the input preview. The formal path must work even if the preview never resolves.
+  let releasePreview!:()=>void;
+  const delayPreview=new Promise<void>(resolve=>{releasePreview=resolve;});
+  t.after(()=>releasePreview());
+  await page.route('**/v1/explore/quick-search',async route=>{
+    const result=await route.fetch();
+    await delayPreview;
+    await route.fulfill({response:result}).catch(()=>{});
+  });
+  const pre=page.waitForRequest(r=>r.url().endsWith('/explore/quick-search'));
+  await input.fill('Apple');await pre;
+  const analyze=()=>page.waitForResponse(r=>r.url().endsWith('/explore/analyze'));
+  const sources=page.getByRole('group',{name:'分平台查看结果'});
+  const source=(name:RegExp)=>sources.getByRole('button',{name});
+  const section=page.getByRole('region',{name:'本次结果与原文'});
+  const tabs=section.getByRole('group',{name:'查询对象'});
+  const company=tabs.getByRole('button',{name:/苹果公司/});
+  const fruit=tabs.getByRole('button',{name:/水果/});
+  const rows=section.locator('.qx-lead');
+  const first=rows.first();
+  const quotes=first.locator('.qx-open');
+  const submit=analyze();
+  await input.press('Enter');
+  const submitted=await submit;
+  const initial=await submitted.json() as ExploreAnalyzeResponse;
+  assert.equal(submitted.status(),200);
+  assert.equal(submitted.request().postDataJSON().query,'Apple');
+  assert.equal(initial.sourceProfile.analyzedDocuments,12);
+  await section.waitFor();
+  assert.equal(await section.getAttribute('data-study-id'),initial.studyId);
+  assert.equal(new URL(page.url()).searchParams.get('studyId'),initial.studyId);
+  assert.equal(await page.locator('.explore-search-input').count(),0);
+  assert.equal(await tabs.getByRole('button',{name:/原始结果/}).getAttribute('aria-pressed'),'true');
+  const visibleTitles=()=>rows.locator('h4').allInnerTexts();
+  assert.ok((await visibleTitles()).length>=2);
+  assert.match((await visibleTitles()).join(' '),/冷藏/);
+  assert.match((await visibleTitles()).join(' '),/iPhone/);
+  assert.ok(await first.evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
+  const check=async (button:Locator,docId:string,child:string)=>{
+    await button.scrollIntoViewIfNeeded();
+    const before=(await button.boundingBox())!.y;
+    const load=page.waitForResponse(r=>r.url().endsWith('/explore/evidence')&&r.request().postDataJSON().limit===1);
+    await button.click();
+    const response=await load;
+    const detail=await response.json() as ExploreEvidenceResponse;
+    assert.equal(response.request().postDataJSON().studyId,child);
+    assert.equal(detail.items[0].document_id,docId);
+    const dialog=page.getByRole('dialog');
+    const original=dialog.locator('[data-document-id]');
+    await original.waitFor();
+    assert.equal(await original.getAttribute('data-document-id'),docId);
+    assert.ok(detail.items[0].text.includes(await original.innerText()));
+    await dialog.getByRole('button',{name:'返回结果'}).click();
+    await dialog.waitFor({state:'hidden'});
+    await page.evaluate(()=>new Promise<void>(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+    assert.ok(Math.abs(before-(await button.boundingBox())!.y)<3);
+    assert.equal(await button.evaluate(el=>document.activeElement===el),true);
+  };
+  const child=(r:ExploreAnalyzeResponse,p:string)=>r.platformStudies!.find(s=>s.platform===p)!.study!.studyId;
+  await company.click();
+  await first.getByRole('button',{name:/展开支撑原文/}).click();
+  await check(quotes.nth(1),seeded.ids[2],child(initial,'reddit'));
+  assert.equal(await quotes.count(),3);
+  const bookmark=first.locator('.qx-save').nth(1);
+  await bookmark.click();
+  await first.locator('.qx-save[aria-pressed=true]').waitFor();
+
+  // A slower response for the previous source must not paint over the selected one.
+  let unfreeze!:()=>void,complete!:()=>void;
+  const slow=new Promise<void>(resolve=>{unfreeze=resolve;});
+  const finished=new Promise<void>(resolve=>{complete=resolve;});
+  t.after(()=>unfreeze());
+  await page.route('**/v1/explore/study-search',async route=>{
+    if(route.request().postDataJSON().studyId!==child(initial,'web'))return route.fallback();
+    const res=await route.fetch();
+    await slow;
+    try{await route.fulfill({response:res});}catch{/* request was cancelled */}finally{complete();}
+  });
+  const waiting=page.waitForRequest(r=>r.url().endsWith('/study-search')&&r.postDataJSON().studyId===child(initial,'web'));
+  await source(/资讯信息流/).click();await waiting;
+  await source(/Reddit/).click();await first.waitFor();
+  unfreeze();releasePreview();await finished;
+  await first.locator('.qx-save[aria-pressed=true]').waitFor();
+  assert.equal(await section.getAttribute('data-study-id'),child(initial,'reddit'));
+  assert.equal(await company.getAttribute('aria-pressed'),'true');
+  assert.match(await first.innerText(),/备用机/);
+  assert.doesNotMatch(await section.innerText(),/多少钱|费用|Apple Watch/);
+  await check(quotes.first(),seeded.ids[2],child(initial,'reddit'));
+  for(let i=0;i<3;i++){await fruit.click();await company.click();}
+  await fruit.click();assert.doesNotMatch(await section.innerText(),/iPhone|MacBook/);
+  await source(/全部来源/).click();await fruit.waitFor();
+  const change=async (from:string,to:string)=>{
+    await page.getByRole('button',{name:/更改结果日期/}).click();
+    const date=page.locator('.study-date-popover');
+    await date.getByLabel('开始日期').fill(from);
+    await date.getByLabel('结束日期').fill(to);
+    const submitted=analyze();
+    await date.getByRole('button',{name:'更新结果'}).click();
+    const rerun=await submitted;
+    const next=await rerun.json() as ExploreAnalyzeResponse;
+    assert.equal(rerun.status(),200);
+    assert.equal(rerun.request().postDataJSON().query,'Apple');
+    assert.deepEqual(rerun.request().postDataJSON().platforms,['web','reddit','x']);
+    assert.notEqual(next.studyId,initial.studyId);
+    await page.locator('.study-leads[data-study-id="'+next.studyId+'"]').waitFor();
+    assert.equal(await fruit.getAttribute('aria-pressed'),'true');
+    return next;
+  };
+  const next=await change('2026-01-14','2026-01-15');
+  assert.equal(next.sourceProfile.analyzedDocuments,4);
+  assert.equal(await rows.count(),1);
+  assert.match(await first.innerText(),/冷藏温度/);
+  assert.doesNotMatch(await first.innerText(),/存放时间|每周|烘烤/);
+  await check(quotes.first(),seeded.ids[3],child(next,'reddit'));
+  const last=await change('2026-01-15','2026-01-15');
+  assert.equal(last.sourceProfile.analyzedDocuments,2);
+  assert.equal(await rows.count(),0);
+  assert.equal(await section.locator('article').count(),1);
+  await check(section.locator('.qx-read'),seeded.ids[1],child(last,'web'));
+  await source(/X ·/).click();
+  await page.locator('.study-no-matches').waitFor();
+  assert.equal(await section.count(),0);
   assert.deepEqual(errors,[]);
 });

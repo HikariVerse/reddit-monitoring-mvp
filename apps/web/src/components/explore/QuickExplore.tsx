@@ -1,4 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
+import type {StudyDocument,StudySearchResponse} from '../../../../../packages/contracts/src/quick-search';
+import {StudyDocumentReader} from './StudyDocumentReader';
 import {useQuery} from '@tanstack/react-query';
 import {ArrowLeft,ArrowUpRight,Bookmark,ChevronRight,FileText,SlidersHorizontal,X} from 'lucide-react';
 import type {SelectedReportScope} from '../../../../../packages/contracts/src/report-selection';
@@ -17,14 +19,15 @@ function Mark({text,term}:{text:string;term?:string}){
   const escaped=term.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
   return text.split(new RegExp('('+escaped+')','iu')).map((part,i)=>i%2?<mark key={i}>{part}</mark>:part);
 }
-type Props={restore?:SelectedReportScope;request:QuickSearchRequest;onNavigate:(path:string)=>void};
+type SubjectChoice={initialSubject?:QuickSubject['id'];onSubject?:(subject:QuickSubject['id'])=>void};
+type Props=SubjectChoice & {restore?:SelectedReportScope;request:QuickSearchRequest;onNavigate:(path:string)=>void};
 const platformName=(p:string)=>p==='x'?'X':p==='reddit'?'Reddit':p==='web'?'Web':'Bluesky';
 
 export function QuickExplore(props:Props){
   // A changed search destroys the old selection immediately, before the debounce.
   return <Search key={JSON.stringify(props.request)} {...props}/>;
 }
-function Search({request,onNavigate,restore}:Props){
+function Search({request,onNavigate,restore,initialSubject,onSubject}:Props){
   const {t}=useI18n();
   const user=useSessionQuery().data?.user?.userId;
   const [ready,setReady]=useState(false);
@@ -45,7 +48,7 @@ function Search({request,onNavigate,restore}:Props){
     <div className="qx-line">
       <span role="status">{results.isError?t('Search unavailable','暂时无法读取结果'):
         !data?t('Searching stored sources…','正在查找站内资料…'):
-        t('Stored matches','站内匹配')+' · '+(data.hasMore?t('Showing ','显示前 '):'')+data.documents.length+t(' items',' 条')}</span>
+        t('Preview · Stored matches','预览 · 站内匹配')+' · '+(data.hasMore?t('Showing ','显示前 '):'')+data.documents.length+t(' items',' 条')}</span>
       <button type="button" className="qx-action" onClick={e=>{
         const controls=e.currentTarget.closest('form')?.querySelector<HTMLButtonElement>('.explore-platform-card');
         controls?.scrollIntoView({block:'center'});
@@ -54,20 +57,25 @@ function Search({request,onNavigate,restore}:Props){
         (request.fromDate||'…')+' – '+(request.toDate||'…')+' UTC':t('All dates','全部日期')}</button>
       {results.isError?<button className="qx-action" type="button" onClick={()=>void results.refetch()}>{t('Retry','重试')}</button>:
        data && <button className="qx-action" type="button" aria-expanded={!collapsed} onClick={()=>setCollapsed(!collapsed)}>
-        {collapsed?t('Show matches','展开匹配'):t('Collapse','收起匹配')}</button>}
+        {collapsed?t('Show matches','展开匹配'):t('Collapse preview','收起预览')}</button>}
     </div>
     {data && user && !results.isError && <div hidden={collapsed}>
-      {data.documents.length?<Matches restore={restore && request.query===restore.request.query &&
+      {data.documents.length?<Matches initialSubject={initialSubject} onSubject={onSubject} preview={{request,onNavigate}} restore={restore && request.query===restore.request.query &&
         request.fromDate===restore.request.fromDate && request.toDate===restore.request.toDate &&
-        request.platforms?.join()===restore.request.platforms?.join()?restore:undefined} data={data} request={request} user={user} onNavigate={onNavigate}/>:
+        request.platforms?.join()===restore.request.platforms?.join()?restore:undefined} data={data} user={user}/>:
         <p>{t('No stored matches. Check the spelling, dates or platforms.','站内没有匹配原文。可更换关键词、扩大日期或增加平台。')}</p>}
     </div>}
   </section>;
 }
 
-function Matches({data,user,request,onNavigate,restore}:Props & {user:string;data:QuickSearchResponse}){
+type MatchProps=SubjectChoice & {user:string} & (
+  {data:StudySearchResponse;preview?:undefined;restore?:undefined} |
+  {data:QuickSearchResponse;preview:Pick<Props,'request'|'onNavigate'>;restore?:SelectedReportScope}
+);
+/** Share rendering, never eligibility. A submitted study has its own evidence keys and reader. */
+export function Matches({data,user,preview,restore,initialSubject,onSubject}:MatchProps){
   const {t}=useI18n();
-  const [subjectId,setSubject]=useState<QuickSubject['id']>(restore?.subject ?? 'all');
+  const [subjectId,setSubject]=useState<QuickSubject['id']>(restore?.subject ?? initialSubject ?? 'all');
   const [term,setTerm]=useState<string|undefined>(restore?.term);
   const [savedOnly,setSavedOnly]=useState(false);
   const [page,setPage]=useState(0);
@@ -85,7 +93,11 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
     return restore.documentIds.filter(id=>ids?.includes(id) && match.documentIds.includes(id));
   });
   const [detail,open]=useState<string>();
-  const bookmarks=useBookmarkStates(user,data.documents.map(d=>d.id));
+  const studyDocs=new Map<string,StudyDocument>();
+  if(!preview)for(const d of data.documents) studyDocs.set(d.id,d);
+  const bookmarkIds=data.documents.filter(d=>preview || d.sourceId.startsWith('pg:') &&
+    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(d.id)).map(d=>d.id);
+  const bookmarks=useBookmarkStates(user,bookmarkIds);
   const mutation=useBookmarkMutation();
   const states=new Map(bookmarks.data?.map(s=>[s.content_id,s]));
   const subject=data.subjects.find(s=>s.id===subjectId) ?? data.subjects[0];
@@ -106,8 +118,12 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
   const matches=active?documents.filter(d=>active.documentIds.includes(d.id)):documents;
   const selected=chosen.filter(id=>selectedLead?selectedStory?.documentIds.includes(id):matches.some(d=>d.id===id));
   const current=(sourceLead?documents:matches).find(d=>d.id===detail);
+  const original=current?studyDocs.get(current.id):undefined;
+  const quote=sourceLead?sourceLead.evidence.find(e=>e.documentId===current?.id)?.quote:active?.term;
+  const close=()=>{open(undefined);requestAnimationFrame(()=>origin.current?.focus({preventScroll:true}));};
   const showRaw=!leads.length||raw;
   const check=(id:string,title:string,leadId?:string)=>{
+    if(!preview)return null;
     const otherScope=leadId!==selectedLead && selected.length>0;
     const collection=otherScope?[]:selected;
     return <input type="checkbox" aria-label={t('Include in brief ','加入简报 ')+title} checked={collection.includes(id)}
@@ -119,6 +135,7 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
       }}/>;
   };
   const save=(id:string,title:string)=>{
+    if(!bookmarkIds.includes(id))return null;
     const mark=states.get(id);
     const favorite=!!mark?.favorite;
     return <button type="button" className="qx-save" aria-label={(favorite?t('Remove bookmark ','取消收藏 '):t('Bookmark ','收藏 '))+title}
@@ -127,10 +144,10 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
       <Bookmark size={16} fill={favorite?'currentColor':'none'}/>
     </button>;
   };
-  const brief=selected.length>0 && <div className="qx-selection">
+  const brief=preview && selected.length>0 && <div className="qx-selection">
     <Button type="button" size="xs" onClick={()=>openSelectedReport({
-    request,subject:subject.id,...(selectedLead?{leadId:selectedLead}:{term:active?.term}),documentIds:selected,
-  },onNavigate)}><FileText/>{t('Brief selected items','从所选原文做简报')} · {selected.length}</Button>
+    request:preview.request,subject:subject.id,...(selectedLead?{leadId:selectedLead}:{term:active?.term}),documentIds:selected,
+  },preview.onNavigate)}><FileText/>{t('Brief selected items','从所选原文做简报')} · {selected.length}</Button>
     <button type="button" className="qx-action" onClick={clear}>{t('Clear selection','清除勾选')}</button>
     <small>{t('Select within one group at a time.','每份简报选自同一组原文。')}</small>
   </div>;
@@ -140,14 +157,14 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
   return <>
     <div className="qx-tabs" role="group" aria-label={t('Interpretation','查询对象')}>
       {data.subjects.map(item=><button type="button" key={item.id} aria-pressed={item.id===subject.id}
-        onClick={()=>{if(subject.id!==item.id){reset();setRaw(false);setSubject(item.id);setTerm(undefined);}}}>
+        onClick={()=>{if(subject.id!==item.id){reset();setRaw(false);setSubject(item.id);onSubject?.(item.id);setTerm(undefined);}}}>
         {item.id==='all'?t('Original results','原始结果'):item.label}
         <b>{item.documentIds.length}</b>
       </button>)}
-      <button type="button" disabled={!bookmarks.isSuccess} aria-pressed={savedOnly}
+      {bookmarkIds.length>0 && <button type="button" className="qx-bookmarks" disabled={!bookmarks.isSuccess} aria-pressed={savedOnly}
         onClick={()=>{reset();setRaw(false);setSavedOnly(!savedOnly);setTerm(undefined);}}>
         <Bookmark size={13}/>{t('Saved','已收藏')} <b>{bookmarks.isSuccess?saved:'…'}</b>
-      </button>
+      </button>}
     </div>
     {bookmarks.isError && <p role="alert">{t('Bookmarks unavailable.','暂时无法读取收藏。')}</p>}
     {mutation.isError && <p role="alert">{t('Could not change bookmark. Check current state.','收藏状态更新失败，请核对最新状态。')}</p>}
@@ -183,7 +200,7 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
               }}>
                 <span>{quote}</span>
                 <small><span>{!allSimulated && simulated(d) && <em className="qx-sim">{t('Sample data','模拟资料')}</em>}
-                  {platformName(d.platform)} · {(d.publishedAt??d.collectedAt).slice(0,10)}</span><b>{t('Read original','核对原文')} →</b></small>
+                  {platformName(d.platform)} · {(d.publishedAt??d.collectedAt).slice(0,10) || t('Undated','日期未知')}</span><b>{t('Read original','核对原文')} →</b></small>
               </button>
               {save(d.id,d.title||quote)}
             </div>)}
@@ -199,11 +216,11 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
       </button>}
       <button type="button" className="qx-action qx-toggle" aria-expanded={raw}
         disabled={!selectedLead && selected.length>0} onClick={()=>setRaw(!raw)}>
-        <ChevronRight size={14}/>{raw?t('Hide list','收起原始列表'):t('Originals and term counts','查看原始列表和词频')} · {documents.length}
+        <ChevronRight size={14}/>{raw?t('Hide list','收起原始列表'):preview?t('Originals and term counts','查看原始列表和词频'):t('Review all sources','查看全部原文')} · {documents.length}
       </button></div>
     </section>}
-    {showRaw && <div className="qx-body">
-      <section className="qx-terms" aria-label={t('Associations','关联词')}>
+    {showRaw && <div className={preview?'qx-body':'qx-body qx-body-study'}>
+      {preview && <section className="qx-terms" aria-label={t('Associations','关联词')}>
         <h3>{t('Co-occurring terms','同篇词频')}<small>{t('Items','篇数')}</small></h3>
         <div>{links.map(link=><button type="button" key={link.term} aria-pressed={link===active}
           onClick={()=>{setPage(0);if(!selectedLead)clear();setTerm(active===link?undefined:link.term);}}>
@@ -211,7 +228,7 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
           <i aria-hidden="true" style={{width:100*link.documentIds.length/documents.length+'%'}}/>
         </button>)}</div>
         <small>{links.length?t('Items can appear under several terms.','同一篇可包含多个词。'):t('Not enough context to suggest related terms.','暂无可核对的关联词。')}</small>
-      </section>
+      </section>}
       <section className="qx-evidence" aria-label={t('Supporting documents','支撑原文')}>
         <h3 aria-live="polite">
           <span>{active?<button type="button" className="qx-action" onClick={()=>{setPage(0);if(!selectedLead)clear();setTerm(undefined);}}>{active.term}<X size={13}/></button>:subject.label}
@@ -225,9 +242,10 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
           return <article key={d.id} data-content-id={d.id}>
             {check(d.id,title)}
             <button type="button" className="qx-read" onClick={e=>{origin.current=e.currentTarget;setSourceLead(undefined);open(d.id);}}>
-              <small>{platformName(d.platform)} · {d.sourceLabel} · {d.publishedAt?.slice(0,10) ?? (t('Collected ','收录 ')+d.collectedAt.slice(0,10))}</small>
+              <small>{platformName(d.platform)}{d.sourceLabel && d.sourceLabel.toLowerCase()!==d.platform?' · '+d.sourceLabel:''} · {d.publishedAt?.slice(0,10) ?? (d.collectedAt?t('Collected ','收录 ')+d.collectedAt.slice(0,10):t('Undated','日期未知'))}</small>
               <strong><Mark text={title} term={active?.term}/></strong>
               {d.title && d.text!==d.title && <span><Mark text={d.text} term={active?.term}/></span>}
+              {!preview && <b className="qx-read-link">{t('Read original','核对原文')} →</b>}
             </button>
             {save(d.id,title)}
           </article>;
@@ -239,12 +257,9 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
         </div>}
       </section>
     </div>}
-    {current && <DocumentReader key={current.id} item={current}
-      term={sourceLead?sourceLead.evidence.find(e=>e.documentId===current.id)?.quote:active?.term}
-      label={subject.label} lead={sourceLead?.title} close={()=>{
-        open(undefined);
-        requestAnimationFrame(()=>origin.current?.focus({preventScroll:true}));
-      }}/>}
+    {original ? <StudyDocumentReader key={original.id} item={original} label={subject.label} lead={sourceLead?.title}
+      quote={quote} close={close}/> : current && preview && <DocumentReader key={current.id} item={current}
+      term={quote} label={subject.label} lead={sourceLead?.title} close={close}/>}
   </>;
 }
 

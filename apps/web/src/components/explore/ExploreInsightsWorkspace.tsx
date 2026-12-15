@@ -48,6 +48,8 @@ import { ExploreProgressPanel } from './ExploreProgressPanel';
 import { ExploreMaterialCheck } from './ExploreMaterialCheck';
 import { ExplorePeriods } from "./ExplorePeriods";
 import { QuickExplore } from './QuickExplore';
+import { StudyDates, StudyLeads } from './StudyLeads';
+import type { QuickSubject } from '../../../../../packages/contracts/src/quick-search';
 import { ExploreReading, type TrialAction } from './ExploreReading';
 import { readingSources, composeReading } from './readingSources';
 import { ExploreResearchSummary } from './ExploreResearchSummary';
@@ -141,6 +143,9 @@ export function ExploreInsightsWorkspace({
       : 'platforms';
 
   const [queryText, setQueryText] = useState(initialSavedQuery?.query ?? initialRequest?.query ?? initialQuery ?? savedProjectStudy?.query ?? '');
+  const [meaning,setMeaning]=useState<{query:string;subject:QuickSubject['id']}>();
+  const [dateProblem,setDateProblem]=useState(false);
+  const dateRun=useRef<{runId:string;platform:ExploreResearchPlatform|null;from:string;to:string} | null>(null);
   const [purpose, setPurpose] = useState(initialSavedQuery?.purpose ?? initialRequest?.purpose ??
     savedProjectStudy?.retrieval?.purpose ?? savedProjectStudy?.platformStudies?.find(s=>s.study?.retrieval?.purpose)?.study?.retrieval?.purpose ?? '');
   const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>(initialRequest?.retrievalWidth ?? 'balanced');
@@ -257,6 +262,14 @@ export function ExploreInsightsWorkspace({
       }),
     retry: false,
     onSuccess: (study, request) => {
+      const change=dateRun.current?.runId===request.runId?dateRun.current:null;
+      const reading=change?.platform && study.platformStudies?.some(s=>s.platform===change.platform && s.study)
+        ? change.platform : null;
+      if(change){
+        setFromDate(change.from);
+        setToDate(change.to);
+        setQueryWindowMode('fixed');
+      }
       setLastScope(request);
       setDisplayedResult(study);
       const started=startTime.current;
@@ -266,9 +279,9 @@ export function ExploreInsightsWorkspace({
         resultBar.current?.scrollIntoView({behavior:'instant',block:'start'});
         resultBar.current?.focus({preventScroll:true});
       }));
-      setActivePlatform(null);
+      setActivePlatform(reading);
       setEvidenceState(null);
-      rememberScope(study.studyId,null,embedded);
+      rememberScope(study.studyId,reading,embedded);
       setActiveScenario(undefined);
       setFocusPanel(undefined);
       setShowImpactDetails(false);
@@ -281,7 +294,14 @@ export function ExploreInsightsWorkspace({
         retainProject.mutate({ studyId: study.studyId, id: destination, name: (originProject.name || study.query || 'Research').slice(0, 80) });
       }
     },
+    onError: (_,request)=>{
+      if(dateRun.current?.runId===request.runId && research){
+        setDateProblem(true);
+        rememberScope(research.studyId,activePlatform,embedded);
+      }
+    },
     onSettled: () => {
+      dateRun.current=null;
       setActiveRun(null);
     },
   });
@@ -425,8 +445,10 @@ export function ExploreInsightsWorkspace({
     onNavigate?.(`/reports/new?${sp.toString()}`);
   };
   const openReport = research && onNavigate ? () => reportFrom(research) : undefined;
-  const runExplore = (overridesReq?: Partial<ExploreAnalyzeRequest>) => {
+  const runExplore = (overridesReq?: Partial<ExploreAnalyzeRequest>,dates?:{from:string;to:string}) => {
     const payload = { ...buildResearchRequest(overridesReq), refresh: Boolean(research), runId: createRunId() };
+    dateRun.current=dates?{...dates,platform:activePlatform,runId:payload.runId}:null;
+    setDateProblem(false);
     if(!embedded && window.location.pathname==='/explore') {
       const url=new URL(window.location.href);
       url.searchParams.set('runId',payload.runId);
@@ -456,6 +478,7 @@ export function ExploreInsightsWorkspace({
   };
 
   const updateTopic = (value: string) => {
+    if(value.trim()!==queryText.trim())setMeaning(undefined);
     if (value.trim() !== queryText.trim() && retrievalPlan) {
       setRetrievalPlan(undefined);
       setUseModelTerms(false);
@@ -589,8 +612,13 @@ export function ExploreInsightsWorkspace({
   </section>;
 
   const searchFirst=!embedded&&!hasOriginProject&&!initialSavedQuery&&!initialStudyId&&!result&&!analyzeMut.isPending&&resolvedSourceMode==='platforms';
+  const showStudyResults=!!research?.query.trim() && !embedded && !editResearch && !analyzeMut.isPending;
+  const visibleStudy=child ?? research;
+  const studyTerm=lastScope?.query.trim() || research?.query.trim() || '';
+  const canRedate=showStudyResults && lastScope?.sourceMode==='platforms' && !lastScope.projectId &&
+    !lastScope.archiveRefId && !lastScope.useModelTerms && !lastScope.supplementalMaterial?.length;
   return (
-    <section className={searchFirst?'explore-page-wrap explore-search-first':'explore-page-wrap'}>
+    <section className={searchFirst?'explore-page-wrap explore-search-first':showStudyResults?'explore-page-wrap explore-study-first':'explore-page-wrap'}>
       {/* Project Context Inheritance Banner (when entered from a research study) */}
       {hasOriginProject && (!result || editResearch || Boolean(archiveRefId)) && (!embedded || inheritProjectScope || !savedProjectStudy) && (
         <div
@@ -664,7 +692,8 @@ export function ExploreInsightsWorkspace({
 
       {/* Top Header */}
       {searchFirst && <h1 className="sr-only">{t('Search and explore', '搜索与探索')}</h1>}
-      {!savedProjectStudy && !searchFirst && (
+      {showStudyResults && <h1 className="sr-only">{t('Research results','探索结果')} · {studyTerm}</h1>}
+      {!savedProjectStudy && !searchFirst && !showStudyResults && (
         <PageHeader
           breadcrumbs={<span>{t('Explore / Smart Insights', '探索 / 智能洞察探索')}</span>}
           title={t('Smart Insights Explore', '智能洞察探索')}
@@ -761,9 +790,9 @@ export function ExploreInsightsWorkspace({
             </Button>
             {research?.studyId && <BriefExport kind="study" id={research.studyId}/>}
           </div>
-          {displayedResult && lastScope?.runId && <ExploreRunTiming runId={lastScope.runId}
-            studyId={displayedResult.studyId} firstFrameMs={frame?.id===displayedResult.studyId?frame.ms:undefined}/>}
             {!savedProjectStudy && resolvedSourceMode === 'platforms' && (
+              <details className="explore-save-details">
+              <summary>{t('Save search settings','保存查询条件')}</summary>
               <div className="explore-query-repeat">
                 <span>{t("Save these settings to rerun","保存条件，方便再次查询")}</span>
                 <Select aria-label={t('Dates on rerun', '重跑日期')} controlSize="sm" value={queryWindowMode}
@@ -789,7 +818,10 @@ export function ExploreInsightsWorkspace({
                 </div>}
                 {saveQuery.isError && <span role="alert" className="text-[11px] text-danger">{formatExploreError(t, saveQuery.error)}</span>}
               </div>
+              </details>
             )}
+          {displayedResult && lastScope?.runId && <ExploreRunTiming runId={lastScope.runId}
+            studyId={displayedResult.studyId} firstFrameMs={frame?.id===displayedResult.studyId?frame.ms:undefined}/>}
         </div>
       )}
 
@@ -826,7 +858,10 @@ export function ExploreInsightsWorkspace({
           resolvedSourceMode==='platforms' && platforms.length>0 && !subredditsText.trim() && !retrievalPlan &&
           !useModelTerms && !!queryText.trim() && queryText.trim().length<=200 &&
           !(fromDate && toDate && fromDate>toDate) && !preview && !previewMutation.isPending && !analyzeMut.isPending &&
-          <QuickExplore restore={initialSelection} onNavigate={onNavigate} request={{query:queryText.trim(),platforms:[...platforms],
+          <QuickExplore restore={initialSelection} onNavigate={onNavigate}
+            initialSubject={meaning?.query===queryText.trim()?meaning.subject:'all'}
+            onSubject={subject=>setMeaning({query:queryText.trim(),subject})}
+            request={{query:queryText.trim(),platforms:[...platforms],
             fromDate:fromDate||undefined,toDate:toDate||undefined}}/>}
         purpose={purpose}
         onPurposeChange={setPurpose}
@@ -913,7 +948,9 @@ export function ExploreInsightsWorkspace({
           </>
         ) : undefined}
       />}
-      {analyzeMut.error && <Alert variant="destructive">{formatExploreError(t, analyzeMut.error)}</Alert>}
+      {analyzeMut.error && <Alert variant="destructive">
+        {dateProblem && t('The date change failed. Showing the previous result. ','日期更新失败，仍在显示上一次的结果。')}
+        {formatExploreError(t, analyzeMut.error)}</Alert>}
       {retainProject.isError && <Alert variant="destructive">
         {t('Analysis completed, but saving to the project failed. Retry saving without rerunning analysis.', '分析已完成，但保存到项目失败。可以单独重试保存，无需重跑分析。')}
         <Button size="sm" variant="outline" onClick={() => retainProject.mutate(retainProject.variables)}>
@@ -955,6 +992,15 @@ export function ExploreInsightsWorkspace({
           {savedProjectStudy && <h2 className="text-lg font-semibold">{t('Saved analysis', '已保存的分析')}</h2>}
     
           <ExploreReading key={research.studyId+':'+activePlatform} sources={sources} selected={activePlatform} onSelect={selectSource} exposures={exposures}
+            dateControl={canRedate && <StudyDates from={fromDate} to={toDate} apply={(from,to)=>runExplore({
+              ...lastScope,from:from?from+'T00:00:00.000Z':null,
+              to:to?new Date(Date.parse(to+'T00:00:00Z')+86400000).toISOString():null,
+              cutoff:undefined,
+            },{from,to})}/>}
+            studyResults={showStudyResults && visibleStudy && <StudyLeads key={visibleStudy.studyId}
+              studyId={visibleStudy.studyId} analyzed={visibleStudy.sourceProfile.analyzedDocuments}
+              subject={meaning?.query===studyTerm?meaning.subject:'all'}
+              onSubject={subject=>setMeaning({query:studyTerm,subject})}/>}
             platformActions={child && onNavigate && <div className="explore-platform-actions" role="group"
               aria-label={t('Selected platform actions','当前平台操作')}>
               <span><b>{childName}</b> · {child.sourceProfile.analyzedDocuments.toLocaleString()}
