@@ -1,3 +1,4 @@
+export { quickSearch } from "./quick-search";
 import { createHash, randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
