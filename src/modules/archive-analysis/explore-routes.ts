@@ -1,5 +1,6 @@
 import { QuickSearchRequest, StudySearchRequest } from "../../../packages/contracts/src/quick-search";
 import { studySearch } from "./study-search";
+import { formsByVersion, matchBoundary, queryForms, type QueryForms } from "./search-forms";
 import { quickSearch } from "./quick-search";
 import { HistoryItemsQuery, type HistoryItems } from '../../../packages/contracts/src/project-changes';
 import { historyComparison, type HistorySnapshot } from './project-history';
@@ -67,6 +68,8 @@ import {
 } from "./explore-guidance";
 
 export type ExploreStoredRequest = ExploreAnalyzeRequest & {
+  wordFormsVersion?: string;
+  /** Legacy saved studies, read only. */
   bilingualApple?: true;
   windowVersion?: 2;
   commerceVersion?: 2;
@@ -502,7 +505,7 @@ async function loadAuthorizedPgDocuments(
   req: ExploreAnalyzeRequest,
   onlineTerms?: string[],
   snapshotDocumentIds?: readonly string[],
-  appleBoundary = false,
+  forms?: QueryForms,
 ): Promise<{ docs: CanonicalExploreDoc[]; rawCount: number; isSampled: boolean; sampleCap: number; dataVersion: string }> {
   const sampleCap = req.limit ?? DEFAULT_EXPLORE_LIMIT;
   const { filter } = buildFilterForSourceMode(req, onlineTerms);
@@ -524,6 +527,7 @@ async function loadAuthorizedPgDocuments(
 
   const compiled = compileContentFilter(actor, filter, projectSourceIds, projectFilter, false, batchMembership);
   const fromTables = compiled.needsSearchDocument ? contentTables : contentSourceTables;
+  const boundary = matchBoundary(forms,compiled.values);
   const limitBind = `$${compiled.values.length + 1}`;
   const cutoffBind = `$${compiled.values.length + 2}`;
   const snapshotBind = `$${compiled.values.length + 3}`;
@@ -552,7 +556,7 @@ async function loadAuthorizedPgDocuments(
       c.metric_views
     FROM ${fromTables}
     WHERE ${compiled.text} AND c.availability NOT IN ('removed','deleted')
-      ${appleBoundary ? "AND doc.search_text ~ '(^|[^a-z0-9])apples?([^a-z0-9]|$)|苹果'" : ""}
+      ${boundary}
       AND (${cutoffBind}::timestamptz IS NULL OR
            (c.first_seen_at <= ${cutoffBind} AND COALESCE(c.content_version_fetched_at, c.first_seen_at) <= ${cutoffBind}))
       AND (${snapshotBind}::uuid[] IS NULL OR c.id = ANY(${snapshotBind}::uuid[]))
@@ -837,19 +841,22 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   const parsed = useResearchPlan || body.retrievalPlan || exactArchive || body.sourceMode === "platforms"
     ? parseResearchQuery({ topic: originalQuery, retrievalPlan: body.retrievalPlan })
     : null;
-  // Equivalents of the ambiguous headword only. Product and fruit vocabulary
-  // disambiguates evidence after retrieval, never expands a plain query.
-  const bilingualApple = options?.replay ? options.replay.request.bilingualApple :
-    !body.retrievalPlan && retrievalWidth !== "exact" && /^(apple|苹果)$/i.test(originalQuery)
-    && (useResearchPlan || body.sourceMode==="platforms") ? true : undefined;
+  // Pin the same search equivalents on replay. Do not silently widen older
+  // snapshots when a new name or interpretation is added.
+  const previous = options?.replay?.request;
+  const previousForms = previous?.wordFormsVersion ?? (previous?.bilingualApple ? "bilingual-apple-v1" : undefined);
+  const forms = previous ? formsByVersion(previousForms) :
+    !body.retrievalPlan && retrievalWidth !== "exact" && (useResearchPlan || body.sourceMode==="platforms")
+      ? queryForms(originalQuery) : undefined;
+  if (previousForms && !forms) fail(409,"study_word_forms_changed");
   const needsChineseAutoExpand = Boolean(parsed?.hasChinese && parsed.translationSource === "fallback" && !/[a-z0-9]{2,}/i.test(parsed.englishQuery));
   let modelExpansion = options?.modelExpansion;
-  if (modelExpansion === undefined && !bilingualApple && !body.retrievalPlan && (body.useModelTerms === true || (body.useModelTerms !== false && needsChineseAutoExpand)) &&
+  if (modelExpansion === undefined && !forms && !body.retrievalPlan && (body.useModelTerms === true || (body.useModelTerms !== false && needsChineseAutoExpand)) &&
       (useResearchPlan || body.sourceMode === "platforms") &&
       originalQuery && !booleanQuery && retrievalWidth !== "exact" && !options?.replay) {
     modelExpansion = await bridge.expandResearchTerms?.(actor, { keywords: originalQuery, purpose: body.purpose }).catch(() => null) ?? null;
   }
-  const coreTerms = bilingualApple ? ["Apple","苹果"] :
+  const coreTerms = forms ? forms.names :
     parsed?.aliases.length && (retrievalWidth !== "exact" || body.retrievalPlan) && !booleanQuery
     ? [...new Set([...parsed.coreTerms, ...parsed.aliases])].slice(0, body.retrievalPlan ? 12 : 6)
     : [];
@@ -861,7 +868,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     ? proposedTerms.filter((term) => /[a-z0-9]{2,}/i.test(term)).slice(0, modernSelection ? 4 : 2) : [];
   const indexedTerms = coreTerms.length ? coreTerms
     : originalQuery && !booleanQuery ? [originalQuery, ...translatedAliases] : [];
-  const allowSecondary = !bilingualApple && currentSelection && useResearchPlan && (retrievalWidth === "broad" || alignedSelection && retrievalWidth === "balanced") && !booleanQuery && !!originalQuery && limit >= 50;
+  const allowSecondary = !forms && currentSelection && useResearchPlan && (retrievalWidth === "broad" || alignedSelection && retrievalWidth === "balanced") && !booleanQuery && !!originalQuery && limit >= 50;
   // A plain standalone archive query must keep the same product phrase as its reviewed form.
   const standaloneTopic = alignedTopic && body.sourceMode === "archive" && !body.archiveRefId && !booleanQuery;
   const admissionTerms = alignedSelection && (useResearchPlan || standaloneTopic)
@@ -895,7 +902,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   }
   if (exactArchive && parsed) plannedArchiveQuery = exactArchiveExpression(parsed);
   if (body.retrievalPlan && parsed) plannedArchiveQuery = parsed.englishQuery || originalQuery;
-  if (bilingualApple) plannedArchiveQuery = "apple OR apples";
+  if (forms) plannedArchiveQuery = forms.archiveExpression;
   const canSearchArchive = !currentSelection || !originalQuery || /[a-z0-9]{2,}/i.test(plannedArchiveQuery);
   const question = alignedTopic ? studyQuestion(body.purpose,originalQuery) : body.purpose ?? "";
   const conditionPlan = options?.replay ? options.replay.request.conditionPlan :
@@ -906,7 +913,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     onlineTerms: onlineTerms.length ? onlineTerms : originalQuery ? [originalQuery] : [],
     coreTerms: alignedSelection ? admissionTerms : indexedTerms,
     warnings: [...(parsed?.ambiguityWarnings ?? []),
-      ...(!bilingualApple && !body.retrievalPlan && body.useModelTerms && !modelExpansion ? ["AI 扩词不可用或未应用，已使用本地检索条件。"] : []),
+      ...(!forms && !body.retrievalPlan && body.useModelTerms && !modelExpansion ? ["AI 扩词不可用或未应用，已使用本地检索条件。"] : []),
       ...(redditPool && !canSearchArchive ? ["当前研究词没有可用于历史归档索引的英文表达，已在授权的站内资料中检索。"] : [])],
     method: modelExpansion ? "model_candidates_and_index_v1" : onlineTerms.length ? "indexed_bilingual_terms_v1" : "indexed_user_query_v1",
     model: modelExpansion?.model,
@@ -927,7 +934,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       ...(targetAdmission ? { rolesVersion: 2, width: booleanQuery ? "exact" : retrievalWidth } : alignedSelection ? { rolesVersion: 1 } : {}) }
     : undefined;
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
-    .update(bilingualApple ? 'bilingual-apple-v1' : '')
+    .update(forms?.version ?? '')
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
     .update(commerceVersion === 2 ? 'commerce-v2' : '')
     .update(windowVersion === 2 ? 'target-window-v2' : '')
@@ -978,7 +985,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         sourceMode: body.sourceMode,
         scopeHash,
         dataVersion: response.dataVersion,
-        request: { ...body, cutoff: redditPool || alignedSelection ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion, conditionPlan, windowVersion: appliedWindowVersion, commerceVersion, bilingualApple },
+        request: { ...body, cutoff: redditPool || alignedSelection ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion, conditionPlan, windowVersion: appliedWindowVersion, commerceVersion, wordFormsVersion: forms?.version },
         response,
         onlineInput,
       }).finally(()=>progress?.record('saveMs',saving));
@@ -1055,7 +1062,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       : secondaryTerms.length ? Math.min(120, Math.max(25, Math.floor(cap / 4))) : 0;
     const primaryLimit = currentSelection ? cap : cap - secondaryLimit;
     const snapshotIds = alignedSelection ? options?.replay?.request.researchAccess?.onlineDocumentIds : undefined;
-    const first = await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: primaryLimit }, onlineTerms, snapshotIds, bilingualApple);
+    const first = await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: primaryLimit }, onlineTerms, snapshotIds, forms);
     checkCancellation();
     const terms = !secondaryLimit ? [] : currentSelection
       ? [...new Set([...secondaryTerms.slice(0, 2), ...(body.retrievalPlan ? [] : candidateConcepts(first.docs, indexedTerms)), ...secondaryTerms])].slice(0, body.retrievalPlan ? 8 : 5)
@@ -1456,7 +1463,7 @@ async function readStudyEvidence(
   let pending = evidenceReplays.get(studyId);
   if (!pending) {
     if (evidenceReplays.size >= 4) fail(503, "study_evidence_replay_busy");
-    const { researchAccess: _researchAccess, modelExpansion, selectionVersion: _selectionVersion, conditionPlan: _conditionPlan, windowVersion: _windowVersion, commerceVersion: _commerceVersion, bilingualApple: _bilingualApple, ...originalRequest } = saved.request;
+    const { researchAccess: _researchAccess, modelExpansion, selectionVersion: _selectionVersion, conditionPlan: _conditionPlan, windowVersion: _windowVersion, commerceVersion: _commerceVersion, bilingualApple: _bilingualApple, wordFormsVersion: _forms, ...originalRequest } = saved.request;
     pending = executeExploreAnalysis(pool, bridge, actor, { ...originalRequest, runId: undefined }, { replay: saved, modelExpansion })
       .finally(() => evidenceReplays.delete(studyId));
     evidenceReplays.set(studyId, pending);

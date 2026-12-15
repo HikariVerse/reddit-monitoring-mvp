@@ -1,3 +1,4 @@
+import { matchBoundary, queryForms } from "./search-forms";
 import { quickLeads } from "./quick-leads";
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
@@ -12,8 +13,6 @@ import { compileContentFilter, contentTables } from "../content/index";
 
 const sampleLimit = 48;
 const defaultPlatforms: ContentPlatform[] = ["web", "reddit", "x", "bluesky"];
-const company = /\b(?:iphone\d*|ipad|imac|m[1-9] mac|macbook|macos|ios\d*|watchos|airpods|icloud|apple (?:watch|inc|store|pay|music|tv|silicon|intelligence|id)|app store|tim cook|cupertino)\b|苹果(?:公司|手机|手表|电脑|商店|系统|股价|新品|发布会|笔记本)|库克|果粉/iu;
-const fruit = /\b(?:orchards?|fruits?|cider|apple (?:juice|pie|trees?|sauce|picking)|granny smith|honeycrisp|applesauce)\b|水果|果园|果肉|果树|果汁|果农|红富士|苹果(?:派|醋|酱|干|味|采摘|保鲜|产地|脆片|冷藏)/iu;
 const stop = new Set(("模拟 模拟资料 资料 转载 详情 点击 阅读 全文 原文 查看 讨论 编辑 图片 来源 作者 记者 认为 最新 " +
   "news updated reports posted share hours days ago details subscribe submitted continue copyright login join follow " +
   "said says according deleted removed original source photo image video thread reply replies people first last years time").split(" "));
@@ -122,8 +121,8 @@ export async function quickSearch(
   if (fromDate && toDate && fromDate > toDate) fail(422, "invalid_research_window");
   const platforms = input.platforms ?? defaultPlatforms;
   if (!platforms.length) fail(422, "invalid_research_platforms");
-  const apple = /^(?:apple|苹果)$/i.test(query);
-  const terms = apple ? ["apple", "苹果"] : [query];
+  const forms = queryForms(query);
+  const terms = forms?.names.map(name=>name.toLowerCase()) ?? [query];
   const compiled = compileContentFilter(actor, { platforms, anyTerms: terms }, undefined, {}, false, contentVisibility(actor));
   const bind = (date: string | null) => "$" + compiled.values.push(date);
   const start = bind(fromDate);
@@ -141,7 +140,7 @@ export async function quickSearch(
       ORDER BY d.first_fetched_at, cs.id LIMIT 1
     ) src
     WHERE ${compiled.text} AND c.availability NOT IN ('deleted','removed')
-      ${apple ? "AND doc.search_text ~ '(^|[^a-z0-9])apples?([^a-z0-9]|$)|苹果'" : ""}
+      ${matchBoundary(forms,compiled.values)}
       AND (${start}::date IS NULL OR COALESCE(c.created_at_source,src.fetched) >= ${start}::date::timestamp AT TIME ZONE 'UTC')
       AND (${end}::date IS NULL OR COALESCE(c.created_at_source,src.fetched) < (${end}::date + 1)::timestamp AT TIME ZONE 'UTC')
     ORDER BY COALESCE(c.created_at_source,src.fetched) DESC, c.id DESC LIMIT ${sampleLimit + 1}
@@ -156,11 +155,11 @@ export async function quickSearch(
 
 // Shared extraction only. The caller supplies the complete, already authorized population.
 export function summarizeDocuments<T extends QuickDocument>(query: string, documents: T[], fullText = false) {
-  const apple = /^(?:apple|苹果)$/i.test(query);
-  const terms = apple ? ["apple", "苹果"] : [query];
+  const forms = queryForms(query);
+  const terms = forms?.names.map(name=>name.toLowerCase()) ?? [query];
   const ignored = new Set(terms.flatMap(term => [...words.segment(term)].map(part => part.segment.toLowerCase())));
   ignored.add(query.toLowerCase());
-  if (apple) ignored.add("apples");
+  for (const variant of forms?.variants ?? []) ignored.add(variant);
   const hits = documents.map(row => {
     const preview = (field: string) => {
       if (field.length <= 460) return field;
@@ -177,10 +176,11 @@ export function summarizeDocuments<T extends QuickDocument>(query: string, docum
   });
   // Equivalent bilingual searches should reopen the same lead under either spelling.
   const subjects = [subject("all", "全部结果", terms, hits)];
-  if (apple) {
+  for (const choice of forms?.meanings ?? []) {
     // Conflicting or absent context stays in the original result only.
-    subjects.push(subject("company", "苹果公司", terms, hits.filter(h => company.test(h.context) && !fruit.test(h.context))));
-    subjects.push(subject("fruit", "水果", terms, hits.filter(h => fruit.test(h.context) && !company.test(h.context))));
+    const members=hits.filter(hit=>choice.match.test(hit.context) &&
+      !forms!.meanings.some(other=>other!==choice && other.match.test(hit.context)));
+    subjects.push(subject(choice.id,choice.label,terms,members));
   }
   return { documents: hits.map(hit => hit.doc), subjects };
 }
