@@ -304,6 +304,8 @@ export function formatFeedCard(
     tags: row.hashtags,
     intentTag: row.intentTag,
     publishedAt: row.publishedAt,
+    firstFetchedAt: row.firstFetchedAt,
+    metricsFetchedAt: row.metricsFetchedAt,
     reason: { channel: scored.channel, label: reasonLabel(scored.channel) },
     viewerState,
   };

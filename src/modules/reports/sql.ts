@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Value } from "@sinclair/typebox/value";
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
-import { ReportRunCreateInput, summarizeReportScopes, type ReportRunCreateInputType } from "../../../packages/contracts/src/reports";
+import { ScheduleFeedSelection, ReportRunCreateInput, summarizeReportScopes, type ReportRunCreateInputType } from "../../../packages/contracts/src/reports";
 import type { ExploreAnalyzeRequest, ExploreAnalyzeResponse } from "../../../packages/contracts/src/explore";
 import type {
   ReportDraftUpsertInputType,
@@ -807,6 +807,10 @@ export function validateScheduleConfig(config: Record<string, unknown>, projectI
 } {
   for (const key of ['retrievalPlan', 'retrievalWidth', 'useModelTerms', 'groupBy', 'accelMode', 'useV2Sentiment'] as const) {
     if (config[key] !== undefined && !Value.Check(ReportRunCreateInput.properties[key], config[key])) fail(422, 'invalid_schedule_retrieval_plan');
+  }
+  if (config.feedSelection !== undefined && (config.primarySource !== "stories" ||
+      (config.kind ?? "report") !== "report" || !Value.Check(ScheduleFeedSelection,config.feedSelection))) {
+    fail(422,"周期计划只能保存可重复的资讯筛选。");
   }
   if (config.windowMode === "fixed") {
     const {windowStart, windowEnd} = config;

@@ -19,6 +19,15 @@ export const FeedSelection = Type.Object({
 },strict);
 export type ReportFeedSelection = Static<typeof FeedSelection>;
 
+// Only repeatable filters may cross from a reading session to a recurring plan.
+// A topic cluster ID, a ranked page or a chart bucket belongs to one snapshot.
+const sourceRef = Type.Optional(Type.String({pattern:"^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$"}));
+export const ScheduleFeedSelection = Type.Object({
+  ...Type.Omit(FeedSelection, ["cards","asOf","topicId","bucketFrom","bucketTo","sourceId","insightSourceId"]).properties,
+  sourceId: sourceRef,
+  insightSourceId: sourceRef,
+},strict);
+
 export interface ReportWindow {
   from: string | null;
   to: string | null;

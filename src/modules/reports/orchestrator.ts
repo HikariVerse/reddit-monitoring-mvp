@@ -13,6 +13,7 @@ import type { ContentProvider } from "../../connectors/shared/content-provider.i
 import { fail } from "../../shared/errors";
 import { notifyChannel } from "../../platform/pg-notify";
 import { transaction } from "../../storage/db";
+import { onlyFeedMetricsChanged } from "./bulletin-selection";
 import { hydrateActorByUserId } from "./report-actor";
 import { tickReportMail, bindScheduleRun } from "./report-mail";
 import { getEffectiveEntitlements, scheduleBlock } from "../access/index";
@@ -819,7 +820,9 @@ export async function executeReportRun(
 
       }
 
-      if (plan.expectedFeedVersion && plan.expectedFeedVersion !== bundle.dataVersion) {
+      if (plan.feedSelection?.cards && onlyFeedMetricsChanged(plan.expectedFeedVersion, bundle.dataVersion)) {
+        progress.feedMetricsUpdated = true;
+      } else if (plan.expectedFeedVersion && plan.expectedFeedVersion !== bundle.dataVersion) {
         await updateRunState(pool, runId, {
           state: "needs_action", stageLabel: "请重新预检来源", errorCode: "feed_selection_changed",
           errorMessage: "列表内容或访问权限在预检后发生变化。请返回报告向导重新核对范围和条数。",
@@ -1192,7 +1195,7 @@ export async function startOrReuseReportRun(
 ) {
   const { pool } = deps;
   if (input.feedSelection && (input.primarySource !== "stories" || input.collectionAction?.enabled || input.collectionActions?.some(item => item.action.enabled) ||
-      input.mode === "continuous" || input.tracking || input.supplementalMaterial?.length)) fail(422, "invalid_feed_source");
+      (input.mode === "continuous" && !extra?.scheduleSlot) || input.tracking || input.supplementalMaterial?.length)) fail(422, "invalid_feed_source");
   if (input.expectedFeedVersion && !input.feedSelection) fail(422, "feed_scope_required");
   if (input.tracking && input.mode !== "continuous") fail(400, "continuous_tracking_not_enabled");
   const collection = validateReportCollectionItems(input);
@@ -1559,6 +1562,7 @@ export async function triggerReportScheduleOnce(
     primarySource: (cfg.primarySource as ReportRunCreateInputType["primarySource"]) ?? (
       kind === "analysis" ? "platforms" : schedule.template === "industry" ? "stories" : schedule.monitor_id ? "monitor" : schedule.project_id ? "project" : "stories"
     ),
+    feedSelection: cfg.feedSelection as ReportRunCreateInputType["feedSelection"],
     storyView: cfg.storyView === "hot" ? "hot" : undefined,
     sourceGroup: typeof cfg.sourceGroup === "string" ? cfg.sourceGroup : undefined,
     englishQuery: typeof cfg.englishQuery === "string" ? cfg.englishQuery : undefined,

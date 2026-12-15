@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { readBulletinPath,describeBulletin } from '../../../packages/contracts/src/feed-scope';
+import type { ReportFeedSelection } from '../../../packages/contracts/src/reports';
 import { liveFetch } from './api/client';
 import { formatApiError } from './api/hooks';
 import { reportsApi, useReportSchedulesQuery, useReportRunsQuery, useCreateReportScheduleMutation,
@@ -41,7 +43,9 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
   const timing = useMutation({mutationFn:()=>liveFetch<{times:string[]}>('/reports/schedules/preview',{
     method:'POST',body:JSON.stringify({timezone:zone,cadence:freq,intervalMinutes:freq==='custom_interval'?interval:undefined})
   })});
-  const [hours,setHours] = useState(plan?.windowHours ?? 24);
+  const [selection,setSelection] = useState<ReportFeedSelection|undefined>(()=>
+    plan ? cfg.feedSelection as ReportFeedSelection|undefined : readBulletinPath(params).feedSelection);
+  const [hours,setHours] = useState(plan?.windowHours ?? (Number(param('hours')) || 24));
   const [mode,setMode] = useState(String(cfg.windowMode ?? (source!=='monitor' && param('from') && param('to')?'fixed':'rolling')));
   const [from,setFrom] = useState(String(cfg.windowStart ?? param('from')));
   const [to,setTo] = useState(String(cfg.windowEnd ?? param('to')));
@@ -50,7 +54,7 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
   const busy = create.isPending || update.isPending;
   const preview = useMutation({mutationFn:()=>reportsApi.discoverResources({
     topic,projectId,template,useModelTerms:false,includeSamples:true,
-    ...(source==='stories'?{feedSelection:{},storyView:hot?'hot':'latest',sourceGroup:group || undefined}:{}),
+    ...(source==='stories'?{feedSelection:selection??{},storyView:hot?'hot':'latest',sourceGroup:group || undefined}:{}),
     from:mode==='fixed'?from:new Date(Date.now()-hours*3600000).toISOString(),
     to:mode==='fixed'?to:new Date().toISOString(),
   })});
@@ -67,7 +71,7 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
       ...(freq!==plan?.cadence?{cadence:freq}:{}),...(zone!==plan?.timezone?{timezone:zone}:{}),
       config:{...cfg,...(!plan?{kind:'report',primarySource:source,skipLlm:true,useModelTerms:false}:{}),
         ...(!collection?{topic:topic.trim(),windowMode:mode,...(mode==='fixed'?{windowStart:from,windowEnd:to}:{}),
-          ...(source==='stories'?{sourceGroup:group.trim(),storyView:hot?'hot':'latest'}:{})}:{})}};
+          ...(source==='stories'?{feedSelection:selection,sourceGroup:group.trim(),storyView:hot?'hot':'latest'}:{})}:{})}};
     if(plan) update.mutate({id:plan.id,body:{...body,ifRevision:plan.revision}},{onSuccess:r=>saved(r.schedule)});
     else create.mutate({...body,cadence:freq,template,projectId,monitorId,enabled:false},
       {onSuccess:r=>saved(r.schedule)});
@@ -76,6 +80,12 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
     {plan && <p>{plan.enabled?'运行中':'已暂停'} · 版本 {plan.revision}
       {plan.mailAuthorizedAt && ' · 修改计划会撤回邮件授权'}</p>}
     <div>来源 · {sourceNames[source] || source} {projectId} {monitorId}</div>
+    {source==='stories' && selection && <div className="service-config">
+      <strong>沿用来源筛选</strong> · {describeBulletin({storyView:hot?'hot':'latest',feedSelection:selection},true)}
+      {selection.sourceId && <p>来源 ID {selection.sourceId}</p>}
+      {param('rollingScope') && <p>按所选来源生成事件简报。每次重新取样，不保留当前页条目、个性化顺序、临时主题组或图表时间段。</p>}
+      <button type="button" className="auth-link" onClick={()=>{setSelection(undefined);preview.reset();}}>清除继承筛选</button>
+    </div>}
     {source==='monitor' && <div>按现有监测器的目标筛选，从执行时刻按整天向上取整回溯。</div>}
     <div className="wb-grid-2">
       <label className="wb-field">计划名称<input className="wb-input" required pattern=".*\S.*" maxLength={160} value={name} onChange={e=>setName(e.target.value)}/></label>

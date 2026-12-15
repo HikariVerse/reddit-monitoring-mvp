@@ -913,6 +913,7 @@ export const apiClient = {
 
   async getFeedHot(params: {
     asOf?: string;
+    orderVersion?: string;
     window?: '6h' | '24h' | '48h' | '7d';
     platform?: Platform;
     channelScope?: import('../contracts/api').ChannelScope;
@@ -926,6 +927,7 @@ export const apiClient = {
     const qs = new URLSearchParams();
     if (params.window) qs.set('window', params.window);
     if (params.asOf) qs.set('asOf',params.asOf);
+    if (params.orderVersion) qs.set('orderVersion',params.orderVersion);
     if (params.platform) qs.set('platform', params.platform);
     if (params.channelScope) qs.set('channelScope', params.channelScope);
     if (params.topic) qs.set('topic', params.topic);

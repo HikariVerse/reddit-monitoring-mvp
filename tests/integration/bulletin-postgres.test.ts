@@ -31,7 +31,7 @@ test("historical edition, insight filters and social card selections preserve au
     return res.json();
   };
   const discover = "/v1/research/resources/discover";
-  const run = async (payload: object, expectedFeedVersion: string, changed = false) => {
+  const run = async (payload: object, expectedFeedVersion: string, changed = false, actualVersion = expectedFeedVersion) => {
     const {run} = await post("/v1/reports/runs", {
       ...payload, title:"所选范围简报", primarySource:"stories", skipLlm:true, expectedFeedVersion,
     });
@@ -47,7 +47,7 @@ test("historical edition, insight filters and social card selections preserve au
         assert.ok(!changed);
         const report = (await get("/v1/reports/" + state.reportId)).report;
         const sections = report.sections as ReportSectionData[];
-        assert.equal(report.scopes[0].dataVersion, expectedFeedVersion);
+        assert.equal(report.scopes[0].dataVersion, actualVersion);
         const chapter = sections.find(s => s.id === "industry_events")!;
         const first = chapter.metrics.find(m => m.id.startsWith("M_LEAD"))!;
         assert.ok(first.population?.snapshotOnly);
@@ -146,9 +146,35 @@ test("historical edition, insight filters and social card selections preserve au
   assert.match(peak.observation!.zh,/中位数为 22/);
   assert.equal(peak.population?.savedEvidenceIds[0],socialReport.evidence[1].id);
   assert.equal(peak.supporting![0].total,2);
+  await db.pool.query("UPDATE content SET metric_comments=51,metrics_updated_at=now() WHERE id=$1",[ids[1]]);
+  const freshPage = (await post(discover,cards)).storiesChannel;
+  assert.notEqual(freshPage.dataVersion,page.dataVersion);
+  const fresh = await run(cards,page.dataVersion,false,freshPage.dataVersion);
+  assert.match(fresh.scopes[0].samplingNote,/预检后互动数已变化/);
+  assert.equal(fresh.evidence[1].engagement.replies,51);
   await run({...cards,topic:"winter"}, page.dataVersion, true);
   await post(discover, {...cards,feedSelection:{...selection,cards:{kind:"stream",ids:[ids[0],ids[0]]}}}, 400);
   await post("/v1/reports/runs", {...cards,title:"冲突范围",primarySource:"platforms",skipLlm:true},422);
+
+  const schedule = {name:"Solar discussions",template:"industry",cadence:"daily",windowHours:24,enabled:false,
+    config:{kind:"report",primarySource:"stories",topic:"",skipLlm:true,feedSelection:{
+      channelScope:"social",platform:"reddit",sourceId:linkSource,language:"en"}}};
+  const plans = "/v1/reports/schedules";
+  await post(plans,{...schedule,config:{...schedule.config,feedSelection:selection}},422);
+  const savedPlan = (await post(plans,schedule)).schedule;
+  const scheduled = await post(plans+"/"+savedPlan.id+"/trigger",{});
+  for(let i=0; i<160; i++){
+    const result = (await get("/v1/reports/runs/"+scheduled.runId)).run;
+    if(result.reportId){
+      const document = (await get("/v1/reports/"+result.reportId)).report;
+      assert.equal(document.scopes[0].analyzedCount,1);
+      assert.ok(document.evidence.some((e:{documentId:string})=>e.documentId===shared.id));
+      break;
+    }
+    assert.ok(!["failed","needs_action"].includes(result.state),JSON.stringify(result.errorCode));
+    assert.ok(i<159,"scheduled filtered report timed out");
+    await new Promise(resolve=>setTimeout(resolve,40));
+  }
 
   const annotations = "/v1/workspace/annotations";
   const annotation = annotations+"/"+shared.id;
@@ -245,5 +271,18 @@ test("hot board ranks only the first 300 candidates and keeps page windows stabl
   }
   assert.equal(new Set(ids).size,300);
   assert.deepEqual(exact.items.map((it:{card:{id:string}})=>it.card.id),ids.slice(0,60));
+  // A huge engagement change moves the last post to the front on refresh,
+  // without changing the page boundaries of the existing ranking.
+  await db.pool.query("UPDATE content SET engagement_score=1e6, velocity_score=1e6 WHERE id=$1",[ids[299]]);
+  const pinned = await get(240,exact.to);
+  assert.equal(pinned.orderVersion,exact.orderVersion);
+  assert.equal(pinned.items[59].card.id,ids[299]);
+  const refresh = await get();
+  assert.ok(refresh.items.some((entry:{card:{id:string}})=>entry.card.id===ids[299]));
+  const cursor = url+"&asOf="+encodeURIComponent(exact.to)+"&orderVersion="+exact.orderVersion;
+  assert.equal((await app.inject({url:cursor})).statusCode,200);
+  assert.equal((await app.inject({url:cursor+'&language=zh'})).statusCode,409);
+  await db.pool.query("UPDATE content SET availability='removed' WHERE id=$1",[ids[299]]);
+  assert.equal((await app.inject({url:cursor})).statusCode,409);
   assert.equal((await app.inject({url:url+"&asOf=2199-10-10T10:00:00Z"})).statusCode,422);
 });

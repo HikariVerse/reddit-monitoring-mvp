@@ -20,6 +20,7 @@ export interface FeedCandidateRow {
   language: string | null;
   publishedAt: string | null;
   firstFetchedAt: string;
+  metricsFetchedAt?: string | null;
   sourceId: string;
   sourceLabel: string;
   sourceTier: "T1" | "T1_5" | "T2";
@@ -126,6 +127,7 @@ function mapCandidateRow(row: import("pg").QueryResultRow): FeedCandidateRow {
     language: row.language ?? null,
     publishedAt: row.created_at_source instanceof Date ? row.created_at_source.toISOString() : null,
     firstFetchedAt: row.first_seen_at.toISOString(),
+    metricsFetchedAt: row.metrics_updated_at?.toISOString() ?? null,
     sourceId: row.collection_source_id,
     sourceLabel: row.source_label,
     sourceTier: row.source_tier,
@@ -238,6 +240,7 @@ export async function queryFeedCandidates(
          c.has_media,
          c.primary_media_url,
          c.external_domain,
+         c.metrics_updated_at,
          c.metric_score,
          c.metric_comments,
          c.metric_views,

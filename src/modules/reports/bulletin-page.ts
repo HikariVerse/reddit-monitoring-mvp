@@ -2,7 +2,7 @@ import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { ReportEvidencePopulation, ReportRunCreateInputType } from "../../../packages/contracts/src/reports";
 import type { AdaptedAnalysisBundle, ReportEvidenceItem, ReportMetricDatum, ReportScopeSummary, ReportSectionData } from "./types";
-import { selectCardPage } from "./bulletin-selection";
+import { selectCardPage, onlyFeedMetricsChanged } from "./bulletin-selection";
 
 export function savedPoint(studyId: string, evidenceId: string, label: string, total: number, ids: string[]): ReportEvidencePopulation {
   return {snapshotOnly: true, studyId, evidenceId, label, total, savedEvidenceIds: ids};
@@ -58,6 +58,9 @@ function discussionLead(
 export async function adaptCardPage(pool: Pool, actor: Actor, req: ReportRunCreateInputType): Promise<AdaptedAnalysisBundle> {
   const { selected, from, to, scope, sourceCount, excluded, unavailable, version } = await selectCardPage(pool, actor, req);
   const hot = req.feedSelection?.cards?.kind === "hot-v2";
+  const update = onlyFeedMetricsChanged(req.expectedFeedVersion,version)
+    ? (req.language === "en" ? "Engagement changed after preview. The report uses updated counts for the same posts." :
+        "预检后互动数已变化，本报告使用同一批条目的最新收录值。") : "";
   const title = (row: typeof selected[number]) => row.title || row.cleanExcerpt?.slice(0, 120) || "无标题";
   const n = selected.length;
   const missing = selected.filter(row => !row.publishedAt).length;
@@ -65,7 +68,7 @@ export async function adaptCardPage(pool: Pool, actor: Actor, req: ReportRunCrea
     id: "S1", sourceKind: "stories", sourceLabel: scope, query: req.topic || "所选页面",
     requestedWindow: {from, to}, range: activityRange(selected.map(row => row.publishedAt ?? row.firstFetchedAt)),
     dataVersion: version, matchedCount: n, matchedUnit: "条", matchedStatus: "exact", analyzedCount: n, analyzedUnit: "条",
-    samplingNote: `按本页顺序核对，纳入 ${n} 条，关键词排除 ${excluded} 条，失效或不可见 ${unavailable} 条。` +
+    samplingNote: update + `按本页顺序核对，纳入 ${n} 条，关键词排除 ${excluded} 条，失效或不可见 ${unavailable} 条。` +
       (missing ? `${missing} 条无发布时间，使用首次收录时间。` : "") +
       (hot ? "互动量随时间更新，跨平台不可直接比较。" : "页面受个人偏好和已读记录影响。"),
     engineLabel: hot ? "互动热榜 · 本页快照" : "推荐流 · 本页快照",
@@ -76,14 +79,15 @@ export async function adaptCardPage(pool: Pool, actor: Actor, req: ReportRunCrea
     title: title(row), excerpt: (row.cleanExcerpt || title(row)).slice(0, 640), sourceLabel: row.sourceLabel,
     platform: row.platform, community: row.communityName, author: row.author?.handle, publishedAt: row.publishedAt,
     ...(row.metricComments != null ? {engagement:{replies:row.metricComments}} : {}),
-    url: row.url, documentId: row.id, reason: (row.titleFromLink ? "链接卡片标题，原帖无正文。" : "") + `当前页第 ${req.feedSelection!.cards!.ids.indexOf(row.id) + 1} 条，按页面顺序保留。`,
+    url: row.url, documentId: row.id, reason: (row.titleFromLink ? "链接卡片标题，原帖无正文。" : "") + `当前页第 ${req.feedSelection!.cards!.ids.indexOf(row.id) + 1} 条，按页面顺序保留。` +
+      (row.metricsFetchedAt && row.metricComments != null ? "回复数采集于 " + row.metricsFetchedAt + "。" : ""),
   }));
   const ids = evidence.map(e => e.id);
   const platforms = [...new Set(selected.map(r => r.platform))];
   const common = {
     scopeId: page.id, state: n ? "ready" as const : "insufficient_data" as const, engineSource: page.engineLabel,
     unit: "条", denominatorLabel: "本页可见且匹配的内容", sampleCount: n,
-    warnings: ["当前页仅用于线索核查，无法据此推断全平台的排名或偏好。"],
+    warnings: [...(update ? [update] : []), "当前页仅用于线索核查，无法据此推断全平台的排名或偏好。"],
   };
   const overview: ReportSectionData = {
     ...common, id: "scope_overview", moduleId: "scope_overview", pinned: true,

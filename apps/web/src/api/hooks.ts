@@ -1064,6 +1064,7 @@ export function useFeedStreamQuery(
 export function useFeedHotQuery(
   params: {
     asOf?: string;
+    orderVersion?: string;
     window?: '6h' | '24h' | '48h' | '7d';
     platform?: Platform;
     channelScope?: import('../contracts/api').ChannelScope;
@@ -1079,6 +1080,8 @@ export function useFeedHotQuery(
   return useQuery({
     queryKey: ['feedHot', params],
     queryFn: () => apiClient.getFeedHot(params),
+    refetchOnMount: 'always',
+    retry: false,
     enabled,
   });
 }

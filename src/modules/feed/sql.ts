@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Static } from "@sinclair/typebox";
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
@@ -179,6 +180,18 @@ export async function readFeedStream(
   };
 }
 
+// Only retain identifiers and rank scores. Re-read every card against current
+// visibility. If an instance lacks the order, verify the recomputed version
+// before serving it so a moving engagement score cannot duplicate page members.
+type Board = {
+  expires: number;
+  version: string;
+  capped: boolean;
+  order: Array<{id:string; sourceId:string; unifiedHeat:number; heatVelocity:"surging"|"rising"|"steady"}>;
+};
+const boards = new WeakMap<Pool,Map<string,Board>>();
+const fingerprint = (data:unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex").slice(0,32);
+
 export async function readFeedHotBoard(
   pool: Pool,
   actor: Actor,
@@ -191,23 +204,42 @@ export async function readFeedHotBoard(
   const offset = query.offset ?? 0;
   const nowMs = query.asOf ? Date.parse(query.asOf) : Date.now();
   if (!Number.isFinite(nowMs) || nowMs > Date.now()) fail(422, "invalid_feed_cutoff");
+  if (query.orderVersion && !query.asOf) fail(422, "invalid_feed_cutoff");
+  const scope = [nowMs,windowName,query.channelScope,query.platform,query.topic,query.language,query.sourceId,query.tier];
+  const key = fingerprint([actor.userId,actor.role,actor.allowedSourceIds,scope]);
+  const cache = boards.get(pool) ?? new Map<string,Board>();
+  boards.set(pool,cache);
+  for (const [id, entry] of cache) if (entry.expires <= Date.now()) cache.delete(id);
+  const pinned = query.asOf ? cache.get(key) : undefined;
   const coverage = {hasMore:false};
   const publicVisibility = resolveContentVisibility?.(actor, { publicOnly: true });
   const [candidates, baselines] = await Promise.all([
     queryFeedCandidates(pool, actor, {
-      lookbackHours: hours, cutoff: new Date(nowMs),
+      lookbackHours: hours, cutoff: new Date(nowMs), onlyIds:pinned?.order.map(entry=>entry.id),
       limit: 300, coverage,
       topic: query.topic, language: query.language, sourceId: query.sourceId, tier: query.tier,
-      platform: query.platform,
-      channelScope: query.channelScope,
-      includeNews: false,
-      visibility: publicVisibility,
+      platform: query.platform, channelScope: query.channelScope,
+      includeNews: false, visibility: publicVisibility,
     }),
-    getBaselines(pool, actor, publicVisibility, query.asOf ? new Date(nowMs) : undefined),
+    pinned ? undefined : getBaselines(pool, actor, publicVisibility, new Date(nowMs)),
   ]);
-  const ranked = candidates
-    .map((row) => ({ row, ...computeUnifiedHeat(row, baselines, nowMs) }))
-    .sort((a, b) => b.unifiedHeat - a.unifiedHeat || a.row.id.localeCompare(b.row.id));
+  const byId = new Map(candidates.map(row=>[row.id,row]));
+  const order = pinned?.order ?? candidates.map(row=>{
+    const {unifiedHeat,heatVelocity} = computeUnifiedHeat(row,baselines!,nowMs);
+    return {id:row.id,sourceId:row.sourceId,unifiedHeat,heatVelocity};
+  }).sort((a,b)=>b.unifiedHeat-a.unifiedHeat || a.id.localeCompare(b.id));
+  const capped = pinned?.capped ?? coverage.hasMore;
+  const version = pinned?.version ?? fingerprint([scope,capped,order]);
+  if (query.orderVersion && query.orderVersion !== version) fail(409,"feed_order_changed");
+  const ranked = order.map(entry=>{
+    const row = byId.get(entry.id);
+    if (!row || row.sourceId !== entry.sourceId) fail(409,"feed_order_changed");
+    return {...entry,row};
+  });
+  if (!pinned) {
+    if (cache.size >= 192) cache.delete(cache.keys().next().value!);
+    cache.set(key,{version,order,capped,expires:Date.now()+30*60_000});
+  }
   const slice = ranked.slice(offset, offset + limit);
   const [commentsMap, viewerMap, histories] = await Promise.all([
     loadTopCommentsForPosts(
@@ -225,7 +257,8 @@ export async function readFeedHotBoard(
     from: new Date(nowMs - hours * 3_600_000).toISOString(),
     to: new Date(nowMs).toISOString(),
     totalCount: ranked.length,
-    candidateLimitReached: coverage.hasMore,
+    candidateLimitReached: capped,
+    orderVersion: version,
     nextOffset: offset + slice.length < ranked.length ? offset + slice.length : null,
     items: slice.map((entry, idx) => ({
       rank: offset + idx + 1,

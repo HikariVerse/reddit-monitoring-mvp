@@ -1,3 +1,5 @@
+import type { ReportFeedSelection } from '../../../../packages/contracts/src/reports'
+import { feedPlanPath } from '../../../../packages/contracts/src/feed-scope'
 import { findLessons, guideFor } from './fieldGuide'
 import { apiClient, liveFetch } from '../api/client'
 import { reportsApi } from '../api/reports'
@@ -26,9 +28,47 @@ export function makeTurn(question:string,path:string):Turn {
   return {question,path,intent}
 }
 
+export function selectedFeed(params:URLSearchParams):ReportFeedSelection {
+  const value=(key:string)=>params.get(key)||undefined
+  const tier=(key:string)=>{
+    const t=value(key)
+    return t==='T1'||t==='T1_5'||t==='T2'?t:undefined
+  }
+  const platform=value('platform'), scope=value('scope')
+  const cards=['hot-v2','stream'].includes(value('view')||'')
+  return {
+    channelScope:scope==='social'||scope==='info'||scope==='all'?scope:cards?'social':value('sourceId')?'all':'info',
+    platform:platform==='reddit'||platform==='x'||platform==='bluesky'||platform==='web'?platform:undefined,
+    sourceId:value('sourceId'),language:value('language'),tier:tier('tier'),asOf:value('asOf'),
+    ...(cards?{}:{
+      term:value('storyTerm')||value('q'),topicId:value('storyTopic'),
+      bucketFrom:value('storyFrom'),bucketTo:value('storyTo'),insightTier:tier('drillTier'),
+      insightSourceGroup:value('drillGroup'),insightSourceId:value('drillSourceId'),insightLanguage:value('drillLang'),
+      includeTrends:params.has('includeTrends')?value('includeTrends')==='true':undefined,
+      diverse:value('diverse')==='false'?false:undefined,
+    }),
+  }
+}
+
+export function cardScope(params:URLSearchParams) {
+  const mode=params.get('mode'), window=params.get('window')
+  const ids=params.get('feedIds')?.split(',') ?? []
+  return params.get('view')==='stream'
+    ? {kind:'stream',mode:mode==='following'||mode==='hot'||mode==='explore'?mode:'foryou',
+        includeNews:params.has('includeNews')?params.get('includeNews')==='true':undefined,ids} as const
+    : {kind:'hot-v2',window:window==='6h'||window==='24h'||window==='7d'?window:'48h',ids} as const
+}
+
 export function planPath(path:string) {
   const [route,query]=path.split('?')
   const params=new URLSearchParams(query)
+  if(route==='/app/feed'){
+    const view=params.get('view')
+    const selection=selectedFeed(params)
+    if(view==='hot-v2'||view==='stream')selection.cards=cardScope(params)
+    return feedPlanPath({storyView:view==='digest'||view==='hot'?view:'latest',
+      sourceGroup:params.get('sourceGroup')||undefined,feedSelection:selection})
+  }
   const out=new URLSearchParams({tab:'automation'})
   for(const key of ['projectId','monitorId','sourceGroup']) {
     const val=params.get(key)
@@ -96,6 +136,6 @@ export async function resolveTurn({path,question,intent}:Turn, signedIn:boolean,
   }
   const hits=/本页|这个页面|当前页面|这里/.test(question)?[guide]:findLessons(question)
   const lesson=hits[0]??guide
-  return {title:lesson.name,body:(hits.length?'':'未找到直接匹配的说明，以下是当前场景的建议。\n')+lesson.notes.join('\n\n')+'\n\n'+lesson.limit,
+  return {title:lesson.name,body:(hits.length?'':'没有完全匹配的说明。\n')+lesson.task+'\n'+lesson.notes[0],
     links:[{label:'打开指南 · '+lesson.name,href:'/docs?guide='+lesson.id},{label:'前往操作',href:lesson.path},...hits.slice(1,3).map(l=>({label:'相关 · '+l.name,href:'/docs?guide='+l.id}))]}
 }

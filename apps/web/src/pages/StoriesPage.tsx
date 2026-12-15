@@ -29,10 +29,11 @@ import { ReaderDrawer } from '../components/stories/ReaderDrawer';
 import { eventPreview, type ReaderPreview } from '../components/stories/readerTypes';
 import { StoryMicrocharts } from '../components/stories/StoryMicrocharts';
 import type { ReportFeedSelection } from '../../../../packages/contracts/src/reports';
-import { bulletinPath } from '../../../../packages/contracts/src/feed-scope';
+import { bulletinPath, feedPlanPath } from '../../../../packages/contracts/src/feed-scope';
 import { FeedOverview } from '../components/feed/FeedOverview';
 import { FeedExcerpt } from '../components/feed/FeedExcerpt';
 import '../components/feed/feed.css';
+import { useAssistantSelection } from '../lib/assistantContext';
 import { FeedV2View } from '../components/feed/FeedV2View';
 import type {
   Actor,
@@ -88,6 +89,11 @@ function loadDensity(): 'comfortable' | 'compact' {
   } catch {
     return 'comfortable';
   }
+}
+
+function EventSelection({route,params}:{route:string;params:Record<string,string|null|undefined>}) {
+  useAssistantSelection(route,params);
+  return null;
 }
 
 export function StoriesPage({
@@ -275,6 +281,8 @@ export function StoriesPage({
     (mutator: (next: URLSearchParams) => void) => {
       const next = new URLSearchParams(initialSearchString);
       mutator(next);
+      next.delete('orderVersion');
+      if (next.get('view')==='hot-v2') next.delete('offset');
       const drilled = ['storyTerm','storyTopic','storyFrom','storyTo','drillTier','drillGroup','drillLang','drillSourceId']
         .some(key => next.has(key));
       if (!drilled) next.delete('asOf');
@@ -536,6 +544,14 @@ export function StoriesPage({
 
   return (
     <div className="ds-page story-page">
+      {!v2Mode && <EventSelection route={basePath} params={{
+        view:overview?'overview':view, scope:channelScope, platform:socialPlatform,
+        tier,sourceId,sourceGroup,language,storyTerm:drillTerm,topic:drillTopicLabel,
+        drillTier,drillSourceId,drillGroup,drillLang,storyFrom:drillFrom,storyTo:drillTo,storyTopic:drillTopicId,
+        includeTrends:baseFilters.includeTrends?.toString(),diverse:baseFilters.diverse?.toString(),
+        from:drillFrom||pages[0]?.from,to:drillTo||pages[0]?.to,asOf:pages[0]?.to,
+        date:view==='digest'?activeDate:null,window:null,mode:null,includeNews:null,
+      }}/>}
       <div className="page-head">
         <div>
           <div className="page-title-row">
@@ -565,6 +581,10 @@ export function StoriesPage({
         </div>
 
         {!v2Mode && <div className="page-actions">
+          {actor && <button className="ds-btn ds-btn--ghost" type="button"
+            onClick={()=>onNavigate(feedPlanPath({storyView:view,sourceGroup,feedSelection:eventFilters}))}>
+            <CalendarDays size={14}/>{t('Schedule digest','定期简报')}
+          </button>}
           <button type="button" className="ds-btn ds-btn--ghost" disabled={!stories.length}
             onClick={() => listRef.current?.querySelector<HTMLButtonElement>('.story-title-btn')?.focus()}>
             <BookOpen size={13} />{t('Jump to stories', '跳到事件列表')}
@@ -786,7 +806,7 @@ export function StoriesPage({
       </section>
 
       {v2Mode ? (
-        <FeedV2View
+        <FeedV2View route={basePath}
           unavailableMessage={unavailableMessage}
           key={`${scope}-${v2Mode}-${socialPlatform}-${sourceGroup}-${tier}-${sourceId}-${language}`}
           params={sp}

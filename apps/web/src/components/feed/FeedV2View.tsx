@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useAssistantSelection } from '../../lib/assistantContext';
+import { feedPlanPath } from '../../../../../packages/contracts/src/feed-scope';
 import { FeedExcerpt } from './FeedExcerpt';
 import { useUpsertReportDraftMutation } from '../../api/reports';
 import type { ReportFeedSelection } from '../../../../../packages/contracts/src/reports';
@@ -43,7 +45,8 @@ interface FeedV2ViewProps {
   filters: ReportFeedSelection;
   sourceGroup: string;
   onUpdate: (update: (next: URLSearchParams) => void) => void;
-  onNavigate: (url: string) => void;
+  route: string;
+  onNavigate: (url: string, options?: {replace?:boolean}) => void;
   onOpenAuth: (tab?: 'login' | 'register', reason?: string) => void;
   onOpenDetail?: (card: FeedCardDto) => void;
 }
@@ -150,7 +153,12 @@ function FeedCardItem({
             <Flame size={12} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 3 }} />
             {card.discussion.unifiedHeat.toFixed(1)} · {VELOCITY_LABEL[card.discussion.heatVelocity][lang]}
           </span>
-          {card.publishedAt && <span className="tabular-nums">{formatRelativeTime(card.publishedAt)}</span>}
+          {(card.publishedAt || card.firstFetchedAt) && <time className="tabular-nums"
+            dateTime={card.publishedAt || card.firstFetchedAt}
+            title={new Date((card.publishedAt || card.firstFetchedAt)!).toLocaleString()}>
+            {card.publishedAt?t('Published ','发布 '):t('First collected ','首次收录 ')}
+            {formatRelativeTime((card.publishedAt || card.firstFetchedAt)!)}
+          </time>}
         </div>
       </header>
 
@@ -236,9 +244,13 @@ function FeedCardItem({
       )}
 
       <footer style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 12, fontSize: 11.5, color: 'var(--muted)' }} className="tabular-nums">
+        <div style={{ display: 'flex', flexWrap:'wrap', gap: 12, fontSize: 11.5, color: 'var(--muted)' }} className="tabular-nums">
           <span>{card.source.label}</span>
-          {card.discussion.score != null && <span>{t('Score', '赞')}: {card.discussion.score}</span>}
+          {card.metricsFetchedAt && [card.discussion.score,card.discussion.comments,card.discussion.views,card.discussion.likes,card.discussion.reposts].some(n=>n!=null) &&
+            <time dateTime={card.metricsFetchedAt} title={new Date(card.metricsFetchedAt).toLocaleString()}>
+              {t('Metrics collected ','互动采集 ')}{formatRelativeTime(card.metricsFetchedAt)}
+            </time>}
+          {card.discussion.score != null && <span>{t('Score', '净分')}: {card.discussion.score}</span>}
           {card.discussion.comments != null && (
             <span>
               <MessageSquare size={11} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 3 }} />
@@ -309,7 +321,7 @@ function FeedCardItem({
   );
 }
 
-export function FeedV2View({ actor, modeView, channelScope, params, filters, sourceGroup, onUpdate, onNavigate, onOpenAuth, onOpenDetail, unavailableMessage }: FeedV2ViewProps) {
+export function FeedV2View({ route, actor, modeView, channelScope, params, filters, sourceGroup, onUpdate, onNavigate, onOpenAuth, onOpenDetail, unavailableMessage }: FeedV2ViewProps) {
   const { t } = useI18n();
   const authenticated = Boolean(actor && actor.clientKind === 'browser');
 
@@ -339,10 +351,36 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
     {...listScope, mode: streamMode, includeNews, limit: 20, excludeIds: excludeIds.length ? excludeIds : undefined},
     modeView === 'stream',
   );
+  const asOf = params.get('asOf') || undefined;
+  const orderVersion = asOf ? params.get('orderVersion') || undefined : undefined;
   const hotQ = useFeedHotQuery(
-    {...listScope, window: hotWindow, limit: 25, offset: hotOffset},
+    {...listScope, window: hotWindow, limit: 25, offset: hotOffset, asOf, orderVersion},
     modeView === 'hot-v2',
   );
+
+  // Pin page one in browser history before navigating to another page or reader.
+  useEffect(() => {
+    if (modeView !== 'hot-v2' || orderVersion || hotQ.isFetching || !hotQ.isSuccess) return;
+    const next = new URLSearchParams(params);
+    next.set('asOf', hotQ.data.to);
+    next.set('orderVersion', hotQ.data.orderVersion);
+    onNavigate(route+'?'+next, {replace:true});
+  }, [modeView, orderVersion, hotQ.isFetching, hotQ.isSuccess, hotQ.data, params, onNavigate, route]);
+  const goToPage = (offset:number) => {
+    if (!hotQ.data) return;
+    const next = new URLSearchParams(params);
+    next.set('asOf', hotQ.data.to);
+    next.set('orderVersion', hotQ.data.orderVersion);
+    if(offset) next.set('offset', String(offset)); else next.delete('offset');
+    onNavigate(route+'?'+next);
+  };
+  const refresh = () => {
+    if(modeView === 'hot-v2' && (asOf || hotOffset)) {
+      const next = new URLSearchParams(params);
+      for (const key of ['asOf','orderVersion','offset']) next.delete(key);
+      onNavigate(route+'?'+next,{replace:true});
+    } else void active.refetch();
+  };
 
   const prefsQ = useFeedPreferencesQuery(authenticated);
   const updatePrefsMut = useUpdateFeedPreferencesMutation();
@@ -454,6 +492,14 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
   };
   const active = modeView === 'stream' ? streamQ : hotQ;
   const pageIds = modeView === 'stream' ? items.map(card => card.id) : hotItems.map(r => r.card.id);
+  useAssistantSelection(route, {
+    feedIds:active.isSuccess?pageIds.slice(0,6).join(','):null,offset:modeView==='hot-v2'?String(hotOffset):null,
+    orderVersion:modeView==='hot-v2'?hotQ.data?.orderVersion:null,
+    view:modeView, scope:channelScope, platform:effectivePlatform, language, sourceId, tier, sourceGroup,
+    mode:modeView==='stream'?streamMode:null, includeNews:modeView==='stream'?String(effectiveIncludeNews):null,
+    window:modeView==='hot-v2'?hotWindow:null, asOf:active.data?.to, from:active.data?.from, to:active.data?.to,
+    storyTerm:null, topic:null, date:null,
+  });
   const brief = () => {
     if (!pageIds.length || !active.data?.to || draft.isPending) return;
     const feedSelection: ReportFeedSelection = {
@@ -548,8 +594,13 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
               </>
             )}
 
+            {authenticated && <button type="button" className="ds-btn ds-btn--ghost"
+              onClick={()=>onNavigate(feedPlanPath({
+                storyView:'latest',sourceGroup,feedSelection:{...filters,channelScope,
+                  cards:modeView==='stream'?{kind:'stream',mode:streamMode,ids:[]}:{kind:'hot-v2',window:hotWindow,ids:[]}},
+              }))}>{t('Schedule digest','定期简报')}</button>}
             {authenticated && <button type="button" className="ds-btn ds-btn--brand"
-              disabled={active.isFetching || !active.data?.to || !pageIds.length || draft.isPending}
+              disabled={active.isFetching || active.isError || !active.data?.to || !pageIds.length || draft.isPending}
               title={t('Save the current page to your drafts and review its scope.', '把本页条目保存为个人草稿，核对范围后再生成。')}
               onClick={brief}>
               {draft.isPending ? t('Saving…','保存中…') : t(`Brief this page (${pageIds.length})`, `按本页生成简报（${pageIds.length}）`)}
@@ -558,7 +609,7 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
               type="button"
               className="ds-btn ds-btn--ghost"
               disabled={active.isFetching}
-              onClick={() => void active.refetch()}
+              onClick={refresh}
             >
               <RefreshCw size={13} />
               <span>{t('Refresh', '刷新')}</span>
@@ -585,8 +636,10 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
             <span className="tag tag--line">
               {t(`Total ranked: ${hotQ.data.totalCount}`, `参与排序 ${hotQ.data.totalCount} 条`)}
             </span>
-            <span>{t('Up to 300 visible posts, ranked by engagement and recency.', '最多选取 300 条可见候选，按互动表现与发布时间排序。')}</span>
-            <span>{t('Window', '统计窗')}: {new Date(hotQ.data.from).toLocaleString()} ~ {new Date(hotQ.data.to).toLocaleString()}</span>
+            {hotQ.data.candidateLimitReached && <strong className="feed-capped">
+              {t('Over 300 matches. Only the top 300 candidates are ranked.','超过 300 条，已截取前 300 个候选排序。')}</strong>}
+            <span>{t('Local window', '统计窗（本地）')} {new Date(hotQ.data.from).toLocaleString()} – {new Date(hotQ.data.to).toLocaleString()}</span>
+            <span>{t('Rank stays fixed as you page. Engagement counts and comments can update.', '翻页时名次固定，互动数和评论可能更新。')}</span>
           </div>
         )}
 
@@ -744,7 +797,12 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
         </>
       ) : (
         <>
-          {hotQ.isError && <div className="wb-alert wb-alert--error">{formatApiError(hotQ.error)}</div>}
+          {hotQ.isError && <div role="alert" className="wb-alert wb-alert--error">
+            {hotQ.error.message==='feed_order_changed'
+              ? t('The pinned ranking changed or expired. Refresh to restart on page one.', '排名已变化或原快照不可用。请刷新并从第一页继续。')
+              : formatApiError(hotQ.error)}
+            <button className="auth-link" onClick={refresh}>{t('Start over','重新加载首页')}</button>
+          </div>}
           {hotQ.isPending && <div className="wb-card" style={{ padding: 20 }}>{t('Loading cross-platform hot board…', '正在加载跨平台热榜…')}</div>}
           {hotQ.isSuccess && hotItems.length === 0 && (
             <div className="wb-card" style={{ padding: 28, textAlign: 'center', color: 'var(--muted)' }}>
@@ -752,7 +810,7 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
             </div>
           )}
           <div className="feed-v2-list">
-            {hotItems.map((entry) => (
+            {hotQ.isSuccess && hotItems.map((entry) => (
               <FeedCardItem
                 key={entry.card.id}
                 card={entry.card}
@@ -766,22 +824,23 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
               />
             ))}
           </div>
-          {hotQ.data && (hotOffset > 0 || hotQ.data.nextOffset !== null) && (
+          {hotQ.isSuccess && (hotOffset > 0 || hotQ.data.nextOffset !== null) && (
             <div style={{ display: 'flex', justifyContent: 'center', gap: 10 }}>
               <button
                 type="button"
                 className="ds-btn ds-btn--ghost"
                 disabled={hotOffset === 0}
-                onClick={() => change('offset', String(Math.max(0, hotOffset - 25)))}
+                onClick={() => goToPage(Math.max(0, hotOffset - 25))}
               >
                 {t('Prev page', '上一页')}
               </button>
+              <span className="tag tag--line" aria-live="polite">{1+hotOffset/25} / {Math.max(1,Math.ceil(hotQ.data.totalCount/25))}</span>
               <button
                 type="button"
                 className="ds-btn"
                 disabled={hotQ.data.nextOffset === null}
                 onClick={() => {
-                  if (hotQ.data?.nextOffset != null) change('offset', String(hotQ.data.nextOffset));
+                  if (hotQ.data?.nextOffset != null) goToPage(hotQ.data.nextOffset);
                 }}
               >
                 {t('Next page', '下一页')}

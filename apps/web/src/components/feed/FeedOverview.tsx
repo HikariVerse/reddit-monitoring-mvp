@@ -38,12 +38,13 @@ export function FeedOverview({navigate,noNews,noSocial}: {navigate:(url:string)=
   const posts = social.data?.totalCount ?? 0;
   const top = news.data?.hotKeywords.items[0];
   return <section className="feed-overview" aria-label={t('Across all channels','全频道动态')}>
-    {section(Newspaper,news,t('News · 48h','资讯 · 48 小时'),'/app/feed?scope=info&view=hot',
+    {section(Newspaper,news,t('News · 48h','资讯 · 48 小时'),'/app/feed?scope=info&view=hot'+(news.data?.to?'&asOf='+encodeURIComponent(news.data.to):''),
       noNews ? t('No active sources', '暂无可用来源') : t(`${total} events`,`${total} 个去重事件`),
       noNews ? t('For this account','当前账号的资讯范围') : top ? t(`${top.displayTerm} in ${top.eventCount} events`,
         `${top.displayTerm} 涉及 ${top.eventCount} 个事件`) : t('See coverage by source','查看来源跟进情况'))}
-    {section(MessagesSquare,social,t('Social · 48h','社媒 · 48 小时'),'/app/feed?scope=social&view=hot-v2&window=48h',
-      noSocial ? t('No active sources', '暂无可用来源') : t(`${posts} ranked posts`,`${posts} 条参与排序`),
+    {section(MessagesSquare,social,t('Social · 48h','社媒 · 48 小时'),'/app/feed?scope=social&view=hot-v2&window=48h'+
+      (social.data?'&asOf='+encodeURIComponent(social.data.to)+'&orderVersion='+social.data.orderVersion:''),
+      noSocial ? t('No active sources', '暂无可用来源') : t(`${posts} ranked posts`,`${posts} 条参与排序${social.data?.candidateLimitReached?'（已截取）':''}`),
       noSocial ? t('For this account','当前账号的社媒范围') : posts ?
         t('Engagement across up to 300 candidates','按互动排序，最多 300 条候选') : t('No eligible posts yet','暂无符合榜单条件的帖子'))}
     {section(Sparkles,releases,t('AI · latest entry','AI 发布情报 · 最近事件'),latest ? '/ai?event='+encodeURIComponent(latest.id) : '/ai',

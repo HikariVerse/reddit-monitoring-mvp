@@ -930,6 +930,8 @@ export type FeedEventType =
   | 'mute_author';
 
 export interface FeedCardDto {
+  firstFetchedAt?: string;
+  metricsFetchedAt?: string | null;
   titleFromLink?: boolean;
   id: string;
   platform: Platform;
@@ -991,6 +993,8 @@ export interface FeedStreamResponseDto {
 }
 
 export interface FeedHotResponseDto {
+  orderVersion: string;
+  candidateLimitReached: boolean;
   window: string;
   from: string;
   to: string;

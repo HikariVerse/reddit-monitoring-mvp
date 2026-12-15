@@ -7,6 +7,7 @@ import test from "node:test";
 import { chromium } from "playwright";
 import { buildApp } from "../../apps/api/src/app";
 import { bootstrapOwner } from "../../src/modules/access/sql";
+import { seedBulletin, addBoardPosts } from "../helpers/bulletin-fixtures";
 import { testDatabase } from "../helpers/database";
 
 test("automation: preview, consent, mobile withdrawal, edit and filter", {timeout: 90000}, async t => {
@@ -98,6 +99,27 @@ test("automation: preview, consent, mobile withdrawal, edit and filter", {timeou
   await page.getByText("没有符合条件的计划").waitFor();
   await page.getByRole("button",{name:"清除筛选"}).click();
   await page.getByRole("heading",{name:/户外趋势周报/}).waitFor();
+  const {linkSource} = await seedBulletin(db.pool);
+  await addBoardPosts(db.pool,linkSource,36);
+  await page.goto(origin+"/app/feed?scope=social&view=hot-v2&window=24h&platform=reddit");
+  await page.waitForURL(/orderVersion=/);
+  const cutoff = new URL(page.url()).searchParams.get("asOf");
+  assert.ok(cutoff);
+  await page.locator(".feed-v2-card").first().waitFor();
+  if (process.env.AUTOMATION_SCREENSHOTS) await page.screenshot({path:"output/playwright/automation/hot-board-mobile.png",animations:"disabled"});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.getByRole("button",{name:"下一页",exact:true}).click();
+  assert.equal(new URL(page.url()).searchParams.get("asOf"),cutoff);
+  await page.getByRole("button",{name:"上一页",exact:true}).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("offset"),"25");
+  await page.goBack();
+  await page.waitForURL(url=>url.searchParams.get("offset")===null&&url.searchParams.get("asOf")===cutoff);
+  await page.getByRole("button",{name:"6h",exact:true}).click();
+  await page.waitForURL(url=>url.searchParams.get("window")==="6h"&&url.searchParams.has("asOf")&&url.searchParams.get("asOf")!==cutoff);
+  await page.getByRole("button",{name:"定期简报",exact:true}).click();
+  await page.getByText(/沿用来源筛选/).waitFor();
+  assert.equal(await page.getByLabel("回溯小时").inputValue(),"6");
+  assert.match(await page.locator(".service-config").first().innerText(),/Reddit/);
   assert.deepEqual(errors,[]);
   assert.equal((await db.pool.query("SELECT 1 FROM report_mail")).rowCount,0);
 });

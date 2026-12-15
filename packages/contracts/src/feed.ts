@@ -80,6 +80,8 @@ export const FeedCard = Type.Object({
   tags: Type.Array(Type.String()),
   intentTag: Type.Union([IntentTag, Type.Null()]),
   publishedAt: Type.Union([DateTime, Type.Null()]),
+  firstFetchedAt: Type.Optional(DateTime),
+  metricsFetchedAt: Type.Optional(Type.Union([DateTime, Type.Null()])),
   reason: Type.Object({
     channel: FeedReasonChannel,
     label: Type.String(),
@@ -118,6 +120,7 @@ export const FeedStreamResponse = Type.Object({
 });
 
 export const FeedHotQuery = Type.Object({
+  orderVersion: Type.Optional(Type.String({pattern: "^[0-9a-f]{32}$"})),
   asOf: Type.Optional(DateTime),
   window: Type.Optional(Type.Union([Type.Literal("6h"), Type.Literal("24h"), Type.Literal("48h"), Type.Literal("7d")])),
   platform: Type.Optional(Platform),
@@ -131,6 +134,7 @@ export const FeedHotQuery = Type.Object({
 }, { additionalProperties: false });
 
 export const FeedHotResponse = Type.Object({
+  orderVersion: Type.String(),
   window: Type.String(),
   from: DateTime,
   to: DateTime,

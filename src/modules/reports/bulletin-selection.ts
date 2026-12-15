@@ -98,11 +98,23 @@ export async function selectCardPage(pool:Pool,actor:Actor,req:Request) {
     const row=byId.get(id);
     return row && matches([row.title,row.cleanExcerpt].filter(Boolean).join(" ")) ? [row] : [];
   });
+  const members = selectionVersion(page.kind,from,to,req,selected.map(row=>[row.id,row.sourceId,row.publishedAt,
+    row.title,row.cleanExcerpt,row.url,row.titleFromLink,row.sourceLabel,row.author?.handle,row.communityName]));
+  const engagement = createHash("sha256").update(canonical(selected.map(row=>[
+    row.metricScore,row.metricLikes,row.metricComments,row.metricReposts,row.metricViews,
+  ]))).digest("hex").slice(0,20);
   return {
     from,to,selected,scope:describeBulletin({storyView:"latest",sourceGroup:req.sourceGroup,feedSelection:selection}),
     sourceCount:new Set(selected.map(row=>row.sourceId)).size,
     unavailable:page.ids.length-rows.length, excluded:rows.length-selected.length,
-    version:selectionVersion(page.kind,from,to,req,selected.map(row=>[row.id,row.sourceId,row.publishedAt,row.title,row.cleanExcerpt,
-      row.url,row.titleFromLink,row.sourceLabel,row.metricScore,row.metricLikes,row.metricComments,row.metricReposts,row.metricViews])),
+    version:members+":metrics:"+engagement,
   };
+}
+
+// Membership, source grants, content and order remain strict. Changing only
+// interaction counters refreshes the observation without blocking generation.
+export function onlyFeedMetricsChanged(before?: string, after?: string) {
+  const suffix = /:metrics:[a-f0-9]{20}$/;
+  return Boolean(before && after && before !== after && suffix.test(before) && suffix.test(after) &&
+    before.replace(suffix, "") === after.replace(suffix, ""));
 }

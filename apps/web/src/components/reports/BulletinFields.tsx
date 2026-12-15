@@ -108,6 +108,7 @@ export function BulletinReview({discovery}: {discovery: ResourceDiscoveryRespons
         {!!s.unavailable && <span>失效或不可见 {s.unavailable}</span>}
       </div>
       <p>{discovery.recommendation.rationale}</p>
+      {s.unit==='条' && <p>截止时间限定入选条目。若只有互动数更新，报告会采用生成时的最新收录值并注明变化。范围、权限或正文变化仍需重新核对。</p>}
       {s.capped && <p>本次筛选只覆盖列表内的候选。可指定来源进一步核查。</p>}
       {!!s.samples.length && <ol>{s.samples.map(sample => <li key={sample.storyKey}>
         <strong>{sample.title}</strong>

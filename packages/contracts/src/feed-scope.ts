@@ -71,12 +71,28 @@ export function readBulletinPath(sp: URLSearchParams): BulletinScope & {topic:st
     topic:legacy && sourceGroup && labels.some(label => topic === label + " 行业简报") ? "" : topic};
 }
 
+/** No page ids, absolute cutoff, temporary cluster id or account credentials in an automation link. */
+export function feedPlanPath(scope:BulletinScope,hours?:number) {
+  const selection = scope.feedSelection ?? {};
+  const sp = new URLSearchParams(bulletinPath({
+    storyView:scope.storyView==="hot" || selection.cards?.kind==="hot-v2" ? "hot" : "latest",
+    sourceGroup:scope.sourceGroup,
+    feedSelection:{...selection,cards:undefined,asOf:undefined,bucketFrom:undefined,bucketTo:undefined,topicId:undefined},
+  }).split("?")[1]);
+  sp.set("tab","automation");
+  sp.set("source","stories");
+  sp.set("hours",String(hours ?? (selection.cards ? feedHours(selection.cards) :
+    scope.storyView==="digest" ? 24 : scope.storyView==="hot" ? 48 : 168)));
+  if(selection.cards || selection.topicId || selection.bucketFrom || selection.bucketTo) sp.set("rollingScope","true");
+  return "/settings?"+sp;
+}
+
 export function feedHours(cards: NonNullable<ReportFeedSelection["cards"]>) {
   if (cards.kind === "stream") return cards.mode === "explore" ? 120 : 72;
   return cards.window === "7d" ? 168 : cards.window === "24h" ? 24 : cards.window === "6h" ? 6 : 48;
 }
 
-export function describeBulletin({storyView,storyDate,sourceGroup,customWindow,topicLabel,feedSelection:s}: BulletinScope) {
+export function describeBulletin({storyView,storyDate,sourceGroup,customWindow,topicLabel,feedSelection:s}: BulletinScope, filtersOnly = false) {
   const cards = s?.cards;
   const mode = cards?.mode === "hot" ? "热门讨论推荐" : cards?.mode === "explore" ? "探索推荐" : cards?.mode === "following" ? "关注推荐" : "个性化推荐";
   const stamp = (s:string) => s.replace("T"," ").slice(0,16);
@@ -91,7 +107,7 @@ export function describeBulletin({storyView,storyDate,sourceGroup,customWindow,t
   const tier = (value?:string) => value === "T1_5" ? "T1.5" : value;
   const name = topicLabel || (s?.topicId === "other" ? "其他" : s?.topicId?.replace(/^(?:cooc|topic)-/,"第 ")?.replace(/^第 (\d+)$/,"第 $1 组"));
   const lang = (value?:string) => value === "en" ? "英文" : value === "zh" ? "中文" : value;
-  return [channel,view,platform,groupLabel(sourceGroup),tier(s?.tier),lang(s?.language),
+  return [channel,!filtersOnly && view,platform,groupLabel(sourceGroup),tier(s?.tier),lang(s?.language),
     cards?.kind === "stream" && (cards.includeNews ? "包含新闻稿" : "排除新闻稿"),
     s?.sourceId && "指定来源",s?.term && "关键词 " + s.term,s?.topicId && "主题 " + name,
     tier(s?.insightTier),lang(s?.insightLanguage),groupLabel(s?.insightSourceGroup),
