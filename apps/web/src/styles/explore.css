@@ -1,10 +1,10 @@
 /* Theme-token-driven styles scoped strictly to Explore -> Smart Insights */
 
 .explore-page-wrap {
-  --ex-primary: var(--accent-deep, var(--color-primary, #236b58));
+  --ex-primary: var(--ds-signal);
   --ex-primary-fg: #ffffff;
-  --ex-surface: var(--white, var(--color-card, #ffffff));
-  --ex-bg-soft: var(--paper, var(--color-muted, #f5f8f6));
+  --ex-surface: var(--ds-surface);
+  --ex-bg-soft: var(--ds-surface-subtle);
   --ex-border: var(--wb-border, var(--color-border, #dce3de));
   --ex-border-soft: var(--wb-border-soft, var(--line, #e8eeea));
   --ex-ink: var(--ink, var(--color-foreground, #14221c));
@@ -15,7 +15,7 @@
 
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--space-after-title);
 }
 
 .explore-top-header {

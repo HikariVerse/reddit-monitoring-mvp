@@ -6,19 +6,23 @@ import { ResearchChartViewport } from '../charts/ResearchChartViewport';
 import type { ReportChartSpec } from '../../api/reports';
 import { useI18n } from '../../i18n/translations';
 
-const PALETTE = ['#1f7471', '#527bc5', '#d68245', '#7667b0', '#788838', '#b45d8e'];
+import { useChartColors, type ReadingTheme } from '../charts/chartUtils';
+import { mixHex } from '../../styles/themes';
 
 export function ReportChartRenderer({
   chart,
   onSelectEvidence,
   onSelectPoint,
   language,
+  readingTheme,
 }: {
   chart: ReportChartSpec;
+  readingTheme?: ReadingTheme;
   language?: 'en'|'zh';
   onSelectEvidence?: InspectEvidence;
   onSelectPoint?: (point: NonNullable<NonNullable<ReportChartSpec['pointEvidence']>[number]>) => void;
 }) {
+  const colors = useChartColors(readingTheme);
   const { lang:uiLanguage } = useI18n();
   const lang=language??uiLanguage;
   const t=(english:string,zh:string)=>lang==='en'?english:zh;
@@ -34,6 +38,7 @@ export function ReportChartRenderer({
   const allPoints=[...(chart.pointEvidence??[]),...chart.series.flatMap(series=>series.pointEvidence??[])];
   const hasPoints = chart.pointEvidence?.some(Boolean) && onSelectPoint && onSelectEvidence;
   const option = useMemo<EChartOption | null>(() => {
+    const { series: palette, ink, muted, gridLine, surface } = colors;
     if (chart.kind === 'table') return null;
 
     if (chart.kind === 'heatmap' && chart.heatmap && chart.heatmap.xLabels.length > 0 && chart.heatmap.yLabels.length > 0) {
@@ -59,13 +64,13 @@ export function ReportChartRenderer({
           type: 'category',
           data: hm.xLabels,
           splitArea: { show: true },
-          axisLabel: { fontSize: 10.5, color: '#334155', rotate: hm.xLabels.length > 4 ? 28 : 0 },
+          axisLabel: { fontSize: 10.5, color: ink, rotate: hm.xLabels.length > 4 ? 28 : 0 },
         },
         yAxis: {
           type: 'category',
           data: hm.yLabels,
           splitArea: { show: true },
-          axisLabel: { fontSize: 11, color: '#334155', width: 98, overflow: 'truncate' },
+          axisLabel: { fontSize: 11, color: ink, width: 98, overflow: 'truncate' },
         },
         visualMap: {
           min: minVal,
@@ -76,10 +81,10 @@ export function ReportChartRenderer({
           bottom: 2,
           itemHeight: 90,
           itemWidth: 10,
-          textStyle: { fontSize: 10, color: '#64748b' },
+          textStyle: { fontSize: 10, color: muted },
           inRange: hasNeg
-            ? { color: ['#a43837', '#e79e9d', '#f8f9f7', '#7bc4b4', '#176b50'] }
-            : { color: ['#f8f9f7', '#9ad4c9', '#1f7471'] },
+            ? { color: [colors.negative, surface, colors.positive] }
+            : { color: [surface, mixHex(surface, palette[0], 0.5), palette[0]] },
         },
         series: [{
           name: chart.title,
@@ -88,7 +93,8 @@ export function ReportChartRenderer({
           label: {
             show: true,
             fontSize: 10,
-            color: '#0f172a',
+            color: ink,
+            textBorderColor: surface, textBorderWidth: 3,
             formatter: (p: unknown) => {
               const d = (p as { data?: [number, number, number] })?.data;
               if (!d) return '';
@@ -107,18 +113,18 @@ export function ReportChartRenderer({
       const s = chart.series[0];
       return {
         tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
-        legend: { bottom: 0, textStyle: { fontSize: 11, color: '#475569' } },
+        legend: { bottom: 0, textStyle: { fontSize: 11, color: ink } },
         series: [{
           name: s.name,
           type: 'pie',
           radius: ['44%', '72%'],
           center: ['50%', '45%'],
           avoidLabelOverlap: true,
-          label: { show: true, formatter: '{b} {d}%', fontSize: 11, color: '#334155' },
+          label: { show: true, formatter: '{b} {d}%', fontSize: 11, color: ink },
           data: chart.xLabels.map((lbl, i) => ({
             name: lbl,
             value: s.data[i] ?? 0,
-            itemStyle: { color: PALETTE[i % PALETTE.length], borderRadius: 4, borderColor: '#fff', borderWidth: 1.5 },
+            itemStyle: { color: palette[i % palette.length], borderRadius: 4, borderColor: surface, borderWidth: 1.5 },
           })),
         }],
       };
@@ -137,7 +143,7 @@ export function ReportChartRenderer({
           data: chart.xLabels.map((lbl, i) => ({
             name: lbl,
             value: s.data[i] ?? 0,
-            itemStyle: { color: PALETTE[i % PALETTE.length], borderRadius: 4, borderColor: '#fff', borderWidth: 2 },
+            itemStyle: { color: palette[i % palette.length], borderRadius: 4, borderColor: surface, borderWidth: 2 },
           })),
         }],
       };
@@ -149,18 +155,18 @@ export function ReportChartRenderer({
       return {
         tooltip: { trigger: 'item' },
         grid: { left: 56, right: 24, top: 24, bottom: 40 },
-        xAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef2f6' } } },
-        yAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef2f6' } } },
+        xAxis: { type: 'value', axisLabel: { color: muted }, splitLine: { lineStyle: { color: gridLine } } },
+        yAxis: { type: 'value', axisLabel: { color: muted }, splitLine: { lineStyle: { color: gridLine } } },
         series: [{
           name: s.name,
           type: 'scatter',
-          label: { show: true, position: 'top', formatter: '{b}', fontSize: 10, color: '#475569' },
+          label: { show: true, position: 'top', formatter: '{b}', fontSize: 10, color: ink },
           labelLayout: { hideOverlap: true },
           data: chart.xLabels.map((lbl, i) => ({
             name: lbl,
             value: [s.data[i] ?? 0, s2?.data[i] ?? 0],
             symbolSize: 16,
-            itemStyle: { color: PALETTE[i % PALETTE.length], opacity: 0.85 },
+            itemStyle: { color: palette[i % palette.length], opacity: 0.85 },
           })),
         }],
       };
@@ -171,18 +177,18 @@ export function ReportChartRenderer({
       return {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
         grid: { left: 128, right: 40, top: 16, bottom: 28 },
-        xAxis: { type: 'value', minInterval: ['条', '次', '篇', '个'].includes(chart.unit) ? 1 : undefined, splitLine: { lineStyle: { color: '#eef2f6' } } },
+        xAxis: { type: 'value', axisLabel: { color: muted }, minInterval: ['条', '次', '篇', '个'].includes(chart.unit) ? 1 : undefined, splitLine: { lineStyle: { color: gridLine } } },
         yAxis: {
           type: 'category',
           data: labels,
-          axisLabel: { width: 128, overflow: 'truncate', fontSize: 11.5, color: '#334155' },
+          axisLabel: { width: 128, overflow: 'truncate', fontSize: 11.5, color: ink },
         },
         series: chart.series.map((s, idx) => ({
           name: s.name,
           type: 'bar',
           barMaxWidth: 18,
-          label: { show: chart.series.length === 1, position: 'right', fontSize: 11, color: '#334155' },
-          itemStyle: { color: s.color || PALETTE[idx % PALETTE.length], borderRadius: [0, 4, 4, 0] },
+          label: { show: chart.series.length === 1, position: 'right', fontSize: 11, color: ink },
+          itemStyle: { color: s.color || palette[idx % palette.length], borderRadius: [0, 4, 4, 0] },
           data: [...s.data].reverse(),
         })),
       };
@@ -192,14 +198,14 @@ export function ReportChartRenderer({
       return {
         tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
         grid: { left: 48, right: 20, top: 20, bottom: 42 },
-        xAxis: { type: 'category', data: chart.xLabels, axisLabel: { fontSize: 11, color: '#475569' } },
-        yAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef2f6' } } },
+        xAxis: { type: 'category', data: chart.xLabels, axisLabel: { fontSize: 11, color: ink } },
+        yAxis: { type: 'value', axisLabel: { color: muted }, splitLine: { lineStyle: { color: gridLine } } },
         series: chart.series.map((s, idx) => ({
           name: s.name,
           type: 'bar',
           stack: chart.kind === 'stacked_bar' ? 'total' : undefined,
           barMaxWidth: 28,
-          itemStyle: { color: s.color || PALETTE[idx % PALETTE.length], borderRadius: [4, 4, 0, 0] },
+          itemStyle: { color: s.color || palette[idx % palette.length], borderRadius: [4, 4, 0, 0] },
           data: s.data,
         })),
       };
@@ -209,21 +215,21 @@ export function ReportChartRenderer({
     return {
       tooltip: { trigger: 'axis' },
       grid: { left: 48, right: 20, top: 20, bottom: 36 },
-      xAxis: { type: 'category', data: chart.xLabels, boundaryGap: false, axisLabel: { fontSize: 11, color: '#475569' } },
-      yAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef2f6' } } },
+      xAxis: { type: 'category', data: chart.xLabels, boundaryGap: false, axisLabel: { fontSize: 11, color: ink } },
+      yAxis: { type: 'value', axisLabel: { color: muted }, splitLine: { lineStyle: { color: gridLine } } },
       series: chart.series.map((s, idx) => ({
         name: s.name,
         type: 'line',
         smooth: false,
         connectNulls: false,
         symbolSize: 5,
-        lineStyle: { width: 2.2, color: s.color || PALETTE[idx % PALETTE.length] },
-        itemStyle: { color: s.color || PALETTE[idx % PALETTE.length] },
-        areaStyle: chart.series.length === 1 ? { color: 'rgba(15, 118, 110, 0.08)' } : undefined,
+        lineStyle: { width: 2.2, color: s.color || palette[idx % palette.length] },
+        itemStyle: { color: s.color || palette[idx % palette.length] },
+        areaStyle: chart.series.length === 1 ? { color: s.color || palette[idx % palette.length], opacity: 0.08 } : undefined,
         data: s.data,
       })),
     };
-  }, [chart]);
+  }, [chart, colors]);
 
   return (
     <div className="ds-card" style={{ padding: 14, marginTop: 10 }}>
@@ -272,6 +278,7 @@ export function ReportChartRenderer({
         </div>
       ) : option ? (
           <div className="rw-plot"><ResearchChartViewport
+            readingTheme={readingTheme}
             option={option}
             ariaLabel={chart.title}
             onEvents={onSelectPoint && allPoints.length ? { click: (params) => {

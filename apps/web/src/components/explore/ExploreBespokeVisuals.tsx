@@ -12,11 +12,11 @@ export interface RankedSignalItem {
 }
 
 const TONE_FILL: Record<SignalTone, string> = {
-  teal: 'linear-gradient(90deg, #1f7471 0%, #34a096 100%)',
-  coral: 'linear-gradient(90deg, #c94a48 0%, #e47864 100%)',
-  amber: 'linear-gradient(90deg, #b97318 0%, #e5a33c 100%)',
-  indigo: 'linear-gradient(90deg, #4b6cb7 0%, #7492d6 100%)',
-  slate: 'linear-gradient(90deg, #64748b 0%, #94a3b8 100%)',
+  teal: 'var(--chart-1)',
+  coral: 'var(--ds-danger)',
+  amber: 'var(--ds-warning)',
+  indigo: 'var(--chart-2)',
+  slate: 'var(--ds-text-muted)',
 };
 
 export function RankedSignalBars({

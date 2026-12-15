@@ -21,10 +21,10 @@ const dateOf=(value?:string)=>value?new Date(value).toLocaleDateString(undefined
 
 function scenes(t:T) {
   return [
-    {id:'commerce',title:t('Market research','电商市场研究'),note:t('Needs, pricing and friction','需求、价格与购买顾虑'),tone:'#1f7471',examples:[t('Open-ear headphones','开放式耳机消费者需求'),t('Travel power banks','便携电源选购痛点')]},
-    {id:'industry',title:t('Industry briefing','行业情报简报'),note:t('News and release timelines','资讯、发布与行业动向'),tone:'#426d9f',examples:[t('AI coding agents','AI 编程代理行业观察'),t('Retail news','海外零售行业周报')]},
-    {id:'social',title:t('Social listening','社媒舆情洞察'),note:t('Mentions and sentiment','声量、口碑与异常波动'),tone:'#7667b0',examples:[t('Grok mentions','Grok 社媒讨论动态'),t('Smart home brands','智能家居品牌口碑对比')]},
-    {id:'custom',title:t('Custom report','自定义研究报告'),note:t('Choose sources and chapters','自由选择来源和章节'),tone:'#996128',examples:[t('Mechanical keyboards','机械键盘价格带分析'),t('Trail running shoes','越野跑鞋尺码与磨损')]},
+    {id:'commerce',title:t('Market research','电商市场研究'),note:t('Needs, pricing and friction','需求、价格与购买顾虑'),tone:'var(--chart-1)',examples:[t('Open-ear headphones','开放式耳机消费者需求'),t('Travel power banks','便携电源选购痛点')]},
+    {id:'industry',title:t('Industry briefing','行业情报简报'),note:t('News and release timelines','资讯、发布与行业动向'),tone:'var(--chart-2)',examples:[t('AI coding agents','AI 编程代理行业观察'),t('Retail news','海外零售行业周报')]},
+    {id:'social',title:t('Social listening','社媒舆情洞察'),note:t('Mentions and sentiment','声量、口碑与异常波动'),tone:'var(--chart-4)',examples:[t('Grok mentions','Grok 社媒讨论动态'),t('Smart home brands','智能家居品牌口碑对比')]},
+    {id:'custom',title:t('Custom report','自定义研究报告'),note:t('Choose sources and chapters','自由选择来源和章节'),tone:'var(--ds-warning)',examples:[t('Mechanical keyboards','机械键盘价格带分析'),t('Trail running shoes','越野跑鞋尺码与磨损')]},
   ] as const
 }
 
@@ -163,7 +163,7 @@ export function ReportWorkbenchView({onNavigate:go}:{onNavigate:Navigate}){
               <button onClick={()=>go(tab==='projects'?'/explore':'/reports/new')}><Plus size={14}/>{tab==='projects'?t('Explore','打开探索'):t('Create report','创建研究报告')}</button>}
           </div>:<>
             {hits.slice(0,showAll?hits.length:5).map(row=><button className="rh-row" key={row.id} onClick={()=>go(row.href)}>
-              {row.kind?<ReportThumbnail template={row.kind} accent={scenes(t).find(s=>s.id===row.kind)?.tone??'#1f7471'}/>:<Icon size={19}/>}
+              {row.kind?<ReportThumbnail template={row.kind} accent={scenes(t).find(s=>s.id===row.kind)?.tone??'var(--chart-1)'}/>:<Icon size={19}/>}
               <span><b>{row.title}</b><small>{row.data}</small></span>
               <span>{row.caption}<small>{dateOf(row.date)}</small></span><ChevronRight size={15}/>
             </button>)}

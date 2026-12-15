@@ -33,6 +33,7 @@ import {
 import { formatApiError } from '../../api/hooks';
 import { safeHttpUrl } from '../../lib/sourceLabels';
 import { reportReturnPath } from '../../lib/reportLibrary';
+import type { ReadingTheme } from '../charts/chartUtils';
 import { ReportChartRenderer } from './ReportChartRenderer';
 import { ExploreEvidenceModal } from '../explore/ExploreEvidenceModal';
 import './evidence-breakdown.css';
@@ -66,10 +67,10 @@ function EvidenceBreakdown({items, open}: {items: ReportEvidenceItem[]; open: In
 }
 
 const KIND_LABELS: Record<string, { label: string; color: string; bg: string }> = {
-  observation: { label: '观察事实', color: '#0f766e', bg: '#f0fdfa' },
-  interpretation: { label: '分析解读', color: '#2563eb', bg: '#eff6ff' },
-  hypothesis: { label: '待验证假设', color: '#b45309', bg: '#fffbeb' },
-  recommendation: { label: '业务建议', color: '#7c3aed', bg: '#f5f3ff' },
+  observation: { label: '观察事实', color: 'var(--ds-success)', bg: 'var(--ds-success-surface)' },
+  interpretation: { label: '分析解读', color: 'var(--ds-info)', bg: 'var(--ds-info-surface)' },
+  hypothesis: { label: '待验证假设', color: 'var(--ds-warning)', bg: 'var(--ds-warning-surface)' },
+  recommendation: { label: '业务建议', color: 'var(--ds-signal-strong)', bg: 'var(--ds-selected)' },
 };
 
 const TEMPLATE_LABELS: Record<string, string> = {
@@ -131,7 +132,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
   const [fold, setFold] = useState<Record<string,boolean>>(() =>
     location.hash.startsWith("#report-sec-") ? {[location.hash.slice("#report-sec-".length)]:false} : {});
   const [printing, setPrinting] = useState(false);
-  const [theme,setTheme] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  const [theme,setTheme] = useState<ReadingTheme>(() => window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
   const dark=theme==='dark';
   const drawerTrigger = useRef<HTMLElement | null>(null);
   const [activeSection, setActive] = useState(() => location.hash.slice('#report-sec-'.length));
@@ -727,7 +728,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                   <p>{decision.text}</p>
                   <div className="rw-metric-note">{decision.metric.denominator}</div>
                   {decision.proofs.map(point => <div key={point.evidenceId}>{point.label} <EvidenceLinks point={point} live={setPointEvidence} open={openEvidence} en={en}/></div>)}
-                  <ReportChartRenderer chart={decision.table} language={en?'en':'zh'} onSelectEvidence={openEvidence}
+                  <ReportChartRenderer readingTheme={printing ? 'light' : theme} chart={decision.table} language={en?'en':'zh'} onSelectEvidence={openEvidence}
                     onSelectPoint={point => { setDrawerState(null); setPointEvidence(point); }} />
                   {decision.examples.map(item => <blockquote key={item.id}>
                     <button type="button" className="ds-btn ds-btn--ghost"
@@ -780,7 +781,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                           }),
                         }
                       : ch;
-                  return <ReportChartRenderer key={ch.id} language={en?'en':'zh'} chart={mappedChart} onSelectEvidence={openEvidence} onSelectPoint={(point) => {
+                  return <ReportChartRenderer readingTheme={printing ? 'light' : theme} key={ch.id} language={en?'en':'zh'} chart={mappedChart} onSelectEvidence={openEvidence} onSelectPoint={(point) => {
                     setDrawerState(null); setPointEvidence(point);
                   }} />;
                 })}
@@ -791,7 +792,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                 {remaining.length > 0 && (
                   <div style={{ display: 'grid', gap: 10, marginTop: 4 }}>
                     {remaining.map((f, fi) => {
-                      const meta = KIND_LABELS[f.kind] ?? { label: f.kind, color: '#475569', bg: '#f1f5f9' };
+                      const meta = KIND_LABELS[f.kind] ?? { label: f.kind, color: 'var(--ds-text-secondary)', bg: 'var(--ds-surface-subtle)' };
                       return (
                         <div
                           key={fi}
@@ -846,7 +847,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
 
                 {/* Limitations */}
                 {!!limitations.length && (
-                  <div style={{ fontSize: 12, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', padding: '9px 13px', borderRadius: 8 }}>
+                  <div style={{ fontSize: 12, color: 'var(--ds-warning)', background: 'var(--ds-warning-surface)', border: '1px solid var(--ds-border)', padding: '9px 13px', borderRadius: 8 }}>
                     <b>{t('口径与局限','Limitations')} </b>
                     {limitations.join(t('；',' · '))}
                   </div>

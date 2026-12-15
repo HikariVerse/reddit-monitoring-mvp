@@ -1,15 +1,14 @@
 .fg-root,.fg-chat,.fg-drawer,.fg-work {
-  --ink:var(--text,#20271f);--line:var(--border,#dce2dd);--accent:var(--wb-purple,#1f7471);--tint:var(--wb-tint,#e6f3f2);
-  --paper:var(--surface,#fff);
+  --accent:var(--ds-signal-strong);--tint:var(--ds-selected);
   color:var(--ink);font-size:14px;line-height:1.65;
 }
 .fg-root {display:grid;grid-template-columns:238px minmax(0,720px);gap:clamp(32px,6vw,96px);max-width:1180px;margin:auto;padding:40px 32px 72px;align-items:start}
 .fg-root :is(button,h2,header,footer),.fg-chat :is(header,button,strong),.fg-link,.fg-search {display:flex;align-items:center;gap:8px}
-.fg-root button,.fg-chat button,.fg-link {border:0;background:transparent;padding:7px 10px;cursor:pointer;border-radius:8px;color:inherit;font:inherit;font-size:13px;text-align:left;transition:background .15s}
+.fg-root button,.fg-chat button,.fg-link {border:0;background:transparent;padding:7px 10px;cursor:pointer;border-radius:var(--ds-radius-control);color:inherit;font:inherit;font-size:13px;text-align:left;transition:background .15s}
 .fg-root button:hover,.fg-chat button:hover,.fg-link:hover,.fg-root button[aria-current] {background:var(--tint);color:var(--accent)}
 .fg-root aside {border-right:1px solid var(--line);padding-right:22px}
 .fg-root h2 {font-size:18px;margin:0 0 18px}
-.fg-search,.fg-composer form {padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.fg-search,.fg-composer form {padding:8px 12px;border:1px solid var(--line);border-radius:var(--ds-radius-panel);background:var(--ds-surface)}
 .fg-search:focus-within,.fg-composer form:focus-within {outline:2px solid var(--accent)}
 .fg-root input,.fg-chat input {min-width:0;flex:1;width:100%;background:transparent;border:0;color:inherit;outline:0;font-size:14px}
 .fg-root nav {border-bottom:1px solid var(--line);margin-bottom:12px;padding-bottom:14px}
@@ -23,20 +22,20 @@
 .fg-map {position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:18px 0;margin:26px 0;background:var(--tint);border-radius:16px}
 .fg-map svg {position:absolute;top:12px;left:0;width:100%;height:80px;color:var(--accent);pointer-events:none}
 .fg-map button {position:relative;flex-direction:column;justify-content:flex-start;padding:10px 2px;font-weight:600;text-align:center}
-.fg-map button b {font:600 15px/48px ui-monospace,monospace;width:48px;height:48px;border-radius:50%;color:var(--accent);background:var(--paper);box-shadow:0 0 0 5px var(--tint)}
-.fg-map button[aria-pressed=true] b {background:var(--accent);color:white}
+.fg-map button b {font:600 15px/48px ui-monospace,monospace;width:48px;height:48px;border-radius:50%;color:var(--accent);background:var(--ds-surface);box-shadow:0 0 0 5px var(--tint)}
+.fg-map button[aria-pressed=true] b {background:var(--ds-primary);color:var(--ds-on-primary)}
 .fg-root section {padding:4px 0 4px 20px;border-left:2px solid var(--line);margin:12px 0}
 .fg-root section[data-active=true] {border-color:var(--accent)}
 .fg-root h3,.fg-chat h3 {font-size:17px;margin:0 0 6px}
 .fg-root section p {margin:0;font-size:15px;color:inherit}
 .fg-tip {margin:22px 0;padding:14px 18px;background:var(--tint);border-radius:10px;font-size:13px}
-.fg-root button.fg-main,.fg-chat button.fg-main {background:var(--accent);color:white;padding:10px 16px}
+.fg-root button.fg-main,.fg-chat button.fg-main {background:var(--ds-primary);color:var(--ds-on-primary);padding:10px 16px}
 .fg-root button.fg-main:hover,.fg-chat button.fg-main:hover {filter:brightness(.92)}
-dialog.fg-drawer {padding:0;margin:0 0 0 auto;width:min(460px,100vw);height:100dvh;max-height:none;max-width:none;border:0;background:var(--paper);box-shadow:-12px 0 50px #10211b1a}
-.fg-drawer::backdrop {background:#13281e38}
-.fg-work {max-width:880px;margin:0 auto;height:100%;padding:clamp(10px,3vw,36px)}
-.fg-work .fg-chat {border:1px solid var(--line);border-radius:18px;overflow:hidden}
-.fg-chat {height:100%;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--paper);overflow-wrap:anywhere}
+dialog.fg-drawer {padding:0;margin:0 0 0 auto;width:min(460px,100vw);height:100dvh;max-height:none;max-width:none;border:0;background:var(--ds-surface);box-shadow:var(--ds-drawer-shadow)}
+.fg-drawer::backdrop {background:var(--ds-scrim)}
+.fg-work {max-width:var(--page-reading);margin:0 auto;height:100%;padding:var(--space-4) var(--space-page-x) var(--space-5)}
+.fg-work .fg-chat {border:1px solid var(--line);border-radius:var(--ds-radius-panel);overflow:hidden}
+.fg-chat {height:100%;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;background:var(--ds-surface);overflow-wrap:anywhere}
 .fg-chat header {padding:14px 20px;border-bottom:1px solid var(--line)}
 .fg-chat strong {margin-right:auto;font-size:16px}
 .fg-scroll {overflow:auto;padding:22px clamp(18px,4vw,36px)}
@@ -50,7 +49,7 @@ dialog.fg-drawer {padding:0;margin:0 0 0 auto;width:min(460px,100vw);height:100d
 .fg-composer {padding:14px 20px 18px;border-top:1px solid var(--line)}
 .fg-composer>div,.fg-composer form {display:flex;gap:6px;align-items:center}
 .fg-composer>div {flex-wrap:wrap;margin-bottom:12px}
-.fg-composer>div button {border:1px solid var(--line);padding:5px 10px;border-radius:20px;font-size:12px}
+.fg-composer>div button {border:1px solid var(--line);padding:5px 10px;border-radius:var(--ds-radius-control);font-size:var(--ds-text-meta)}
 .fg-composer form {padding:6px 6px 6px 14px}
 .fg-composer button:disabled {opacity:.45;cursor:default}
 .fg-composer small {margin-top:9px;text-align:center;font-size:11px}

@@ -1143,16 +1143,16 @@
 }
 
 .ds-btn {
-  --btn-bg: var(--ink);
-  --btn-fg: #ffffff;
-  --btn-bd: var(--ink);
+  --btn-bg: var(--ds-primary);
+  --btn-fg: var(--ds-on-primary);
+  --btn-bd: var(--ds-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  height: 36px;
+  height: var(--control-h);
   padding: 0 14px;
-  border-radius: 6px;
+  border-radius: var(--ds-radius-control);
   background: var(--btn-bg);
   color: var(--btn-fg);
   border: 1px solid var(--btn-bd);
@@ -1190,7 +1190,7 @@
 }
 
 .ds-btn--ghost {
-  --btn-bg: var(--white);
+  --btn-bg: var(--ds-surface);
   --btn-fg: var(--ink);
   --btn-bd: var(--ds-border, var(--line-2));
 }
@@ -1409,9 +1409,9 @@
 
 /* ================= card chrome ================= */
 .ds-card {
-  background: #ffffff;
+  background: var(--ds-surface);
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: var(--ds-radius-panel);
   box-shadow: 0 1px 1px rgba(var(--ink-rgb), 0.03);
   min-width: 0;
   display: flex;
@@ -1533,18 +1533,18 @@
   gap: 5px;
   height: 22px;
   padding: 0 9px;
-  border-radius: 999px;
-  font-size: 11px;
+  border-radius: var(--ds-radius-chip);
+  font-size: var(--ds-text-meta);
   font-weight: 600;
   white-space: nowrap;
-  background: var(--paper-2);
+  background: var(--ds-surface-subtle);
   color: var(--ink-3);
 }
 
 .tag--ink { background: var(--ink); color: #ffffff; }
 .tag--mint { background: var(--wb-teal-tint, #eef6f3); color: var(--wb-teal-deep, #20615c); }
-.tag--lilac { background: var(--wb-tint, #efeafc); color: var(--wb-purple-deep, #5c4299); }
-.tag--apricot { background: #fdeee1; color: #9a5626; }
+.tag--lilac { background: var(--ds-selected); color: var(--ds-signal-strong); }
+.tag--apricot { background: var(--ds-warning-surface); color: var(--ds-warning); }
 /* 内容类型标签使用矩形几何；胶囊仅保留给品牌 CTA 与明确的筛选组 */
 .tag--line {
   background: transparent;
@@ -2612,7 +2612,7 @@
   position: fixed;
   inset: 0;
   z-index: 800;
-  background: rgba(21, 27, 20, 0.34);
+  background: var(--ds-scrim);
   backdrop-filter: blur(1.5px);
   display: flex;
   justify-content: flex-end;
@@ -2632,10 +2632,10 @@
 .drawer-panel {
   width: min(640px, 100vw);
   height: 100%;
-  background: #ffffff;
+  background: var(--ds-surface);
   display: flex;
   flex-direction: column;
-  box-shadow: -40px 0 80px -40px rgba(21, 27, 20, 0.5);
+  box-shadow: var(--ds-drawer-shadow);
   animation: drawerSlide var(--motion-slow) var(--e-out);
 }
 
@@ -2835,9 +2835,9 @@
   gap: 10px;
 }
 .wb-alert--info { background: var(--wb-tint, #f0ecfb); border: 1px solid rgba(var(--accent-deep-rgb), 0.2); color: var(--ink); }
-.wb-alert--error { background: #fdf0ec; border: 1px solid #f2d6cb; color: #8f3f2a; }
-.wb-alert--warn { background: #fdf3e1; border: 1px solid rgba(212, 130, 28, 0.35); color: #7c4807; }
-.wb-alert--success { background: #eaf6f1; border: 1px solid #c4e3d6; color: #1c6f5c; }
+.wb-alert--error { background: var(--ds-danger-surface); border: 1px solid color-mix(in srgb, var(--ds-danger) 25%, transparent); color: var(--ds-danger); }
+.wb-alert--warn { background: var(--ds-warning-surface); border: 1px solid color-mix(in srgb, var(--ds-warning) 25%, transparent); color: var(--ds-warning); }
+.wb-alert--success { background: var(--ds-success-surface); border: 1px solid color-mix(in srgb, var(--ds-success) 25%, transparent); color: var(--ds-success); }
 
 /* responsive */
 @media (max-width: 1280px) {
@@ -2909,7 +2909,6 @@
    ============================================================ */
 .story-page {
   container: stories / inline-size;
-  max-width: 1380px;
 }
 .story-toolbar, .story-channels {
   display: flex;
@@ -2920,11 +2919,11 @@
 .story-channels { gap: 6px; }
 
 .ci-shell {
-  margin-bottom: 14px;
+  margin-bottom: var(--space-after-title);
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: var(--ds-radius-panel);
   border: 1px solid var(--line);
-  background: color-mix(in srgb, var(--white) 92%, var(--wb-tint) 8%);
+  background: var(--ds-surface);
   transition: opacity 0.16s ease, border-color 0.16s ease;
 }
 
@@ -4104,7 +4103,7 @@
   display: grid;
   gap: 20px;
   min-width: 0;
-  max-width: 960px;
+  max-width: var(--page-reading);
   font-size: 16px;
   line-height: 1.8;
   padding: 32px clamp(16px, 3vw, 40px);
@@ -4412,7 +4411,7 @@
 .rs-list-root {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-after-title);
 }
 /* 紧凑页头：标题与说明同一基线，压缩垂直占用，让列表占据首屏主导 */
 .rs-list-head {
@@ -4454,18 +4453,12 @@
 .rs-list-quota.is-limit {
   color: var(--ds-warning);
 }
-.rs-list-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
 .rs-head-btn {
-  height: 36px;
+  height: var(--control-h);
   padding: 0 15px;
   font-size: 13px;
   font-weight: 600;
-  border-radius: 9px;
+  border-radius: var(--ds-radius-control);
 }
 .rs-head-btn--primary {
   background: var(--ink, #17261f);

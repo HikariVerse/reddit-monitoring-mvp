@@ -2,21 +2,9 @@ import { escapeHtml } from '../../lib/markdown';
 import type { EChartOption } from '../charts/EChartBox';
 import type { StoryInsights } from '../../contracts/api';
 
-export interface ChartColorsPalette {
-  ink: string;
-  purple: string;
-  wisteria: string;
-  teal: string;
-  apricot: string;
-  citron: string;
-  opal: string;
-  muted: string;
-  gridLine: string;
-  reddit: string;
-  x: string;
-  bluesky: string;
-  web: string;
-}
+import type { useChartColors } from '../charts/chartUtils';
+
+export type ChartColorsPalette = ReturnType<typeof useChartColors>;
 
 export type CompositionDimension = 'channel' | 'source' | 'tier' | 'language';
 
@@ -30,6 +18,7 @@ export function buildActivityTrendOption(
   return {
     grid: { top: 10, right: 8, bottom: 22, left: 30, containLabel: false },
     tooltip: {
+      ...colors.tooltip,
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
       formatter: (raw: unknown) => {
@@ -95,6 +84,7 @@ export function buildHotKeywordsOption(
   return {
     grid: { top: 4, right: 34, bottom: 8, left: 4, containLabel: true },
     tooltip: {
+      ...colors.tooltip,
       trigger: 'item',
       formatter: (raw: unknown) => {
         const p = raw as { dataIndex?: number };
@@ -157,11 +147,12 @@ export function buildCompositionOption(
   activeKey: string | undefined,
   lang: 'zh' | 'en',
 ): EChartOption {
-  const palette = [colors.teal, colors.purple, colors.apricot, colors.wisteria, colors.web, colors.muted];
+  const palette = colors.series;
   const top = [...items].slice(0, 5).reverse();
   return {
     grid: { top: 4, right: 38, bottom: 8, left: 4, containLabel: true },
     tooltip: {
+      ...colors.tooltip,
       trigger: 'item',
       formatter: (raw: unknown) => {
         const p = raw as { dataIndex?: number };

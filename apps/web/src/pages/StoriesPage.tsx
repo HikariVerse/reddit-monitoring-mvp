@@ -1,4 +1,5 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageHeader } from '../components/ui/page-layout';
 import {
   ArrowUpRight,
   Bookmark,
@@ -559,10 +560,12 @@ export function StoriesPage({
         from:drillFrom||pages[0]?.from,to:drillTo||pages[0]?.to,asOf:pages[0]?.to,
         date:view==='digest'?activeDate:null,window:null,mode:null,includeNews:null,
       }}/>}
-      <div className="page-head">
-        <div>
-          <div className="page-title-row">
-            <h1 className="page-title">{heading}</h1>
+      <PageHeader
+        className="mb-[var(--space-after-title)] sm:flex-wrap"
+        title={heading}
+        description={subHeading}
+        meta={
+          <>
             {restricted && <span className="tag tag--line">{t('Authorized sources only','仅显示已授权来源')}</span>}
             {!v2Mode && !overview && pages[0] && (
               <span className="tag tag--line tabular-nums">
@@ -583,11 +586,9 @@ export function StoriesPage({
                 </button>
               </span>
             )}
-          </div>
-          <p className="page-desc">{subHeading}</p>
-        </div>
-
-        {!v2Mode && <div className="page-actions">
+          </>
+        }
+        actions={!v2Mode && <>
           {actor && <button className="ds-btn ds-btn--ghost" type="button"
             onClick={()=>onNavigate(feedPlanPath({storyView:view,sourceGroup,feedSelection:eventFilters}))}>
             <CalendarDays size={14}/>{t('Schedule digest','定期简报')}
@@ -631,8 +632,8 @@ export function StoriesPage({
           >
             <RefreshCw size={13} />
           </button>
-        </div>}
-      </div>
+        </>}
+      />
 
       {overview && <FeedOverview navigate={onNavigate} noNews={noNews} noSocial={noSocial} />}
       <section className="feed-filters" aria-label={t('Feed filters', '信息流筛选')}>

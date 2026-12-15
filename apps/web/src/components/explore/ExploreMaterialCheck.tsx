@@ -1,3 +1,4 @@
+import {useChartColors} from '../charts/chartUtils';
 import {useState} from 'react';
 import {CalendarRange,ChevronRight,Filter} from 'lucide-react';
 import {useI18n} from '@/i18n/translations';
@@ -17,6 +18,7 @@ type Props={
 };
 export function ExploreMaterialCheck({data,changeDay,only,locked}:Props){
   const {t}=useI18n();
+  const colors=useChartColors();
   const entries=data.platforms ?? [];
   const [platform,setPlatform]=useState(()=>entries.find(r=>r.onlineMatches || r.archiveThreads)?.platform ?? entries[0]?.platform);
   const [day,setDay]=useState('');
@@ -60,11 +62,11 @@ export function ExploreMaterialCheck({data,changeDay,only,locked}:Props){
       {days.length>1 && <EChartBox height={126} ariaLabel={t('Matching records by published day','按发布日期查看站内匹配量')}
         mergeStrategy="replace" onEvents={{click:inspect}} option={{
           grid:{top:14,left:40,right:20,bottom:26},
-          tooltip:{trigger:'axis',renderMode:'richText'},
+          tooltip:{...colors.tooltip,trigger:'axis',renderMode:'richText'},
           xAxis:{type:'category',data:days.map(r=>r.day),axisLabel:{hideOverlap:true,fontSize:10,formatter:(s:string)=>s.slice(5)}},
-          yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(128,140,144,.17)'}}},
+          yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:colors.gridLine}}},
           series:[{type:'bar',name:t('Stored matches','站内命中'),barMaxWidth:30,
-            data:days.map(r=>({value:r.count,itemStyle:{borderRadius:[3,3,0,0],color:r.day===day?'#c5812f':'#23887b'}}))}],
+            data:days.map(r=>({value:r.count,itemStyle:{borderRadius:[3,3,0,0],color:r.day===day?colors.apricot:colors.purple}}))}],
         }}/>}
       <div className="em-line">
         <span>{t('Undated items, archives and days without matches are omitted.','未列无日期内容、归档讨论串和无匹配的日期。')}</span>

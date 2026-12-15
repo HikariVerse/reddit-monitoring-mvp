@@ -1,3 +1,4 @@
+import { PageHeader } from '../ui/page-layout';
 import { useMemo, useState } from 'react';
 import {
   Activity,
@@ -357,12 +358,10 @@ export function ResearchAllStudiesView({
 
   return (
     <div className="rs-list-root">
-      {/* 紧凑页头：标题与说明同行，列表占据首屏主导。
-          用户来此页是「找回某个研究」，视觉重心应是列表本身而非标题区。 */}
-      <div className="rs-list-head">
-        <div className="rs-head-text">
-          <h1 className="rs-list-title">{t('All Studies', '全部研究')}</h1>
-          <p className="rs-list-sub">
+      <PageHeader
+        title={t('All Studies', '全部研究')}
+        description={
+          <>
             {t('Find past research records, manage datasets, and oversee tracking tasks.', '找回研究记录，管理资料与持续跟踪任务。')}
             {quotaHint && (
               <span className={`rs-list-quota${atLimit ? ' is-limit' : ''}`}>
@@ -371,27 +370,25 @@ export function ResearchAllStudiesView({
                 {atLimit && t(' (limit reached)', '（已达上限）')}
               </span>
             )}
-          </p>
-        </div>
-        <div className="rs-list-actions">
+          </>
+        }
+        actions={<>
           <Button
             type="button"
             variant="outline"
-            size="sm"
-            className="rs-head-btn"
             onClick={() => onNavigate('/reports/new')}
           >
             <FileText size={14} />
             <span>{t('Generate Report', '直接生成报告')}</span>
           </Button>
           {onCreate && (
-            <Button type="button" size="sm" disabled={atLimit} onClick={onCreate}>
+            <Button type="button" disabled={atLimit} onClick={onCreate}>
               <FolderPlus size={15} />
               <span>{t('New research project', '新建研究项目')}</span>
             </Button>
           )}
-        </div>
-      </div>
+        </>}
+      />
 
       {/* Unified Table / Grid Surface */}
       <Card className="rs-surface">

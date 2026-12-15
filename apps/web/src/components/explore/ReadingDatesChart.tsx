@@ -1,3 +1,4 @@
+import {useChartColors} from '../charts/chartUtils';
 import {useState} from 'react';
 import type {ExploreAnalyzeResponse} from '../../../../../packages/contracts/src/explore';
 import {useI18n} from '@/i18n/translations';
@@ -11,6 +12,7 @@ export function ReadingDatesChart({study,inspect}:{
   inspect:(id:string,title:string)=>void;
 }){
   const {t}=useI18n();
+  const colors=useChartColors();
   const [date,setDate]=useState('');
   const metric=study.panels.find(p=>p.panel_id==='P01')?.metrics.find(m=>m.metric_id==='SL01');
   if(!metric || metric.data.basis==='archive_matches' || !['ready','exploratory'].includes(metric.state))return null;
@@ -26,11 +28,11 @@ export function ReadingDatesChart({study,inspect}:{
         if(sorted[i])setDate(sorted[i].date);
       }}}
       option={{
-        grid:{top:12,bottom:24,left:32,right:12},tooltip:{trigger:'axis',renderMode:'richText'},
+        grid:{top:12,bottom:24,left:32,right:12},tooltip:{...colors.tooltip,trigger:'axis',renderMode:'richText'},
         xAxis:{type:'category',data:sorted.map(row=>row.date),axisLabel:{fontSize:10,hideOverlap:true,formatter:(s:string)=>s.slice(5)}},
-        yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:'rgba(128,140,144,.17)'}}},
+        yAxis:{type:'value',minInterval:1,splitLine:{lineStyle:{color:colors.gridLine}}},
         series:[{name:unit,type:'bar',barMaxWidth:30,data:sorted.map(row=>({
-          value:row.count,itemStyle:{borderRadius:[3,3,0,0],color:row.date===current.date?'#c5812f':'#23887b'},
+          value:row.count,itemStyle:{borderRadius:[3,3,0,0],color:row.date===current.date?colors.apricot:colors.purple},
         }))}],
       }}/>
     <small>{sorted.length<all.length?t('Last 60 dates. ','最近 60 个日期。'):''}{t('Recorded dates only · UTC. Gaps are omitted.','仅列有记录日期 · UTC，缺测日跳过。')}</small>

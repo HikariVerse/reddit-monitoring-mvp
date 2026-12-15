@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import { useI18n } from '@/i18n/translations';
 import { EChartBox, type EChartBoxProps, type EChartInstance } from './EChartBox';
-import { useChartColors } from './chartUtils';
+import { useChartColors, type ReadingTheme } from './chartUtils';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 
@@ -13,9 +13,9 @@ function first<T>(value?: T | T[]): T | undefined {
 type ChartAxis = { type?: string; data?: readonly unknown[]; min?: number | string; max?: number | string };
 type ChartGrid = { bottom?: number | string; right?: number | string };
 
-export function ResearchChartViewport({ option, onChartReady, ...props }: EChartBoxProps) {
+export function ResearchChartViewport({ option, onChartReady, readingTheme, ...props }: EChartBoxProps & { readingTheme?: ReadingTheme }) {
   const { t } = useI18n();
-  const colors = useChartColors();
+  const colors = useChartColors(readingTheme);
   const chart = useRef<EChartInstance | null>(null);
   const form = useRef<HTMLFormElement | null>(null);
   const [showAxisControls, setShowAxisControls] = useState(false);
@@ -54,7 +54,11 @@ export function ResearchChartViewport({ option, onChartReady, ...props }: EChart
         textStyle: { color: colors.muted, fontSize: 11 },
       })),
     } : option;
-    return { axis, zoomable, valueAxis, needsViewport, applied };
+    const tooltip = applied.tooltip;
+    const styled = tooltip && typeof tooltip === 'object' && !Array.isArray(tooltip)
+      ? { ...applied, tooltip: { ...colors.tooltip, ...tooltip } }
+      : applied;
+    return { axis, zoomable, valueAxis, needsViewport, applied: styled };
   }, [option, colors]);
   useEffect(() => form.current?.reset(), [applied]);
 

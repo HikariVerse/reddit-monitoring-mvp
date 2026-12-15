@@ -201,6 +201,9 @@
   --ds-surface-hover: var(--wb-hover);
   --ds-selected: var(--wb-active);
   --ds-signal: var(--wb-purple);
+  --accent-deep: var(--ds-signal);
+  --ds-drawer-shadow: -16px 0 44px rgba(var(--ink-rgb), 0.14);
+  --ds-scrim: rgba(var(--ink-rgb), 0.34);
   --ds-signal-strong: var(--wb-purple-deep);
   --ds-brand-accent: var(--wb-accent);
   --ds-on-brand-accent: var(--wb-on-accent);
