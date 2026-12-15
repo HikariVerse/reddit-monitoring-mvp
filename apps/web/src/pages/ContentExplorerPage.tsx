@@ -20,7 +20,6 @@ import {
 import { apiClient } from '../api/client';
 import {
   formatApiError,
-  useAnnotationQuery,
   useBatchJobsQuery,
   useContentDetailQuery,
   useContentListQuery,
@@ -31,12 +30,12 @@ import {
   useQuotasSummaryQuery,
   useResearchScopeQuery,
   useResearchTaskEvidenceQuery,
-  useSaveAnnotationMutation,
   useSourcesQuery,
   useThreadQuery,
 } from '../api/hooks';
 import { ObservationChart } from '../components/charts/ObservationChart';
 import { ThreadTreeView } from '../components/charts/ThreadTreeView';
+import { useNoteEditor } from '../components/stories/useNoteEditor';
 import { ArticleBody } from '../components/stories/EvidenceText';
 import '../components/stories/reading.css';
 import { Alert } from '../components/ui/alert';
@@ -354,8 +353,8 @@ export function ContentExplorerPage({
     contentQuery.error.status === 409 &&
     contentQuery.error.code === 'cursor_scope_changed';
 
-  const items = useMemo(() => contentQuery.data?.items ?? [], [contentQuery.data?.items]);
-  const evidenceItems = useMemo(() => evidenceQuery.data?.items ?? [], [evidenceQuery.data?.items]);
+  const items = useMemo(() => contentQuery.isSuccess ? contentQuery.data.items : [], [contentQuery.data, contentQuery.isSuccess]);
+  const evidenceItems = useMemo(() => evidenceQuery.isSuccess ? evidenceQuery.data.items : [], [evidenceQuery.data, evidenceQuery.isSuccess]);
   const nextCursor = contentQuery.data?.nextCursor || null;
 
   const detailId =
@@ -1511,7 +1510,7 @@ export function ContentExplorerPage({
   );
 }
 
-function ContentDetailDrawer({
+export function ContentDetailDrawer({
   actor,
   projectId,
   canWrite,
@@ -1532,8 +1531,13 @@ function ContentDetailDrawer({
 }) {
   const { t } = useI18n();
   const detailQuery = useContentDetailQuery(contentId);
-  const annQuery = useAnnotationQuery(actor ? contentId : null);
-  const saveAnnMut = useSaveAnnotationMutation();
+  const record = detailQuery.isSuccess ? detailQuery.data.content : undefined;
+  const removed = record?.availability === 'removed' || record?.availability === 'deleted';
+  const item = removed ? undefined : record;
+  const shared = item?.media.find(media => media.type === 'link' && media.altText?.trim() && safeHttpUrl(media.url));
+  const sharedUrl = safeHttpUrl(shared?.url);
+  const title = decodeHtmlEntities(item?.title?.trim() || (!item?.text?.trim() && shared ? shared.altText : ''));
+  const editor = useNoteEditor(contentId, !!actor && !!item, title);
   const hydrateMut = useHydrateMutation();
   const [hydrateJobIds, setHydrateJobIds] = useState<string[]>([]);
   const [hydrateMsg, setHydrateMsg] = useState<string | null>(null);
@@ -1542,35 +1546,8 @@ function ContentDetailDrawer({
 
   const [tab, setTab] = useState<'overview' | 'thread' | 'note'>(initialTab);
   const [threadView, setThreadView] = useState<'top' | 'matches' | 'op'>('top');
-  const threadQuery = useThreadQuery(contentId, scopeQuery, threadView);
+  const threadQuery = useThreadQuery(item?.id ?? null, scopeQuery, threadView);
 
-  const serverAnn = annQuery.data?.annotation;
-  const serverKey = `${contentId}:${serverAnn?.revision ?? 0}`;
-  const [annDraft, setAnnDraft] = useState<{ key: string; favorite: boolean; note: string } | null>(null);
-  const [revOverride, setRevOverride] = useState<{ key: string; rev: number } | null>(null);
-  const [annMsg, setAnnMsg] = useState<string | null>(null);
-
-  const favorite = annDraft?.key === serverKey ? annDraft.favorite : (serverAnn?.favorite ?? false);
-  const note = annDraft?.key === serverKey ? annDraft.note : (serverAnn?.note ?? '');
-  const annRev = revOverride?.key === contentId ? revOverride.rev : (serverAnn?.revision ?? 0);
-
-  const setFavorite = (val: boolean) => setAnnDraft({ key: serverKey, favorite: val, note });
-  const setNote = (val: string) => setAnnDraft({ key: serverKey, favorite, note: val });
-
-  const handleSaveAnn = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAnnMsg(null);
-    try {
-      const res = await saveAnnMut.mutateAsync({ contentId, edit: { favorite, note, revision: annRev } });
-      setRevOverride({ key: contentId, rev: res.revision });
-      setAnnDraft({ key: `${contentId}:${res.revision}`, favorite, note });
-      setAnnMsg(t(`Saved cleanly · revision ${res.revision}`, `批注已保存 · 版本 ${res.revision}`));
-    } catch (err) {
-      setAnnMsg(formatApiError(err));
-    }
-  };
-
-  const item = detailQuery.data?.content;
   const { score, comments } = item ? getScoreAndComments(item) : { score: 0, comments: 0 };
   const threadNodesCount = threadQuery.data?.nodes.length ?? 0;
   const canHydrateThisPost = Boolean(
@@ -1636,13 +1613,14 @@ function ContentDetailDrawer({
               {threadQuery.data && <span>{threadNodesCount}</span>}
             </button>
             <button type="button" aria-pressed={tab === 'note'} onClick={() => setTab('note')}>
-              <Bookmark size={15} fill={favorite ? 'currentColor' : 'none'} aria-hidden /> {t('Annotation', '研究批注')}
+              <Bookmark size={15} fill={editor.favorite ? 'currentColor' : 'none'} aria-hidden /> {t('Annotation', '研究批注')}
             </button>
           </div>
         </header>
 
         <div className="dw-body reading-body" key={tab} tabIndex={0} role="region" aria-label={t('Detail area', '详情区')}>
           {detailQuery.isPending && <p role="status">{t('Loading...', '正在读取内容…')}</p>}
+          {removed && <p role="alert" className="reading-surface">{t('This item was removed.', '内容已下线。')}</p>}
           {detailQuery.error && <div role="alert" className="reading-surface reading-row">
             {formatApiError(detailQuery.error)}
             <button type="button" className="reading-action" onClick={() => void detailQuery.refetch()}>{t('Retry', '重试')}</button>
@@ -1651,7 +1629,7 @@ function ContentDetailDrawer({
             <>
               <article className="reading-surface reading-article">
                 <header className="reading-intro">
-                  {item.title && <h2>{decodeHtmlEntities(item.title)}</h2>}
+                  {title && <h2>{title}</h2>}
                   <div className="reading-row">
                     <span><UserRound size={14} aria-hidden /> {formatContentAuthor(item.author, t('Unknown author', '作者未知'))}</span>
                     <time dateTime={item.publishedAt ?? item.firstFetchedAt}>
@@ -1664,8 +1642,14 @@ function ContentDetailDrawer({
                     {item.textState === 'truncated' && <span className="reading-state">{t('Partial text', '正文节选')}</span>}
                   </div>
                 </header>
-                {item.text ? <ArticleBody text={item.text} title={item.title ?? ''} />
-                  : <p className="reading-hint">{t('No body text is stored.', '当前记录没有正文。')}</p>}
+                {item.text && decodeHtmlEntities(item.text).trim() !== title.trim() ? <ArticleBody text={item.text} title={item.title ?? ''} />
+                  : <p className="reading-hint">{shared && !item.title
+                    ? t('This headline comes from the shared link.', '原帖未附正文，标题来自分享的链接。')
+                    : t('No body text is stored.', '当前记录没有正文。')}</p>}
+                {sharedUrl && sharedUrl !== original && <a href={sharedUrl} className="reading-action reading-share" target="_blank" rel="noreferrer">
+                  {t('Open shared link', '打开分享链接')} · {new URL(sharedUrl).hostname}
+                  <ExternalLink size={14} aria-hidden />
+                </a>}
               </article>
 
               <section className="reading-surface reading-stack">
@@ -1739,7 +1723,7 @@ function ContentDetailDrawer({
               )}
             </section>
           )}
-          {tab === 'thread' && (
+          {tab === 'thread' && item && (
             <>
               {commentsIncomplete && <p className="reading-hint">
                 {t(`Stored replies · ${threadNodesCount} of ${comments} reported by the platform`,
@@ -1749,53 +1733,11 @@ function ContentDetailDrawer({
                 {formatApiError(threadQuery.error)}
                 <button type="button" className="reading-action" onClick={() => void threadQuery.refetch()}>{t('Retry', '重试')}</button>
               </div>}
-              <ThreadTreeView thread={threadQuery.data} view={threadView} onChangeView={setThreadView} loading={threadQuery.isLoading} />
+              <ThreadTreeView thread={threadQuery.isError ? undefined : threadQuery.data} view={threadView} onChangeView={setThreadView} loading={threadQuery.isLoading} />
             </>
           )}
-          {tab === 'note' &&
-            (actor ? (
-              <form className="reading-surface reading-stack" onSubmit={handleSaveAnn}>
-                {item?.title && <strong>{decodeHtmlEntities(item.title)}</strong>}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: 12, fontWeight: 650 }}>
-                    {t('Personal Annotation', '个人研究批注')}
-                  </span>
-                  <span className="tag tag--line">{t('Revision', '版本')} {annRev}</span>
-                </div>
-
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={favorite} onChange={(e) => setFavorite(e.target.checked)} />
-                  <span>{t('Bookmark as high-signal evidence', '收藏这条证据')}</span>
-                </label>
-
-                <textarea
-                  className="wb-textarea"
-                  aria-label={t('Research note', '研究批注')}
-                  rows={5}
-                  maxLength={2000}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder={t(
-                    'Write researcher insights or next actions (up to 2000 chars)...',
-                    '写下你的判断、证据出处或下一步动作（不超过 2000 字符）…',
-                  )}
-                />
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)' }}>
-                  <span>{t('Preserves local draft on version conflict', '发生版本冲突时自动保留本地草稿')}</span>
-                  <span>{note.length} / 2000</span>
-                </div>
-
-                {annMsg && <div className="wb-alert wb-alert--info">{annMsg}</div>}
-
-                <div>
-                  <button type="submit" className="ds-btn" disabled={saveAnnMut.isPending}>
-                    <Bookmark size={13} />
-                    <span>{saveAnnMut.isPending ? t('Saving...', '保存中...') : t('Save Annotation', '保存到我的研究')}</span>
-                  </button>
-                </div>
-              </form>
-            ) : (
+          {tab === 'note' && item &&
+            (actor ? editor.form : (
               <div className="story-guest-note reading-surface">
                 <p style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 10 }}>
                   {t(

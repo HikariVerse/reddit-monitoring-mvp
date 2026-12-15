@@ -1,6 +1,7 @@
 import { BookmarkList } from '../components/research/BookmarkList';
 import { Card } from '../components/ui/card';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
+import type { Actor } from '../contracts/api';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Bookmark, List, NotebookPen, Plus, Trash2 } from 'lucide-react';
 import { liveFetch } from '../api/client';
@@ -15,18 +16,23 @@ import { ResearchAssetList } from '../components/research/ResearchAssetList';
 import { Empty } from '../components/ui/empty';
 import { PageContainer, PageHeader } from '../components/ui/page-layout';
 
+const ContentDetailDrawer = lazy(() => import('./ContentExplorerPage').then(module => ({default: module.ContentDetailDrawer})));
+
 export function WorkspacePage({
+  actor,
   initialQueryString = '',
   onRunSavedQuery,
   onOpenContentDetail,
   onNavigate,
 }: {
+  actor?: Actor | null;
   initialQueryString?: string;
   onRunSavedQuery: (qs: string) => void;
   onOpenContentDetail: (contentId: string) => void;
   onNavigate?: (path: string) => void;
 }) {
   const { t } = useI18n();
+  const [reading, setReading] = useState<string | null>(null);
   const [querySearch, setQuerySearch] = useState('');
   const queriesQuery = useSavedQueriesQuery(true);
   const annotationsQuery = useAnnotationsListQuery(true);
@@ -105,9 +111,9 @@ export function WorkspacePage({
       {/* 三张指标卡：既是分类计数，也是最直观的分类入口（与面板内的 tabs 同步） */}
       <div className="ws-metrics">
         {([
-          { key: 'assets' as const, icon: <Bookmark size={16} />, count: assets.length, en: 'Findings & evidence', zh: '研究发现与证据' },
-          { key: 'queries' as const, icon: <List size={16} />, count: queries.length, en: 'Saved queries', zh: '已保存查询' },
-          { key: 'annotations' as const, icon: <NotebookPen size={16} />, count: annotationsQuery.data?.total ?? annotations.length, en: 'Annotations & notes', zh: '内容收藏与笔记' },
+          { key: 'assets' as const, icon: <Bookmark size={16} />, count: assetsQuery.isSuccess ? String(assets.length) + (assetsQuery.data.hasMore ? '+' : '') : '—', en: 'Findings & evidence', zh: '研究发现与证据' },
+          { key: 'queries' as const, icon: <List size={16} />, count: queriesQuery.isSuccess ? queries.length : '—', en: 'Saved queries', zh: '已保存查询' },
+          { key: 'annotations' as const, icon: <NotebookPen size={16} />, count: annotationsQuery.isSuccess ? annotationsQuery.data.total ?? annotations.length : '—', en: 'Annotations & notes', zh: '内容收藏与笔记' },
         ]).map((card) => (
           <button
             key={card.key}
@@ -251,7 +257,15 @@ export function WorkspacePage({
           )}
         </div>
       ) : (
-        <BookmarkList onOpen={onOpenContentDetail}/>
+        <>
+          <BookmarkList onOpen={actor ? setReading : onOpenContentDetail}/>
+          {reading && actor && (
+            <Suspense fallback={<p role="status">{t('Loading…', '正在读取…')}</p>}>
+              <ContentDetailDrawer actor={actor} canWrite={false} contentId={reading}
+                scopeQuery={{}} onClose={() => setReading(null)} />
+            </Suspense>
+          )}
+        </>
       )}
       </div>
       </Card>

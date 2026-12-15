@@ -688,6 +688,7 @@ function isPublicSitePath(pathname: string): boolean {
 
               {workbenchRoute === '/workspace' && actor && (
                 <WorkspacePage
+                  actor={actor}
                   initialQueryString={loc.search}
                   onRunSavedQuery={(qs) => navigate(`/content${qs ? `?${qs}` : ''}`)}
                   onOpenContentDetail={openContentDetail}

@@ -117,6 +117,7 @@ export function useProjectOverviewQuery(projectId: string | undefined, revision:
 export function useContentListQuery(query: ListQuery, pathProjectId?: string, enabled = true) {
   return useQuery({
     queryKey: ['content', { ...query, pathProjectId }],
+    gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: 'always',
     queryFn: () => apiClient.listContent(query, pathProjectId),
     enabled,
   });
@@ -125,6 +126,7 @@ export function useContentListQuery(query: ListQuery, pathProjectId?: string, en
 export function useContentDetailQuery(contentId: string | null) {
   return useQuery({
     queryKey: ['contentDetail', contentId],
+    gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: 'always',
     queryFn: () => apiClient.getContentDetail(contentId!),
     enabled: Boolean(contentId),
   });
@@ -137,6 +139,7 @@ export function useThreadQuery(
 ) {
   return useQuery({
     queryKey: ['thread', contentId, scopeQuery, view],
+    gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: 'always',
     queryFn: () => apiClient.getContentThread(contentId!, { ...scopeQuery, view }),
     enabled: Boolean(contentId),
   });
@@ -1384,6 +1387,7 @@ export function useResearchTaskEvidenceQuery(
 ) {
   return useQuery({
     queryKey: ['researchTaskEvidence', projectId, taskId, params],
+    gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: 'always',
     queryFn: () => apiClient.getResearchTaskEvidence(projectId!, taskId!, params),
     enabled: Boolean(projectId) && Boolean(taskId) && enabled,
   });

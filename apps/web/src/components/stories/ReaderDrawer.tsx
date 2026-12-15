@@ -1,10 +1,9 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useNoteEditor } from './useNoteEditor';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { ArrowUpRight, Bookmark, Clock3, FileText, MessageSquare, UserRound, X } from 'lucide-react';
 import {
   formatApiError,
-  useAnnotationQuery,
   useContentDetailQuery,
-  useSaveAnnotationMutation,
 } from '../../api/hooks';
 import { ApiError } from '../../contracts/api';
 import type {
@@ -49,22 +48,7 @@ export function ReaderDrawer({
   const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   const detailQuery = useContentDetailQuery(preview.id);
-  const annQuery = useAnnotationQuery(actor ? preview.id : null);
-  const saveAnnMut = useSaveAnnotationMutation();
-
-  const serverAnn = annQuery.data?.annotation;
-  type Edit = { id:string; favorite:boolean; note:string; revision:number };
-  const [pendingEdit, setPendingEdit] = useState<Edit | null>(null);
-  const [notice, setNotice] = useState<{id:string;message:string} | null>(null);
-  const draft = pendingEdit?.id === preview.id ? pendingEdit : null;
-  const revision = draft?.revision ?? serverAnn?.revision ?? 0;
-  const favorite = draft?.favorite ?? serverAnn?.favorite ?? false;
-  const note = draft?.note ?? serverAnn?.note ?? '';
-  const conflict = !!draft && revision !== (serverAnn?.revision ?? 0) && !saveAnnMut.isPending;
-  const editNote = (changes:Partial<Pick<Edit,'favorite'|'note'>>) => {
-    setNotice(null);
-    setPendingEdit({id:preview.id,revision,note,favorite,...changes});
-  };
+  const editor = useNoteEditor(preview.id, !!actor);
 
   useLayoutEffect(() => {
     onCloseRef.current = onClose;
@@ -156,21 +140,6 @@ export function ReaderDrawer({
   const relativeTime = formatRelativeTime(publishedAt);
   const source = preview.sourceLabel || full?.platform || preview.platform;
   const summary = !storedText || full?.textState === 'summary';
-
-  const handleSaveAnn = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (conflict || saveAnnMut.isPending || !annQuery.isSuccess) return;
-    setNotice(null);
-    const id = preview.id;
-    try {
-      await saveAnnMut.mutateAsync({ contentId:id, edit: { favorite, note, revision } });
-      setPendingEdit(current=>current?.id===id ? null : current);
-      setNotice({id,message:t('Saved to your workspace.', '已保存到我的研究。')});
-    } catch (err) {
-      setNotice({id,message:formatApiError(err)});
-      void annQuery.refetch();
-    }
-  };
 
   return (
     <div
@@ -272,7 +241,7 @@ export function ReaderDrawer({
               {full?.platform === 'web' && full.kind === 'article' && <BriefExport kind="news" id={full.id} />}
               {onBrowseSource && preview.sourceId && (
                 <button type="button" className="reading-action"
-                  disabled={!!pendingEdit || saveAnnMut.isPending}
+                  disabled={editor.pending}
                   onClick={() => { onClose(); onBrowseSource(preview.sourceId!); }}>
                   {t('More from this source', '查看该来源的近期内容')}
                 </button>
@@ -329,50 +298,7 @@ export function ReaderDrawer({
               <MessageSquare size={13} />
               <span>{t('Bookmark & Research Notes', '收藏与研究批注')}</span>
             </h3>
-            {actor ? (
-              <form onSubmit={handleSaveAnn} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 12.5, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={favorite}
-                    disabled={!annQuery.isSuccess || saveAnnMut.isPending}
-                    onChange={(e) => editNote({favorite:e.target.checked})}
-                  />
-                  <span>{t('Bookmark this item', '收藏这条证据')}</span>
-                </label>
-                <textarea
-                  className="wb-textarea"
-                  rows={4}
-                  maxLength={2000}
-                  aria-label={t('Research note', '研究批注')}
-                  value={note}
-                  disabled={!annQuery.isSuccess || saveAnnMut.isPending}
-                  onChange={(e) => editNote({note:e.target.value})}
-                  placeholder={t('Write a research note (max 2000 chars)...', '记录判断、出处或后续跟进要点…')}
-                />
-                {annQuery.isPending && <div role="status">{t('Loading notes…','正在读取批注…')}</div>}
-                {annQuery.isError && <div role="alert">
-                  {formatApiError(annQuery.error)} <button type="button" className="auth-link"
-                    onClick={()=>void annQuery.refetch()}>{t('Retry','重试')}</button>
-                </div>}
-                {conflict ? <div role="alert" className="wb-alert wb-alert--info" style={{display:'block',overflowWrap:'anywhere'}}>
-                  <strong>{t('Your saved note changed. Compare it with your draft above.', '批注或收藏状态已更新，上方保留了你的草稿。')}</strong>
-                  <p>{serverAnn?.favorite ? t('Saved','已收藏') : t('Not bookmarked','未收藏')} · {serverAnn?.note || t('No notes','没有批注')}</p>
-                  <button type="button" className="auth-link" onClick={() => {setNotice(null); setPendingEdit(null);}}>
-                    {t('Load saved version','采用已保存的版本')}</button>{' '}
-                  <button type="button" className="auth-link" onClick={() => {
-                    setNotice(null);
-                    setPendingEdit({id:preview.id,revision:serverAnn?.revision ?? 0,note,favorite});
-                  }}>{t('Keep editing my draft','以草稿继续编辑')}</button>
-                </div> : notice?.id === preview.id && <div role="status" className="wb-alert wb-alert--info">{notice.message}</div>}
-                <div>
-                  <button type="submit" className="ds-btn" disabled={saveAnnMut.isPending || !annQuery.isSuccess || conflict}>
-                    <Bookmark size={13} />
-                    <span>{t('Save to Workspace', '保存到我的研究')}</span>
-                  </button>
-                </div>
-              </form>
-            ) : (
+            {actor ? editor.form : (
               <div className="story-guest-note">
                 <p style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 10 }}>
                   {t(
@@ -396,7 +322,7 @@ export function ReaderDrawer({
           <footer className="dw-ft reading-footer">
             {briefing && <p>
               {t(`Research scope · ${briefing.totalCount} matching events`, `研究范围 · 当前筛选的 ${briefing.totalCount} 个事件`)}
-              {pendingEdit && ' ' + t('Save pending notes first.', '请先保存编辑中的批注。')}
+              {editor.pending && ' ' + t('Save pending notes first.', '请先保存编辑中的批注。')}
             </p>}
             <div className="reading-actions">
               {onOpenFullDetail && (
@@ -408,7 +334,7 @@ export function ReaderDrawer({
               )}
               {briefing && (
                 <button type="button" className="reading-action reading-primary"
-                  disabled={!!pendingEdit || saveAnnMut.isPending} onClick={briefing.open}>
+                  disabled={editor.pending} onClick={briefing.open}>
                   <FileText size={15} aria-hidden />
                   {t('Research filtered stories', '转研究 · 编制简报')}
                 </button>
