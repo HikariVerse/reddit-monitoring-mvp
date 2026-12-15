@@ -1,3 +1,4 @@
+import { decisionHtml } from "./decision-html";
 import { chapterGroups, chapterLimitations, distinctFindings, findingContext, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from "../../../packages/contracts/src/report-reading";
 import { htmlEscape as esc, briefHtml, sortAttributes, readerStyles } from "./reader-export";
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from "../../../packages/contracts/src/report-presentation";
@@ -271,6 +272,8 @@ export function renderStandaloneReportHtml(
   },
   options?: { scriptNonce?: string },
 ): string {
+  const lead=doc.sections[0];
+  if(lead?.decision)return decisionHtml(doc,lead.decision,lead.evidenceIds);
   const brief = readingBrief(doc);
   const {en} = brief;
   const t = (zh:string,english:string) => en ? english : zh;
