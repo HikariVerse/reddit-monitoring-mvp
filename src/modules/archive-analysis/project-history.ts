@@ -3,6 +3,11 @@ import type { ExploreSourceProfile } from '../../../packages/contracts/src/explo
 import type { ProjectHistoryItem } from '../../../packages/contracts/src/project-changes';
 
 type Study = NonNullable<Awaited<ReturnType<ExploreStudyStore['loadStudyForOwner']>>>;
+export type HistorySnapshot = Pick<Study,'projectId'|'studyId'|'archiveRefId'|'sourceMode'|'request'> & {
+  response:Pick<Study['response'],'query'|'generatedAt'|'sourceProfile'> & {
+    platformStudies?:{platform:string;sourceProfile:ExploreSourceProfile|null}[]|null;
+  };
+};
 
 function summarize(profile:ExploreSourceProfile,label:string){
   return {label,analyzed:profile.analyzedDocuments,sampled:profile.isSampled,unit:profile.sampleUnit ?? 'document'};
@@ -15,13 +20,13 @@ export function historyComparison(){
   const studies:ProjectHistoryItem[]=[];
   return {
     studies,
-    add({request,response,studyId}:Study){
+    add({request,response,studyId}:HistorySnapshot){
       const {researchAccess,runId:_run,refresh:_refresh,cutoff:_cutoff,...params}=request;
       const plan=JSON.stringify(params);
       const ids=new Set(researchAccess?.onlineDocumentIds ?? []);
       const profile=response.sourceProfile;
       const scopes=response.platformStudies?.length
-        ? response.platformStudies.flatMap(p=>p.study?[summarize(p.study.sourceProfile,p.platform)]:[])
+        ? response.platformStudies.flatMap(p=>p.sourceProfile?[summarize(p.sourceProfile,p.platform)]:[])
         : [summarize(profile,profile.platformBreakdown.length===1?profile.platformBreakdown[0].platform:profile.sourceLabel)];
       const summary:ProjectHistoryItem={
         studyId,query:response.query,generatedAt:response.generatedAt,label:profile.sourceLabel,

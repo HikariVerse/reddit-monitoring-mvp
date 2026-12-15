@@ -1,4 +1,4 @@
-import { historyComparison } from './project-history';
+import { historyComparison, type HistorySnapshot } from './project-history';
 import { PeriodComparisonQuery } from "../../../packages/contracts/src/period-comparison";
 import { comparePeriods } from "./period-comparison";
 import { explorePlan } from "../../../packages/contracts/src/explore-plan";
@@ -116,7 +116,7 @@ export interface ExploreStudyStore {
     response: ExploreAnalyzeResponse;
   } | null>;
   saveAsProject: (actor: Actor, studyId: string, name: string, existingProjectId?: string) => Promise<{ projectId: string }>;
-  recentProjectStudyIds?: (projectId: string, ownerUserId: string) => Promise<string[]>;
+  recentProjectStudies?: (projectId: string, ownerUserId: string) => Promise<HistorySnapshot[]>;
   latestProjectStudyId: (projectId: string, ownerUserId: string) => Promise<string | null>;
   latestProjectStudyIds: (projectIds: string[], ownerUserId: string) => Promise<Array<{ project_id: string; study_id: string }>>;
   latestProjectStudySummaries?: (projectIds: string[], ownerUserId: string) => Promise<Array<{
@@ -231,11 +231,14 @@ export async function assertStudyAccess(pool:Pool,bridge:ExploreArchiveBridge,ac
 
 // The cache lookup has already read the complete JSON snapshot for this owner.
 // Apply the same live permission checks without fetching its large payload twice.
-async function authorizeLoadedStudy<T extends StudyAuthorization>(pool:Pool,bridge:ExploreArchiveBridge,actor:Actor,saved:T) {
-  if (saved.projectId) await resolveProjectScope(pool, actor, saved.projectId);
+async function authorizeLoadedStudy<T extends StudyAuthorization>(pool:Pool,bridge:ExploreArchiveBridge,actor:Actor,saved:T,
+  checked?:{projectId:string;visible:Set<string>}) {
+  if (saved.projectId && saved.projectId!==checked?.projectId) await resolveProjectScope(pool, actor, saved.projectId);
   if (saved.archiveRefId && saved.projectId) await bridge.getProjectArchiveRef(actor, saved.projectId, saved.archiveRefId);
   if (saved.request.researchAccess) {
-    await assertResearchAccess(pool, bridge, actor, saved.request.researchAccess);
+    const access=saved.request.researchAccess;
+    if(checked && access.onlineDocumentIds.some(id=>!checked.visible.has(id))) fail(403,'study_source_revoked');
+    await assertResearchAccess(pool, bridge, actor, checked ? {...access,onlineDocumentIds:[]} : access);
   } else if (actor.allowedSourceIds !== null ||
       (saved.sourceMode === "archive" && (await bridge.checkArchiveStatus(pool, actor)).state === "archive_forbidden")) {
     // Legacy snapshots have no document list to intersect with a restricted source grant.
@@ -1701,12 +1704,14 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
   api.get("/v1/explore/projects/:id/history", { config: read, schema: { params: ParamsId } }, async request => {
     const actor=request.actor!, id=request.params.id;
     await resolveProjectScope(pool,actor,id);
-    const ids=await bridge.studyStore?.recentProjectStudyIds?.(id,actor.userId) ?? [];
+    const studies=await bridge.studyStore?.recentProjectStudies?.(id,actor.userId) ?? [];
+    const visible=await filterAuthorizedOnlineDocIds(pool,actor,studies.flatMap(s=>s.request.researchAccess?.onlineDocumentIds ?? []));
     const comparison=historyComparison();
-    for(const studyId of ids){
+    for(const saved of studies){
+      if(saved.projectId!==id) continue;
       try {
-        const saved=await loadAuthorizedStudy(pool,bridge,actor,studyId);
-        if(saved.projectId===id) comparison.add(saved);
+        await authorizeLoadedStudy(pool,bridge,actor,saved,{projectId:id,visible});
+        comparison.add(saved);
       } catch(error) {
         if(!(error instanceof AppError && [403,404].includes(error.statusCode))) throw error;
       }
