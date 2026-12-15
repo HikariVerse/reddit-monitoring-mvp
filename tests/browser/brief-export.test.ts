@@ -70,10 +70,37 @@ test("read and export citable AI and study briefs without leaking a revoked snap
   await page.setViewportSize({width:1280,height:900});
   await page.goto(origin+"/explore?studyId="+(await study.json()).studyId);
   await brief.locator("summary").click();
+  await page.locator('.explore-periods summary').click();
+  const comparison=page.waitForResponse(res=>res.url().endsWith('/v1/explore/periods'));
+  await page.getByRole('button',{name:'开始对照'}).click();
+  const response=await comparison;
+  assert.equal(response.status(),200,await response.text());
+  await page.getByText(/不推算增长率/).waitFor();
+  const payload=await response.json();
+  const ref=payload.after.days.find((row:{date:string})=>row.date==='2026-01-01');
+  assert.equal(ref.reviewed,1);
+  assert.equal(payload.before.total,null);
+  assert.ok(ref.evidenceId);
+  if(process.env.AUTOMATION_SCREENSHOTS) {
+    await page.locator('.explore-periods').screenshot({path:'output/playwright/automation/periods.png'});
+  }
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.locator('.explore-periods').evaluate(element=>element.scrollWidth<=element.clientWidth));
+  await page.setViewportSize({width:1280,height:900});
+  const readEvidence=page.waitForResponse(res=>res.url().endsWith('/v1/explore/evidence'));
+  await page.getByRole('button',{name:/2026-01-01 UTC .*查看样本/}).click();
+  const evidence=await readEvidence;
+  assert.equal(evidence.status(),200);
+  assert.equal((await evidence.json()).id,ref.evidenceId);
+  await page.keyboard.press('Escape');
   const markdown=page.waitForEvent("download");
   await brief.getByRole("button",{name:"Markdown",exact:true}).click();
   assert.match(await readFile(await (await markdown).path(),"utf8"),/evidenceId=/);
   await db.pool.query("UPDATE app_user SET quota_override=$1 WHERE email=$2",[{allowedSourceIds:[]},email]);
+  const blocked=await page.request.post(origin+'/api/v1/explore/periods',{headers:{origin},data:{
+    studyId:(await study.json()).studyId,end:'2026-01-01',days:1,
+  }});
+  assert.ok([403,404].includes(blocked.status()));
   await brief.getByText("复制 Markdown",{exact:true}).click();
   await brief.getByText(/请核对登录状态|简报不可用/).waitFor();
   assert.equal(await page.locator("html").getAttribute("data-clipboard"),null);

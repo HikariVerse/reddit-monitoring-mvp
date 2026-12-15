@@ -1,3 +1,5 @@
+import { PeriodComparisonQuery } from "../../../packages/contracts/src/period-comparison";
+import { comparePeriods } from "./period-comparison";
 import { explorePlan } from "../../../packages/contracts/src/explore-plan";
 import { exploreEvidenceUrl } from "../../connectors/reddit/evidence-link";
 import { isSelectionQuestion } from "../../../packages/contracts/src/research-readings";
@@ -60,6 +62,7 @@ import {
 } from "./explore-guidance";
 
 export type ExploreStoredRequest = ExploreAnalyzeRequest & {
+  windowVersion?: 2;
   conditionPlan?: "selection_conditions_v1";
   researchAccess?: ResearchAccess;
   modelExpansion?: ResearchQueryExpansion | null;
@@ -223,6 +226,7 @@ interface WorkerHealth {
 }
 
 interface WorkerAnalyzePayload {
+  windowVersion?: number;
   admissionVersion?: number;
   studyId: string;
   dataVersion: string;
@@ -736,12 +740,16 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   const reviewedScope = body.retrievalPlan && (body.sourceMode==='project_content'||body.sourceMode==='live_content'||
     body.sourceMode==='reddit_api'||(body.sourceMode==='archive' && body.archiveRefId));
   const selectionVersion = options?.replay ? options.replay.request.selectionVersion : reviewedScope ? "v3.13" : "v3.12";
+  const windowVersion = options?.replay ? options.replay.request.windowVersion : 2;
+  let appliedWindowVersion: 2 | undefined;
   const requested = explorePanels(body.analysisFocus);
   const plannedPanels = body.sourceMode==='info_stream' ? requested?.filter(id=>id<='P08') : requested;
   if (plannedPanels) progress?.update({ totalPanels:plannedPanels.length });
   // Older workers may compute a superset. Never publish additional panels or
   // label an incomplete worker response as a completed focused analysis.
   const readPanels = (worker:WorkerAnalyzePayload) => {
+    if (windowVersion === 2 && worker.windowVersion === 2) appliedWindowVersion = 2;
+    if (options?.replay && windowVersion === 2 && !appliedWindowVersion) fail(503, 'research_worker_upgrade_required');
     if (!plannedPanels) return attachScenarios(worker.panels);
     const panels=worker.panels.filter(p=>plannedPanels.includes(p.panel_id));
     if (plannedPanels.some(id=>!panels.some(p=>p.panel_id===id))) fail(503,'research_worker_upgrade_required');
@@ -877,6 +885,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     : undefined;
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
+    .update(windowVersion === 2 ? 'target-window-v2' : '')
     .update(body.analysisFocus ? JSON.stringify(['panels-v1',body.analysisFocus,plannedPanels]) : '')
     .update(selectionVersion ?? "v3.1").update(conditionPlan ?? "").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '')
     .update(body.supplementalMaterial?.length ? JSON.stringify(body.supplementalMaterial) : '').digest("hex");
@@ -924,7 +933,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         sourceMode: body.sourceMode,
         scopeHash,
         dataVersion: response.dataVersion,
-        request: { ...body, cutoff: redditPool || alignedSelection ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion, conditionPlan },
+        request: { ...body, cutoff: redditPool || alignedSelection ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion, conditionPlan, windowVersion: appliedWindowVersion },
         response,
         onlineInput,
       }).finally(()=>progress?.record('saveMs',saving));
@@ -1078,7 +1087,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
 
     const archiveRequest = {
       runId: workerRunId,
-      panels:plannedPanels,
+      panels:plannedPanels, windowVersion,
       trialTerm,
       trialTarget:trialTerm ? trialTarget(body) : undefined,
       trialAttributes:trialTerm ? trialAttributes(body) : undefined,
@@ -1220,7 +1229,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         .slice(0, 8);
       const workerRequest = {
         runId: workerRunId,
-        panels:plannedPanels,
+        panels:plannedPanels, windowVersion,
         trialTerm,
         trialTarget:trialTerm ? trialTarget(body) : undefined,
         trialAttributes:trialTerm ? trialAttributes(body) : undefined,
@@ -1368,8 +1377,19 @@ export async function executeExploreEvidence(
   body: ExploreEvidenceRequest,
   options?: { representativeLimit?: number },
 ): Promise<ExploreEvidenceResponse> {
+  const saved = await authorizeStudyEvidence(pool, bridge, body.studyId, actor);
+  return readStudyEvidence(pool,bridge,actor,saved,body,options);
+}
+
+// The period comparison uses up to fourteen day references from a single
+// authorized snapshot. Load its full JSON once and recheck before disclosure.
+async function readStudyEvidence(
+  pool:Pool,bridge:ExploreArchiveBridge,actor:Actor,
+  saved:Awaited<ReturnType<typeof authorizeStudyEvidence>>,
+  body:ExploreEvidenceRequest, options?:{representativeLimit?:number},
+): Promise<ExploreEvidenceResponse> {
   const { studyId, evidenceId, intersectEvidenceIds = [], offset = 0, limit = 20 } = body;
-  const saved = await authorizeStudyEvidence(pool, bridge, studyId, actor);
+  if(saved && saved.response.studyId!==studyId)fail(404,"study_not_found");
   if (saved && [evidenceId, ...intersectEvidenceIds].some((id) =>
     !includesEvidenceReference([saved.response.panels, saved.response.semanticContext], id))) fail(404, "evidence_not_found");
   const resolve = async () => {
@@ -1391,7 +1411,7 @@ export async function executeExploreEvidence(
   let pending = evidenceReplays.get(studyId);
   if (!pending) {
     if (evidenceReplays.size >= 4) fail(503, "study_evidence_replay_busy");
-    const { researchAccess: _researchAccess, modelExpansion, selectionVersion: _selectionVersion, conditionPlan: _conditionPlan, ...originalRequest } = saved.request;
+    const { researchAccess: _researchAccess, modelExpansion, selectionVersion: _selectionVersion, conditionPlan: _conditionPlan, windowVersion: _windowVersion, ...originalRequest } = saved.request;
     pending = executeExploreAnalysis(pool, bridge, actor, { ...originalRequest, runId: undefined }, { replay: saved, modelExpansion })
       .finally(() => evidenceReplays.delete(studyId));
     evidenceReplays.set(studyId, pending);
@@ -1410,7 +1430,7 @@ export async function executeTermTrial(pool:Pool,bridge:ExploreArchiveBridge,act
   const start = Date.now();
   try {
     const saved = await loadAuthorizedStudy(pool,bridge,actor,trial.studyId);
-    const {researchAccess,modelExpansion,selectionVersion:_version,conditionPlan:_conditions,
+    const {researchAccess,modelExpansion,selectionVersion:_version,conditionPlan:_conditions,windowVersion:_windowVersion,
       ...scope} = saved.request;
     if (!scope.cutoff || !researchAccess) fail(422,"trial_scope_unsupported");
     const {base,plan,term,isolated} = pairedPlans(scope,saved.response,trial,modelExpansion);
@@ -1518,6 +1538,18 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     },
   );
 
+  api.post("/v1/explore/periods", { config:read, schema:{body:PeriodComparisonQuery} },async request=>{
+    const {studyId,end,days}=request.body;
+    const actor=request.actor!;
+    const saved=await loadAuthorizedStudy(pool,bridge,actor,studyId);
+    const result=await comparePeriods(saved.response,days,end,(evidenceId,limit)=>
+      readStudyEvidence(pool,bridge,actor,saved,{studyId,evidenceId,limit}),saved.request);
+    const refreshed=await bridge.refreshEvidenceActor?.(request)??actor;
+    const latest=await loadAuthorizedStudy(pool,bridge,refreshed,studyId);
+    if(latest.response.dataVersion!==saved.response.dataVersion)fail(409,"study_changed");
+    return result;
+  });
+
   api.post("/v1/explore/evidence/summary", {
     config: { auth: { access: "viewer_write", browserOnly: true } },
     schema: { body: ExploreEvidenceSummaryRequest, response: { 200: ExploreEvidenceSummaryResponse } },
@@ -1623,7 +1655,7 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
       const studyId = String((request.params as { studyId?: string }).studyId ?? "");
       if (!studyId || !bridge.studyStore) fail(404, "study_not_found");
       const saved = await loadAuthorizedStudy(pool, bridge, request.actor!, studyId);
-      const { researchAccess: _researchAccess, modelExpansion: _modelExpansion, ...publicRequest } = saved.request;
+      const { researchAccess: _researchAccess, modelExpansion: _modelExpansion, windowVersion: _windowVersion, ...publicRequest } = saved.request;
       return { ...saved, request: publicRequest };
     },
   );
@@ -1643,7 +1675,7 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     const studyId = await bridge.studyStore?.latestProjectStudyId(request.params.id, request.actor!.userId);
     if (!studyId) return { study: null };
     const saved = await loadAuthorizedStudy(pool, bridge, request.actor!, studyId);
-    const { researchAccess: _researchAccess, modelExpansion: _modelExpansion, ...publicRequest } = saved.request;
+    const { researchAccess: _researchAccess, modelExpansion: _modelExpansion, windowVersion: _windowVersion, ...publicRequest } = saved.request;
     return { study: saved.response, request: publicRequest };
   });
 }
