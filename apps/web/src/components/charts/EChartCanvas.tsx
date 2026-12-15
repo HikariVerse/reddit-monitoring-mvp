@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as echarts from 'echarts/core';
 import type { ECharts, EChartsCoreOption } from 'echarts/core';
 import {
@@ -83,7 +83,7 @@ export default function EChartCanvas({
   disableAnimation = false,
 }: EChartCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const instanceRef = useRef<ECharts | null>(null);
+  const [instance,setInstance]=useState<ECharts|null>(null);
   const eventsRef = useRef(onEvents);
   const readyRef = useRef(onChartReady);
   const hasRenderedRef = useRef(false);
@@ -100,33 +100,42 @@ export default function EChartCanvas({
     const el = containerRef.current;
     if (!el) return;
 
-    const chart = echarts.init(el, undefined, { renderer: 'canvas' });
-    instanceRef.current = chart;
-    readyRef.current?.(chart);
-
-    const handleResize = () => {
-      if (instanceRef.current && !instanceRef.current.isDisposed()) {
-        instanceRef.current.resize();
+    // Hidden tabs and collapsed report sections have no layout yet.
+    // Initialize once, when both axes are measurable. Keep the same chart on reopen.
+    let chart:ECharts|null=null;
+    let frame=0;
+    const measure=()=>{
+      frame=0;
+      if(!el.clientWidth || !el.clientHeight) return;
+      if(!chart){
+        chart=echarts.init(el,undefined,{renderer:'canvas'});
+        hasRenderedRef.current=false;
+        setInstance(chart);
+        readyRef.current?.(chart);
+      } else if(!chart.isDisposed()){
+        chart.resize();
       }
     };
-
-    const ro = new ResizeObserver(() => {
-      requestAnimationFrame(handleResize);
-    });
+    const schedule=()=>{
+      if(!frame) frame=requestAnimationFrame(measure);
+    };
+    measure();
+    const ro=new ResizeObserver(schedule);
     ro.observe(el);
-    window.addEventListener('resize', handleResize);
-
-    return () => {
-      window.removeEventListener('resize', handleResize);
+    window.addEventListener('resize',schedule);
+    return ()=>{
+      window.removeEventListener('resize',schedule);
       ro.disconnect();
-      readyRef.current?.(null);
-      chart.dispose();
-      instanceRef.current = null;
+      cancelAnimationFrame(frame);
+      if(chart){
+        readyRef.current?.(null);
+        chart.dispose();
+      }
     };
   }, []);
 
   useEffect(() => {
-    const chart = instanceRef.current;
+    const chart = instance;
     if (!chart || chart.isDisposed()) return;
     const reduced =
       disableAnimation ||
@@ -153,10 +162,10 @@ export default function EChartCanvas({
         ? { notMerge: true, lazyUpdate: false }
         : { notMerge: false, replaceMerge: ['series'], lazyUpdate: false },
     );
-  }, [option, mergeStrategy, disableAnimation]);
+  }, [instance, option, mergeStrategy, disableAnimation]);
 
   useEffect(() => {
-    const chart = instanceRef.current;
+    const chart = instance;
     if (!chart || chart.isDisposed()) return;
     const map = eventsRef.current;
     if (!map) return;
@@ -172,7 +181,7 @@ export default function EChartCanvas({
         });
       }
     };
-  }, [option, onEvents]);
+  }, [instance, option, onEvents]);
 
   return (
     <div
