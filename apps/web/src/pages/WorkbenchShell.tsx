@@ -52,6 +52,7 @@ import {
   useSourcesQuery,
 } from '../api/hooks';
 import { useReportRunsQuery } from '../api/reports';
+import { useSubscriptionQuery } from '../api/subscription';
 import { AssistantBubbleIcon, SiftlineLogo } from '../components/BrandMark';
 import { ExploreGuideContext } from '../components/workbench/exploreGuideContext';
 import { ExploreUsageGuide } from '../components/workbench/ExploreUsageGuide';
@@ -88,7 +89,7 @@ function computeQuotaStats(
 ): { pct: number; used: string; cap: string; status: 'normal' | 'warning' | 'exhausted' | 'disabled' } {
   const fmt = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n));
   if (!canWrite) {
-    if (!q) return { pct: 0, used: '0', cap: '—', status: 'normal' };
+    if (!q) return { pct: 0, used: '—', cap: '—', status: 'normal' };
     const used = q.myUsage.requestsReserved;
     const cap = q.effectivePolicy.dailyRequests;
     if (!q.effectivePolicy.manualCollectEnabled) return { pct: 0, used: fmt(used), cap: 'Off', status: 'disabled' };
@@ -233,7 +234,7 @@ export function WorkbenchShell({
   const budgetsQuery = useBudgetsQuery(canWrite);
   const quotasSummaryQuery = useQuotasSummaryQuery(isAuthed);
   const viewerJobsQuery = useRecentJobsQuery({ limit: 5 }, isAuthed && !canWrite);
-  const recentRunsQuery = useReportRunsQuery({ limit: 6 }, isAuthed);
+  const recentRunsQuery = useReportRunsQuery({ limit: 12 }, isAuthed);
 
   const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data?.projects]);
   const sources = useMemo(() => sourcesQuery.data?.sources ?? [], [sourcesQuery.data?.sources]);
@@ -243,7 +244,7 @@ export function WorkbenchShell({
   const budgets = useMemo(() => budgetsQuery.data?.budgets ?? [], [budgetsQuery.data?.budgets]);
   const recentReportRuns = useMemo(() => recentRunsQuery.data?.runs ?? [], [recentRunsQuery.data?.runs]);
   const activeRunCount = useMemo(
-    () => recentReportRuns.filter((r) => ['preparing', 'collecting', 'analyzing', 'writing', 'cancel_requested'].includes(r.state)).length,
+    () => recentReportRuns.filter((r) => ['discovering', 'preparing', 'collecting', 'analyzing', 'writing', 'cancel_requested'].includes(r.state)).length,
     [recentReportRuns],
   );
 
@@ -349,11 +350,28 @@ export function WorkbenchShell({
     return () => window.removeEventListener('keydown', onKey);
   }, [paletteOpen, shortcutsOpen, openPop]);
 
-  // Dynamic quota summary from real backend budgets / personal policy
-  const quotaStats = useMemo(
-    () => computeQuotaStats(canWrite, quotasSummaryQuery.data, budgets),
-    [canWrite, budgets, quotasSummaryQuery.data],
-  );
+  const channelUsage = activeDomain === 'ops' && canWrite;
+  const usePlan = ['reports', 'assistant', 'settings'].includes(activeDomain);
+  const plan = useSubscriptionQuery(usePlan ? actor?.userId : undefined);
+  const counter = activeDomain === 'assistant' ? 'assistant' :
+    activeDomain === 'settings' && currentTab === 'automation' ? 'schedules' :
+    activeDomain === 'settings' && currentTab === 'mcp' ? 'mcp' : 'reports';
+  const usageLabel = channelUsage ? t('Channel requests today','今日渠道请求') :
+    !usePlan ? t('Collection today','今日采集请求') :
+    counter === 'assistant' ? t('Assistant today','今日助手用量') :
+    counter === 'schedules' ? t('Active schedules','启用计划') :
+    counter === 'mcp' ? t('MCP writes today','今日 MCP 写入') : t('Research today','今日研究任务');
+  const quotaStats = useMemo(() => {
+    if (!usePlan) return computeQuotaStats(channelUsage, quotasSummaryQuery.data, budgets);
+    const p = plan.data;
+    if (!p || plan.isError) return {pct: 0, used: '—', cap: '—', status: 'normal'};
+    const [used, cap] = counter === 'assistant' ? [p.features.assistant.used, p.dailyAssistant] :
+      counter === 'schedules' ? [p.enabled.length, p.maxSchedules] :
+      counter === 'mcp' ? [p.features.mcpWrite.used, p.dailyMcpWrites] : [p.reportsUsed, p.dailyReports];
+    const pct = cap > 0 ? Math.min(100, Math.floor(100 * used / cap)) : 0;
+    return {used: String(used), cap: String(cap), pct,
+      status: !cap ? 'disabled' : used >= cap ? 'exhausted' : pct >= 80 ? 'warning' : 'normal'};
+  }, [usePlan, counter, channelUsage, budgets, quotasSummaryQuery.data, plan.data, plan.isError]);
 
   const navigateAndClose = useCallback(
     (path: string) => {
@@ -778,7 +796,24 @@ export function WorkbenchShell({
                   <Clock size={17} className="nav-ic"/>{t('Schedules & delivery','计划与投递')}
                 </button>
               </div>
-              <ReportUsageGuide />
+              {window.location.pathname === '/reports/new' ? <ReportUsageGuide /> :
+                <div className="nav-group">
+                  {recentReportRuns.length > 0 && <>
+                    <p className="nav-label">{t('Recent tasks','近期任务')}</p>
+                    {recentReportRuns.slice(0,3).map(run=>
+                      <button type="button" className="nav-item recent-run" key={run.id}
+                        onClick={()=>navigateAndClose('/reports/runs/'+run.id)}>
+                        <span>{run.dataAccess === 'revoked' ? t('Restricted task','已受限任务') : run.title}</span>
+                        <small>{run.stageLabel}</small>
+                      </button>)}
+                    <button type="button" className="nav-item" onClick={()=>navigateAndClose('/projects?view=my-jobs')}>
+                      <span>{t('Task history','全部任务记录')}</span><ChevronRight size={14}/>
+                    </button>
+                  </>}
+                  <button type="button" className="nav-item" onClick={()=>navigateAndClose('/docs?guide=reports')}>
+                    <BookOpen size={16} className="nav-ic"/><span>{t('Reading & export','阅读和导出指南')}</span>
+                  </button>
+                </div>}
             </>
           )}
 
@@ -1103,24 +1138,24 @@ export function WorkbenchShell({
               <button
                 type="button"
                 className={`usage-card is-${quotaStats.status}`}
-                onClick={() => navigateAndClose(canWrite ? '/sources?tab=budgets' : '/settings?tab=quota')}
-                title={canWrite ? t('Manage channel quotas & plan policies', '查看并治理渠道配额与套餐策略') : t('View my quotas & capabilities', '查看个人配额与可用能力')}
+                onClick={() => navigateAndClose(channelUsage ? '/sources?tab=budgets' : '/settings?tab=quota')}
+                title={channelUsage ? t('Manage channel quotas & plan policies', '查看并治理渠道配额与套餐策略') : t('View my quotas & capabilities', '查看个人配额与可用能力')}
               >
                 <div className="uc-top">
-                  <span>{canWrite ? t('Channel usage today', '今日渠道用量') : t('Personal requests today', '今日个人用量')}</span>
+                  <span>{usageLabel}</span>
                   <b>
-                    {quotaStats.status === 'disabled'
+                    {quotaStats.used === '—' ? t('Details','查看详情') : quotaStats.status === 'disabled'
                       ? t('Disabled', '未启用')
                       : quotaStats.status === 'exhausted' && quotaStats.cap === '0'
                         ? `${quotaStats.used} / 0`
                         : `${quotaStats.used} / ${quotaStats.cap}`}
                   </b>
                 </div>
-                <Progress
+                {quotaStats.used !== '—' && <Progress
                   value={quotaStats.pct}
-                  aria-label={canWrite ? t('Channel usage today', '今日渠道用量') : t('Personal requests today', '今日个人用量')}
+                  aria-label={usageLabel}
                   className="wb-usage-progress"
-                />
+                />}
               </button>
 
               <button

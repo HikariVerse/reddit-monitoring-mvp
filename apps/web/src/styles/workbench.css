@@ -526,6 +526,22 @@
   margin-top: 3px;
 }
 
+.app-shell .recent-run.nav-item {
+  display: grid;
+  min-height: 47px;
+  height: auto;
+  gap: 3px;
+  line-height: 1.4;
+  font-size: 12.5px;
+}
+.app-shell .recent-run small {
+  font-size: 11px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
 .app-shell .nav-item .nav-ic {
   color: var(--ds-text-secondary);
   flex: none;
@@ -3816,181 +3832,6 @@
 .project-summary .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 768px) { .project-summary .kpi-strip { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); } }
 
-/* ================= Report Workbench Scenario Template Cards ================= */
-.wb-tpl-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-}
-@media (max-width: 1120px) {
-  .wb-tpl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (max-width: 640px) {
-  .wb-tpl-grid { grid-template-columns: 1fr; }
-}
-.wb-tpl-card {
-  padding: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border-radius: 11px;
-  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
-}
-.wb-tpl-card:hover {
-  border-color: var(--tpl-accent, #9ab2d2);
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.06);
-}
-
-/* 模板卡现在是「选择场景」：选中态用全局选中色，避免四张卡各用自己的
-   主题色时，「哪个被选了」要靠比对色相才能看出来。 */
-.wb-tpl-card.is-selected {
-  border-color: var(--ds-signal);
-  box-shadow: 0 0 0 1px var(--ds-signal), 0 10px 24px rgba(var(--ink-rgb), 0.08);
-}
-
-.wb-tpl-card.is-selected:hover {
-  border-color: var(--ds-signal);
-}
-
-.wb-tpl-flag {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 8px 2px 6px;
-  border-radius: var(--radius-pill);
-  background: var(--ds-signal);
-  color: var(--ds-text-inverse);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.6;
-  pointer-events: none;
-}
-
-/* 提问框下方的场景标签：未手动选择时显示「将按场景」，让推断结果可见 */
-.report-scene-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ds-text-secondary);
-}
-
-.report-scene-chip-k {
-  color: var(--ds-text-muted);
-}
-
-.report-scene-chip-v {
-  font-weight: 600;
-  color: var(--ds-text);
-}
-
-.report-scene-chip-hint {
-  color: var(--ds-text-muted);
-  font-size: 11.5px;
-}
-
-.report-scene-chip-x {
-  margin-left: 1px;
-  padding: 0 3px;
-  border: 0;
-  background: none;
-  color: var(--ds-text-muted);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.report-scene-chip-x:hover {
-  color: var(--ds-danger);
-}
-.wb-tpl-preview {
-  position: relative;
-  width: 100%;
-  height: 128px;
-  padding: 0;
-  border: 0;
-  background: var(--tpl-tint, #eaf1fa);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  cursor: pointer;
-}
-.wb-tpl-svg {
-  width: 140px;
-  height: 114px;
-  margin-top: 22px;
-  filter: drop-shadow(0 3px 6px rgba(20, 46, 66, 0.12));
-  transition: transform 0.22s ease;
-}
-.wb-tpl-card:hover .wb-tpl-svg {
-  transform: translateY(-4px);
-}
-.wb-tpl-body {
-  padding: 16px 17px 14px;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-.wb-tpl-title {
-  margin: 0;
-  font-size: 15.5px;
-  font-weight: 700;
-  color: var(--ink);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.wb-tpl-desc {
-  margin: 7px 0 12px;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--muted);
-  min-height: 40px;
-}
-.wb-tpl-tags {
-  font-size: 11.5px;
-  color: var(--ink-3, #718095);
-  min-height: 24px;
-}
-.wb-tpl-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 13px;
-  border-top: 1px solid var(--line);
-}
-.wb-tpl-link {
-  border: 0;
-  background: none;
-  padding: 4px 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--tpl-accent, #2563eb);
-  cursor: pointer;
-}
-.wb-tpl-link:hover {
-  text-decoration: underline;
-}
-.wb-tpl-badge {
-  font-size: 11px;
-  color: var(--muted);
-}
-.wb-tpl-cta {
-  height: 31px;
-  padding: 0 11px;
-  font-size: 12px;
-  font-weight: 600;
-  border-radius: 7px;
-}
-
 /* ================= Report Wizard Horizontal 3-Step Bar & Visual Outline ================= */
 .rw-material-notice {
   margin: 0;
@@ -5563,20 +5404,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* 报告工作台的研究问题输入：文字起点 = 1px 边框 + 11px 内边距 */
-.report-question-field {
-  position: relative;
-  display: flex;
-  flex: 1;
-  min-width: 260px;
-}
-
-.report-question-field .rotating-hint {
-  --rot-hint-left: 12px;
-  --rot-hint-right: 12px;
-  font-size: 13.5px;
 }
 
 @media (prefers-reduced-motion: reduce) {

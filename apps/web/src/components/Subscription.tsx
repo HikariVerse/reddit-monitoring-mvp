@@ -1,4 +1,5 @@
-import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query';
+import {useMutation, useQueryClient} from '@tanstack/react-query';
+import {useSubscriptionQuery} from '../api/subscription';
 import {liveFetch} from '../api/client';
 import {formatApiError} from '../api/hooks';
 import '../styles/service-tools.css';
@@ -32,11 +33,7 @@ function Preference({plan:p}:{plan:Plan}) {
 }
 
 export function Subscription({userId,admin=false}:{userId:string;admin?:boolean}) {
-  const query=useQuery({
-    queryKey:['subscription',userId,admin],
-    queryFn:()=>liveFetch<Plan>(admin?'/access/subscriptions/'+userId:'/access/subscription'),
-    refetchInterval:60000,
-  });
+  const query=useSubscriptionQuery(userId,admin);
   const p=query.data;
   if(query.error) return <div role="alert">{formatApiError(query.error)}</div>;
   if(!p) return <span>读取订阅中…</span>;

@@ -1,0 +1,16 @@
+.workflow-map.fg-map {--flow-color:var(--wb-purple,var(--signal,#1f7471));--flow-paper:var(--paper,var(--surface,#fff));--flow-tint:var(--wb-tint,var(--selected,#e6f3f2));position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:18px 0 16px;padding:0;background:none}
+.workflow-map.fg-map .flow-track {position:absolute;inset:0 auto auto 0;width:100%;height:52px;pointer-events:none}
+.workflow-map .flow-track path {stroke:var(--control-border,#87928a);stroke-width:1.25;stroke-dasharray:4 5;vector-effect:non-scaling-stroke}
+.workflow-map .flow-track .is-past {stroke:var(--flow-color);stroke-dasharray:none}
+.workflow-map.fg-map button {position:relative;padding:0 4px;display:flex;flex-direction:column;align-items:center;gap:10px;background:transparent;border:0;cursor:pointer;color:var(--ink);font:inherit;font-size:14px;font-weight:600;line-height:1.4;text-align:center;min-width:0}
+.workflow-map.fg-map button svg {position:static;width:22px;height:22px;color:inherit}
+.workflow-map.fg-map .flow-icon {width:52px;height:52px;background:var(--flow-tint);border:5px solid var(--flow-paper);border-radius:50%;display:grid;place-items:center;color:var(--flow-color)}
+.workflow-map.fg-map button .flow-next {position:absolute;height:24px;width:24px;right:-12px;top:14px;border-radius:50%;padding:4px;color:var(--flow-color);background:var(--flow-paper)}
+.workflow-map.fg-map button:is([aria-pressed=true],:hover) {color:var(--flow-color);background:none}
+.workflow-map.fg-map button[aria-pressed=true] .flow-icon {background:var(--flow-color);color:var(--flow-paper)}
+.workflow-map.fg-map button:focus-visible {outline:2px solid var(--flow-color);outline-offset:2px}
+@media(prefers-reduced-motion:no-preference){
+ .workflow-map .flow-icon {transition:background .16s ease,transform .2s cubic-bezier(.2,.7,.3,1)}
+ .workflow-map button:hover .flow-icon {transform:translateY(-2px)}
+}
+@media(max-width:560px){.workflow-map.fg-map button {font-size:12px;gap:6px}}
