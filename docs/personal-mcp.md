@@ -41,6 +41,9 @@
 | `report` | `reports`、`report_runs`、`report_run`、`report` | report_run 使用 runId，report 使用 id |
 | `project.save` | `save_study` | 另需 study。传 studyId，可传 projectId 指定自己的私有项目，或提供 name。已绑定的研究不能借此移动或重命名 |
 | `report.create` | `create_report` | 另需 study 和 report。传 studyId、requestId 和可选 title。仅复用现有快照，不采集、不调用模型 |
+| `schedule.read` | `schedules`、`schedule` | 分页列出本人计划，或传 id 查看版本、可执行操作和最近五次执行中仍可读取的记录 |
+| `schedule.draft` | `create_schedule`、`edit_schedule` | 另需 schedule.read。只创建或调整暂停中的纯数据资讯报告计划 |
+| `schedule.control` | `pause_schedule`、`resume_schedule` | 另需 schedule.read。需确认、当前版本及唯一 requestId。不能首次启用 |
 
 以下为 `tools/call` 的 params 示例，研究 ID 可从探索网址获取。
 
@@ -58,6 +61,33 @@
 超时后用相同凭据和相同参数重试。按返回的 runId 调用 report_run，在 reportId 可用后调用 report。结果可从 structuredContent 读取，也可解析 content 中的 JSON 文本。若返回 isError，请重新核对授权与可用额度。
 
 每次实际新写入计一次 MCP 写入，报告任务还计一次报告额度。重复提交不重复扣减。调用时会复核账户、来源和项目权限。吊销连接不会取消已提交的任务，也不能收回客户端保存的数据。
+
+## 自动化计划
+
+部署自动化工具前先应用 `089_mcp_schedules.sql` 及此前的迁移。旧凭据不会自动增加权限。来源受限时，请直接在网页「自动化中心」管理。MCP 不提供触发、删除、抓取、付费模型或邮件授权功能。已有邮件授权、项目绑定、监测绑定或无法确认执行范围的计划只能在网页变更。
+
+先选择读取计划和新建暂停计划范围，确认写入，再用下面的参数创建草稿。
+
+```json
+{
+  "name": "create_schedule",
+  "arguments": {
+    "name": "耳机资讯周报",
+    "topic": "耳机",
+    "cadence": "weekly",
+    "timezone": "Asia/Shanghai",
+    "windowHours": 168,
+    "requestId": "<本次创建的唯一 UUID>"
+  }
+}
+```
+
+1. 在返回的网页地址核对并启用。周期可选 daily、weekly 或 monthly。编辑时用 `edit_schedule` 传 id、version、新 requestId，另传需要变更的字段。调整后仍为暂停状态。
+2. 调用 `schedule` 传 id，核对名称、周期、最近执行及 actions。授权 report 后，最近执行还会返回可用的 reportId。列表 `schedules` 使用 offset 和 limit 翻页，默认每页 10 条，最多 20 条。
+3. 仅在用户确认暂停后调用 `pause_schedule`，传 id、最新 version、新 requestId 和 `confirmPause: true`。已开始的任务会继续执行。
+4. 只有此前通过 MCP 暂停且记录未改变的版本可以恢复。用户确认后，向 `resume_schedule` 传 id、暂停后的 version、新 requestId 和 `confirmResume: true`。恢复时检查启用数量和周期限制，后续执行消耗报告额度。吊销凭据后计划仍会运行。
+
+version 包含启停和邮件状态，不能用配置修订号 revision 代替。原参数重试不会再次扣减。若版本冲突，先重新读取。未确认用户意图前，请勿换请求标识重复执行。
 
 ## 引用简报
 
@@ -79,5 +109,5 @@ AI 事件、网页资讯、探索快照和报告页面提供「引用简报」�
 在仓库根目录使用 [开发验证文档](development.md) 指定的本机 PG16 隔离测试环境。以下用例通过官方 TypeScript SDK 执行本地 HTTP 请求，覆盖授权、重试、撤权和报告读取，不访问真实账户或外部模型。
 
 ```powershell
-node --import tsx --test --test-concurrency=1 tests/integration/mcp-client-postgres.test.ts tests/integration/mcp-oauth-postgres.test.ts tests/integration/personal-mcp-postgres.test.ts tests/unit/personal-mcp.test.ts
+node --import tsx --test --test-concurrency=1 tests/integration/mcp-client-postgres.test.ts tests/integration/mcp-oauth-postgres.test.ts tests/integration/mcp-schedules-postgres.test.ts tests/integration/personal-mcp-postgres.test.ts tests/unit/personal-mcp.test.ts
 ```

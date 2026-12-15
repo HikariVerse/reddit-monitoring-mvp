@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Cable, ShieldCheck } from "lucide-react";
 import { OAuthClients, OAuthConsent } from "./McpOAuth";
-import { request, scopeLabels as labels } from "./lib/mcpClient";
+import { request, scopeLabels as labels, scheduleNotice, writeScope } from "./lib/mcpClient";
 import "./styles/service-tools.css";
 
 type Key = {
@@ -48,7 +48,8 @@ function ConnectionsPage() {
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const endpoint = window.location.origin + "/api/v1/mcp";
-  const writes = scopes.filter(s=>s==="project.save" || s==="report.create");
+  const writes = scopes.filter(writeScope);
+  const canSchedule=scopes.includes("schedule.read");
   const canWrite = Boolean(data?.writes.limit);
   const canSave = scopes.includes("study");
   const canReport = canSave && scopes.includes("report");
@@ -69,6 +70,10 @@ function ConnectionsPage() {
           else next.delete(key);
           if (!next.has("study")) next.delete("project.save");
           if (!next.has("study") || !next.has("report")) next.delete("report.create");
+          if (!next.has("schedule.read")) {
+            next.delete("schedule.draft");
+            next.delete("schedule.control");
+          }
           setScopes([...next]);
         }}/>
       {labels[key]}
@@ -106,15 +111,17 @@ function ConnectionsPage() {
       <h3><ShieldCheck size={18}/>授权给新客户端</h3>
       <label>连接名称 <input required pattern=".*\S.*" name="label" maxLength={60} placeholder="例如 桌面助手"/></label>
       <label>有效期 <select name="days" defaultValue="7">{[1,7,30,90].map(n=><option key={n} value={n}>{n} 天</option>)}</select></label>
-      <div className="mcp-scopes">允许读取&nbsp;&nbsp;{permission("feed")}{permission("study")}{permission("report")}</div>
+      <div className="mcp-scopes">允许读取&nbsp;&nbsp;{permission("feed")}{permission("study")}{permission("report")}{permission("schedule.read")}</div>
       <div className="service-config">
         <div>允许写入&nbsp;&nbsp;{permission("project.save", canWrite && canSave)}{permission("report.create", canWrite && canReport)}</div>
-        <p>保存需要读取研究，生成报告还需要读取报告。取消读取时会同时取消对应写入。</p>
+        <div>自动化&nbsp;&nbsp;{permission("schedule.draft",canWrite && canSchedule)}{permission("schedule.control",canWrite && canSchedule)}</div>
+        <p>保存需要读取研究，生成报告还需要读取报告。自动化需要读取计划，来源受限时请使用网页。取消读取时会同时取消对应写入。</p>
+        {canSchedule && <p>{scheduleNotice} <a href="/settings?tab=automation">自动化中心 ↗</a></p>}
         {data && <p>今日剩余 {data.writes.remaining} / {data.writes.limit} 次写入，报告任务剩余 {data.reportsRemaining} 次。{data.writes.reason}</p>}
       </div>
       {writes.length>0 && <div key={writes.join()}>
         <label><input name="confirmWrites" type="checkbox" required/> 我允许此客户端直接执行{writes.map(s=>labels[s]).join("、")}。</label>
-        <p>每次新保存或新建报告消耗一次写入额度，新建报告还占用一次报告额度。吊销后，已保存的数据和已提交的任务仍会保留。</p>
+        <p>每次新写入消耗一次写入额度，新建报告还占用一次报告额度。吊销后，已保存的数据和已提交的任务仍会保留。</p>
       </div>}
       <button className="ds-btn ds-btn--brand" disabled={busy || (writes.length>0 && !canWrite)}>
         {writes.length ? "创建含写入权限的凭据" : "创建只读凭据"}

@@ -18,6 +18,7 @@ import { checkMcpGrant, isWrite, McpScopes } from "./mcp-grants";
 import { oauthConfig, registerMcpOAuth } from "./mcp-oauth";
 import { getEffectiveEntitlements } from "./subscriptions";
 import { readResearchRun, saveResearchProject, startResearchReport } from "./research-actions";
+import { executeSchedule, scheduleTools } from "./mcp-schedules";
 
 async function news(pool: Pool, actor: Actor, topic?: string) {
   const { from, to, items } = await readFeedStream(pool, actor,
@@ -226,22 +227,35 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
       });
       if (msg.method === "ping") return ok({});
       const allowed = tools.filter(([, scope]) => actor.scopes.includes(scope));
-      if (msg.method === "tools/list") return ok({ tools: allowed.map(([name, scope, description, required, optional]) => ({
+      const automation=scheduleTools(actor);
+      if (msg.method === "tools/list") return ok({ tools: [...automation,...allowed.map(([name, scope, description, required, optional]) => ({
         name, description, annotations: { readOnlyHint: !isWrite(scope), destructiveHint: false, idempotentHint: true, openWorldHint: false },
         inputSchema: { type: "object", required, additionalProperties: false,
           properties: Object.fromEntries([...required, ...optional].map(k => [k,toolField(k)])) },
-      })) });
+      }))] });
       if (msg.method !== "tools/call") return error(-32601, "Method not found");
       const tool = allowed.find(([name]) => name === params.name);
+      const schedule=automation.find(t=>t.name===params.name);
       const args = params.arguments ?? {};
-      if (!tool || !object(args) || tool[3].some(k => !Object.hasOwn(args, k))
-        || Object.entries(args).some(([key, value]) => ![...tool[3], ...tool[4]].some(k => k === key)
-          || invalidParameter(key,value))) return error(-32602, "Invalid tool or arguments");
+      if (!object(args) || (!tool && !schedule)) return error(-32602, "Invalid tool or arguments");
+      if (tool) {
+        const keys:readonly string[]=[...tool[3],...tool[4]];
+        if (tool[3].some(k=>!Object.hasOwn(args,k)) ||
+          Object.entries(args).some(([key,value])=>!keys.includes(key)||invalidParameter(key,value)))
+          return error(-32602,"Invalid tool or arguments");
+      }
       try {
-        const data = await execute(pool, archive, actor, origin, tool[0], args as Record<string, string>);
+        const data = schedule ? await executeSchedule(pool,archive,actor,origin,schedule.name,args)
+          : await execute(pool, archive, actor, origin, tool![0], args as Record<string, string>);
         return ok({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
       } catch (e) {
         if (!(e instanceof AppError)) throw e;
+        if (schedule) {
+          const reason=e.statusCode===409 ? "版本或请求已变化，先用 schedule 重新核对。"
+            : e.statusCode===429 ? e.message : [400,422].includes(e.statusCode) ? "请核对时区、参数、确认项与计划版本。"
+            : "计划不可用，或当前授权、额度不允许执行此操作。";
+          return ok({isError:true,content:[{type:"text",text:reason+" 请前往 "+origin+"/settings?tab=automation"}]});
+        }
         const text = e.statusCode === 409 ? "请求与已存在的任务或项目冲突，请核对原请求参数。"
           : e.statusCode === 429 ? e.message
           : e.statusCode === 400 ? "参数无效，请核对 ID、标题与项目名称。"

@@ -103,11 +103,23 @@ test("browser: field guide, assistant handoff and personal tools", async (t) => 
   await save.check();
   assert.ok(!await consent.isChecked());
   await consent.check();
+  const schedules = grant.getByLabel("计划与最近执行",{exact:true});
+  const draftPlan = grant.getByLabel("新建和编辑暂停计划",{exact:true});
+  assert.ok(await draftPlan.isDisabled());
+  await schedules.check();
+  await draftPlan.check();
+  assert.ok(!await consent.isChecked());
+  await schedules.uncheck();
+  assert.ok(!await draftPlan.isChecked() && await draftPlan.isDisabled());
+  await schedules.check();
+  await draftPlan.check();
+  await consent.check();
   await submit.click();
   await page.getByText("连接自检",{exact:true}).click();
   const discovered = page.locator(".mcp-tools [role=status]");
   await discovered.filter({hasText:"save_study"}).waitFor();
-  assert.doesNotMatch(await discovered.innerText(), /create_report/);
+  assert.match(await discovered.innerText(), /create_schedule/);
+  assert.doesNotMatch(await discovered.innerText(), /create_report|resume_schedule/);
   await page.getByText("已保存，隐藏凭据",{exact:true}).click();
   assert.equal(await page.locator(".mcp-tools input[value^='Bearer ']").count(),0);
   page.once("dialog", d=>void d.accept());
@@ -121,15 +133,19 @@ test("browser: field guide, assistant handoff and personal tools", async (t) => 
   await oauth.getByLabel("固定回调地址").fill(callback);
   await oauth.getByLabel("研究与证据").check();
   await oauth.getByLabel("保存到私有项目").check();
+  await oauth.getByLabel("计划与最近执行",{exact:true}).check();
+  await oauth.getByLabel("暂停和恢复已启用过的计划",{exact:true}).check();
   await oauth.getByText("登记 OAuth 客户端",{exact:true}).click();
   const clientId = await oauth.getByLabel("客户端 ID").inputValue();
   const authMetadata = await page.request.get(origin+"/.well-known/oauth-authorization-server");
   assert.equal((await authMetadata.json()).issuer,origin);
   const params = new URLSearchParams({client_id:clientId,resource:origin+"/api/v1/mcp",response_type:"code",
-    code_challenge:"a".repeat(43),code_challenge_method:"S256",state:"test-local-oauth",redirect_uri:callback,scope:"study project.save"});
+    code_challenge:"a".repeat(43),code_challenge_method:"S256",state:"test-local-oauth",redirect_uri:callback,
+    scope:"study project.save schedule.read schedule.control"});
   await page.goto(origin+"/api/v1/mcp/oauth/authorize?"+params);
   await page.getByRole("heading",{name:"确认 MCP 授权"}).waitFor();
   await page.getByText("授权结果将返回 "+new URL(origin).host,{exact:true}).waitFor();
+  await page.getByText(/吊销连接不会停止计划/).waitFor();
   await capture("oauth");
   await page.getByLabel(/我确认允许客户端直接执行/).check();
   await page.getByRole("button",{name:"允许并返回客户端"}).click();

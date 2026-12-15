@@ -50,7 +50,7 @@ test("MCP SDK OAuth discovery, consent, exact PKCE binding and self-service revo
   assert.equal((await app.inject({...discovery,headers:{origin:"https://other.test"}})).statusCode,403);
   const base="/v1/mcp/oauth";
   const redirectUrl="http://127.0.0.1:4242/callback";
-  const scopes=["study","project.save"];
+  const scopes=["study","project.save","schedule.read","schedule.draft"];
   const register=(redirectUri:string)=>app.inject({method:"POST",url:base+"/clients",headers,
     payload:{label:"SDK",redirectUri,scopes}});
   assert.equal((await register("https://allowed.test@other.test/callback")).statusCode,400);
@@ -133,7 +133,10 @@ test("MCP SDK OAuth discovery, consent, exact PKCE binding and self-service revo
   assert.equal((await submit(tokenParams)).statusCode,400);
   const connected=new Client({name:"oauth-read",version:"1"});
   await connected.connect(transport());
-  assert.deepEqual((await connected.listTools()).tools.map(tool=>tool.name),["studies","study","evidence","save_study"]);
+  assert.deepEqual((await connected.listTools()).tools.map(tool=>tool.name),
+    ["schedules","schedule","create_schedule","edit_schedule","studies","study","evidence","save_study"]);
+  const plans=await connected.callTool({name:"schedules",arguments:{}});
+  assert.equal((plans.structuredContent as {total:number}).total,0);
   await connected.close();
   const check=(token:string)=>app.inject({url:"/v1/mcp",method:"POST",headers:{authorization:"Bearer "+token},
     payload:{jsonrpc:"2.0",method:"tools/list",id:1}});

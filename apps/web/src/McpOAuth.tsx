@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, ShieldCheck } from "lucide-react";
 
-import { request, scopeLabels } from "./lib/mcpClient";
+import { request, scopeLabels, writeScope, scheduleNotice } from "./lib/mcpClient";
 const base = "/api/v1/mcp/oauth";
 const clientPath = base+"/clients";
 const names = (scopes:string[]) => scopes.map(s=>scopeLabels[s]).join("、");
@@ -24,7 +24,7 @@ export function OAuthConsent({ticket}:{ticket:string}) {
     queryKey:["oauth-consent",ticket], queryFn:({signal})=>request(path,{signal,cache:"no-store"}),
     gcTime:0,retry:false,refetchOnWindowFocus:false,
   });
-  const writes: string[] = data?.scopes.filter(s=>s==="project.save" || s==="report.create") ?? [];
+  const writes = data?.scopes.filter(writeScope) ?? [];
   const callback = data && new URL(data.redirectUri);
   async function decide(approve:boolean, confirmWrites=false) {
     if (!callback || busy) return;
@@ -59,6 +59,7 @@ export function OAuthConsent({ticket}:{ticket:string}) {
         {writes.length>0 && <div>
           <label><input name="confirmWrites" type="checkbox" required/> 我确认允许客户端直接执行{names(writes)}。</label>
           <p>每次新写入占一次 MCP 额度，新建报告还会占用一次报告额度。吊销后已提交的任务会保留。</p>
+          {writes.some(s=>s.startsWith("schedule.")) && <p>{scheduleNotice}</p>}
         </div>}
         <p>仅在你刚刚发起连接且认识回调地址时授权。客户端保存的数据无法通过吊销收回。</p>
         <header>
@@ -114,7 +115,7 @@ export function OAuthClients({refreshKeys}:{refreshKeys:()=>void}) {
               <div>最大授权范围 {Object.entries(scopeLabels).map(([id,label])=><label key={id} style={{marginRight:12}}>
                 <input name="scope" type="checkbox" value={id} defaultChecked={id==="feed"}/> {label}
               </label>)}</div>
-              <p>保存需要读取研究，生成报告还需要读取报告。每次登录需在浏览器确认实际权限，令牌有效期 1 小时。</p>
+              <p>保存需要读取研究，生成报告还需要读取报告。计划写入需要读取计划。每次登录需在浏览器确认实际权限，令牌有效期 1 小时。</p>
               <button className="ds-btn" disabled={busy}>登记 OAuth 客户端</button>
             </form>
           </>}
