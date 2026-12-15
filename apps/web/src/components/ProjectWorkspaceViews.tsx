@@ -413,10 +413,19 @@ export function ProjectBatchesView({
   const [notice, setNotice] = useState<{ text: string; isError?: boolean } | null>(null);
 
   const batches = batchesQuery.data?.batches ?? [];
-  const sharedBatches = batches.filter((b) => b.visibility !== 'private');
-  const privateBatches = batches.filter((b) => b.visibility === 'private');
+  const [batchSearch,setBatchSearch] = useState('');
+  const [status,setStatus] = useState('');
+  const [sort,setSort] = useState('recent');
+  const needle = batchSearch.trim().toLocaleLowerCase();
+  const matching = batches.filter(b => (!status || status===b.status || status===b.visibility) &&
+    (!needle || [b.label,b.sourceLabel,b.platform].join(' ').toLocaleLowerCase().includes(needle)))
+    .sort((a,b)=> {
+      if(batchId && (a.batchId===batchId || b.batchId===batchId)) return Number(b.batchId===batchId)-Number(a.batchId===batchId);
+      if(sort==='volume')return b.itemCount-a.itemCount;
+      return sort==='collected'?Date.parse(b.createdAt)-Date.parse(a.createdAt):Date.parse(b.addedAt)-Date.parse(a.addedAt);
+    });
   const reuseProjects = allProjects.filter((p) => p.id !== project.id && p.can_edit && p.dataset_mode === 'batch');
-  const showActions = project.can_edit || (reuseProjects.length > 0 && sharedBatches.length > 0);
+  const showActions = project.can_edit || (reuseProjects.length > 0 && batches.some(b=>b.visibility==='shared'));
   const busy = updateStatusMut.isPending || attachMut.isPending || moveMut.isPending || discardMut.isPending;
 
   const poolNeedle = poolSearch.trim().toLocaleLowerCase();
@@ -428,12 +437,8 @@ export function ProjectBatchesView({
   const availableShared = availableBatches.filter((b) => b.visibility === 'shared');
   const availablePrivate = availableBatches.filter((b) => b.visibility === 'private');
 
-  const renderSection = (title: string, sectionBatches: ProjectBatchDto[]) => (
-    <div style={{ marginTop: 10 }}>
-      <h4 style={{ fontSize: 12, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>
-        {title} ({sectionBatches.length})
-      </h4>
-      <div className="collection-table-scroll">
+  const renderSection = (sectionBatches: ProjectBatchDto[]) => (
+    <div className="collection-table-scroll">
         <Table className="collection-table">
           <thead>
             <tr>
@@ -456,13 +461,15 @@ export function ProjectBatchesView({
                     <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>
                       [{b.platform.toUpperCase()}] {b.sourceLabel}
                     </span>
+                    {b.jobId && <button type="button" className="ra-link" onClick={()=>onNavigate('/projects?view=jobs&projectId='+encodeURIComponent(project.id)+'&jobId='+encodeURIComponent(b.jobId!))}>
+                      {t('Collection log','采集记录')} ↗</button>}
                   </td>
                   <td>
                     <span className="tag" style={{ fontSize: 10 }}>
                       {b.visibility === 'private' ? t('Private', '私有') : t('Shared', '共享')}
                     </span>
                   </td>
-                  <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{b.itemCount}</td>
+                  <td data-unit={t('items','条')} style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{b.itemCount}</td>
                   <td style={{ fontSize: 11, color: 'var(--muted)' }}>
                     <div>{t('Col', '采')}: {b.createdAt.slice(0, 16).replace('T', ' ')}</div>
                     <div>{t('Add', '入')}: {b.addedAt.slice(0, 16).replace('T', ' ')}</div>
@@ -614,7 +621,7 @@ export function ProjectBatchesView({
             })}
           </tbody>
         </Table>
-      </div>
+
     </div>
   );
 
@@ -656,7 +663,7 @@ export function ProjectBatchesView({
                     {badgeText}
                   </span>
                 </td>
-                <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{b.itemCount}</td>
+                <td data-unit={t('items','条')} style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{b.itemCount}</td>
                 <td style={{ fontSize: 11, color: 'var(--muted)' }}>
                   {b.createdAt.slice(0, 16).replace('T', ' ')}
                 </td>
@@ -694,19 +701,14 @@ export function ProjectBatchesView({
   );
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div className="ra-batches" style={{ display: 'grid', gap: 16 }}>
       <div className="ds-card">
-        <div className="ds-card-hd" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div className="ds-card-hd ra-top">
           <div>
-            <div className="ds-card-title">{t(`Data Batches · ${project.name}`, `数据批次管理 · ${project.name}`)}</div>
-            <div className="ds-card-sub">
-              {project.can_edit
-                ? t(
-                    'Manage batches attached to this project, move/reuse private batches between projects, or discard unused private batches.',
-                    '管理当前项目已纳入的数据批次（启用/禁用、移除、软弃用），以及在多个研究项目之间复用或迁移数据。',
-                  )
-                : t('You can add shared batches from this project to any project you can edit.', '可以将此共享项目的数据批次引入你有编辑权限的研究项目。')}
-            </div>
+            <h2>{t('Linked batches','项目批次')}</h2>
+            <p>{batchesQuery.isSuccess && t(batches.filter(b=>b.status==='enabled').length+' enabled of '+batches.length,
+              '已启用 '+batches.filter(b=>b.status==='enabled').length+' / '+batches.length+' 份')}
+              {project.study_snapshot && t(' · Changes do not rewrite saved results.',' · 批次变更不会改写已保存的分析。')}</p>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             {project.can_edit && (
@@ -735,10 +737,27 @@ export function ProjectBatchesView({
                 : t('This project has no batches available to reuse.', '此项目暂无可引入的批次。')}
             </p>
           ) : (
-            <div style={{ display: 'grid', gap: 14 }}>
-              {privateBatches.length > 0 && renderSection(t('My Collected / Private Batches', '我的私有采集数据'), privateBatches)}
-              {sharedBatches.length > 0 && renderSection(t('Global Shared / Ops Batches', '全员共享 / 运维采集数据'), sharedBatches)}
-            </div>
+            <>
+              <div className="ra-controls">
+                <input type="search" className="wb-input" aria-label={t('Search linked batches','搜索项目批次')}
+                  placeholder={t('Label, source or platform','批次、来源或平台')} value={batchSearch} onChange={e=>setBatchSearch(e.target.value)}/>
+                <select className="wb-input" aria-label={t('Filter linked batches','筛选项目批次')} value={status} onChange={e=>setStatus(e.target.value)}>
+                  <option value="">{t('All linked batches','全部批次')}</option>
+                  <option value="enabled">{t('Enabled','已启用')}</option>
+                  <option value="disabled">{t('Disabled','已禁用')}</option>
+                  <option value="private">{t('Private','私有')}</option>
+                  <option value="shared">{t('Shared','共享')}</option>
+                </select>
+                <select className="wb-input" aria-label={t('Sort linked batches','批次排序')} value={sort} onChange={e=>setSort(e.target.value)}>
+                  <option value="recent">{t('Recently linked','最近纳入')}</option>
+                  <option value="collected">{t('Recently collected','最近采集')}</option>
+                  <option value="volume">{t('Most items','样本数从多到少')}</option>
+                </select>
+                {(needle || status) && <button type="button" className="ra-link" onClick={()=>{setBatchSearch('');setStatus('');}}>{t('Clear filters','清除筛选')} · {matching.length}/{batches.length}</button>}
+              </div>
+              {batchId && !batches.some(b=>b.batchId===batchId) && <p role="status">{t('The linked batch is no longer available here.','链接中的批次已移除或当前不可见。')}</p>}
+              {matching.length?renderSection(matching):<p role="status">{t('No linked batches match.','没有匹配的项目批次。')}</p>}
+            </>
           )}
         </div>
       </div>
@@ -747,17 +766,18 @@ export function ProjectBatchesView({
         <div className="ds-card">
           <div className="ds-card-hd" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div>
-              <div className="ds-card-title">{t('Available Shared & Reusable Data Pool', '可引入数据资源池（全员共享与历史批次）')}</div>
+              <div className="ds-card-title">{t('Reusable batches', '可复用批次')}</div>
               <div className="ds-card-sub">
                 {t(
-                  'Attach admin/ops global shared data or reuse your own batches from other projects at 0 external API cost.',
-                  '在此将运维面板采集的全员共享数据、或你在其他项目中采集的历史私有批次引入当前项目（零外部 API 消耗）。',
+                  'Browse up to 100 shared or private batches. Linking a batch does not start a collection.',
+                  '最多显示 100 份可用的共享或私有批次。引入已有资料不会发起新采集。',
                 )}
               </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="ra-pool-filter">
               <input
                 type="search"
+                aria-label={t('Search reusable batches','搜索可复用批次')}
                 className="wb-input"
                 style={{ width: 220, height: 32, fontSize: 12 }}
                 placeholder={t('Filter batches by name or platform…', '按批次名、来源或平台筛选…')}

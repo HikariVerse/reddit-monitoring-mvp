@@ -339,6 +339,7 @@ export interface ReportDraftDto {
 }
 
 export interface ReportRunDto {
+  executionKind?: 'report' | 'analysis' | 'collection';
   recoveryDraft?: ReportDraftUpsertInputType;
   dataAccess?: 'available' | 'revoked' | 'unavailable';
   id: string;

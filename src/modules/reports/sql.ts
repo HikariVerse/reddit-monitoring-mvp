@@ -587,7 +587,7 @@ export async function formatRunForActor(
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
     return { ...formatRun(row), dataAccess: error.statusCode < 500 ? 'revoked' as const : 'unavailable' as const,
-      title:'资料不可用',reportId:null,projectId:null,draftId:null,scheduleSlot:null,
+      title:'资料不可用',reportId:null,projectId:null,draftId:null,scheduleSlot:null,executionKind:undefined,
       stageLabel: '仅保留个人任务状态', stepProgress: {}, llmUsage: {}, dataVersion: '', scopeHash: '',
       errorCode: 'run_data_unavailable', errorMessage: '请核对报告、研究快照是否仍存在，以及当前资料权限。' };
   }
@@ -605,6 +605,8 @@ export function formatRun(row: ReportRunRow) {
   return {
     id: row.id,
     draftId: row.draft_id,
+    executionKind: row.plan_json?.executionKind === 'analysis' ? 'analysis'
+      : row.plan_json?.executionKind === 'collection' ? 'collection' : 'report',
     scheduleId: row.schedule_id,
     scheduleSlot: row.schedule_slot,
     deliveryStatus: row.delivery_status,

@@ -5,24 +5,13 @@ import { liveFetch } from '../api/client';
 import type { ExploreCapabilitiesResponse } from '../../../../packages/contracts/src/explore';
 import { formatProjectStudySamples } from '../../../../packages/contracts/src/projects';
 import {
-  Activity,
   ArrowRight,
-  Bookmark,
-  ChevronRight,
-  CircleCheck,
-  CircleAlert,
-  Clock,
-  Compass,
-  Copy,
   Database,
   Edit3,
   FileText,
   FolderPlus,
-  Globe,
   Info,
-  Layers,
   Link2,
-  Plus,
   RefreshCw,
   Search,
   Trash2,
@@ -31,32 +20,21 @@ import {
   formatApiError,
   useAttachProjectBatchMutation,
   useBatchesQuery,
-  useRecentJobsQuery,
 } from '../api/hooks';
 import {
   useDiscoverReportResourcesMutation,
-  useReportRunsQuery,
-  useReportsListQuery,
 } from '../api/reports';
-import type { Actor, IntelMonitorDto, Project } from '../contracts/api';
+import type { IntelMonitorDto, Project } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
 import { Badge } from './ui/badge';
 import { Empty } from './ui/empty';
-import { Button } from './ui/button';
-import { Select } from './ui/select';
 import { PlatformLogo } from './explore/ScopeSelectors';
 import { ProjectBatchesView } from './ProjectWorkspaceViews';
 import { ReportLibraryView } from './reports/ReportLibraryView';
+export { ProjectSummaryView, ResearchTasksView } from './research/ProjectActivity';
 export { ResearchAllStudiesView as ResearchListView } from './research/ResearchAllStudiesView';
 
 export type ProjectTabKey = 'summary' | 'batches' | 'overview' | 'jobs' | 'reports';
-
-const REPORT_TEMPLATE_ZH: Record<string, string> = {
-  industry: '行业情报简报',
-  commerce: '电商市场研究',
-  social: '社媒舆情洞察',
-  custom: '自定义研究报告',
-};
 
 function resolveProjectOriginLabel(
   project: Project,
@@ -78,13 +56,11 @@ export function ProjectContextHeader({
   activeTab,
   monitors,
   reportCount,
-  isAdmin,
   canWrite,
   shareUrl,
   onNavigate,
   onEdit,
   onDelete,
-  onForked,
   onBanner,
   forkPublishSlot,
 }: {
@@ -92,18 +68,16 @@ export function ProjectContextHeader({
   activeTab: ProjectTabKey;
   monitors: IntelMonitorDto[];
   reportCount: number;
-  isAdmin: boolean;
   canWrite: boolean;
   shareUrl: string;
   onNavigate: (path: string) => void;
   onEdit: () => void;
   onDelete: () => void;
-  onForked?: (id: string) => void;
   onBanner: (msg: string | null) => void;
   forkPublishSlot?: React.ReactNode;
 }) {
   const { t } = useI18n();
-  const [shareOpen, setShareOpen] = useState(false);
+  const [more, setMore] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
   const origin = resolveProjectOriginLabel(project, monitors, t);
   const pid = encodeURIComponent(project.id);
@@ -113,15 +87,13 @@ export function ProjectContextHeader({
   const tabs: Array<{ key: ProjectTabKey; label: string; path: string; badge?: number }> = [
     { key: 'summary', label: t('Overview', '概览'), path: `/projects?view=summary&projectId=${pid}` },
     { key: 'batches', label: t('Materials', '研究资料'), path: `/projects?view=batches&projectId=${pid}`, badge: batchCount || undefined },
+    { key: 'overview', label: t('Insights', '洞察探索'), path: `/projects?view=overview&projectId=${pid}` },
     { key: 'jobs', label: t('Collection & Monitor', '采集与监测'), path: `/projects?view=jobs&projectId=${pid}` },
     { key: 'reports', label: t('Reports', '研究报告'), path: `/projects?view=reports&projectId=${pid}`, badge: reportCount || undefined },
   ];
 
-  void isAdmin;
-  void onForked;
-
   return (
-    <div style={{ display: 'grid', gap: 12, marginBottom: 16 }}>
+    <div className="ra-context">
       <div className="page-head" style={{ marginBottom: 0 }}>
         <div>
           <div className="page-title-row">
@@ -132,26 +104,26 @@ export function ProjectContextHeader({
             </Badge>
           </div>
           <p className="page-desc">
-            {project.research_goal || project.description || t('Research workspace consolidating data materials, deep analysis, tracking, and reports.', '集中管理该主题的研究资料、深度分析、持续追踪与交付报告。')}
-            {' · '}
+            {project.research_goal || project.description || ''}
+            {activeTab!=='summary' && <>{project.research_goal || project.description ? ' · ' : ''}
             {project.study_snapshot ? t(
               `Saved study · ${formatProjectStudySamples(project.study_snapshot, 'en')}`,
               `已保存分析 · ${formatProjectStudySamples(project.study_snapshot, 'zh')}`,
             ) : project.dataset_mode === 'batch'
               ? t(`${batchCount} active datasets · ${sampleCount.toLocaleString()} items`, `${batchCount} 份启用资料 · ${sampleCount.toLocaleString()} 条样本`)
-              : t(`${project.source_ids.length} bound sources`, `${project.source_ids.length} 个绑定来源`)}
+              : t(`${project.source_ids.length} bound sources`, `${project.source_ids.length} 个绑定来源`)}</>}
           </p>
         </div>
 
         <div className="page-actions" data-ov-pop>
-          <button
+          {(activeTab!=='overview' || !project.study_snapshot) && <button
             type="button"
             className="ds-btn ds-btn--brand"
             onClick={() => onNavigate(`/reports/new?projectId=${pid}${project.study_snapshot ? `&studyId=${encodeURIComponent(project.study_snapshot.studyId)}` : ''}`)}
           >
             <FileText size={13} />
             <span>{t('Generate Report', '生成报告')}</span>
-          </button>
+          </button>}
 
           {Boolean(project.data_summary?.archive_ref_count) && (
             <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(archiveSearchPath(project.id))}>
@@ -159,70 +131,30 @@ export function ProjectContextHeader({
               <span>{t('Archive posts', '检索归档原文')}</span>
             </button>
           )}
-          <div style={{ position: 'relative' }}>
-            <button
-              type="button"
-              className="ds-btn ds-btn--ghost"
-              onClick={() => { setShareCopied(false); setShareOpen((v) => !v); }}
-            >
-              <Link2 size={13} />
-              <span>{t('Share', '分享')}</span>
-            </button>
-            {shareOpen && (
-              <div className="ds-pop" style={{ top: 'calc(100% + 6px)', right: 0, width: 290 }}>
-                <div className="pop-hd">
-                  <span>{t('Share research link', '分享研究链接')}</span>
-                </div>
-                <p style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.5, margin: '0 4px 10px' }}>
-                  {t('Recipients open this study using their own workspace permissions.', '接收者将按自身工作台权限打开此研究。')}
-                </p>
-                <div style={{ display: 'flex', gap: 6, padding: '6px 8px', background: '#fbfcf7', border: '1px solid var(--line)', borderRadius: 5, alignItems: 'center' }}>
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--muted)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {shareUrl}
-                  </span>
-                  <button
-                    type="button"
-                    className="ds-btn"
-                    style={{ height: 24, padding: '0 9px', fontSize: 10 }}
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(shareUrl);
-                        setShareCopied(true);
-                      } catch (err) {
-                        onBanner(formatApiError(err));
-                      }
-                    }}
-                  >
-                    <Copy size={11} />
-                    {shareCopied ? t('Copied', '已复制') : t('Copy', '复制')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {forkPublishSlot}
-
-          {canWrite && (
-            <>
-              <button type="button" className="ds-btn ds-btn--ghost" onClick={onEdit}>
-                <Edit3 size={13} />
-                <span>{t('Settings', '编辑')}</span>
-              </button>
-              <button
-                type="button"
-                className="icon-square"
-                onClick={onDelete}
-                title={t('Delete Research', '删除研究')}
-              >
-                <Trash2 size={14} color="#a8462f" />
-              </button>
-            </>
-          )}
+          {canWrite && <button type="button" className="ds-btn ds-btn--ghost" onClick={onEdit}>
+            <Edit3 size={13}/>{t('Settings','编辑')}
+          </button>}
+          {!canWrite && forkPublishSlot}
+          <button className="ds-btn ds-btn--ghost" type="button" aria-expanded={more}
+            onClick={()=>{setMore(!more);setShareCopied(false);}}>{t('More','更多操作')} {more?'−':'+'}</button>
         </div>
       </div>
+      {more && <div className="ra-more" role="group" aria-label={t('Project actions','项目操作')}>
+        <button className="ds-btn ds-btn--ghost" type="button" onClick={async()=>{
+          try {
+            await navigator.clipboard.writeText(shareUrl);
+            setShareCopied(true);
+          } catch(error) {onBanner(formatApiError(error));}
+        }}>
+          <Link2 size={13}/>{shareCopied?t('Link copied','已复制链接'):t('Copy link','复制分享链接')}
+        </button>
+        {canWrite && forkPublishSlot}
+        {canWrite && <button className="ds-btn ds-btn--ghost" type="button" onClick={onDelete}>
+          <Trash2 size={13}/>{t('Delete study','删除研究')}
+        </button>}
+        <span>{t('Recipients need their own access.','分享链接不会授予项目权限。')}</span>
+      </div>}
 
-      {/* Fixed 5-Tab Project Navigation Bar */}
       <nav
         role="tablist"
         aria-label={t('Research tabs', '研究主区页签')}
@@ -241,7 +173,9 @@ export function ProjectContextHeader({
               key={tab.key}
               type="button"
               role="tab"
+              aria-label={tab.label}
               aria-selected={isActive}
+              data-short={({summary:t('Home','概览'),batches:t('Data','资料'),overview:t('Explore','洞察'),jobs:t('Track','采集'),reports:t('Reports','报告')})[tab.key]}
               className={`ds-btn ${isActive ? '' : 'ds-btn--ghost'}`}
               style={{
                 height: 32,
@@ -275,186 +209,6 @@ export function ProjectContextHeader({
   );
 }
 
-export function ProjectSummaryView({
-  project,
-  monitors,
-  onNavigate,
-}: {
-  project: Project;
-  monitors: IntelMonitorDto[];
-  onNavigate: (path: string) => void;
-}) {
-  const { t } = useI18n();
-  const reportsQuery = useReportsListQuery({ projectId: project.id, limit: 5 }, true);
-  const projectReports = reportsQuery.data?.reports ?? [];
-  const projectMonitors = monitors.filter((m) => m.projectId === project.id || project.linked_monitor_id === m.id);
-  const pid = encodeURIComponent(project.id);
-  const ds = project.data_summary;
-
-  return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      {/* KPI Row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-        <div className="ds-card" style={{ padding: '14px 16px' }}>
-          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('Research Samples', '已纳入样本数')}</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, fontFamily: 'var(--font-mono)' }}>
-            {project.study_snapshot && project.study_snapshot.platforms.length > 1
-              ? t('By platform', '分平台统计')
-              : (project.study_snapshot?.analyzedCount ?? ds?.item_count ?? 0).toLocaleString()}
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 2 }}>
-            {project.study_snapshot && project.study_snapshot.platforms.length > 1
-              ? t(formatProjectStudySamples(project.study_snapshot, 'en'), formatProjectStudySamples(project.study_snapshot, 'zh'))
-              : t(`${project.enabled_batch_count ?? 0} active datasets`, `${project.enabled_batch_count ?? 0} 份启用资料`)}
-          </div>
-        </div>
-        <div className="ds-card" style={{ padding: '14px 16px' }}>
-          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('Platforms Covered', '覆盖渠道')}</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-            {project.study_snapshot?.platforms.length
-              ? project.study_snapshot.platforms.map(({ platform, count }) => `${platform.toUpperCase()} ${count.toLocaleString()}`).join(' / ')
-              : ds?.platforms.length ? ds.platforms.map((p) => p.toUpperCase()).join(' / ') : t('None yet', '待补充')}
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 2 }}>
-            {ds?.source_labels.slice(0, 2).join(' · ') || t('Add materials to start', '补充资料后自动统计')}
-          </div>
-        </div>
-        <div className="ds-card" style={{ padding: '14px 16px' }}>
-          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('Generated Reports', '已生成报告')}</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, fontFamily: 'var(--font-mono)' }}>
-            {projectReports.length}
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 2 }}>
-            {projectReports[0] ? t(`Latest: ${projectReports[0].createdAt.slice(0, 10)}`, `最近：${projectReports[0].createdAt.slice(0, 10)}`) : t('Ready to generate', '可随时生成报告')}
-          </div>
-        </div>
-        <div className="ds-card" style={{ padding: '14px 16px' }}>
-          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{t('Tracking Monitors', '持续跟踪计划')}</div>
-          <div style={{ fontSize: 22, fontWeight: 700, marginTop: 4, fontFamily: 'var(--font-mono)' }}>
-            {projectMonitors.filter((m) => m.enabled).length}
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--faint)', marginTop: 2 }}>
-            {projectMonitors.length > 0 ? t(`${projectMonitors.length} configured`, `共配置 ${projectMonitors.length} 项`) : t('Not scheduled yet', '尚未开启周期跟踪')}
-          </div>
-        </div>
-      </div>
-
-      {/* Quick Action Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-        <div className="ds-card" style={{ padding: 16, display: 'grid', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Compass size={16} color="var(--wb-purple)" />
-            <b style={{ fontSize: 13.5 }}>{t('Run Analysis & Explore', '开展分析与探索')}</b>
-          </div>
-          <p style={{ fontSize: 12, color: 'var(--muted)', margin: 0, lineHeight: 1.5 }}>
-            {t('Inspect content trends, pain points, audiences, or launch deep multi-panel Explore within this study scope.', '查看内容研究面板，或带着当前研究范围进入深度探索。')}
-          </p>
-          <div>
-            <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(`/projects?view=overview&projectId=${pid}`)}>
-              <span>{t('Start Analysis', '开展分析')}</span>
-              <ArrowRight size={12} />
-            </button>
-          </div>
-        </div>
-
-        <div className="ds-card" style={{ padding: 16, display: 'grid', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Database size={16} color="var(--wb-teal)" />
-            <b style={{ fontSize: 13.5 }}>{t('Add Research Materials', '补充研究资料')}</b>
-          </div>
-          <p style={{ fontSize: 12, color: 'var(--muted)', margin: 0, lineHeight: 1.5 }}>
-            {t('Auto-discover related archives and shared datasets, collect fresh discussions, or reuse existing batches.', '自动寻找站内已有相关资料、发起新采集，或手动复用已有数据。')}
-          </p>
-          <div>
-            <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(`/projects?view=batches&projectId=${pid}&add=1`)}>
-              <span>{t('Add Materials', '补充资料')}</span>
-              <ArrowRight size={12} />
-            </button>
-          </div>
-        </div>
-
-        <div className="ds-card" style={{ padding: 16, display: 'grid', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Activity size={16} color="#b45309" />
-            <b style={{ fontSize: 13.5 }}>{t('Continuous Tracking & Auto-Reports', '设置持续跟踪与周期报告')}</b>
-          </div>
-          <p style={{ fontSize: 12, color: 'var(--muted)', margin: 0, lineHeight: 1.5 }}>
-            {t('Schedule recurring monitoring collections and automatic daily or weekly research briefings.', '配置持续采集监测与按日/按周自动生成的周期研究报告。')}
-          </p>
-          <div>
-            <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(`/projects?view=jobs&projectId=${pid}`)}>
-              <span>{t('Configure Tracking', '设置跟踪')}</span>
-              <ArrowRight size={12} />
-            </button>
-          </div>
-        </div>
-
-        <div className="ds-card" style={{ padding: 16, display: 'grid', gap: 8 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <FileText size={16} color="var(--wb-purple)" />
-            <b style={{ fontSize: 13.5 }}>{t('Generate Research Report', '生成交付报告')}</b>
-          </div>
-          <p style={{ fontSize: 12, color: 'var(--muted)', margin: 0, lineHeight: 1.5 }}>
-            {t('Combine verified statistics, interactive charts, and grounded evidence into an exportable report.', '基于当前研究的真实数据与可追溯证据，一键生成可导出研究报告。')}
-          </p>
-          <div>
-            <button type="button" className="ds-btn" onClick={() => onNavigate(`/reports/new?projectId=${pid}`)}>
-              <span>{t('Generate Report', '生成报告')}</span>
-              <ArrowRight size={12} />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Reports for This Study */}
-      <div className="ds-card">
-        <div className="ds-card-hd" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div>
-            <div className="ds-card-title">{t('Recent Reports in This Study', '本研究近期报告')}</div>
-            <div className="ds-card-sub">{t('Click any report to view full findings, charts, and traceable evidence.', '点击查看完整分析结论、交互图表与可核查原文证据。')}</div>
-          </div>
-          <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(`/projects?view=reports&projectId=${pid}`)}>
-            <span>{t('All Study Reports', '全部报告')}</span>
-            <ChevronRight size={13} />
-          </button>
-        </div>
-        <div className="ds-card-bd">
-          {projectReports.length === 0 ? (
-            <p className="collection-hint">
-              {t('No reports generated for this research yet. Click "Generate Report" to create your first deliverable.', '本研究尚未生成正式报告。点击上方「生成报告」即可基于当前资料产出完整报告。')}
-            </p>
-          ) : (
-            <div style={{ display: 'grid', gap: 8 }}>
-              {projectReports.map((rep) => (
-                <div
-                  key={rep.id}
-                  className="job-row"
-                  style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <b style={{ fontSize: 13 }}>{rep.title}</b>
-                    <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
-                      {rep.createdAt.slice(0, 16).replace('T', ' ')} UTC · {REPORT_TEMPLATE_ZH[rep.template] ?? rep.template} · {rep.evidenceCount} {t('evidence items', '条证据')}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="ds-btn ds-btn--ghost"
-                    style={{ height: 28, fontSize: 11.5 }}
-                    onClick={() => onNavigate(`/reports/${rep.id}`)}
-                  >
-                    <span>{t('View Report', '查看报告')}</span>
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function ProjectMaterialsView({
   project,
   allProjects,
@@ -473,93 +227,24 @@ export function ProjectMaterialsView({
   const [discoverTopic, setDiscoverTopic] = useState(project.research_goal || project.name);
   const discoverMut = useDiscoverReportResourcesMutation();
   const attachMut = useAttachProjectBatchMutation();
-  const [attachMsg, setAttachMsg] = useState<string | null>(null);
-  const pid = encodeURIComponent(project.id);
+  const [attachMsg, setAttachMsg] = useState<{message:string;error?:boolean} | null>(null);
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      {/* Unified Add Materials Entry Card */}
-      {project.can_edit && (
-        <div className="ds-card">
-          <div className="ds-card-hd" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-            <div>
-              <div className="ds-card-title">{t('Supplement Research Materials', '补充研究资料')}</div>
-              <div className="ds-card-sub">
-                {t('Find existing matching resources first, collect fresh live posts when needed, or reuse authorized datasets.', '优先自动寻找站内已有相关资料，按需发起新采集，或手动引入已授权数据。')}
-              </div>
-            </div>
-            <button
-              type="button"
-              className="ds-btn"
-              onClick={() => setShowAddPanel((v) => !v)}
-            >
-              <Plus size={13} />
-              <span>{showAddPanel ? t('Hide Options', '收起补充方式') : t('Add Materials', '补充资料')}</span>
-            </button>
+      {project.can_edit && project.dataset_mode==='batch' && (
+        <div className="ra-lookup">
+          <div className="ra-top">
+            <div><h2>{t('Find existing materials','按主题查找资料')}</h2><p>{t('Search authorized data before collecting.','检索有权访问的已有资料，核对命中数量后再引入整批。')}</p></div>
+            <button type="button" className="ds-btn ds-btn--ghost" aria-expanded={showAddPanel}
+              onClick={()=>setShowAddPanel(v=>!v)}><Search size={14}/>{showAddPanel?t('Collapse','收起查找'):t('Find materials','发现资料')}</button>
           </div>
-
-          {showAddPanel && (
-            <div className="ds-card-bd" style={{ display: 'grid', gap: 14 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
-                <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--line)', background: '#fbfcf8', display: 'grid', gap: 8, minWidth: 0 }}>
-                  <b style={{ fontSize: 12.5 }}>{t('1. Auto-discover related data', '方式一：自动寻找相关资料')}</b>
-                  <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: 0 }}>
-                    {t('Search authorized batches, projects, and historical Reddit archives at 0 API cost.', '零成本扫描站内已授权批次、持续源与历史 Reddit 归档。')}
-                  </p>
-                  <div style={{ display: 'flex', gap: 6, minWidth: 0 }}>
-                    <input
-                      className="wb-input"
-                      style={{ height: 30, fontSize: 12, flex: 1, minWidth: 0 }}
-                      value={discoverTopic}
-                      onChange={(e) => setDiscoverTopic(e.target.value)}
-                      placeholder={t('Enter topic or keywords…', '输入主题或关键词…')}
-                    />
-                    <button
-                      type="button"
-                      className="ds-btn"
-                      style={{ height: 30, fontSize: 11.5, whiteSpace: 'nowrap', flexShrink: 0 }}
-                      disabled={discoverMut.isPending || !discoverTopic.trim()}
-                      onClick={() => discoverMut.mutate({ topic: discoverTopic.trim(), projectId: project.id })}
-                    >
-                      <Search size={12} />
-                      <span>{discoverMut.isPending ? t('Scanning…', '扫描中…') : t('Scan', '发现')}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--line)', background: '#fbfcf8', display: 'grid', gap: 8 }}>
-                  <b style={{ fontSize: 12.5 }}>{t('2. Collect fresh live data', '方式二：获取最新资料')}</b>
-                  <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: 0 }}>
-                    {t('Run preflight check, review quota cost, and launch a new collection into this research.', '经过权限与配额预检，拉取最新 Reddit / X 讨论并自动纳入本研究。')}
-                  </p>
-                  <div>
-                    <button
-                      type="button"
-                      className="ds-btn ds-btn--ghost"
-                      style={{ height: 30, fontSize: 11.5 }}
-                      onClick={() => onNavigate(`/projects?view=collect&projectId=${pid}`)}
-                    >
-                      <Database size={12} />
-                      <span>{t('Open Collection Intake', '前往获取最新资料')}</span>
-                    </button>
-                  </div>
-                </div>
-
-                <div style={{ padding: 12, borderRadius: 8, border: '1px solid var(--line)', background: '#fbfcf8', display: 'grid', gap: 8 }}>
-                  <b style={{ fontSize: 12.5 }}>{t('3. Manually select existing data', '方式三：手动选择已有资料')}</b>
-                  <p style={{ fontSize: 11.5, color: 'var(--muted)', margin: 0 }}>
-                    {t('Browse shared and private batches in the reusable pool below and attach with one click.', '在下方「可引入数据资源池」中按平台或名称挑选并一键引入。')}
-                  </p>
-                  <div>
-                    <a href="#reusable-batch-pool" className="ds-btn ds-btn--ghost" style={{ height: 30, fontSize: 11.5, textDecoration: 'none' }}>
-                      <Layers size={12} />
-                      <span>{t('Jump to Reusable Pool', '定位到下方资源池')}</span>
-                    </a>
-                  </div>
-                </div>
-              </div>
-
-              {attachMsg && <div className="wb-alert wb-alert--success">{attachMsg}</div>}
+          {showAddPanel && <div className="ra-discovery">
+            <form className="ra-controls" onSubmit={e=>{e.preventDefault();setAttachMsg(null);if(discoverTopic.trim())discoverMut.mutate({topic:discoverTopic.trim(),projectId:project.id});}}>
+              <input className="wb-input" aria-label={t('Search topic','检索资料主题')} required value={discoverTopic}
+                onChange={e=>{setDiscoverTopic(e.target.value);setAttachMsg(null);discoverMut.reset();}}/>
+              <button className="ds-btn" type="submit" disabled={discoverMut.isPending || !discoverTopic.trim()}>{discoverMut.isPending?t('Checking…','核对中…'):t('Search','检索')}</button>
+            </form>
+              {attachMsg && <div role={attachMsg.error?'alert':'status'} className={attachMsg.error?'wb-alert wb-alert--error':'wb-alert wb-alert--success'}>{attachMsg.message}</div>}
               {discoverMut.isError && <div className="wb-alert wb-alert--error">{formatApiError(discoverMut.error)}</div>}
 
               {discoverMut.data && (
@@ -597,9 +282,9 @@ export function ProjectMaterialsView({
                               setAttachMsg(null);
                               try {
                                 await attachMut.mutateAsync({ projectId: project.id, batchId: b.batchId });
-                                setAttachMsg(t(`Attached "${b.label}" to this study.`, `已将「${b.label}」纳入当前研究。`));
+                                setAttachMsg({message:t(`Attached "${b.label}" to this study.`, `已将「${b.label}」纳入当前研究。`)});
                               } catch (err) {
-                                setAttachMsg(formatApiError(err));
+                                setAttachMsg({message:formatApiError(err),error:true});
                               }
                             }}
                           >
@@ -613,7 +298,7 @@ export function ProjectMaterialsView({
                 </div>
               )}
             </div>
-          )}
+          }
         </div>
       )}
 
@@ -887,370 +572,9 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
   );
 }
 
-type TaskTone = 'queued' | 'running' | 'done' | 'failed';
-
-interface TaskItem {
-  id: string;
-  kind: 'collect' | 'report';
-  platform?: keyof typeof PLATFORM_META;
-  title: string;
-  subtitle: string;
-  createdAt: string;
-  tone: TaskTone;
-  statusLabel: string;
-  processed?: number;
-  inserted?: number;
-  stageIndex?: number;
-  stageTotal?: number;
-  stageLabel?: string;
-  href?: string;
-  actionLabel?: string;
-  error?: string;
-}
-
-function taskTimeLabel(iso: string, lang: 'zh' | 'en'): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso.slice(0, 16).replace('T', ' ');
-  const hh = String(date.getUTCHours()).padStart(2, '0');
-  const mm = String(date.getUTCMinutes()).padStart(2, '0');
-  return lang === 'zh'
-    ? `${date.getUTCMonth() + 1}月${date.getUTCDate()}日 ${hh}:${mm}`
-    : `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} ${hh}:${mm}`;
-}
-
-/**
- * 任务记录：采集任务与报告任务合并成一张表。
- *
- * 原先分成两块面板、两种行样式，用户要在两处分别判断「现在有什么在跑」。
- * 这里统一为「状态指标 → 类型 tab → 搜索/状态筛选 → 同构行」，
- * 行的列含义固定：是什么任务 / 现在什么状态 / 跑了多少 / 能做什么。
- */
-export function ResearchTasksView({ actor, onNavigate }: { actor: Actor; onNavigate: (path: string) => void }) {
-  const { t, lang } = useI18n();
-  const runsQuery = useReportRunsQuery({ limit: 30 }, true);
-  const jobsQuery = useRecentJobsQuery({ limit: 30 }, true);
-  const runs = useMemo(() => runsQuery.data?.runs ?? [], [runsQuery.data?.runs]);
-  const jobs = useMemo(() => jobsQuery.data?.jobs ?? [], [jobsQuery.data?.jobs]);
-  const [tab, setTab] = useState<'all' | 'collect' | 'report'>('all');
-  const [status, setStatus] = useState<'all' | TaskTone>('all');
-  const [query, setQuery] = useState('');
-
-  const items = useMemo<TaskItem[]>(() => {
-    const runTone = (state: string): TaskTone => {
-      if (state === 'ready') return 'done';
-      if (state === 'failed' || state === 'needs_action' || state === 'cancelled') return 'failed';
-      if (state === 'preparing' || state === 'collecting' || state === 'analyzing' || state === 'writing') return 'running';
-      return 'queued';
-    };
-    const runStatusLabel: Record<string, string> = {
-      preparing: t('Preparing', '准备中'),
-      collecting: t('Collecting', '补采中'),
-      analyzing: t('Analyzing', '分析计算中'),
-      writing: t('Synthesizing', '撰写报告中'),
-      ready: t('Completed', '已完成'),
-      needs_action: t('Needs action', '待处理'),
-      failed: t('Failed', '未完成'),
-      cancelled: t('Cancelled', '已取消'),
-      cancel_requested: t('Cancelling', '取消中'),
-    };
-
-    const runItems: TaskItem[] = runs.map((run) => {
-      const tone = runTone(run.state);
-      const stageIndex = typeof run.stepProgress.stageIndex === 'number' ? run.stepProgress.stageIndex : 0;
-      const stageTotal = typeof run.stepProgress.totalStages === 'number' && run.stepProgress.totalStages > 0 ? run.stepProgress.totalStages : 4;
-      return {
-        id: `run:${run.id}`,
-        kind: 'report',
-        title: run.title,
-        subtitle: `${t('Report generation', '报告生成')} · ${REPORT_TEMPLATE_ZH[run.template] ?? run.template}`,
-        createdAt: run.createdAt,
-        tone,
-        statusLabel: runStatusLabel[run.state] ?? run.state,
-        stageIndex: tone === 'done' ? stageTotal : stageIndex,
-        stageTotal,
-        stageLabel: run.stageLabel,
-        href: run.reportId ? `/reports/${run.reportId}` : `/reports/runs/${run.id}`,
-        actionLabel: run.reportId ? t('View report', '查看报告') : t('View progress', '查看进度'),
-      };
-    });
-
-    const jobItems: TaskItem[] = jobs.map((job) => {
-      const tone: TaskTone =
-        job.status === 'succeeded' || job.status === 'completed'
-          ? 'done'
-          : job.status === 'running' || job.status === 'retrying'
-            ? 'running'
-            : job.status === 'failed' || job.status === 'cancelled'
-              ? 'failed'
-              : 'queued';
-      const label =
-        tone === 'done'
-          ? t('Succeeded', '已完成')
-          : tone === 'running'
-            ? t('Collecting', '采集中')
-            : tone === 'failed'
-              ? t('Failed', '未完成')
-              : t('Queued', '排队中');
-      const platformKey = job.platform.toLowerCase() as keyof typeof PLATFORM_META;
-      const platformLabel = PLATFORM_META[platformKey]?.[1] ?? job.platform.toUpperCase();
-      const prefix = `${job.platform.toUpperCase()}: `;
-      // 来源名往往自带「X: 」前缀，行内已有独立平台列，这里去掉避免重复
-      const title = job.sourceLabel.startsWith(prefix) ? job.sourceLabel.slice(prefix.length) : job.sourceLabel;
-      return {
-        id: `job:${job.id}`,
-        kind: 'collect',
-        title,
-        platform: platformKey,
-        subtitle: `${t('Data collection', '数据采集')} · ${platformLabel}`,
-        createdAt: job.createdAt,
-        tone,
-        statusLabel: label,
-        processed: job.recordsProcessed,
-        inserted: job.recordsInserted,
-        href: job.projectId ? `/projects?view=batches&projectId=${encodeURIComponent(job.projectId)}` : undefined,
-        actionLabel: job.projectId ? t('Open study', '打开研究') : undefined,
-        error: tone === 'failed' ? job.error ?? undefined : undefined,
-      };
-    });
-
-    return [...runItems, ...jobItems].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
-  }, [jobs, runs, t]);
-
-  const counts = useMemo(() => {
-    const base: Record<TaskTone, number> = { queued: 0, running: 0, done: 0, failed: 0 };
-    for (const item of items) base[item.tone] += 1;
-    return base;
-  }, [items]);
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return items.filter(
-      (item) =>
-        (tab === 'all' || item.kind === tab) &&
-        (status === 'all' || item.tone === status) &&
-        (!q || `${item.title} ${item.subtitle}`.toLowerCase().includes(q)),
-    );
-  }, [items, query, status, tab]);
-
-  const statusMeta: { tone: TaskTone; en: string; zh: string }[] = [
-    { tone: 'queued', en: 'Queued', zh: '排队中' },
-    { tone: 'running', en: 'In progress', zh: '进行中' },
-    { tone: 'done', en: 'Completed', zh: '已完成' },
-    { tone: 'failed', en: 'Needs attention', zh: '需关注' },
-  ];
-
-  return (
-    <div style={{ display: 'grid', gap: 16 }}>
-      {/* 页头：标题、说明与唯一的刷新动作放在页面级，面板内不再重复一层标题 */}
-      <div className="rs-list-head">
-        <div className="rs-head-text">
-          <h1 className="rs-list-title">{t('Task records', '任务记录')}</h1>
-          <p className="rs-list-sub">
-            {actor.role === 'viewer'
-              ? t('Only your own collection and report tasks are shown.', '仅显示你自己提交的采集和报告任务。')
-              : t('Review collection and report progress within your access.', '查看权限范围内的采集和报告进度。')}
-          </p>
-        </div>
-        <div className="rs-list-actions">
-          <button type="button" className="ds-btn ds-btn--ghost rs-head-btn" onClick={() => { void runsQuery.refetch(); void jobsQuery.refetch(); }}>
-            <RefreshCw size={13} />
-            <span>{t('Refresh tasks', '刷新任务')}</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="tk-metrics">
-        {statusMeta.map((meta) => (
-          <button
-            key={meta.tone}
-            type="button"
-            className={`tk-metric${status === meta.tone ? ' is-on' : ''}`}
-            aria-pressed={status === meta.tone}
-            onClick={() => setStatus((current) => (current === meta.tone ? 'all' : meta.tone))}
-          >
-            <span className={`tk-metric-icon tk-metric-icon--${meta.tone}`} aria-hidden="true">
-              {meta.tone === 'queued' ? <Clock size={16} /> : meta.tone === 'running' ? <Activity size={16} /> : meta.tone === 'done' ? <CircleCheck size={16} /> : <CircleAlert size={16} />}
-            </span>
-            <span className="tk-metric-text">
-              <strong className="tabular-nums">{counts[meta.tone]}</strong>
-              <small>{t(meta.en, meta.zh)}</small>
-            </span>
-          </button>
-        ))}
-      </div>
-
-      <div className="ds-card ws-panel">
-        <div className="rs-tabs-bar" role="tablist" aria-label={t('Task categories', '任务分类')}>
-            {([
-              { key: 'all' as const, en: 'All tasks', zh: '全部任务', count: items.length },
-              { key: 'collect' as const, en: 'Collection', zh: '数据采集', count: items.filter((i) => i.kind === 'collect').length },
-              { key: 'report' as const, en: 'Reports', zh: '报告生成', count: items.filter((i) => i.kind === 'report').length },
-            ]).map((entry) => (
-              <button
-                key={entry.key}
-                type="button"
-                role="tab"
-                aria-selected={tab === entry.key}
-                className={`rs-tab-btn ${tab === entry.key ? 'is-active' : ''}`}
-                onClick={() => setTab(entry.key)}
-              >
-                <span>{t(entry.en, entry.zh)}</span>
-                <span className="rs-tab-count tabular-nums">{entry.count}</span>
-              </button>
-            ))}
-          </div>
-
-        <div className="ws-panel-body">
-          <div className="tk-toolbar">
-            <input
-              type="search"
-              className="wb-input"
-              style={{ width: 260, height: 32, fontSize: 12.5 }}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('Search task name…', '搜索任务名称…')}
-              aria-label={t('Search tasks', '搜索任务')}
-            />
-            <span className="tk-toolbar-right">
-              <Select
-                aria-label={t('Task status', '任务状态')}
-                value={status}
-                onChange={(event) => setStatus(event.target.value as typeof status)}
-              >
-                <option value="all">{t('All statuses', '全部状态')}</option>
-                {statusMeta.map((meta) => (
-                  <option key={meta.tone} value={meta.tone}>
-                    {t(meta.en, meta.zh)}
-                  </option>
-                ))}
-              </Select>
-              <span className="tk-toolbar-hint">{t('Recent tasks · UTC', '近期任务 · UTC')}</span>
-            </span>
-          </div>
-
-          {(runsQuery.isError || jobsQuery.isError) && <p role="alert" className="wb-alert wb-alert--error">
-            {jobsQuery.isError && t('Collection history is unavailable. ', '采集记录未能加载。')}
-            {runsQuery.isError && t('Report history is unavailable. ', '报告记录未能加载。')}
-            {t('Refresh to retry. Counts only include loaded tasks.', '请刷新任务重试。统计仅包含成功加载的记录。')}
-          </p>}
-          {runsQuery.isPending || jobsQuery.isPending ? (
-            <p className="collection-hint">{t('Loading tasks…', '正在加载任务…')}</p>
-          ) : filtered.length === 0 && (jobsQuery.isError || runsQuery.isError) ? null : filtered.length === 0 ? (
-            <p className="task-empty">
-              {items.length === 0
-                ? tab === 'report'
-                  ? t('No report generation tasks yet.', '尚未发起过报告生成任务。')
-                  : tab === 'collect'
-                    ? t('No collection tasks recorded yet.', '暂无数据采集任务记录。')
-                    : t('No task records yet.', '暂无任务记录。')
-                : t('No tasks match the current filters.', '没有符合当前筛选条件的任务。')}
-            </p>
-          ) : (
-            <div className="tk-list" role="list">
-              {filtered.map((item) => (
-                <div
-                  key={item.id}
-                  role="listitem"
-                  className={`tk-row tk-row--${item.tone}${item.tone === 'failed' ? ' is-failed' : ''}`}
-                >
-                  <div className="tk-main">
-                    <span className="tk-icon" aria-hidden="true">
-                      {item.kind === 'report' ? <FileText size={15} /> : item.platform ? <PlatformLogo platformId={item.platform} size={17} /> : <Database size={15} />}
-                    </span>
-                    <div className="tk-text">
-                      <div className="tk-title" title={item.title}>{item.title}</div>
-                      <div className="tk-meta">
-                        {item.subtitle} · {taskTimeLabel(item.createdAt, lang)} UTC
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="tk-state">
-                    <span className="tk-status">
-                      <span className="tk-dot" aria-hidden="true" />
-                      {item.statusLabel}
-                    </span>
-                    {item.kind === 'report' && item.stageTotal ? (
-                      <>
-                        <span className="tk-stages" aria-hidden="true">
-                          {Array.from({ length: item.stageTotal }, (_, index) => (
-                            <span
-                              key={index}
-                              className={
-                                index < (item.stageIndex ?? 0) ? 'is-complete' : index === item.stageIndex ? 'is-now' : ''
-                              }
-                            />
-                          ))}
-                        </span>
-                        <small className="tk-stage-label">{item.stageLabel}</small>
-                      </>
-                    ) : null}
-                  </div>
-
-                  <div className="tk-nums">
-                    {item.kind === 'collect' ? (
-                      <>
-                        <div>
-                          <strong className="tabular-nums">{item.processed ?? 0}</strong>
-                          <small>{t('Processed', '已处理')}</small>
-                        </div>
-                        <div>
-                          <strong className="tabular-nums">+{item.inserted ?? 0}</strong>
-                          <small>{t('Added', '新增资料')}</small>
-                        </div>
-                      </>
-                    ) : (
-                      <small className="tk-stage-summary">
-                        {item.tone === 'done'
-                          ? t('All stages complete', '全部阶段已完成')
-                          : t('Prepare · Collect · Analyze · Write', '准备 · 补采 · 分析 · 撰写')}
-                      </small>
-                    )}
-                  </div>
-
-                  <div className="tk-action">
-                    {item.href && item.actionLabel ? (
-                      <Button type="button" variant="outline" size="xs" onClick={() => onNavigate(item.href!)}>
-                        {item.actionLabel}
-                      </Button>
-                    ) : (
-                      <span className="tk-none" aria-hidden="true">—</span>
-                    )}
-                  </div>
-
-                  {item.error && (
-                    <p className="tk-error">
-                      <CircleAlert size={13} aria-hidden="true" />
-                      {item.error}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      <p className="rs-note">
-        <Info size={13} aria-hidden="true" />
-        <span>
-          {t(
-            'Counts cover recently loaded tasks only. Collection progress uses processed and newly added counts; report tasks show stage progress.',
-            '统计范围：当前加载的近期任务。采集进度以已处理与新增数量表示；报告任务使用阶段进度。',
-          )}
-        </span>
-      </p>
-    </div>
-  );
-}
-
 export function ProjectReportsTabView({ project, onNavigate }: { project: Project; onNavigate: (path: string) => void }) {
   return <ReportLibraryView projectId={project.id} onNavigate={onNavigate} />;
 }
-
-void Bookmark;
-void Globe;
-
 
 /** 空状态插图：一叠资料 + 加号，呼应「采集后即可复用」。 */
 function LibraryEmptyArt() {

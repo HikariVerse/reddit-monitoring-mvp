@@ -26,7 +26,7 @@ import {
   useSourcesQuery,
   useUpdateProjectMutation,
 } from '../api/hooks';
-import { useReportsListQuery } from '../api/reports';
+
 import { apiClient, liveFetch } from '../api/client';
 import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';
 import { InlineMfaStepUp } from '../components/InlineMfaStepUp';
@@ -354,7 +354,7 @@ function resolveProjectActiveView(
 
 function resolveActiveProjectTab(view: ProjectPageView): ProjectTabKey {
   if (view === 'batches' || view === 'collect') return 'batches';
-  if (view === 'overview') return 'summary';
+  if (view === 'overview') return 'overview';
   if (view === 'jobs' || view === 'intelligence') return 'jobs';
   if (view === 'reports') return 'reports';
   return 'summary';
@@ -538,11 +538,7 @@ export function ProjectsPage({
   const legacyAnalysis = searchParams.get('legacy') === '1';
   const isSpaceLevelView = activeView === 'list' || activeView === 'resources' || activeView === 'my-jobs';
   useAssistantSelection('/projects',{projectId:isSpaceLevelView?undefined:selectedProject?.id,view:activeView});
-  const projectReportsQuery = useReportsListQuery(
-    { projectId: selectedProject?.id, limit: 20 },
-    Boolean(selectedProject?.id) && !isSpaceLevelView,
-  );
-  const projectReportCount = projectReportsQuery.data?.reports.length ?? 0;
+  const projectReportCount = selectedProject?.data_summary?.report_count ?? 0;
   const go = useCallback(
     (path: string) => {
       if (onNavigate) onNavigate(path);
@@ -554,7 +550,7 @@ export function ProjectsPage({
     queryFn: ({ signal }) => liveFetch<{ study: ExploreAnalyzeResponse | null; request?: import('../../../../packages/contracts/src/explore').ExploreAnalyzeRequest }>(
       `/explore/projects/${encodeURIComponent(selectedProject!.id)}/study`, { signal },
     ),
-    enabled: Boolean(selectedProject && (activeView === 'overview' || activeView === 'summary'
+    enabled: Boolean(selectedProject && (activeView === 'overview' && !legacyAnalysis
       || (activeView === 'jobs' && selectedProject.study_snapshot))),
     retry: false,
   });
@@ -804,12 +800,12 @@ export function ProjectsPage({
       {/* Fixed 5-Tab Project Context Header when inside a research study */}
       {!isSpaceLevelView && selectedProject && (
         <ProjectContextHeader
-          key={'header:' + selectedProject.id}
+          key={'header:' + selectedProject.id + activeView}
           project={selectedProject}
           activeTab={activeTab}
           monitors={monitors}
           reportCount={projectReportCount}
-          isAdmin={isAdmin}
+
           canWrite={canWrite}
           shareUrl={shareUrl}
           onNavigate={go}
@@ -817,7 +813,7 @@ export function ProjectsPage({
           onDelete={() => void handleDelete(selectedProject)}
           onBanner={setPageBanner}
           forkPublishSlot={<>
-            {!(activeView==='summary' || activeView==='overview') || legacyAnalysis || !projectStudyQuery.data?.study ? (
+            {canWrite && (activeView!=='overview' || legacyAnalysis || !projectStudyQuery.data?.study) ? (
               <button type="button" className="ds-btn ds-btn--ghost" onClick={() =>
                 go('/settings?tab=automation&projectId='+encodeURIComponent(selectedProject.id))}>
                 {t('Schedule report','周期报告')}
@@ -849,11 +845,11 @@ export function ProjectsPage({
 
       {pageBanner && <div role="alert" className="wb-alert wb-alert--error" style={{ marginBottom: 14 }}>{pageBanner}</div>}
 
-      {selectedProject && (activeView === 'summary' || activeView === 'overview') &&
+      {selectedProject && activeView === 'overview' &&
         <div role="group" className="project-analysis-toggle" aria-label={t('Study view', '研究视图')}>
           <button type="button" aria-pressed={!legacyAnalysis}
             onClick={() => go(`/projects?view=overview&projectId=${encodeURIComponent(selectedProject.id)}`)}>
-            {t('Explore insights', '洞察探索')}
+            {t('Insights & charts', '分析图表')}
           </button>
           <button type="button" aria-pressed={legacyAnalysis}
             onClick={() => go(`/projects?view=overview&projectId=${encodeURIComponent(selectedProject.id)}&legacy=1`)}>
@@ -862,7 +858,7 @@ export function ProjectsPage({
         </div>}
 
       {activeView === 'my-jobs' ? (
-        <ResearchTasksView actor={actor} onNavigate={go} />
+        <ResearchTasksView actor={actor} projects={projects} search={initialSearchString} onNavigate={go} />
       ) : activeView === 'resources' ? (
         <AvailableResourcesView onNavigate={go} />
       ) : projectsQuery.isPending ? (
@@ -907,12 +903,12 @@ export function ProjectsPage({
             {t('Back to All Studies', '返回全部研究')}
           </button>
         </div>
-      ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') && !projectStudyQuery.isError && projectStudyQuery.data?.study ? (
+      ) : !legacyAnalysis && selectedProject && activeView === 'overview' && !projectStudyQuery.isError && projectStudyQuery.data?.study ? (
         <ExploreInsightsWorkspace embedded key={selectedProject.id+":"+projectStudyQuery.data.study.studyId} initialProjectId={selectedProject.id}
           savedProjectStudy={projectStudyQuery.data.study} initialRequest={projectStudyQuery.data.request} onNavigate={go} />
-      ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.isLoading ? (
+      ) : !legacyAnalysis && selectedProject && activeView === 'overview' && projectStudyQuery.isLoading ? (
         <p role="status">{t('Loading the saved research…', '正在读取已保存的研究…')}</p>
-      ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') && projectStudyQuery.isError ? (
+      ) : !legacyAnalysis && selectedProject && activeView === 'overview' && projectStudyQuery.isError ? (
         <div className="wb-alert wb-alert--error" role="alert">
           {formatApiError(projectStudyQuery.error)}
           <button type="button" className="ds-btn ds-btn--ghost" disabled={projectStudyQuery.isFetching}
@@ -920,11 +916,11 @@ export function ProjectsPage({
           <button type="button" className="ds-btn ds-btn--ghost"
             onClick={()=>go(`/projects?view=batches&projectId=${encodeURIComponent(selectedProject.id)}`)}>{t('View materials','查看研究资料')}</button>
         </div>
-      ) : !legacyAnalysis && selectedProject && (activeView === 'summary' || activeView === 'overview') ? (
+      ) : !legacyAnalysis && selectedProject && activeView === 'overview' ? (
         <ExploreInsightsWorkspace embedded key={selectedProject.id} initialProjectId={selectedProject.id}
           initialQuery={selectedProject.research_goal ?? ''} onNavigate={go} />
       ) : activeView === 'summary' && selectedProject ? (
-        <ProjectSummaryView project={selectedProject} monitors={monitors} onNavigate={go} />
+        <ProjectSummaryView key={selectedProject.id} project={selectedProject} monitors={monitors} onNavigate={go} />
       ) : activeView === 'collect' && selectedProject ? (
         <div style={{ display: 'grid', gap: 12 }}>
           <div>
