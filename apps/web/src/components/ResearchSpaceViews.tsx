@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { archiveSearchPath } from '../lib/archiveRoutes';
 import { liveFetch } from '../api/client';
@@ -321,14 +321,15 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
   const [topic, setTopic] = useState('');
   const [poolFilter, setPoolFilter] = useState('');
   const discoverMut = useDiscoverReportResourcesMutation();
-  const batchesQuery = useBatchesQuery({ limit: 100 }, true);
-
-  const batches = useMemo(() => {
-    const q = poolFilter.trim().toLowerCase();
-    return (batchesQuery.data?.batches ?? []).filter(
-      (b) => !q || `${b.label} ${b.sourceLabel} ${b.platform}`.toLowerCase().includes(q),
-    );
-  }, [batchesQuery.data?.batches, poolFilter]);
+  const [page, setPage] = useState({ q: '', offset: 0 });
+  const limit = 20;
+  useEffect(() => {
+    const timer = setTimeout(() => setPage({ q: poolFilter.trim(), offset: 0 }), 250);
+    return () => clearTimeout(timer);
+  }, [poolFilter]);
+  const batchesQuery = useBatchesQuery({ ...page, limit });
+  const batches = batchesQuery.isSuccess ? batchesQuery.data.batches : [];
+  const loading = batchesQuery.isPending || page.q !== poolFilter.trim();
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
@@ -502,9 +503,8 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
           <div>
             <div className="ds-card-title">
               {t('Reusable library', '可复用资料库')}
-              <span className="rs-count-pill tabular-nums">{batches.length}</span>
             </div>
-            <div className="ds-card-sub">{t('Datasets authorized for this account, reusable in any study or report.', '当前账号获授权、可在研究和报告中复用的数据批次。')}</div>
+            <div className="ds-card-sub">{t('Search authorized datasets, then check the original items or save a filter.', '搜索当前账号有权访问的批次。查看原文后，可继续筛选、收藏和保存查询。')}</div>
           </div>
           <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void batchesQuery.refetch()}>
             <RefreshCw size={13} />
@@ -517,13 +517,16 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
               type="search"
               className="wb-input ws-toolbar-search"
               value={poolFilter}
+              maxLength={256}
               onChange={(e) => setPoolFilter(e.target.value)}
-              placeholder={t('Filter datasets by name or platform…', '筛选资料名称或平台…')}
+              placeholder={t('Filter datasets by name or platform…', '搜索批次名称、来源或平台…')}
               aria-label={t('Filter datasets', '筛选资料')}
             />
           </div>
-          {batchesQuery.isPending ? (
+          {loading ? (
             <p className="collection-hint">{t('Loading authorized datasets…', '正在加载可用资料…')}</p>
+          ) : batchesQuery.isError ? (
+            <p role="alert">{formatApiError(batchesQuery.error)}</p>
           ) : batches.length === 0 ? (
             <Empty
               className="border-0 bg-transparent py-12"
@@ -536,35 +539,35 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
               }
             />
           ) : (
-            <div className="rs-table-wrap">
-              <table className="rs-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '43%' }}>{t('Dataset', '资料名称')}</th>
-                    <th>{t('Platform', '平台')}</th>
-                    <th>{t('Samples', '样本量')}</th>
-                    <th>{t('Access', '访问范围')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {batches.map((b) => (
-                    <tr key={b.id}>
-                      <td>
-                        <b>{b.label}</b>
-                        <small>{b.createdAt.slice(0, 10)} · {b.sourceLabel}</small>
-                      </td>
-                      <td>{t(PLATFORM_META[b.platform as keyof typeof PLATFORM_META]?.[0] ?? b.platform, PLATFORM_META[b.platform as keyof typeof PLATFORM_META]?.[1] ?? b.platform)}</td>
-                      <td className="tabular-nums">{b.itemCount.toLocaleString()}</td>
-                      <td>
-                        <span className={`rs-tag${b.visibility === 'shared' ? ' is-shared' : ''}`}>
-                          {b.visibility === 'shared' ? t('Shared', '共享') : t('Private', '私有')}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ul className="m-0 grid list-none divide-y p-0">
+              {batches.map(b => (
+                <li key={b.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                  <div className="grid min-w-0 flex-[1_1_240px] gap-1 [overflow-wrap:anywhere]">
+                    <strong>{b.label}</strong>
+                    <small className="text-muted-foreground">
+                      {b.createdAt.slice(0, 10)} · {b.sourceLabel} · {b.platform}
+                    </small>
+                  </div>
+                  <span className={`rs-tag${b.visibility === 'shared' ? ' is-shared' : ''}`}>
+                    {b.visibility === 'shared' ? t('Shared', '共享') : t('Private', '私有')}
+                  </span>
+                  <span className="tabular-nums">{b.itemCount.toLocaleString()} {t('items', '条')}</span>
+                  <button type="button" className="ds-btn ds-btn--outline" disabled={!b.itemCount}
+                    onClick={() => onNavigate('/content?batchIds=' + encodeURIComponent(b.id))}>
+                    {t('Inspect items', '查看批次原文')} <ArrowRight size={14} aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {!loading && batchesQuery.isSuccess && (page.offset > 0 || batchesQuery.data.hasMore) && (
+            <nav aria-label={t('Dataset pages','资料库分页')} className="flex items-center justify-between gap-2 text-sm">
+              <button className="ds-btn ds-btn--ghost" type="button" disabled={!page.offset}
+                onClick={() => setPage({ ...page, offset: page.offset - limit })}>{t('Previous','上一页')}</button>
+              <span>{t('Page ', '第 ')}{page.offset / limit + 1}{t('', ' 页')}</span>
+              <button className="ds-btn ds-btn--ghost" type="button" disabled={!batchesQuery.data.hasMore}
+                onClick={() => setPage({ ...page, offset: page.offset + limit })}>{t('Next','下一页')}</button>
+            </nav>
           )}
         </div>
       </div>

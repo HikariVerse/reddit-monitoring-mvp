@@ -713,9 +713,10 @@ export function useRecentJobsQuery(params: { jobId?: string; status?: string; so
   });
 }
 
-export function useBatchesQuery(params: { forProjectId?: string; sourceId?: string; jobId?: string; limit?: number } = {}, enabled = true) {
+export function useBatchesQuery(params: { q?: string; offset?: number; forProjectId?: string; sourceId?: string; jobId?: string; limit?: number } = {}, enabled = true) {
   return useQuery({
     queryKey: ['batches', params],
+    gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: 'always',
     queryFn: () => apiClient.getBatches(params),
     enabled,
   });

@@ -674,11 +674,13 @@ export const apiClient = {
   },
 
   async getBatches(params: {
+    q?: string;
+    offset?: number;
     forProjectId?: string;
     sourceId?: string;
     jobId?: string;
     limit?: number;
-  } = {}): Promise<{ batches: import('../contracts/api').CollectionBatchDto[] }> {
+  } = {}): Promise<{ batches: import('../contracts/api').CollectionBatchDto[]; hasMore: boolean }> {
     const qs = buildQueryParams(params as Record<string, unknown>);
     return liveFetch(`/batches${qs}`);
   },

@@ -46,7 +46,7 @@ export function WorkspacePage({
   const queries = queriesQuery.isError ? [] : queriesQuery.data?.queries || [];
   const matchingQueries=queries.filter(({name,query})=>[
     name,query.query,...(query.kind==='research'?[query.purpose,...query.platforms]:
-      [query.signal,query.platform,...(query.anyTerms??[]),...(query.allTerms??[])]),
+      [query.signal,query.platform,query.community,query.language,query.sourceGroup,query.tier,...(query.exclusions??[]),...(query.anyTerms??[]),...(query.allTerms??[])]),
   ].filter(Boolean).join(' ').toLowerCase().includes(querySearch.trim().toLowerCase()));
   const annotations = annotationsQuery.data?.annotations || [];
   const assets = assetsQuery.data?.assets || [];
@@ -138,12 +138,16 @@ export function WorkspacePage({
       {tab === 'queries' && (
         <div className="ws-toolbar">
           <input
+            type="search"
             className="wb-input ws-toolbar-search"
             value={querySearch}
             onChange={(event) => setQuerySearch(event.target.value)}
             placeholder={t('Search saved queries…', '搜索已保存查询…')}
             aria-label={t('Search saved queries', '搜索保存的查询')}
           />
+          <button type="button" className="ds-btn ds-btn--outline" onClick={() => onRunSavedQuery('')}>
+            <Plus size={14}/>{t('New content filter', '新建内容筛选')}
+          </button>
         </div>
       )}
       {tab === 'assets' ? <ResearchAssetList onNavigate={onNavigate} /> : tab === 'queries' ? (
@@ -194,6 +198,12 @@ export function WorkspacePage({
                 {sq.query.allTerms?.map((term) => (
                   <span key={term}>{t('All','全部')} · {term}</span>
                 ))}
+                {sq.query.exclusions?.map(term => <span key={'exclude:' + term}>{t('Exclude', '排除')} · {term}</span>)}
+                {!!sq.query.batchIds?.length && <span>{t('Batches', '批次')} · {sq.query.batchIds.length}</span>}
+                {sq.query.sourceGroup && <span>{sq.query.sourceGroup}</span>}
+                {sq.query.tier && <span>{sq.query.tier}</span>}
+                {sq.query.hasMedia !== undefined && <span>{sq.query.hasMedia ? t('Has media','有附件') : t('No media','无附件')}</span>}
+                {(sq.query.from || sq.query.to) && <span>{sq.query.from?.slice(0,10) ?? '…'} – {sq.query.to?.slice(0,10) ?? '…'} UTC</span>}
                 {sq.query.signal && <span>{t('Signal','信号')} · {sq.query.signal}</span>}
                 {sq.query.platform && <span>{sq.query.platform}</span>}
                 </>}

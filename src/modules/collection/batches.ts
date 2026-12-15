@@ -16,6 +16,8 @@ const BatchesQuery = Type.Object(
     jobId: Type.Optional(Id),
     forProjectId: Type.Optional(Id),
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+    q: Type.Optional(Type.String({ maxLength: 256 })),
+    offset: Type.Optional(Type.Integer({ minimum: 0, maximum: 1_000_000 })),
   },
   { additionalProperties: false },
 );
@@ -77,7 +79,8 @@ export async function batchRoutes(app: FastifyInstance, pool: Pool, project?: {
   onBatchDiscarded?: (client: PoolClient, batchId: string) => Promise<string[]>;
 }) {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
-  api.get("/v1/batches", { config: { auth: { access: "authenticated", browserOnly: true } }, schema: { querystring: BatchesQuery } }, async (request) => {
+  api.get("/v1/batches", { config: { auth: { access: "authenticated", browserOnly: true } }, schema: { querystring: BatchesQuery } }, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
     const actor = request.actor!;
     const isViewer = actor.role === "viewer";
     const limit = request.query.limit ?? 50;
@@ -125,19 +128,22 @@ export async function batchRoutes(app: FastifyInstance, pool: Pool, project?: {
          AND ($3::uuid IS NULL OR cb.job_id = $3)
          AND (NOT $4::boolean OR cb.visibility = 'shared' OR cb.created_by_user_id = $5::uuid)
          AND ($7::uuid[] IS NULL OR (cs.usage_domain = 'research' AND cb.item_count > 0 AND NOT (cb.id = ANY($7))))
+         AND ($8::text = '' OR strpos(lower(concat_ws(' ', cb.label, cs.label, p.code)), lower($8)) > 0)
        ORDER BY cb.created_at DESC, cb.id DESC
-       LIMIT $6`,
+       LIMIT $6 OFFSET $9`,
       [
         actor.allowedSourceIds,
         request.query.sourceId ?? null,
         request.query.jobId ?? null,
         isViewer,
         actor.userId ?? null,
-        limit,
+        limit + 1,
         attachedIds,
+        request.query.q?.trim() ?? '',
+        request.query.offset ?? 0,
       ],
     );
-    return { batches: rows };
+    return { batches: rows.slice(0, limit), hasMore: rows.length > limit };
   });
 
   api.patch(

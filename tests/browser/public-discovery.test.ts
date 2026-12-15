@@ -105,5 +105,34 @@ test("discover public capabilities and verify reading paths before and after log
   await page.getByRole("button",{name:"我的收藏",exact:true}).click();
   await page.waitForURL("**/workspace?tab=annotations");
   await page.getByText(headline,{exact:true}).first().waitFor();
+  const { rows: [batch] } = await db.pool.query(`
+    INSERT INTO collection_batch(id, collection_source_id, label, item_count, visibility, created_at)
+    SELECT gen_random_uuid(), id, 'Solar archive 100%', 1, 'shared', now() - interval '1 year'
+      FROM collection_source WHERE label='Trade press' RETURNING id, collection_source_id`);
+  await db.pool.query(`INSERT INTO collection_batch_item(batch_id,content_id)
+    SELECT $1,content_id FROM content_discovery WHERE collection_source_id=$2`, [batch.id,batch.collection_source_id]);
+  await db.pool.query(`INSERT INTO collection_batch(id, collection_source_id, label, item_count, visibility)
+    SELECT gen_random_uuid(), $1, 'New batch ' || i, 0, 'shared' FROM generate_series(1,101) i`,[batch.collection_source_id]);
+  await page.goto(origin+"/projects?view=resources");
+  const pages=page.getByRole("navigation",{name:"资料库分页"});
+  await pages.getByRole("button",{name:"下一页"}).click();
+  await pages.getByText("第 2 页").waitFor();
+  await page.getByLabel("筛选资料",{exact:true}).fill("100%");
+  const target=page.getByText("Solar archive 100%",{exact:true});
+  await target.waitFor();
+  await target.scrollIntoViewIfNeeded();
+  await capture("batch-390");
+  await page.getByRole("button",{name:"查看批次原文",exact:true}).click();
+  await page.waitForURL("**/content?batchIds=*");
+  assert.equal(new URL(page.url()).searchParams.get("batchIds"),batch.id);
+  await page.locator(".res-title").filter({hasText:"Solar sensor prices rise"}).waitFor();
+  assert.equal(await page.locator(".res-title").count(),1);
+  await page.getByRole("button",{name:"保存查询",exact:true}).click();
+  await page.getByLabel("查询名称",{exact:true}).fill("Solar prices");
+  await page.getByRole("button",{name:"确认保存查询"}).click();
+  await page.getByRole("button",{name:"查看已保存查询"}).click();
+  await page.locator(".query-card").filter({hasText:"Solar prices"}).getByRole("button",{name:"运行",exact:true}).click();
+  await page.locator(".res-title").filter({hasText:"Solar sensor prices rise"}).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("batchIds"),batch.id);
   assert.deepEqual(renderingErrors,[]);
 });

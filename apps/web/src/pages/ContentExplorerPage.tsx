@@ -178,13 +178,19 @@ export function ContentExplorerPage({
   const [sourceId, setSourceId] = useState(() => initialSp.get('sourceId') || '');
   const [sourceIdsParam, setSourceIdsParam] = useState<string[]>(() => initialSp.getAll('sourceIds'));
   const [batchIdsParam, setBatchIdsParam] = useState<string[]>(() => initialSp.getAll('batchIds'));
-  const [inherited, setInherited] = useState<Pick<ListQuery, 'platforms' | 'kinds' | 'communities' | 'languages' | 'deliveryMode'>>(() => {
+  const [inherited, setInherited] = useState<Pick<ListQuery, 'platforms' | 'kinds' | 'communities' | 'languages' | 'deliveryMode' | 'hasMedia' | 'tier' | 'sourceGroup'>>(() => {
     const platforms = initialSp.getAll('platforms') as Platform[];
     const kinds = initialSp.getAll('kinds') as ContentKind[];
     const communities = initialSp.getAll('communities');
     const languages = initialSp.getAll('languages');
     const delivery = initialSp.get('deliveryMode');
+    const tier = initialSp.get('tier') as ListQuery['tier'];
+    const sourceGroup = initialSp.get('sourceGroup');
+    const hasMedia = initialSp.get('hasMedia');
     return {
+      ...(tier ? {tier} : {}),
+      ...(sourceGroup ? {sourceGroup} : {}),
+      ...(hasMedia === 'true' || hasMedia === 'false' ? {hasMedia: hasMedia === 'true'} : {}),
       ...(platforms.length ? { platforms } : {}),
       ...(kinds.length ? { kinds } : {}),
       ...(communities.length ? { communities } : {}),
@@ -268,11 +274,20 @@ export function ContentExplorerPage({
   const [cursorNotice, setCursorNotice] = useState<string | null>(null);
 
   const activeFilter: ListQuery = useMemo(() => {
-    const anyTerms = parseTermsInput(anyTermsText);
-    const allTerms = parseTermsInput(allTermsText);
-    const exclusions = parseTermsInput(exclusionsText);
-    const parsedFrom = toSafeUtcIso(fromIso);
-    const parsedTo = toSafeUtcIso(toIso);
+    // Untouched saved filters may contain commas inside one term and sub-minute UTC boundaries.
+    const terms = (key: string, value: string) => {
+      const initial = initialSp.getAll(key);
+      return initial.join(', ') === value ? initial : parseTermsInput(value);
+    };
+    const boundary = (key: string, value: string) => {
+      const initial = initialSp.get(key);
+      return toSafeUtcIso(value && value === toUtcDatetimeLocal(initial) ? initial : value);
+    };
+    const anyTerms = terms('anyTerms', anyTermsText);
+    const allTerms = terms('allTerms', allTermsText);
+    const exclusions = terms('exclusions', exclusionsText);
+    const parsedFrom = boundary('from', fromIso);
+    const parsedTo = boundary('to', toIso);
     return {
       ...(projectId ? { projectId } : {}),
       ...(sourceId ? { sourceId } : {}),
@@ -297,6 +312,7 @@ export function ContentExplorerPage({
       ...(cursor ? { cursor } : {}),
     };
   }, [
+    initialSp,
     projectId,
     sourceId,
     sourceIdsParam,
@@ -546,7 +562,7 @@ export function ContentExplorerPage({
           <p className="page-desc">
             {t(
               'Search original posts, comments, and articles; inspect full context, thread trees, annotations, and export results.',
-              '按关键词、平台、采集批次、社区与时间范围查询原始内容；支持阅读正文、查看讨论树、批注收藏与结果导出。',
+              '按关键词、平台或批次查找原文。打开结果可核对讨论、收藏证据和写批注。',
             )}
           </p>
         </div>
@@ -693,7 +709,7 @@ export function ContentExplorerPage({
             {t('Query Name:', '查询名称')}
           </label>
           <input
-            id="save-query-name"
+            id="save-query-name" maxLength={100}
             className="wb-input"
             style={{ minWidth: 'min(240px, 100%)', flex: 1 }}
             value={saveQueryName}
@@ -701,7 +717,7 @@ export function ContentExplorerPage({
             placeholder={t('e.g. FinOps Billing Pain · 30d', '例如：账单波动痛点 · 近30天')}
             required
           />
-          <button type="submit" className="ds-btn">
+          <button type="submit" className="ds-btn" disabled={!saveQueryName.trim() || createSavedQueryMut.isPending || !!filterValidationMsg}>
             {t('Confirm Save', '确认保存查询')}
           </button>
           <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setSaveQueryOpen(false)}>
@@ -712,7 +728,10 @@ export function ContentExplorerPage({
 
       {saveStatus && (
         <div className="wb-alert wb-alert--info" style={{ marginBottom: 12 }}>
-          {saveStatus}
+          <span role="status">{saveStatus}</span>
+          {createSavedQueryMut.isSuccess && onNavigate && <button type="button" className="auth-link" onClick={() => onNavigate('/workspace?tab=queries')}>
+            {t('View saved queries','查看已保存查询')}
+          </button>}
         </div>
       )}
       {cursorNotice && (
@@ -774,10 +793,12 @@ export function ContentExplorerPage({
 
         <div className="content-scope-filters" aria-label={t('Applied restrictions', '已应用的范围限制')}>
           {Object.entries(inherited).map(([key, value]) => {
-            if (!value) return null;
-            const label = key === 'platforms' ? t('Platforms', '平台') : key === 'kinds' ? t('Content types', '内容类型')
+            if (value === undefined) return null;
+            const label = key === 'hasMedia' ? t('Media','媒体附件') : key === 'tier' ? t('Source tier','来源等级')
+              : key === 'sourceGroup' ? t('Channel','频道') : key === 'platforms' ? t('Platforms', '平台') : key === 'kinds' ? t('Content types', '内容类型')
               : key === 'communities' ? t('Communities', '社区') : key === 'languages' ? t('Languages', '语言') : t('Delivery', '接入方式');
-            const summary = Array.isArray(value) ? value.join('、') : value === 'pull' ? t('Collected', '主动采集') : t('Push', '外部推送');
+            const summary = Array.isArray(value) ? value.join('、') : typeof value === 'boolean' ? value ? t('Yes','有') : t('No','无')
+              : value === 'pull' ? t('Collected', '主动采集') : value === 'push' ? t('Push', '外部推送') : value;
             return <button key={key} type="button" className="term-chip" title={summary}
               aria-label={t(`Remove ${label} filter`, `移除${label}限制`)}
               onClick={() => setInherited(current => ({ ...current, [key]: undefined }))}>
@@ -1193,7 +1214,7 @@ export function ContentExplorerPage({
                           : item.text?.slice(0, 96))
                         || t('No title or body stored', '未保存标题与正文')}
                     </button>
-                    {item.text && !isMostlyUrl(item.text) && (item.title || item.text.length > 96) && <div className="res-excerpt">{item.title ? item.text : item.text.slice(96)}</div>}
+                    {item.text && !isMostlyUrl(item.text) && item.title?.trim() !== item.text.trim() && (item.title || item.text.length > 96) && <div className="res-excerpt">{item.title ? item.text : item.text.slice(96)}</div>}
                     {item.text && isMostlyUrl(item.text) && (
                       <div className="res-excerpt res-excerpt--url">{item.text}</div>
                     )}
@@ -1307,6 +1328,9 @@ export function ContentExplorerPage({
         ) : (
           items.map((item) => {
             const { score, comments } = getScoreAndComments(item);
+            const sharedTitle = !item.title && !item.text?.trim()
+              ? item.media.find(media => media.type === 'link' && media.altText?.trim() && safeHttpUrl(media.url))?.altText
+              : undefined;
             const isPain = PAIN_RE.test(`${item.title || ''} ${item.text || ''}`);
             const isDisc = comments !== null && (item.platform === 'x' ? comments >= 5 : item.platform === 'reddit' && comments >= 10);
             const relativeReplies = item.platform === 'reddit' && score !== null && comments !== null && comments >= Math.max(score, 1);
@@ -1332,7 +1356,7 @@ export function ContentExplorerPage({
                   {/* 标题降级：真实数据中 X 纯链接帖没有 title，正文可能就是一条 URL。
                       此时不把 URL 当标题展示，而是给出明确的缺失说明，URL 保留在「原文」入口。 */}
                   <button type="button" className="res-title">
-                    {item.title
+                    {decodeHtmlEntities(item.title || sharedTitle)
                       || (isMostlyUrl(item.text)
                         ? t('Link post without a title', '链接帖（无标题）')
                         : item.text?.slice(0, 96))

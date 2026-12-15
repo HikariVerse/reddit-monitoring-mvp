@@ -384,6 +384,22 @@ test("empty batch projects, viewer ownership isolation, and batch enable/disable
   // Viewer B does NOT see Viewer A's private batch, even on the same source
   const bListBatches = (await app.inject({ method: "GET", url: "/v1/batches", headers: viewerBHeaders })).json().batches;
   assert.equal(bListBatches.some((b: { id: string }) => b.id === privateBatchId), false, "Viewer B must NOT see Viewer A's private batch");
+  const lookup = async (headers: typeof viewerAHeaders, q: string, offset = 0) => {
+    const reply = await app.inject({ method: "GET", headers,
+      url: "/v1/batches?" + new URLSearchParams({ q, limit: "1", offset: String(offset) }),
+    });
+    assert.equal(reply.statusCode, 200, reply.body);
+    assert.equal(reply.headers["cache-control"], "private, no-store");
+    return reply.json() as { batches: { id: string }[]; hasMore: boolean };
+  };
+  assert.equal((await lookup(viewerAHeaders, "viewer a private")).batches[0].id, privateBatchId);
+  assert.deepEqual(await lookup(viewerBHeaders, "viewer a private"), { batches: [], hasMore: false });
+  assert.deepEqual(await lookup(viewerBHeaders, "%"), { batches: [], hasMore: false });
+  const firstVisible = await lookup(viewerBHeaders, "reddit");
+  assert.ok(firstVisible.hasMore);
+  const nextVisible = await lookup(viewerBHeaders, "reddit", 1);
+  assert.deepEqual([firstVisible.batches[0].id, nextVisible.batches[0].id],
+    bListBatches.filter((b: { platform: string }) => b.platform === "reddit").slice(0, 2).map((b: {id:string}) => b.id));
   // Viewer B creates own project and tries to attach Viewer A's private batch -> 404!
   const projB = (await app.inject({
     method: "POST",
