@@ -243,6 +243,7 @@ export async function updateUserAccess(
     role?: "admin" | "viewer";
     status?: "active" | "disabled";
     planTier?: "free" | "pro";
+    ifUpdatedAt?: string;
   },
 ) {
   return transaction(pool, async (client) => {
@@ -252,7 +253,8 @@ export async function updateUserAccess(
         role: string;
         status: string;
         plan_tier: string;
-      }>("SELECT id,role,status,plan_tier FROM app_user WHERE id=$1 FOR UPDATE", [
+        updated_at: Date;
+      }>("SELECT id,role,status,plan_tier,updated_at FROM app_user WHERE id=$1 FOR UPDATE", [
         targetId,
       ])
     ).rows[0];
@@ -265,6 +267,9 @@ export async function updateUserAccess(
       if (target.role !== "viewer" || patch.role || patch.planTier)
         fail(403, "Owner access required to change roles or plan tiers");
     }
+    if (!patch.role && !patch.status && !patch.planTier) fail(400,"Missing access change");
+    if (patch.ifUpdatedAt!==undefined && patch.ifUpdatedAt!==target.updated_at.toISOString())
+      fail(409,"成员信息已变更，列表已刷新，请重新核对。");
     const nextRole = patch.role ?? target.role;
     const nextStatus = patch.status ?? target.status;
     if (patch.planTier) await client.query(

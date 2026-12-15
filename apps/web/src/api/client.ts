@@ -571,7 +571,7 @@ export const apiClient = {
     });
   },
 
-  async createInvite(role: 'viewer' | 'admin', email?: string): Promise<{ code: string }> {
+  async createInvite(role: 'viewer' | 'admin', email?: string): Promise<{ id:string; code: string }> {
     return liveFetch('/access/invites', {
       method: 'POST',
       body: JSON.stringify({ role, email }),
@@ -595,7 +595,7 @@ export const apiClient = {
     scopes: MachineScope[];
     allowedSourceIds: string[];
     expiresInDays: number;
-  }): Promise<{ id: string; token: string; expiresAt: string }> {
+  }): Promise<{ id: string; token: string }> {
     return liveFetch('/access/keys', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -642,7 +642,7 @@ export const apiClient = {
 
   async updateUserAccess(
     id: string,
-    payload: { role?: 'admin' | 'viewer'; status?: 'active' | 'disabled'; planTier?: PlanTier },
+    payload: { role?: 'admin' | 'viewer'; status?: 'active' | 'disabled'; planTier?: PlanTier; ifUpdatedAt?:string },
   ): Promise<{ user: UserAccountDto }> {
     return liveFetch(`/access/users/${id}`, {
       method: 'PATCH',

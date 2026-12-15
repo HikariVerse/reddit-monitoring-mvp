@@ -796,6 +796,7 @@ export interface AnnotationDetail {
 
 export interface MachineKeyDto {
   id: string;
+  active: boolean;
   label: string | null;
   scopes: MachineScope[];
   allowed_source_ids: string[] | null;

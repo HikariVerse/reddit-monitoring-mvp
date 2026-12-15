@@ -235,7 +235,10 @@ export async function accessRoutes(
     return {
       keys: (
         await pool.query(
-          "SELECT id,label,scopes,allowed_source_ids,expires_at FROM app_session WHERE user_id=$1 AND client_kind='machine' ORDER BY created_at DESC",
+          `SELECT s.id,s.label,s.scopes,s.allowed_source_ids,s.expires_at,
+            s.expires_at>now() AND s.credential_version=u.credential_version AND u.status='active' AS active
+           FROM app_session s JOIN app_user u ON u.id=s.user_id
+           WHERE s.user_id=$1 AND s.client_kind='machine' ORDER BY s.created_at DESC`,
           [request.actor!.userId],
         )
       ).rows,
@@ -252,7 +255,8 @@ export async function accessRoutes(
         ),
       },
     },
-    async (request) => {
+    async (request,reply) => {
+      reply.header("Cache-Control","private, no-store");
       const actor = request.actor!;
       if (
         actor.clientKind !== "browser" ||
@@ -263,16 +267,16 @@ export async function accessRoutes(
       const email = request.body.email?.toLowerCase();
       if (options.accountEmail && !email) fail(422, "Recipient email is required");
       if (email && !options.accountEmail) fail(403, "Email-bound invitations are disabled");
-      const code = randomUUID() + randomUUID();
+      const id=randomUUID(), code = randomUUID() + randomUUID();
       await transaction(pool, async (client) => {
         await client.query(
           `INSERT INTO app_invite(id,code_hash,status,role_on_accept,max_uses,expires_at,recipient_email)
            VALUES($1,$2,'active',$3,1,NOW()+interval '7 days',$4)`,
-          [randomUUID(), tokenHash(code), request.body.role, email ?? null],
+          [id, tokenHash(code), request.body.role, email ?? null],
         );
         await recordAuthEvent(client, actor.userId, "auth.invite.created", request.id);
       });
-      return { code };
+      return { id, code };
     },
   );
   api.get("/v1/access/invites", {
@@ -303,11 +307,13 @@ export async function accessRoutes(
   api.post(
     "/v1/access/keys",
     { config: { auth: { access: "admin_mfa" } }, schema: { body: MachineKeyInput } },
-    async (request) => {
+    async (request,reply) => {
+      reply.header("Cache-Control","private, no-store");
       const actor = request.actor!;
       if (actor.clientKind !== "browser" || actor.role === "viewer")
         fail(403, "Administrator browser session required");
       const { allowedSourceIds, scopes, expiresInDays, label } = request.body;
+      if (!label.trim()) fail(422,"Machine key label required");
       if (scopes.includes("ingest") && !allowedSourceIds.length) fail(422, "Ingest keys require allowed sources");
       if (!(await options.validateSourceIds(pool, allowedSourceIds)))
         fail(422, "Unknown allowed source");
@@ -318,7 +324,7 @@ export async function accessRoutes(
         scopes,
         allowedSourceIds,
         expiresInDays,
-        label,
+        label.trim(),
       );
     },
   );
@@ -378,6 +384,7 @@ export async function accessRoutes(
             role: Type.Optional(Type.Union([Type.Literal("admin"), Type.Literal("viewer")])),
             status: Type.Optional(Type.Union([Type.Literal("active"), Type.Literal("disabled")])),
             planTier: Type.Optional(PlanTier),
+            ifUpdatedAt: Type.Optional(Type.String({maxLength:40})),
           },
           { additionalProperties: false, minProperties: 1 },
         ),
