@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+from contextlib import ExitStack, nullcontext
+from functools import wraps
 from dataclasses import replace
 from datetime import datetime, timezone, timedelta
 from hashlib import sha256
@@ -29,6 +31,9 @@ _HIGH_RAM = _host_ram_gb() >= 16.0
 MAX_ARCHIVE_ANALYSIS_DOCS = int(os.environ.get("ARCHIVE_MAX_ANALYSIS_DOCS") or (15000 if _HIGH_RAM else 10000))
 MAX_STUDY_CACHE = int(os.environ.get("ARCHIVE_MAX_STUDY_CACHE") or (16 if _HIGH_RAM else 4))
 MAX_RESULT_CACHE = int(os.environ.get("ARCHIVE_MAX_RESULT_CACHE") or (32 if _HIGH_RAM else 8))
+# Study count alone does not bound retention when one request includes comments
+# on thousands of posts. Always retain the latest result for evidence drilldown.
+MAX_CACHED_ROWS = int(os.environ.get("ARCHIVE_MAX_CACHED_ROWS") or (60000 if _HIGH_RAM else 20000))
 MAX_PROGRESS_CACHE = 64
 PANEL_IDS = ("P01", "P02", "P03", "P04", "P05", "P06", "P07", "P08", "P09", "P10", "P11", "P12", "P13", "P14")
 PANEL_TITLES = {
@@ -119,7 +124,8 @@ def get_analysis_progress(run_id: str) -> dict[str, Any] | None:
         if entry is None:
             return None
         snapshot = dict(entry)
-        snapshot["elapsedMs"] = int((time.time() - snapshot["startedAt"]) * 1000)
+        if snapshot["stage"] != "completed":
+            snapshot["elapsedMs"] = int((time.time() - snapshot["startedAt"]) * 1000)
         snapshot.pop("startedAt", None)
         return snapshot
 
@@ -150,8 +156,13 @@ def analytics_runtime_status() -> dict[str, Any]:
     except Exception:
         balanced_ok = False
     model_dir = _resolve_model_dir()
+    with _RESULT_LOCK, _STUDY_LOCK:
+        cache_info = {"studies":len(_STUDY_CACHE), "results":len(_RESULT_CACHE), "inFlight":len(_ANALYSES),
+                      "retainedRows":sum(len(study.rows) for study in _STUDY_CACHE.values()),
+                      "rowBudget":MAX_CACHED_ROWS}
     return {
         "available": deps_ok,
+        "analysisCache": cache_info,
         "potionModelReady": bool(model_dir),
         "balancedReady": balanced_ok,
         "panels": list(PANEL_IDS),
@@ -213,12 +224,71 @@ def _get_encoder() -> Any:
         return _ENCODER
 
 
-def _cache_study(study: Any) -> None:
-    with _STUDY_LOCK:
+_ANALYSES: dict[str, threading.Event] = {}
+
+
+def _managed_analysis(fn):
+    """Guarantee wakeup and lease release on errors and client disconnects."""
+    @wraps(fn)
+    def run(*args, **kwargs):
+        with ExitStack() as resources:
+            return fn(*args, **kwargs, _resources=resources)
+    return run
+
+
+def _finish_analysis(key):
+    with _RESULT_LOCK:
+        _ANALYSES.pop(key).set()
+
+
+def _lookup_or_acquire(resources, key, run_id, check_client, acquire_slot, started):
+    # Acquire the computation slot only after a miss. A follower can still
+    # disconnect independently. If the leader aborts, elect a new leader.
+    waiting = False
+    while key:
+        _checkpoint(check_client)
+        with _RESULT_LOCK:
+            cached = _RESULT_CACHE.get(key)
+            if cached is not None and _load_cached_study(cached["studyId"]) is not None:
+                _RESULT_CACHE.move_to_end(key)
+                elapsed = round((time.perf_counter() - started) * 1000)
+                _update_progress(run_id, stage="completed", stageLabel="已复用相同研究结果" if waiting else "命中分析缓存，立即返回",
+                                 percent=100, cached=True, analyzedDocuments=cached["analyzedDocuments"])
+                return {**cached, "elapsedMs":elapsed}
+            pending = _ANALYSES.get(key)
+            if pending is None:
+                _ANALYSES[key] = threading.Event()
+                resources.callback(_finish_analysis, key)
+                break
+        if not waiting:
+            _update_progress(run_id, stage="retrieving", stageLabel="已有相同研究正在计算，等待复用结果", percent=5)
+            waiting = True
+        while not pending.wait(timeout=0.25):
+            _checkpoint(check_client)
+    if acquire_slot:
+        resources.enter_context(acquire_slot())
+    return None
+
+
+def _cache_study(key, study, result):
+    # A second profile may register other evidence references even if study
+    # identity is unchanged. Never pair a stale panel with the new registry.
+    with _RESULT_LOCK, _STUDY_LOCK:
         _STUDY_CACHE[study.id] = study
         _STUDY_CACHE.move_to_end(study.id)
-        while len(_STUDY_CACHE) > MAX_STUDY_CACHE:
-            _STUDY_CACHE.popitem(last=False)
+        rows = sum(len(item.rows) for item in _STUDY_CACHE.values())
+        while (len(_STUDY_CACHE) > max(0, MAX_STUDY_CACHE) or
+               (len(_STUDY_CACHE) > 1 and rows > MAX_CACHED_ROWS)):
+            _, removed = _STUDY_CACHE.popitem(last=False)
+            rows -= len(removed.rows)
+        stale = [k for k, v in _RESULT_CACHE.items() if v["studyId"] == study.id or v["studyId"] not in _STUDY_CACHE]
+        for old in stale:
+            _RESULT_CACHE.pop(old)
+        if study.id in _STUDY_CACHE:
+            _RESULT_CACHE[key] = result
+            _RESULT_CACHE.move_to_end(key)
+        while len(_RESULT_CACHE) > max(0, MAX_RESULT_CACHE):
+            _RESULT_CACHE.popitem(last=False)
 
 
 def _load_cached_study(study_id: str) -> Any | None:
@@ -650,7 +720,8 @@ def _admission_trial(study, term: str, *, sampled=False, matched_posts=None, sec
             "secondaryTerms": (secondary or {}).get("terms", [])}
 
 
-def analyze_documents_payload(payload: dict[str, Any], *, check_client=None) -> dict[str, Any]:
+@_managed_analysis
+def analyze_documents_payload(payload: dict[str, Any], *, check_client=None, acquire_slot=None, _resources=None) -> dict[str, Any]:
     """Run potion-analysis-core over canonical InputDocument records supplied by the API."""
     t0 = time.perf_counter()
     run_id = str(payload.get("runId") or "") or None
@@ -705,12 +776,11 @@ def analyze_documents_payload(payload: dict[str, Any], *, check_client=None) -> 
         ensure_ascii=False,
         sort_keys=True,
     )
-    with _RESULT_LOCK:
-        cached_doc = _RESULT_CACHE.get(doc_cache_key)
-        if not payload.get("trialTerm") and cached_doc is not None and _load_cached_study(cached_doc["studyId"]) is not None:
-            _RESULT_CACHE.move_to_end(doc_cache_key)
-            _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, cached=True, analyzedDocuments=cached_doc["analyzedDocuments"])
-            return {**cached_doc, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
+    doc_cache_key = "documents:" + sha256(doc_cache_key.encode()).hexdigest()
+    cached_doc = _lookup_or_acquire(_resources, None if payload.get("trialTerm") else doc_cache_key,
+                                    run_id, check_client, acquire_slot, t0)
+    if cached_doc is not None:
+        return cached_doc
 
     _update_progress(run_id, stage="ingesting", stageLabel=f"已载入 {len(raw_docs)} 条授权文档，正在清洗与去重", activity="normalizing", percent=35, rawDocuments=len(raw_docs))
     docs = _parse_input_documents(raw_docs, reddit_only=reddit_pool)
@@ -723,7 +793,7 @@ def analyze_documents_payload(payload: dict[str, Any], *, check_client=None) -> 
                     identity_only=identity_only)
     study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days,
                          encoder=None if payload.get("trialTerm") else _get_encoder(),
-                         admission_context=research_context,
+                         admission_context=research_context, checkpoint=check_client,
                          progress=(lambda activity: _checkpoint(check_client, _ingest_progress, run_id, activity)) if run_id or check_client else None)
     if payload.get("trialTerm"):
         return _admission_trial(study, str(payload["trialTerm"])[:80], target=payload.get("trialTarget"),
@@ -734,8 +804,7 @@ def analyze_documents_payload(payload: dict[str, Any], *, check_client=None) -> 
     _rank_observed_terms(study, panels, payload.get("researchContext"))
     semantic_context = _research_context(study, payload.get("researchContext"), panel_ids)
     _checkpoint(check_client)
-    _cache_study(study)
-    _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
+
 
     result = {
         "studyId": study.id,
@@ -753,11 +822,8 @@ def analyze_documents_payload(payload: dict[str, Any], *, check_client=None) -> 
         "panels": panels,
         "semanticContext": semantic_context,
     }
-    with _RESULT_LOCK:
-        _RESULT_CACHE[doc_cache_key] = result
-        _RESULT_CACHE.move_to_end(doc_cache_key)
-        while len(_RESULT_CACHE) > MAX_RESULT_CACHE:
-            _RESULT_CACHE.popitem(last=False)
+    _cache_study(doc_cache_key, study, result)
+    _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
     return result
 
 
@@ -876,6 +942,7 @@ def _build_archive_ledger_meta(
     return meta, coverage_days
 
 
+@_managed_analysis
 def analyze_archive_scope(
     packages: list[MonthPackage],
     *,
@@ -904,6 +971,9 @@ def analyze_archive_scope(
     trial_attributes: list[str] | None = None,
     requested_panels: list[str] | None = None,
     window_version: int = 1,
+    acquire_slot=None,
+    query_lease=None,
+    _resources=None,
     check_client=None,
 ) -> dict[str, Any]:
     """Query open-corpus-v1 via DuckDB + FTS5 and run V2 analytics over matched documents."""
@@ -921,7 +991,7 @@ def analyze_archive_scope(
     ).hexdigest()[:24]
     cache_key = json.dumps(
         [
-            version[:16],
+            version,
             sorted(pkg.month for pkg in packages),
             query,
             sorted(subreddits),
@@ -944,12 +1014,10 @@ def analyze_archive_scope(
         ],
         ensure_ascii=False,
     )
-    with _RESULT_LOCK:
-        cached = _RESULT_CACHE.get(cache_key)
-        if not trial_term and cached is not None and _load_cached_study(cached["studyId"]) is not None:
-            _RESULT_CACHE.move_to_end(cache_key)
-            _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, cached=True, analyzedDocuments=cached["analyzedDocuments"])
-            return {**cached, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
+    cache_key = "archive:" + sha256(cache_key.encode()).hexdigest()
+    cached = _lookup_or_acquire(_resources, None if trial_term else cache_key, run_id, check_client, acquire_slot, t0)
+    if cached is not None:
+        return cached
 
     _update_progress(run_id, stage="retrieving", stageLabel=f"正在检索 {len(packages)} 个月历史讨论归档并执行按日分层抽样", percent=10)
     capped_limit = max(25, min(limit, MAX_ARCHIVE_ANALYSIS_DOCS))
@@ -966,10 +1034,13 @@ def analyze_archive_scope(
             max_comments_per_post=2 if fast_mode else 5,
             allow_unscoped=True,
     )
-    selection = select_archive_for_analysis(
-        packages, spec, config=duckdb_config,
-        progress=(lambda activity, count: _checkpoint(check_client, _archive_progress, run_id, activity, count)) if run_id or check_client else None,
-    )
+    def retrieve(request, progress):
+        _checkpoint(check_client)
+        with query_lease() if query_lease else nullcontext(duckdb_config) as config:
+            return select_archive_for_analysis(packages, request, config=config, progress=progress)
+
+    selection = retrieve(spec, (lambda activity, count: _checkpoint(check_client, _archive_progress, run_id, activity, count))
+                         if run_id or check_client else None)
     total_matched = int(selection.stats.get("totalMatched") or len(selection.posts))
     retrieval_by_day = selection.stats.get("retrievalByDay") or []
     is_sampled = total_matched > len(selection.posts)
@@ -993,8 +1064,8 @@ def analyze_archive_scope(
                 secondary_query = f"({secondary_query}) AND NOT (" + " OR ".join(f'"{term}"' for term in exclusions) + ")"
             if len(secondary_query) > 256:
                 raise ValueError("Reviewed related query exceeds 256 characters")
-            secondary = select_archive_for_analysis(packages, replace(spec,
-                query=secondary_query, limit=secondary_budget), config=duckdb_config)
+            secondary = retrieve(replace(spec, query=secondary_query, limit=secondary_budget),
+                                 (lambda *_: _checkpoint(check_client)) if check_client else None)
             first_keys = {(row["month"], row["doc_id"]) for row in selection.posts}
             added = [row for row in secondary.posts if (row["month"], row["doc_id"]) not in first_keys]
             added_keys = {(row["month"], row["doc_id"]) for row in added}
@@ -1111,7 +1182,7 @@ def analyze_archive_scope(
         config=config,
         coverage_days=merged_coverage or None,
         encoder=None if trial_term else _get_encoder(),
-        admission_context=research_context,
+        admission_context=research_context, checkpoint=check_client,
     )
     if trial_term:
         return _admission_trial(study, trial_term, sampled=is_sampled, matched_posts=total_matched,
@@ -1132,8 +1203,7 @@ def analyze_archive_scope(
     _rank_observed_terms(study, panels, research_context)
     semantic_context = _research_context(study, research_context, panel_ids)
     _checkpoint(check_client)
-    _cache_study(study)
-    _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
+
 
     payload = {
         "studyId": study.id,
@@ -1159,11 +1229,8 @@ def analyze_archive_scope(
         payload.update(archiveRetrieved=archive_retrieved, onlineRetrieved=online_retrieved,
                        duplicateIdentities=duplicate_identities, candidateCount=len(docs),
                        archiveMatchedPosts=total_matched)
-    with _RESULT_LOCK:
-        _RESULT_CACHE[cache_key] = payload
-        _RESULT_CACHE.move_to_end(cache_key)
-        while len(_RESULT_CACHE) > MAX_RESULT_CACHE:
-            _RESULT_CACHE.popitem(last=False)
+    _cache_study(cache_key, study, payload)
+    _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
     return payload
 
 

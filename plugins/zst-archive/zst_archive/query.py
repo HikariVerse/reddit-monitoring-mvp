@@ -771,6 +771,12 @@ def _candidate_check(packages, candidates, tree, fields, scope, config, spec=Non
     return expression.format(verified=verified), params, tables, complete
 
 
+# On unindexed deployments, exact phrase verification already scans the
+# title/body columns. Retain only bounded verified rows in DuckDB's spillable
+# temp table so materializing the sample does not read those files twice.
+_VERIFIED_POST_REUSE_LIMIT = 32768
+
+
 def _select_for_analysis(
     packages: list[MonthPackage],
     spec: QuerySpec,
@@ -922,12 +928,14 @@ def _select_for_analysis(
 
         if progress is not None:
             progress("daily", len(candidates) if candidates is not None else None)
+        retain_verified = bool(verification and candidates and not complete_lookup and
+                               len(candidates) <= _VERIFIED_POST_REUSE_LIMIT and not os.getenv("ARCHIVE_POST_LOOKUP"))
         if candidates is not None:
-            # Materialize lightweight matched keys once (<= 500k rows -> a few MB) for census + stratified sampling.
+            projection = "p.*" if retain_verified else "p.month, p.doc_id, p.created_utc"
             con.execute(
                 f"""
                 CREATE TEMP TABLE matched_keys AS
-                SELECT p.month, p.doc_id, p.created_utc,
+                SELECT {projection},
                        strftime(to_timestamp(p.created_utc) AT TIME ZONE 'UTC', '%Y-%m-%d') AS day
                 {from_sql}
                 {where_sql}
@@ -1060,7 +1068,9 @@ def _select_for_analysis(
 
         fetch_parts: list[str] = []
         fetch_params: list[Any] = []
-        if complete_lookup:
+        if retain_verified:
+            fetch_parts.append("SELECT p.* FROM matched_keys p SEMI JOIN sampled_keys USING (month, doc_id)")
+        elif complete_lookup:
             fetch_parts.append("SELECT p.* FROM check_posts p SEMI JOIN sampled_keys USING (month, doc_id)")
         else:
             for month, m_ids in sel_by_month.items():
@@ -1083,7 +1093,7 @@ def _select_for_analysis(
             ORDER BY p.created_utc DESC, p.month ASC, p.doc_id ASC
         """
         from .post_lookup import fetch
-        posts = None if complete_lookup else fetch(pkg_by_month, sel_by_month, int(_duckdb_config(config)["threads"]))
+        posts = None if complete_lookup or retain_verified else fetch(pkg_by_month, sel_by_month, int(_duckdb_config(config)["threads"]))
         if posts is None:
             cur = con.execute(post_sql, fetch_params)
             col_names = [d[0] for d in cur.description]

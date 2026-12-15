@@ -301,6 +301,8 @@ class ArchiveServer(ThreadingHTTPServer):
         self.secret = secret
         self.timeout = timeout
         self.slots = BoundedSemaphore(concurrency)
+        # Bound active payloads including cache waiters, separately from CPU slots.
+        self.analysis_clients = BoundedSemaphore(concurrency + 8)
         self.config = config
         _ensure_core_path()
         try:
@@ -325,6 +327,20 @@ class ArchiveServer(ThreadingHTTPServer):
         finally:
             for _ in range(extra):
                 self.spare.release()
+
+    @contextmanager
+    def analysis_slot(self):
+        if not self.slots.acquire(blocking=False):
+            raise ServiceError(503, "archive_busy")
+        try:
+            yield
+        finally:
+            self.slots.release()
+
+    @contextmanager
+    def analysis_query(self):
+        with tempfile.TemporaryDirectory(prefix="r4-analyze-") as temp, self.query_config() as lease:
+            yield {**lease, "temp_directory": Path(temp).as_posix()}
 
     def run_query(self, operation, data):
         if not self.slots.acquire(blocking=False):
@@ -411,16 +427,24 @@ class Handler(BaseHTTPRequestHandler):
             return
         operation = self.path.removeprefix("/")
         if operation in {"analyze/documents", "analyze/archive", "analyze/evidence", "analyze/overlap"}:
-            try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if not 1 <= length <= MAX_ANALYTICS_BODY_BYTES:
-                    self._respond(413, {"code": "invalid_body_size"})
-                    return
-                data = json.loads(self.rfile.read(length))
-            except (ValueError, socket.timeout):
-                self._respond(400, {"code": "invalid_json"})
+            analysis = operation in {"analyze/documents", "analyze/archive"}
+            if analysis and not self.server.analysis_clients.acquire(blocking=False):
+                self._respond(503, {"code":"archive_busy"})
                 return
-            self._handle_analytics(operation, data)
+            try:
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not 1 <= length <= MAX_ANALYTICS_BODY_BYTES:
+                        self._respond(413, {"code": "invalid_body_size"})
+                        return
+                    data = json.loads(self.rfile.read(length))
+                except (ValueError, socket.timeout):
+                    self._respond(400, {"code": "invalid_json"})
+                    return
+                self._handle_analytics(operation, data)
+            finally:
+                if analysis:
+                    self.server.analysis_clients.release()
             return
         if operation in {"discover", "discover/verify"}:
             try:
@@ -495,7 +519,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.slots.release()
 
     def _check_client(self):
-        # Abort only at safe boundaries. The handler's finally block releases
+        # Abort only at safe boundaries. The analysis context releases
         # the slot and the active DuckDB lease before another task can start.
         if select.select([self.connection], [], [], 0)[0] and not self.connection.recv(1, socket.MSG_PEEK):
             raise ConnectionAbortedError("analytics caller disconnected")
@@ -536,12 +560,9 @@ class Handler(BaseHTTPRequestHandler):
                 logging.warning("Explore evidence failed: %s", error)
                 self._respond(503, {"code": "analytics_unavailable"})
             return
-        if not self.server.slots.acquire(blocking=False):
-            self._respond(503, {"code": "archive_busy"})
-            return
         try:
             if operation == "analyze/documents":
-                result = analyze_documents_payload(data, check_client=self._check_client)
+                result = analyze_documents_payload(data, check_client=self._check_client, acquire_slot=self.server.analysis_slot)
                 self._respond(200, result)
                 return
             # analyze/archive
@@ -552,39 +573,38 @@ class Handler(BaseHTTPRequestHandler):
                 self._respond(409, {"code": "archive_month_unavailable"})
                 return
             subreddits = tuple(str(s).lower() for s in (data.get("subreddits") or []) if isinstance(s, str) and SUBREDDIT.fullmatch(s))
-            with tempfile.TemporaryDirectory(prefix="r4-analyze-") as temp, self.server.query_config() as lease:
-                duckdb_cfg = {**lease, "temp_directory": Path(temp).as_posix()}
-                result = analyze_archive_scope(
-                    selected,
-                    version=catalog["version"],
-                    query=str(data.get("query") or ""),
-                    subreddits=subreddits,
-                    from_iso=data.get("from") if isinstance(data.get("from"), str) else None,
-                    to_iso=data.get("to") if isinstance(data.get("to"), str) else None,
-                    include_comments=bool(data.get("includeComments", False)),
-                    group_by=str(data.get("groupBy") or "group"),
-                    profile=str(data.get("profile") or "fast"),
-                    limit=int(data.get("limit") or 1000),
-                    duckdb_config=duckdb_cfg,
-                    run_id=str(data.get("runId") or "") or None,
-                    accel_mode=data.get("accelMode") if isinstance(data.get("accelMode"), str) else None,
-                    use_v2_sentiment=bool(data.get("useV2Sentiment", True)),
-                    online_documents=data.get("onlineDocuments") if isinstance(data.get("onlineDocuments"), list) else None,
-                    scope_namespace=str(data.get("scopeNamespace") or "")[:64],
-                    analysis_seeds=tuple(term.strip()[:120] for term in data["analysisSeeds"][:12 if data.get("fullReviewedSeeds") is True else 8]
-                                         if isinstance(term, str) and term.strip())
-                    if isinstance(data.get("analysisSeeds"), list) else (),
-                    research_context=data.get("researchContext") if isinstance(data.get("researchContext"), dict) else None,
-                    secondary_recall=data.get("secondaryRecall") is True,
-                    trial_term=data["trialTerm"][:80] if isinstance(data.get("trialTerm"), str) else None,
-                    trial_target=data.get("trialTarget") if isinstance(data.get("trialTarget"),str) else None,
-                    trial_attributes=data.get("trialAttributes") if isinstance(data.get("trialAttributes"),list) else None,
-                    legacy_ledger_dates=data.get("legacyLedgerDates") is True,
-                    requested_panels=data.get("panels") if isinstance(data.get("panels"), list) else None,
-                    window_version=2 if data.get("windowVersion") == 2 else 1,
-                    check_client=self._check_client,
-                    admission_version=data['admissionVersion'] if data.get('admissionVersion') in (2, 3, 4, 5) else 1,
-                )
+            result = analyze_archive_scope(
+                selected,
+                version=catalog["version"],
+                query=str(data.get("query") or ""),
+                subreddits=subreddits,
+                from_iso=data.get("from") if isinstance(data.get("from"), str) else None,
+                to_iso=data.get("to") if isinstance(data.get("to"), str) else None,
+                include_comments=bool(data.get("includeComments", False)),
+                group_by=str(data.get("groupBy") or "group"),
+                profile=str(data.get("profile") or "fast"),
+                limit=int(data.get("limit") or 1000),
+                duckdb_config={}, query_lease=self.server.analysis_query,
+                acquire_slot=self.server.analysis_slot,
+                run_id=str(data.get("runId") or "") or None,
+                accel_mode=data.get("accelMode") if isinstance(data.get("accelMode"), str) else None,
+                use_v2_sentiment=bool(data.get("useV2Sentiment", True)),
+                online_documents=data.get("onlineDocuments") if isinstance(data.get("onlineDocuments"), list) else None,
+                scope_namespace=str(data.get("scopeNamespace") or "")[:64],
+                analysis_seeds=tuple(term.strip()[:120] for term in data["analysisSeeds"][:12 if data.get("fullReviewedSeeds") is True else 8]
+                                     if isinstance(term, str) and term.strip())
+                if isinstance(data.get("analysisSeeds"), list) else (),
+                research_context=data.get("researchContext") if isinstance(data.get("researchContext"), dict) else None,
+                secondary_recall=data.get("secondaryRecall") is True,
+                trial_term=data["trialTerm"][:80] if isinstance(data.get("trialTerm"), str) else None,
+                trial_target=data.get("trialTarget") if isinstance(data.get("trialTarget"),str) else None,
+                trial_attributes=data.get("trialAttributes") if isinstance(data.get("trialAttributes"),list) else None,
+                legacy_ledger_dates=data.get("legacyLedgerDates") is True,
+                requested_panels=data.get("panels") if isinstance(data.get("panels"), list) else None,
+                window_version=2 if data.get("windowVersion") == 2 else 1,
+                check_client=self._check_client,
+                admission_version=data['admissionVersion'] if data.get('admissionVersion') in (2, 3, 4, 5) else 1,
+            )
             self._respond(200, result)
         except ServiceError as error:
             self._respond(error.status, {"code": error.code})
@@ -603,8 +623,6 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as error:
             logging.warning("Explore analytics failed: %s", error)
             self._respond(503, {"code": "analytics_unavailable"})
-        finally:
-            self.server.slots.release()
 
 
 def main():

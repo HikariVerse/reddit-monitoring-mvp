@@ -145,7 +145,7 @@ class Study:
 
     @classmethod
     @managed_job("first_batch_ingest")
-    def ingest(cls, documents, *, data_version, config=None, coverage_days=None, encoder=None, admission_context=None, progress=None):
+    def ingest(cls, documents, *, data_version, config=None, coverage_days=None, encoder=None, admission_context=None, progress=None, checkpoint=None):
         if not isinstance(data_version, str) or not data_version:
             raise ValueError("data_version is required")
         config = config or Config()
@@ -214,7 +214,7 @@ class Study:
             progress("dedupe")
         with operator("selected_dedupe"):
             kept, dedupe = features.dedupe(pd.DataFrame(candidates, columns=["doc_id", "norm", "text"]),
-                                           near=config.near_duplicates)
+                                           near=config.near_duplicates, checkpoint=checkpoint)
         if config.identity_only:
             keep = {item["doc_id"] for item in candidates}
         else:
@@ -226,6 +226,7 @@ class Study:
         # the original evidence predicates for saved target-role studies.
         context = admission_context or {}
         result.legacy_targets = context.get("rolesVersion") == 2 and context.get("targetFactsVersion", 1) == 1
+        result.commerce_version = context.get("commerceVersion", 1)
         result.target_facts_version = context.get("targetFactsVersion", 1)
         result.window_version = context.get("windowVersion", 1)
         result.grounded_titles = result.target_facts_version == 2

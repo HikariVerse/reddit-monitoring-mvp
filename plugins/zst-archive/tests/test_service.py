@@ -197,3 +197,34 @@ def test_http_auth_timeout_and_recovery(archive: Path):
         finally:
             server.shutdown()
             thread.join()
+
+
+def test_http_analytics_cache_hits_do_not_require_a_free_heavy_slot(archive, monkeypatch):
+    from zst_archive import analytics
+    monkeypatch.setattr(analytics, "_get_encoder", lambda: None)
+    with service.ArchiveServer(("127.0.0.1", 0), archive, TOKEN, 10, 1, {"threads":"2"}) as server:
+        thread = Thread(target=server.serve_forever)
+        thread.start()
+
+        def analyze(scope):
+            payload = {"query":'"coding agent"', "scopeNamespace":scope, "useV2Sentiment":False,
+                       "panels":["P01","P02"], "admissionVersion":5, "windowVersion":2,
+                       "researchContext":{"query":"coding agent","rolesVersion":2}}
+            request = Request(f"http://127.0.0.1:{server.server_port}/analyze/archive",
+                              headers={"Authorization":"Bearer "+TOKEN.decode()}, data=json.dumps(payload).encode())
+            with urlopen(request, timeout=20) as response:
+                return json.load(response)
+
+        try:
+            result = analyze("http-one")
+            assert result["windowVersion"] == 2 and result["matchedPosts"] > 0
+            with server.slots:
+                assert analyze("http-one")["studyId"] == result["studyId"]
+                with pytest.raises(HTTPError) as busy:
+                    analyze("http-two")
+                assert busy.value.code == 503 and json.load(busy.value)["code"] == "archive_busy"
+            assert analyze("http-two")["studyId"] != result["studyId"]
+            assert not analytics._ANALYSES
+        finally:
+            server.shutdown()
+            thread.join()

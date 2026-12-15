@@ -304,7 +304,32 @@ def _build_features_serial(
     return sub.reset_index(drop=True)
 
 
-def dedupe(sub, near: bool = True, threshold: int = 3):
+def _simhashes(texts, checkpoint=None):
+    # Scope the token cache to this study. Keep original BLAKE2 endianness,
+    # token multiplicity and strict-majority tie breaking from tp.simhash.
+    @lru_cache(maxsize=32768)
+    def digest(token):
+        return hashlib.blake2b(token.encode("utf-8", "ignore"), digest_size=8).digest()
+
+    hashes = []
+    try:
+        for i, text in enumerate(texts):
+            if checkpoint and i and i % 128 == 0:
+                checkpoint()
+            words = RE_WORD_LIGHT.findall(str(text))
+            if not words:
+                hashes.append(0)
+                continue
+            packed = b"".join(digest(word.lower()) for word in words)
+            bits = np.unpackbits(np.frombuffer(packed, dtype=np.uint8)).reshape(-1, 64)
+            votes = bits.sum(axis=0) > len(words) // 2
+            hashes.append(int.from_bytes(np.packbits(votes).tobytes(), "big"))
+        return hashes
+    finally:
+        digest.cache_clear()
+
+
+def dedupe(sub, near: bool = True, threshold: int = 3, *, checkpoint=None):
     """精确 + SimHash 近似去重，返回 (df, stats)。在特征抽取前执行，故自行计算哈希。"""
     n0 = len(sub)
     if "chash" not in sub.columns:
@@ -323,7 +348,7 @@ def dedupe(sub, near: bool = True, threshold: int = 3):
     near_removed = 0
     if near and len(sub) > 1:
         # 轻量分词（正则切词）即可满足 SimHash 的指纹需求，避免重复做完整分词
-        sh = [tp.simhash([w.lower() for w in RE_WORD_LIGHT.findall(str(t))]) for t in sub["text"].values]
+        sh = _simhashes(sub["text"].values, checkpoint)
         buckets: dict[int, list[int]] = {}
         keep = np.ones(len(sub), dtype=bool)
         for i, h in enumerate(sh):
