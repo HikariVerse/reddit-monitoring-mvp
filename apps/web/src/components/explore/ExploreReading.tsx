@@ -41,7 +41,7 @@ export function ExploreReading({onCatalog,onReport,sources,selected,onSelect,onE
   const multi=sources.length>1;
   const visible=selected ? sources.filter(s=>s.platform===selected) : sources;
   const testable=visible.filter(s=>s.study?.query.trim() &&
-    ['reddit_pool','x_api','info_stream','archive'].includes(s.study.sourceProfile.sourceMode) &&
+    s.study.sourceProfile.sourceMode!=='platforms' &&
     !/\b(AND|OR|NOT)\b|["()]/i.test(s.study.query));
   const reading=useRef<HTMLDivElement>(null);
   const details=useRef<HTMLDetailsElement>(null);

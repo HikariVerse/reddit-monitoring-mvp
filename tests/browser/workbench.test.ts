@@ -3613,3 +3613,73 @@ test("browser: platform study keeps separate report and project identities on re
   }
   assert.deepEqual(errors,[]);
 });
+
+test("browser: focused Explore narrows operators, resumes on reload and preserves the reviewed plan",async t=>{
+  const db=await testDatabase();
+  t.after(db.close);
+  const password="isolated-reader-fixture",email="reader@example.test";
+  await bootstrapOwner(db.pool,password,email);
+  const port=await freePort();
+  const origin="http://127.0.0.1:"+port;
+  const app=await buildApp({pool:db.pool,providers:[],origin,secureCookies:false,sessionSecret:password.repeat(3),rateLimitMax:500});
+  const address=await app.listen({host:"127.0.0.1",port:0});
+  t.after(()=>app.close());
+  await launchVite(t,address,port,origin);
+  const browser=await chromium.launch({executablePath:resolveChromiumPath()});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  const errors:string[]=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  page.setDefaultTimeout(10000);
+  assert.ok((await page.request.post(origin+"/api/v1/auth/login",{data:{email,password},headers:{origin}})).ok());
+  const addPost = async (id: string, publishedAt: string, seenAt: string) => transaction(db.pool, async (client) => {
+    const { rows: [source] } = await client.query<{ id: string; platform_id: string }>(
+      `INSERT INTO collection_source(id,platform_id,primary_provider,label,target,content_kind,delivery_mode,created_at,updated_at)
+       SELECT gen_random_uuid(),id,'twitterapis','V3 fixture',jsonb_build_object('type','search','query',$2::text),'post','pull',$1,$1
+       FROM source WHERE code='x' RETURNING id,platform_id`, [seenAt, `Headphones ${id}`],
+    );
+    const item = batchItem(source.id, { platform: "x", kind: "post", externalId: id, title: "Headphones for meetings",
+      text: "Headphones for meetings have different battery life and comfort.", url: `https://x.com/i/status/${id}`,
+      publishedAt, fetchedAt: seenAt,
+      platformDetails: { platform: "x", conversationId: id, isReply: false, isRepost: false, isQuote: false, sensitive: false } });
+    item.observation = { ...item.observation, provider: "twitterapis", fetchedAt: seenAt, sourceObservedAt: null, metrics: {} };
+    await commitContentBatch(client, { id: source.id, platformId: source.platform_id, platform: "x", provider: "twitterapis",
+      contentKinds: ["post"] }, prepareContentBatch([item]), seenAt);
+    return source.id;
+  });
+  await addPost("555000001","2026-01-01T00:00:00.000Z","2026-03-01T00:00:00.000Z");
+  await page.goto(origin+'/explore?platform=x');
+  await page.getByRole('textbox',{name:'研究关键词'}).fill('Headphones');
+  await page.getByLabel('计算范围').selectOption('price');
+  await page.getByText(/每个来源最多计算 4 项/).waitFor();
+  await page.getByRole('button',{name:'高级设置',exact:true}).click();
+  await page.getByText(/检索词与匹配规则/).click();
+  await page.getByLabel('等价名称',{exact:true}).fill('Headset');
+  await page.getByRole('button',{name:'应用检索条件',exact:true}).click();
+  const analyze=async()=>{
+    const response=page.waitForResponse(r=>r.url().endsWith('/explore/analyze')&&r.request().method()==='POST');
+    await page.getByRole('button',{name:'开始探索',exact:true}).click();
+    const reply=await response;
+    assert.equal(reply.status(),200);
+    const data=await reply.json();
+    const request=reply.request().postDataJSON();
+    assert.deepEqual(request.retrievalPlan.aliases,['Headset']);
+    assert.equal(request.useModelTerms,false);
+    await page.waitForURL('**/explore?**studyId='+data.studyId+'**');
+    return {data,request};
+  };
+  const first=await analyze();
+  assert.deepEqual(first.data.platformStudies[0].study.panels.map((p:{panel_id:string})=>p.panel_id),['P01','P02','P10','P12']);
+  await page.getByText(/提交到结果首帧/).click();
+  await page.getByText(/读取站内资料 .*ms/).first().waitFor();
+  await page.goto(origin+'/explore?runId='+first.request.runId);
+  await page.getByRole('button',{name:'查看研究结果'}).click();
+  await page.waitForURL('**/explore?studyId='+first.data.studyId);
+  await page.getByRole('button',{name:'更新分析',exact:true}).click();
+  assert.equal(await page.getByLabel('计算范围').inputValue(),'price');
+  await page.getByLabel('计算范围').selectOption('events');
+  const second=await analyze();
+  assert.deepEqual(second.data.platformStudies[0].study.panels.map((p:{panel_id:string})=>p.panel_id),['P01','P02','P07','P08']);
+  assert.notEqual(first.data.studyId,second.data.studyId);
+  assert.deepEqual(errors,[]);
+});

@@ -43,6 +43,14 @@ test("trial rejects unsupported scopes, duplicate and covert query changes",()=>
   assert.deepEqual(automatic.plan.related,["audio","earbuds"]);
 });
 
+test("reviewed project and linked archive trials retain exclusions and only allow bounded aliases for linked archives",()=>{
+  const linked={...request,projectId:'scope',archiveRefId:'ref'};
+  const project={...request,sourceMode:'project_content' as const,projectId:'scope',batchIds:['batch']};
+  assert.deepEqual(pairedPlans(project,study,trial).base.exclusions,['gift']);
+  assert.throws(()=>pairedPlans(linked,study,trial),/trial_secondary_disabled/);
+  assert.deepEqual(pairedPlans(linked,study,{...trial,role:'alias'}).plan.aliases,['headset','earbuds']);
+});
+
 test("a saved expansion can be isolated only in the role actually used, never in fixed conditions",()=>{
   const retrieval={coreTerms:["headphones","headset"],relatedTerms:["ear pads"],onlineTerms:[],method:"saved",warnings:[]};
   const auto={...request,retrievalPlan:undefined};

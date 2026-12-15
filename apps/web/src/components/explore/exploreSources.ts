@@ -155,6 +155,8 @@ export function resolveSourceAvailability(
 export function formatExploreError(t: ExploreTranslate, err: unknown): string {
   const code = err instanceof Error ? err.message : String(err);
   switch (code) {
+    case 'explore_cancelled':
+      return t('Analysis cancelled. You can edit the conditions and retry.', '已取消分析，可调整条件后重试。');
     case 'research_worker_upgrade_required':
       return t('The analysis service needs an update before it can run this research. Please retry after the service update.', '分析服务需要更新后才能执行本次研究，请在服务更新后重试。');
     case 'research_archive_query_too_long':

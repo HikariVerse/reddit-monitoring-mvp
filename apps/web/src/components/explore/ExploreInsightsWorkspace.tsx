@@ -1,3 +1,5 @@
+import { FocusName } from './ExploreFocusPicker';
+import { ExploreRunTiming } from './ExploreRunTiming';
 import { BriefExport } from '../BriefExport';
 import { useAssistantSelection } from '../../lib/assistantContext';
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -62,7 +64,7 @@ function rememberScope(studyId:string, platform:ExploreResearchPlatform|null, em
   if(url.pathname!==(embedded?'/projects':'/explore')) return;
   if(!embedded) {
     url.searchParams.set('studyId',studyId);
-    for(const key of ['evidenceId','evidenceOffset','intersect','savedQuery']) url.searchParams.delete(key);
+    for(const key of ['evidenceId','evidenceOffset','intersect','savedQuery','runId']) url.searchParams.delete(key);
   }
   if(platform) url.searchParams.set('reading',platform);
   else url.searchParams.delete('reading');
@@ -120,9 +122,9 @@ export function ExploreInsightsWorkspace({
   const cap = capabilitiesQuery.data;
   const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data?.projects]);
   const hasOriginProject = Boolean(initialProjectId);
-  const [inheritProjectScope, setInheritProjectScope] = useState(hasOriginProject && (!initialRequest || initialRequest.sourceMode === 'project_content' || Boolean(initialRequest.archiveRefId)));
+  const [inheritProjectScope, setInheritProjectScope] = useState(hasOriginProject && (!initialRequest || Boolean(initialRequest.projectId) || Boolean(initialRequest.archiveRefId)));
   const [editResearch, setEditResearch] = useState(false);
-  const [lastScope, setLastScope] = useState(initialRequest);
+  const [lastScope, setLastScope] = useState<ExploreAnalyzeRequest|undefined>(initialRequest);
   const [rulesCleared, setRulesCleared] = useState(false);
   const defaultSourceMode: ExploreSourceMode =
     hasOriginProject && inheritProjectScope
@@ -147,7 +149,7 @@ export function ExploreInsightsWorkspace({
       return reportsApi.upsertDraft({ template: 'commerce', title: request.query.slice(0, 160), input: {
         topic: request.query, focus: request.purpose ?? '', platforms: request.platforms, fromDate, toDate,
         subredditsText: request.subreddits?.join(', ') ?? '', profile: request.profile, sampleLimit: request.limit, retrievalWidth: request.retrievalWidth,
-        useModelTerms: request.useModelTerms, retrievalPlan: request.retrievalPlan,
+        useModelTerms: request.useModelTerms, retrievalPlan: request.retrievalPlan, analysisFocus:request.analysisFocus,
         sourceIds: request.sourceIds, batchIds: request.batchIds, archiveRefId: request.archiveRefId,
         includeComments: request.includeComments, supplementalMaterial: request.supplementalMaterial,
         groupBy: request.groupBy, accelMode: request.accelMode, useV2Sentiment: request.useV2Sentiment,
@@ -190,6 +192,7 @@ export function ExploreInsightsWorkspace({
   const [toDate, setToDate] = useState(savedWindow?.toDate ?? (initialRequest?.to ? new Date(Date.parse(initialRequest.to) - 86_400_000).toISOString().slice(0, 10) : ''));
   const [groupBy, setGroupBy] = useState<ExploreGroupBy>(initialRequest?.groupBy ?? 'group');
   const [profile, setProfile] = useState<ExploreProfile>(initialSavedQuery?.profile ?? initialRequest?.profile ?? 'fast');
+  const [analysisFocus,setAnalysisFocus]=useState<ExploreAnalyzeRequest['analysisFocus']>(initialRequest?.analysisFocus);
   const saveQuery = useMutation({
     mutationFn: (filter: SavedResearchQuery) => liveFetch('/workspace/queries', {
       method: 'POST', body: JSON.stringify({ name: filter.query.slice(0, 100) || t('Platform research', '平台研究'), filter }),
@@ -218,8 +221,6 @@ export function ExploreInsightsWorkspace({
 
   const effectiveRestored = displayedResult ? null : savedProjectStudy ?? null;
   const resolvedSourceMode = sourceMode ?? effectiveRestored?.sourceProfile.sourceMode ?? defaultSourceMode;
-  const canReviewTerms = (mode:ExploreAnalyzeRequest['sourceMode']) =>
-    ['platforms','reddit_pool','info_stream','x_api'].includes(mode) || (mode==='archive' && !(inheritProjectScope && archiveRefId));
   const effectiveProjectId = projectId || projects[0]?.id || '';
 
   const projectForRequest = (request?: ExploreAnalyzeRequest) => request?.projectId ??
@@ -237,6 +238,8 @@ export function ExploreInsightsWorkspace({
     },
   });
 
+  const startTime=useRef(0);
+  const [frame,setFrame]=useState<{id:string;ms:number}>();
   const analyzeMut = useMutation({
     mutationFn: (payload: ExploreAnalyzeRequest) =>
       liveFetch<ExploreAnalyzeResponse>('/explore/analyze', {
@@ -247,6 +250,10 @@ export function ExploreInsightsWorkspace({
     onSuccess: (study, request) => {
       setLastScope(request);
       setDisplayedResult(study);
+      const started=startTime.current;
+      requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        if(startTime.current===started) setFrame({id:study.studyId,ms:Math.round(performance.now()-started)});
+      }));
       setActivePlatform(null);
       setEvidenceState(null);
       rememberScope(study.studyId,null,embedded);
@@ -369,13 +376,13 @@ export function ExploreInsightsWorkspace({
       retrievalWidth,
       useModelTerms: Boolean(nextQuery && useModelTerms && modelAvailable && !retrievalPlan &&
         retrievalWidth !== 'exact' && (nextMode === 'platforms' || nextMode === 'reddit_pool' || (nextMode === 'archive' && !(inheritProjectScope && archiveRefId)))),
-      retrievalPlan: nextQuery && canReviewTerms(nextMode) ? retrievalPlan : undefined,
+      retrievalPlan: nextQuery ? retrievalPlan : undefined,
       sourceMode: nextMode,
       ...(initialRequest?.sourceMode === nextMode ? { sourceIds: initialRequest.sourceIds, batchIds: initialRequest.batchIds,
         supplementalMaterial: initialRequest.supplementalMaterial } : {}),
       platforms: nextMode === 'platforms' ? platforms : undefined,
       projectId:
-        nextMode === 'project_content' || (inheritProjectScope && archiveRefId)
+        nextMode === 'project_content' || (inheritProjectScope && (archiveRefId || initialRequest?.projectId))
           ? (overridesReq?.projectId ?? effectiveProjectId) || undefined
           : undefined,
       archiveRefId: inheritProjectScope && archiveRefId ? archiveRefId : undefined,
@@ -384,6 +391,7 @@ export function ExploreInsightsWorkspace({
       to: toDate ? new Date(Date.parse(`${toDate}T00:00:00Z`) + 86_400_000).toISOString() : null,
       groupBy,
       profile,
+      analysisFocus,
       accelMode: initialRequest?.accelMode,
       useV2Sentiment: initialRequest?.useV2Sentiment,
       includeComments: nextMode === 'archive' || nextMode === 'reddit_pool' || hasReddit ? includeComments : undefined,
@@ -403,9 +411,16 @@ export function ExploreInsightsWorkspace({
   };
   const openReport = research && onNavigate ? () => reportFrom(research) : undefined;
   const runExplore = (overridesReq?: Partial<ExploreAnalyzeRequest>) => {
-    const payload = { ...buildResearchRequest(overridesReq), runId: createRunId() };
+    const payload = { ...buildResearchRequest(overridesReq), refresh: Boolean(research), runId: createRunId() };
+    if(!embedded && window.location.pathname==='/explore') {
+      const url=new URL(window.location.href);
+      url.searchParams.set('runId',payload.runId);
+      window.history.replaceState(window.history.state,'',url);
+    }
     const meta = EXPLORE_SOURCE_OPTIONS.find((source) => source.mode === payload.sourceMode);
     setActiveRun({ runId: payload.runId, query: payload.query, platforms: payload.sourceMode === "platforms" ? platforms : undefined, sourceLabel: meta ? t(meta.titleEn, meta.titleZh) : payload.sourceMode });
+    startTime.current=performance.now();
+    setFrame(undefined);
     analyzeMut.mutate(payload);
   };
 
@@ -415,6 +430,7 @@ export function ExploreInsightsWorkspace({
     setToDate('');
     setGroupBy('group');
     setProfile('fast');
+    setAnalysisFocus(undefined);
     setSampleLimitText('2000');
     setRetrievalWidth('balanced');
     setRetrievalPlan(undefined);
@@ -452,14 +468,14 @@ export function ExploreInsightsWorkspace({
     setSourceMode(scope.sourceMode ?? null);
     setProjectId(scope.projectId ?? initialProjectId ?? '');
     setArchiveRefId(scope.archiveRefId ?? '');
-    setInheritProjectScope(Boolean(initialProjectId && scope.projectId === initialProjectId &&
-      (scope.archiveRefId || scope.sourceMode === 'project_content')));
+    setInheritProjectScope(Boolean(initialProjectId && scope.projectId === initialProjectId));
     setSubredditsText(scope.subreddits?.join(', ') ?? '');
     setIncludeComments(Boolean(scope.includeComments));
     setFromDate(scope.from?.slice(0, 10) ?? '');
     setToDate(scope.to ? new Date(Date.parse(scope.to) - 86_400_000).toISOString().slice(0, 10) : '');
     setGroupBy(scope.groupBy ?? 'group');
     setProfile(scope.profile ?? 'fast');
+    setAnalysisFocus(scope.analysisFocus);
     setSampleLimitText(String(scope.limit ?? 2000));
     setEditResearch(false);
     setRulesCleared(false);
@@ -525,7 +541,7 @@ export function ExploreInsightsWorkspace({
 
   const handleRefineWithTerm = (term: string) => {
     if (trialRef.current) return trialRef.current(term,result?.studyId);
-    if (retrievalPlan && canReviewTerms(resolvedSourceMode)) {
+    if (retrievalPlan) {
       const related=[...new Set([...retrievalPlan.related,term])];
       return reviewTrialPlan(related.length<=8 && term.length<=80 ? {...retrievalPlan,related} : retrievalPlan);
     }
@@ -578,7 +594,7 @@ export function ExploreInsightsWorkspace({
                   if (next) {
                     setProjectId(initialProjectId ?? '');
                     setArchiveRefId(initialArchiveRefId ?? '');
-                    setSourceMode(initialArchiveRefId ? initialRequest?.sourceMode ?? 'archive' : 'project_content');
+                    setSourceMode(initialRequest?.projectId ? initialRequest.sourceMode : initialArchiveRefId ? 'archive' : 'project_content');
                     if (initialArchiveRefId && initialRequest?.sourceMode === 'platforms' && !platforms.includes('reddit')) {
                       setPlatforms([...platforms, 'reddit']);
                     }
@@ -676,6 +692,8 @@ export function ExploreInsightsWorkspace({
           <div className="explore-query-main">
             <Search size={15} className="explore-query-icon" aria-hidden="true" />
             <span className="explore-query-text">{research?.query || result.query || t('Full scope', '全范围')}</span>
+            {lastScope?.analysisFocus && <Badge variant="outline"><FocusName value={lastScope.analysisFocus}/></Badge>}
+            {lastScope?.retrievalPlan && <span>{t('Reviewed terms','自定义检索规则')}</span>}
             {multi && <span>{t('Original scope','原研究范围')} · {sources.filter(s=>s.study).length}/{sources.length} {t('sources ready','个平台已完成')}</span>}
           </div>
           <div className="explore-query-actions">
@@ -703,6 +721,8 @@ export function ExploreInsightsWorkspace({
             </Button>
             {research?.studyId && <BriefExport kind="study" id={research.studyId}/>}
           </div>
+          {displayedResult && lastScope?.runId && <ExploreRunTiming runId={lastScope.runId}
+            studyId={displayedResult.studyId} firstFrameMs={frame?.id===displayedResult.studyId?frame.ms:undefined}/>}
             {!savedProjectStudy && resolvedSourceMode === 'platforms' && (
               <div className="explore-query-repeat">
                 <span>{t("Save these settings to rerun","保存条件，方便再次查询")}</span>
@@ -745,6 +765,8 @@ export function ExploreInsightsWorkspace({
       {editResearch && result && !analyzeMut.isPending && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <span>{t('The previous result stays unchanged until you run again.', '重新探索前，原分析快照保持不变。')}</span>
+          {lastScope?.analysisFocus && <Button type="button" variant="outline" size="sm"
+            disabled={!analysisFocus} onClick={()=>setAnalysisFocus(undefined)}>{t('Select all topics','改为全部专题')}</Button>}
           <Button type="button" variant="outline" size="sm" onClick={cancelChanges}>
             {t('Keep snapshot', '保留当前快照')}
           </Button>
@@ -784,6 +806,8 @@ export function ExploreInsightsWorkspace({
         onGroupByChange={setGroupBy}
         profile={profile}
         onProfileChange={setProfile}
+        analysisFocus={analysisFocus}
+        onFocusChange={setAnalysisFocus}
         includeComments={includeComments}
         onIncludeCommentsChange={setIncludeComments}
         scopeLocked={hasOriginProject && inheritProjectScope}
@@ -800,7 +824,7 @@ export function ExploreInsightsWorkspace({
         onSubmit={() => runExplore()}
         onPreview={resolvedSourceMode === 'platforms' ? () => { setPreview(undefined); previewMutation.mutate(); } : undefined}
         previewBusy={previewMutation.isPending || prepareReport.isPending}
-        advancedChildren={canReviewTerms(resolvedSourceMode) ? (
+        advancedChildren={(
           <>
             <ResearchTermEditor
               plan={retrievalPlan}
@@ -813,7 +837,7 @@ export function ExploreInsightsWorkspace({
               onApply={(plan) => { setRetrievalPlan(plan); setRulesCleared(false); setPreview(undefined); setUseModelTerms(false); }}
             />
           </>
-        ) : undefined}
+        )}
         previewContent={resolvedSourceMode === 'platforms' ? (
           <>
             {rulesCleared && <span role="status" className="text-xs text-text-secondary">{t('The topic changed. Review search terms again in advanced settings.', '主题已更改，已移除旧主题的检索规则。可在高级设置重新填写。')}</span>}
@@ -880,6 +904,8 @@ export function ExploreInsightsWorkspace({
           platforms={activeRun.platforms}
           query={activeRun.query}
           sourceLabel={activeRun.sourceLabel}
+          analysisFocus={analysisFocus}
+          eventsOnly={resolvedSourceMode==='info_stream'}
         />
       )}
 
@@ -915,7 +941,7 @@ export function ExploreInsightsWorkspace({
             </div>}
             review={review} setReview={setReview}
             onReport={openReport} onCatalog={result.panels.length ? ()=>catalogButton.current?.click() : undefined}
-            trialRef={trialRef} onApplyPlan={canReviewTerms(resolvedSourceMode) && lastScope ? reviewTrialPlan : undefined}
+            trialRef={trialRef} onApplyPlan={lastScope ? reviewTrialPlan : undefined}
             onEvidence={(studyId,evidenceId,title)=>setEvidenceState({studyId,evidenceId,title})}
             onPanel={inspectPanel} onGuide={handleGuidedAction} onRefine={handleRefineWithTerm}/>
           <div className="explore-support" id="explore-panel-focus" tabIndex={-1}>

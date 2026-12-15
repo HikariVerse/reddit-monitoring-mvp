@@ -57,8 +57,8 @@ function fixedTerms(request:ExploreAnalyzeRequest, plan:ResearchRetrievalPlan) {
 
 export function trialTerms(request:ExploreAnalyzeRequest, terms:Terms, model?:ResearchQueryExpansion|null):ExploreTrialTerm[] {
   if (!request.query.trim() || /\b(AND|OR|NOT)\b|["()]/i.test(request.query) ||
-      !["reddit_pool","info_stream","x_api","archive"].includes(request.sourceMode) ||
-      (request.sourceMode==="archive" && request.archiveRefId)) return [];
+      request.sourceMode==="platforms" ||
+      (request.archiveRefId && !request.projectId)) return [];
   const plan=frozenPlan(request,terms);
   const fixed=fixedTerms(request,plan);
   const items:ExploreTrialTerm[]=[];
@@ -83,8 +83,8 @@ export function pairedPlans(request: ExploreAnalyzeRequest, study: ExploreAnalyz
   const topic = request.query.trim();
   const term = trial.term.trim().replace(/\s+/g," ");
   if (!topic || /\b(AND|OR|NOT)\b|["()]/i.test(topic) ||
-      !["reddit_pool","info_stream","x_api","archive"].includes(request.sourceMode) ||
-      (request.sourceMode === "archive" && request.archiveRefId)) fail(422,"trial_scope_unsupported");
+      request.sourceMode==="platforms" ||
+      (request.archiveRefId && !request.projectId)) fail(422,"trial_scope_unsupported");
   if (!validTerm(term)) fail(422,"trial_term_invalid");
   const archive = isArchive(request);
   if (archive && !indexedTerm(term)) fail(422,"trial_term_unindexed");

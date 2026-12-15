@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Button } from '../ui/button';
 import { Check, CircleAlert, Clock3, LoaderCircle, Minus } from 'lucide-react';
 import type { ExplorePanelId, ExploreProgressResponse, ExploreSourceProgress } from '../../../../../packages/contracts/src/explore';
+import {explorePanels,type ExploreFocus} from '../../../../../packages/contracts/src/explore';
 import { liveFetch } from '@/api/client';
 import { useI18n } from '@/i18n/translations';
 import { EXPLORE_PANEL_META, EXPLORE_SHORT_NAMES } from './explorePanelMeta';
@@ -32,7 +34,7 @@ function Elapsed() {
 
 function activity(p: Snapshot | undefined, t:ExploreTranslate) {
   if (!p) return t('Connecting…','正在连接分析服务');
-  if (p.stage==='unavailable') return t('Unavailable','此来源暂不可用');
+  if (p.stage==='unavailable') return p.activity==='cancelled'?t('Cancelled','已取消'):t('Unavailable','此来源暂不可用');
   if (p.stage==='completed') {
     if (p.analyzedDocuments===0) return t('No items qualified','没有入选样本');
     return p.cached ? t('Saved analysis loaded','已读取已有分析') : t('Complete','已完成');
@@ -42,7 +44,7 @@ function activity(p: Snapshot | undefined, t:ExploreTranslate) {
   const names:Record<string,[string,string]> = {
     preparing:['Preparing scope','准备资料范围'],planning:['Preparing query','整理检索条件'],
     access:['Checking access and existing studies','核对权限与已有研究'],scope:['Checking available sources','核对可用范围'],
-    online:['Searching stored records','检索站内资料'], queued:['Waiting for the archive worker','等待归档检索'],
+    online:['Searching stored records','检索站内资料'], queued:['Waiting for analysis capacity','等待分析服务空闲'],
     recall:['Searching the index','检索归档索引'],recalled:['Candidates found','已取得候选'],
     verify:['Verifying phrases and exclusions','核对原文短语与排除条件'],daily:['Counting by day','统计每日命中'],
     sample:['Sampling across days','按日期抽样'], posts:['Loading selected posts','读取抽样原文'],
@@ -56,7 +58,7 @@ function activity(p: Snapshot | undefined, t:ExploreTranslate) {
   return label ? t(...label) : t('Processing', p.stageLabel);
 }
 
-function SourceRow({p,name}:{p:Snapshot;name:string}) {
+function SourceRow({p,name,planned}:{p:Snapshot;name:string;planned?:ExplorePanelId[]}) {
   const {t}=useI18n();
   const missing=p.stage==='unavailable';
   const status = missing?'missing':p.stage==='completed'?'done':'busy';
@@ -79,7 +81,7 @@ function SourceRow({p,name}:{p:Snapshot;name:string}) {
     </div>}
     {!missing && p.analyzedDocuments!==0 && (phase(p)===2 || p.completedPanels.length>0) && <details className="xp-details">
       <summary>{t('Analysis details','分析项明细')} · {p.completedPanels.length}/{p.totalPanels}</summary>
-      <ul>{panelIds.filter(id=>!ended(p)||p.completedPanels.includes(id)).map(id=>{
+      <ul>{(planned ?? panelIds).filter(id=>!ended(p)||p.completedPanels.includes(id)).map(id=>{
         const done=p.completedPanels.includes(id);
         const active=p.currentPanel===id;
         return <li key={id} data-active={active}>
@@ -97,17 +99,33 @@ interface Props {
   query:string;
   sourceLabel:string;
   platforms?:ExploreResearchPlatform[];
+  analysisFocus?:ExploreFocus;
+  eventsOnly?:boolean;
+  resume?: (studyId?: string)=>void;
 }
 
-export function ExploreProgressPanel({runId, query, sourceLabel, platforms}:Props) {
+export function ExploreProgressPanel({runId, query, sourceLabel, platforms, analysisFocus, eventsOnly,resume}:Props) {
   const {t}=useI18n();
   const progress=useQuery({
     queryKey:['explore-progress',runId],
     queryFn:({signal})=>liveFetch<ExploreProgressResponse>('/explore/progress/'+encodeURIComponent(runId),{signal}),
-    refetchInterval:state=>state.state.data?.stage==='completed' ? false : 800,
+    refetchInterval:state=>state.state.data && ended(state.state.data) ? false : state.state.data?.activity==='queued'?2000:1000,
     refetchIntervalInBackground:false, retry:false, gcTime:0,
   });
   const p=progress.data;
+  const cancel=useMutation({
+    mutationFn:()=>liveFetch<{cancelled:boolean}>('/explore/progress/'+encodeURIComponent(runId)+'/cancel',{method:'POST'}),
+    retry:false,onSuccess:()=>void progress.refetch(),
+  });
+  if(resume && p && (ended(p)||p.tracked===false)) return <div className="space-y-3" role="status">
+    <p>{p.studyId ? t('Analysis complete. Open the saved result.','分析已完成，可直接读取已保存的结果。'):
+      p.activity==='cancelled'?t('Cancelled','已取消'):p.tracked===false?
+        t('This server no longer has progress for this run. Check saved work before retrying.','当前服务没有这次任务的进度，请先核对已保存的研究再重试。'):
+        t('Analysis could not finish. Check the original scope and try again.','本次分析未完成，请核对条件后再试。')}</p>
+    {p.studyId && <Button onClick={()=>resume(p.studyId)}>{t('Open result','查看研究结果')}</Button>}
+    {p.tracked===false && <Button variant="outline" onClick={()=>void progress.refetch()}>{t('Check again','重新查询')}</Button>}
+    <Button variant="outline" onClick={()=>resume()}>{t('Back to Explore','返回探索')}</Button>
+  </div>;
   const rows:Snapshot[] = p?.sources?.length ? p.sources : p ? [p] : [];
   const usable=rows.filter(r=>r.stage!=='unavailable');
   const multiple=Boolean(p?.sources?.length);
@@ -155,12 +173,23 @@ export function ExploreProgressPanel({runId, query, sourceLabel, platforms}:Prop
             </li>;
           })}
         </ol>
-        {progress.isError && <p role="status">{t('Progress temporarily unavailable. The request is still running.','暂时无法刷新进度，分析请求仍在运行。')}</p>}
+        {progress.isError && <p role="status">{t('Progress temporarily unavailable. Retrying status only.','暂时无法刷新进度，正在重试查询状态。')}</p>}
+        {resume && progress.isError && <Button variant="outline" onClick={()=>resume()}>{t('Back to Explore','返回探索')}</Button>}
         {!!rows.length && <ul className="xp-sources">{rows.map(row=>{
           const label='platform' in row ? t(EXPLORE_PLATFORMS[row.platform][0],EXPLORE_PLATFORMS[row.platform][1]) : scope;
-          return <SourceRow key={label} p={row} name={label}/>;
+          const planned=explorePanels(analysisFocus)?.filter(id=>!((('platform' in row && row.platform==='web')||eventsOnly)&&id>'P08'));
+          return <SourceRow key={label} p={row} name={label} planned={planned}/>;
         })}</ul>}
         <small className="xp-caption">{t('Milestones reflect completed work, not time remaining.','进度按实际处理环节更新，耗时取决于检索范围。')}</small>
+        {p?.tracked && !ended(p) && p.stage!=='finalizing' && <div className="flex flex-wrap items-center gap-2 text-xs">
+          <Button type="button" variant="outline" size="sm" disabled={cancel.isPending||cancel.isSuccess} onClick={()=>cancel.mutate()}>
+            {t('Cancel analysis','取消分析')}
+          </Button>
+          <span>{cancel.isError?t('Could not cancel. Retry or check progress.','取消失败，请重试或查询进度。'):
+            cancel.data?.cancelled?t('Cancellation requested','已请求取消'):
+            cancel.isSuccess?t('Status changed. Checking progress.','状态已变化，正在查询进度。'):
+            t('Work stops at the next checkpoint. Completed steps are retained.','当前步骤结束后停止，已完成的步骤会保留。')}</span>
+        </div>}
       </section>
       <ExploreWalkthrough/>
     </div>

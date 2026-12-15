@@ -46,6 +46,7 @@ import { ResearchKeywordsInput, ResearchScopeFields } from '../research/Research
 import { Checkbox } from '../ui/checkbox';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { ResearchTermEditor } from '../research/ResearchTermEditor';
+import { ExploreFocusPicker,FocusNote } from '../explore/ExploreFocusPicker';
 import { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
 import type { ResearchSupplementalMaterial } from '../../../../../packages/contracts/src/retrieval';
 import { Value } from '@sinclair/typebox/value';
@@ -264,7 +265,7 @@ export function ReportWizardView({
   const [scopeBatchIds, setScopeBatchIds] = useState<string[]>();
   const [scopeArchiveRefId, setScopeArchiveRefId] = useState<string>();
   const [scopeSupplementalMaterial, setScopeSupplementalMaterial] = useState<ResearchSupplementalMaterial>();
-  const [scopeExecution, setScopeExecution] = useState<Pick<ReportRunCreateInputType, 'groupBy' | 'accelMode' | 'useV2Sentiment'>>({});
+  const [scopeExecution, setScopeExecution] = useState<Pick<ReportRunCreateInputType, 'groupBy' | 'accelMode' | 'useV2Sentiment' | 'analysisFocus'>>({});
   const [sourceGroup, setSourceGroup] = useState(urlSourceGroup);
   const [storyView, setStoryView] = useState<'latest' | 'hot' | 'digest'>(urlStoryView);
   const [storyDate, setStoryDate] = useState(urlStoryDate);
@@ -445,7 +446,7 @@ export function ReportWizardView({
       if (Value.Check(ReportRunCreateInput.properties.supplementalMaterial, inp.supplementalMaterial)) setScopeSupplementalMaterial(inp.supplementalMaterial);
       if (typeof inp.includeComments === 'boolean') setIncludeComments(inp.includeComments);
       const execution: typeof scopeExecution = {};
-      for (const key of ['groupBy', 'accelMode', 'useV2Sentiment'] as const) {
+      for (const key of ['groupBy', 'accelMode', 'useV2Sentiment', 'analysisFocus'] as const) {
         if (Value.Check(ReportRunCreateInput.properties[key], inp[key])) Object.assign(execution, { [key]: inp[key] });
       }
       setScopeExecution(execution);
@@ -1112,6 +1113,12 @@ export function ReportWizardView({
               </div>
 
               {/* Editable English query for archive/cross-lingual discovery */}
+              {!isBulletin && !urlStudyId && primarySource==='platforms' && <>
+                <ExploreFocusPicker value={scopeExecution.analysisFocus}
+                  change={analysisFocus=>setScopeExecution(previous=>({...previous,analysisFocus}))}/>
+                {scopeExecution.analysisFocus && <FocusNote value={scopeExecution.analysisFocus}
+                  eventsOnly={platforms.length===1 && platforms[0]==='web'}/>}
+              </>}
               {!isBulletin && !urlStudyId && <ResearchTermEditor plan={retrievalPlan} disabled={discovering}
                 proposed={{ aliases: discovery?.parsedQuery.aliases ?? [], related: discovery?.parsedQuery.expandedTerms ?? [],
                   archiveQuery: englishQuery || discovery?.parsedQuery.englishExactQuery || undefined }}

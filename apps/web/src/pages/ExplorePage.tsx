@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';
+import { ExploreProgressPanel } from '../components/explore/ExploreProgressPanel';
 import { useSavedQueriesQuery } from '../api/hooks';
 import { useExploreStudy } from '../api/exploreStudy';
 import { ApiError } from '../contracts/api';
@@ -14,6 +15,18 @@ export function ExplorePage({ search, onNavigate }: { search: string; onNavigate
       <ArchiveSearchPage project={params.get('projectId') ?? ''} refId={params.get('archiveRefId')} onNavigate={onNavigate} />
     </Suspense>;
   }
+  const runId=params.get('runId');
+  if (runId && /^[a-zA-Z0-9_-]{4,80}$/.test(runId)) return <div className="ds-page">
+    <ExploreProgressPanel runId={runId} query="恢复分析进度" sourceLabel="探索" resume={studyId=>{
+      const restored=new URLSearchParams(params);
+      restored.delete('runId');
+      if(studyId){
+        for(const key of ['reading','intersect','savedQuery','evidenceId','evidenceOffset']) restored.delete(key);
+        restored.set('studyId',studyId);
+      }
+      onNavigate('/explore'+(restored.size?'?'+restored:''));
+    }}/>
+  </div>;
   return <ExploreStudy params={params} search={search} onNavigate={onNavigate} />;
 }
 

@@ -19,8 +19,10 @@ import type {
   ExploreCapabilitiesResponse,
   ExploreGroupBy,
   ExploreProfile,
+  ExploreFocus,
   ExploreSourceMode,
 } from '../../../../../packages/contracts/src/explore';
+import { ExploreFocusPicker, FocusNote } from './ExploreFocusPicker';
 import type { ArchiveReference } from '../../../../../packages/contracts/src/archive';
 import { archiveWindows, overlapsArchive } from '@/lib/archiveRange';
 import { useI18n } from '@/i18n/translations';
@@ -82,6 +84,8 @@ export interface ExploreControlPanelProps {
   groupBy: ExploreGroupBy;
   onGroupByChange: (val: ExploreGroupBy) => void;
   profile: ExploreProfile;
+  analysisFocus?: ExploreFocus;
+  onFocusChange: (value?: ExploreFocus)=>void;
   onProfileChange: (val: ExploreProfile) => void;
   includeComments?: boolean;
   onIncludeCommentsChange?: (val: boolean) => void;
@@ -131,6 +135,8 @@ export function ExploreControlPanel({
   onGroupByChange,
   profile,
   onProfileChange,
+  analysisFocus,
+  onFocusChange,
   includeComments = false,
   onIncludeCommentsChange,
   scopeLocked = false,
@@ -384,6 +390,7 @@ export function ExploreControlPanel({
               </p>}
             </section>
 
+            {analysisFocus && <FocusNote value={analysisFocus} eventsOnly={sourceMode==='info_stream'||(sourceMode==='platforms'&&platforms.length===1&&platforms[0]==='web')}/>}
             {/* ④ 操作栏 —— 配置类动作靠左，唯一启动动作靠右 */}
             <div className="explore-actions">
               <div className="explore-actions-left">
@@ -411,6 +418,7 @@ export function ExploreControlPanel({
                   </Select>
                 </label>
 
+                <ExploreFocusPicker value={analysisFocus} change={onFocusChange}/>
                 <span className="explore-config-summary">{configSummary}</span>
               </div>
 
