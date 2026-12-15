@@ -47,18 +47,9 @@ export function accountEmailProvider(env: NodeJS.ProcessEnv, origin: string, req
           verify: "Verify your SIFTLINE email / 验证 SIFTLINE 邮箱",
           reset: "Reset your SIFTLINE password / 重置 SIFTLINE 密码",
         };
-        const response = await request("https://api.resend.com/emails", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "Idempotency-Key": requestKey },
-          body: JSON.stringify({
-            from, to: [to], subject: subjects[purpose],
-            text: `${link.href}\n\nThis link expires in 15 minutes. Ignore this message if you did not request it.\n链接 15 分钟内有效。如非本人操作，请忽略此邮件。`,
-          }),
-          redirect: "error",
-          signal: AbortSignal.timeout(5000),
-        });
-        await response.body?.cancel();
-        return response.ok;
+        return (await sendPlainEmail({from, apiKey, to, subject: subjects[purpose], requestKey,
+          text: `${link.href}\n\nThis link expires in 15 minutes. Ignore this message if you did not request it.\n链接 15 分钟内有效。如非本人操作，请忽略此邮件。`,
+        }, request)).accepted;
       } catch {
         return false;
       } finally {
@@ -69,3 +60,23 @@ export function accountEmailProvider(env: NodeJS.ProcessEnv, origin: string, req
 }
 
 export type AccountEmailProvider = NonNullable<ReturnType<typeof accountEmailProvider>>;
+
+/** Transport acceptance is not a delivery confirmation. */
+export async function sendPlainEmail(input: {
+  apiKey: string; from: string; to: string; subject: string; text: string; requestKey: string;
+}, request = fetch) {
+  const { apiKey, from, to, subject, text, requestKey } = input;
+  const response = await request("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json", "Idempotency-Key": requestKey },
+    body: JSON.stringify({
+      from, to: [to], subject,
+      text,
+    }),
+    redirect: "error",
+    signal: AbortSignal.timeout(5000),
+  });
+
+  const payload = await response.json().catch(() => null) as {id?: unknown} | null;
+  return { accepted: response.ok, receipt: response.ok && typeof payload?.id === "string" ? payload.id : null };
+}

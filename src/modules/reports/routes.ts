@@ -40,6 +40,7 @@ import {
   upsertDraft,
   type ReportScheduleRow,
 } from "./sql";
+import { reportMail } from "./report-mail";
 import { REPORT_MODULE_CATALOG } from "./types";
 
 export async function registerReportsRoutes(
@@ -168,6 +169,12 @@ export async function registerReportsRoutes(
         .send(html);
     },
   );
+
+  api.get("/v1/reports/runs/:id/mail", { config: read, schema: { params: ParamsId } },
+    request => reportMail(orchDeps, request.actor!, request.params.id));
+  api.post("/v1/reports/runs/:id/mail", { config: write, schema: { params: ParamsId,
+    body: Type.Object({confirm: Type.String({pattern: "^[a-f0-9]{64}$"})}, {additionalProperties:false}) } },
+    request => reportMail(orchDeps, request.actor!, request.params.id, request.body.confirm));
 
   // 6. Periodic Report Schedules
   api.get("/v1/reports/schedules", { config: read }, async (request) => {
