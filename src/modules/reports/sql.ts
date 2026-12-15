@@ -527,7 +527,8 @@ export async function getRunForActor(pool: Pool, actor: Actor, runId: string, ar
 
   // Only editable inputs. Never copy an authorization decision, charges, a schedule or an execution key.
   const plan = row.plan_json as unknown as ReportRunCreateInputType;
-  if (plan.reuseStudyId || plan.monitorId || plan.aiFilters || !plan.primarySource || plan.primarySource === 'explore_study') return run;
+  // A general PG draft cannot represent an exact selection. Returning it would widen a retry.
+  if (plan.selectedScope || plan.reuseStudyId || plan.monitorId || plan.aiFilters || !plan.primarySource || plan.primarySource === 'explore_study') return run;
   const date = (value?: string | null, exclusive = false) => {
     if (!value || !Number.isFinite(Date.parse(value))) return '';
     return new Date(Date.parse(value) - (exclusive ? 1 : 0)).toISOString().slice(0, 10);
@@ -562,6 +563,28 @@ export async function assertRunAccessReverified(
   const scopes = (row.snapshot_json as { scopes?: ReportScopeSummary[] } | null)?.scopes ?? [];
   if (row.report_id) {
     await assertStoredReportAccess(pool,actor,row.report_id,archiveRuntime,memo);
+  } else if (plan.selectedScope) {
+    // Queued and failed runs may have no snapshot. Recheck exactly the submitted IDs,
+    // without rerunning the search (its ranking and suggestion membership may change).
+    const ids = plan.selectedScope.documentIds;
+    const grant = row.plan_json.grantedSources;
+    const allowedSourceIds = Array.isArray(grant) ? grant.filter((id): id is string =>
+      typeof id === 'string' && (actor.allowedSourceIds === null || actor.allowedSourceIds.includes(id))) : actor.allowedSourceIds;
+    if (!ids.length || allowedSourceIds?.length === 0) fail(403, 'run_source_revoked');
+    if (!archiveRuntime) fail(503, 'analysis_runtime_unavailable');
+    const boundedActor = { ...actor, allowedSourceIds };
+    if (row.snapshot_json) {
+      const stored = scopes.flatMap(scope => scope.researchAccess?.onlineDocumentIds ?? []);
+      const evidence = row.snapshot_json.evidence;
+      if (stored.length !== ids.length || ids.some(id => !stored.includes(id)) ||
+          (Array.isArray(evidence) && evidence.some(item => !ids.includes(item?.documentId))) ||
+          scopes.some(scope => scope.sourceKind !== 'pg_content' || !scope.researchAccess?.onlineDocumentIds.length))
+        fail(403, 'run_scope_mismatch');
+      // The list memo is shared by runs that may have different original grants.
+      await assertScopeAccessReverified(pool, boundedActor, scopes, archiveRuntime);
+    } else {
+      await archiveRuntime.reverifyResearchAccess(boundedActor, { onlineDocumentIds: ids });
+    }
   } else if (scopes.length) await assertScopeAccessReverified(pool, actor, scopes, archiveRuntime, memo);
   const studyId = plan.reuseStudyId ?? (typeof row.step_progress_json?.studyId === 'string' ? row.step_progress_json.studyId : undefined);
   if (!row.report_id && studyId) {
