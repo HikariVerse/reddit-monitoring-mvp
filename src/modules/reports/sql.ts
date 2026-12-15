@@ -268,6 +268,14 @@ export function createPgExploreStudyStore(pool: Pool, beforeProjectSave?: (
         return { projectId };
       });
     },
+    async recentProjectStudyIds(projectId, ownerUserId) {
+      const result = await pool.query<{ study_id: string }>(
+        `SELECT study_id FROM report_explore_study
+         WHERE project_id=$1 AND owner_user_id=$2 AND expires_at>NOW()
+         ORDER BY created_at DESC, study_id LIMIT 5`,[projectId,ownerUserId],
+      );
+      return result.rows.map(row=>row.study_id);
+    },
     async latestProjectStudyId(projectId, ownerUserId) {
       const { rows: [study] } = await pool.query<{ study_id: string }>(
         `SELECT study_id FROM report_explore_study

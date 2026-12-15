@@ -1,3 +1,4 @@
+import { historyComparison } from './project-history';
 import { PeriodComparisonQuery } from "../../../packages/contracts/src/period-comparison";
 import { comparePeriods } from "./period-comparison";
 import { explorePlan } from "../../../packages/contracts/src/explore-plan";
@@ -115,6 +116,7 @@ export interface ExploreStudyStore {
     response: ExploreAnalyzeResponse;
   } | null>;
   saveAsProject: (actor: Actor, studyId: string, name: string, existingProjectId?: string) => Promise<{ projectId: string }>;
+  recentProjectStudyIds?: (projectId: string, ownerUserId: string) => Promise<string[]>;
   latestProjectStudyId: (projectId: string, ownerUserId: string) => Promise<string | null>;
   latestProjectStudyIds: (projectIds: string[], ownerUserId: string) => Promise<Array<{ project_id: string; study_id: string }>>;
   latestProjectStudySummaries?: (projectIds: string[], ownerUserId: string) => Promise<Array<{
@@ -1696,6 +1698,22 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     if (!name) fail(400, "study_name_required");
     return bridge.studyStore.saveAsProject(request.actor!, request.params.studyId, name, request.body.projectId);
   });
+  api.get("/v1/explore/projects/:id/history", { config: read, schema: { params: ParamsId } }, async request => {
+    const actor=request.actor!, id=request.params.id;
+    await resolveProjectScope(pool,actor,id);
+    const ids=await bridge.studyStore?.recentProjectStudyIds?.(id,actor.userId) ?? [];
+    const comparison=historyComparison();
+    for(const studyId of ids){
+      try {
+        const saved=await loadAuthorizedStudy(pool,bridge,actor,studyId);
+        if(saved.projectId===id) comparison.add(saved);
+      } catch(error) {
+        if(!(error instanceof AppError && [403,404].includes(error.statusCode))) throw error;
+      }
+    }
+    return {studies:comparison.studies};
+  });
+
   api.get("/v1/explore/projects/:id/study", { config: read, schema: { params: ParamsId } }, async (request) => {
     await resolveProjectScope(pool, request.actor!, request.params.id);
     const studyId = await bridge.studyStore?.latestProjectStudyId(request.params.id, request.actor!.userId);

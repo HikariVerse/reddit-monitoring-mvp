@@ -14,6 +14,8 @@ import {
   type ProjectStudySummary,
 } from "../../../packages/contracts/src/projects";
 import type { Actor } from "../../../packages/contracts/src/access";
+import { ProjectChangeQuery } from "../../../packages/contracts/src/project-changes";
+import { projectChanges } from "./changes";
 import { AnalysisScopeInput } from "../../../packages/contracts/src/research";
 import type { ContentProvider } from "../../connectors/shared/content-provider.interface";
 import { notifyChannel } from "../../platform/pg-notify";
@@ -81,6 +83,10 @@ export async function projectRoutes(app: FastifyInstance, pool: Pool, providers:
     { config: readAuth, schema: { params: ParamsId } },
     async (request) => (await includeStudies(request.actor!, [await projectSources(pool, request.actor!, request.params.id)]))[0],
   );
+  api.get("/v1/projects/:id/changes", {
+    config: { auth: { access:"authenticated",browserOnly:true } },
+    schema:{params:ParamsId,querystring:ProjectChangeQuery},
+  }, request=>projectChanges(pool,request.actor!,request.params.id,request.query));
   api.patch(
     "/v1/projects/:id",
     { config: writeAuth, schema: { params: ParamsId, body: strictMerge([ProjectInput, Revision]) } },
