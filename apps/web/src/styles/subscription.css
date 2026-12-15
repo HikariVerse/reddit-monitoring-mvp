@@ -1,0 +1,27 @@
+.subscription-admin {
+  font-size:12px;
+  margin-bottom:12px;
+  overflow-wrap:anywhere;
+  line-height:1.6;
+}
+.subscription-admin summary {cursor:pointer;font-weight:600}
+.subscription-admin form {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-top:14px}
+.subscription-admin small {color:var(--muted);font-size:12px}
+.subscription-admin select {
+  width:100%;background:var(--card,white);color:var(--ink);
+  border:1px solid var(--ink-12);border-radius:7px;padding:8px;
+}
+.subscription-admin :is(input,select) {min-width:0;max-width:100%;box-sizing:border-box}
+.subscription-admin .account-usage {background:var(--card,white);margin:0;padding:15px}
+.subscription-admin .account-meters {gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.plan-editor {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:10px}
+.plan-editor label {display:grid;gap:4px}
+.plan-list {max-height:220px;overflow:auto;border-radius:8px;background:var(--card,white)}
+.plan-list>:is(div,label) {display:block;padding:8px 10px}
+.plan-list>*+* {border-top:1px solid var(--ink-12)}
+.plan-list label {cursor:pointer}
+.plan-actions {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.account-usage {overflow-wrap:anywhere}
+.account-usage .plan-compare {overflow-x:auto}
+.account-usage p {line-height:1.7}
+.account-usage [role=alert],.subscription-admin [role=alert] {color:var(--danger,#a23626)}

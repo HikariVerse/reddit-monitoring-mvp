@@ -248,7 +248,7 @@ export async function updateUserAccess(
     const nextRole = patch.role ?? target.role;
     const nextStatus = patch.status ?? target.status;
     if (patch.planTier) await client.query(
-      "UPDATE app_user SET plan_source='manual',plan_started_at=now(),plan_expires_at=NULL,plan_end_requested=false WHERE id=$1",[targetId],
+      "UPDATE app_user SET plan_source='manual',plan_started_at=now(),plan_expires_at=NULL,plan_end_requested=false,renewal_requested_at=NULL WHERE id=$1",[targetId],
     );
     const nextTier = patch.planTier ?? target.plan_tier;
     const bumpCred =

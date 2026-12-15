@@ -15,11 +15,13 @@ export const Limits = Type.Object({
 }, {additionalProperties:false});
 type Limits = Static<typeof Limits>;
 type Grant = {name:string; limits: Partial<Limits>; expiresAt:Date};
+const GroupName = Type.String({minLength:1,maxLength:64});
 export const PlanChange = Type.Object({
   ids: Type.Array(Type.String({format:"uuid"}), {minItems:1,maxItems:100,uniqueItems:true}),
-  action: Type.Union(["trial","activate","renew","cancel","end","join","leave","exception","clear"].map(x=>Type.Literal(x))),
+  action: Type.Union(["trial","activate","renew","cancel","end","join","leave","exception","clear","dismiss"].map(x=>Type.Literal(x))),
   days: Type.Optional(Type.Integer({minimum:1,maximum:3650})),
-  group: Type.Optional(Type.String({minLength:1,maxLength:64})),
+  group: Type.Optional(GroupName),
+  groups: Type.Optional(Type.Array(GroupName,{minItems:1,maxItems:20,uniqueItems:true})),
   limits: Type.Optional(Type.Partial(Limits,{additionalProperties:false,minProperties:1})),
   note: Type.Optional(Type.String({maxLength:300})),
 }, {additionalProperties:false});
@@ -152,23 +154,40 @@ export async function changePlans(pool:Pool,actor:Actor,input:Static<typeof Plan
   if(actor.clientKind!=="browser" || actor.role==="viewer") fail(403,"Administrator browser required");
   if(actor.role!=="owner" && !["join","leave","exception","clear"].includes(action)) fail(403,"Owner access required to change plan tiers");
   if(["trial","activate","renew","join","exception"].includes(action) && !days) fail(422,"需要期限");
-  const group=input.group?.trim();
-  if(["join","leave"].includes(action) && !group) fail(422,"请输入用户组名称");
+  const names = (input.groups ?? (input.group ? [input.group] : [])).map(n=>n.trim()).sort();
+  if(["join","leave"].includes(action)) {
+    if(!names.length || names.some(n=>!n) || names.length !== new Set(names).size || (input.group && input.groups))
+      fail(422,"请选择不重复的用户组");
+    if (limits && names.length !== 1) fail(422,"一次只能定义一个新组");
+  }
   if(action==="exception" && !limits) fail(422,"请输入个人例外");
   return transaction(pool,async db=>{
-    const users=(await db.query("SELECT id,role,plan_tier,plan_expires_at,plan_expires_at>now() AS current_term FROM app_user WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE",[ids])).rows;
+    const users=(await db.query(`SELECT id,role,plan_tier,plan_expires_at,plan_expires_at>now() AS current_term,
+      plan_exception,plan_exception_until,renewal_requested_at FROM app_user WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`,[ids])).rows;
     if(users.length!==ids.length) fail(404,"账户不存在或重复");
     if(actor.role!=="owner" && users.some(u=>u.role!=="viewer")) fail(403,"Only owners can manage staff subscriptions");
     if(action==="join"){
-      if(limits) await db.query("INSERT INTO subscription_group(name,limits) VALUES($1,$2) ON CONFLICT DO NOTHING",[group,limits]);
-      const existing=(await db.query("SELECT 1 FROM subscription_group WHERE name=$1 AND ($2::jsonb IS NULL OR limits=$2::jsonb)",[group,limits??null])).rowCount;
-      if(!existing) fail(409,"新组需要额度，同名组须沿用已有额度");
+      if(limits) await db.query("INSERT INTO subscription_group(name,limits) VALUES($1,$2) ON CONFLICT DO NOTHING",[names[0],limits]);
+      const existing=(await db.query("SELECT 1 FROM subscription_group WHERE name=ANY($1::text[]) AND ($2::jsonb IS NULL OR limits=$2::jsonb) ORDER BY name FOR SHARE",[names,limits??null])).rowCount;
+      if(existing!==names.length) fail(409,"新组需要额度，同名组须沿用已有额度");
     }
+    let changed=0;
     for(const u of users){
       const params=[u.id,days];
-      if(action==="join") await db.query(`INSERT INTO subscription_member(user_id,expires_at,group_name) VALUES($1,now()+make_interval(days=>$2),$3)
-        ON CONFLICT(user_id,group_name) DO UPDATE SET expires_at=excluded.expires_at`,[...params,group]);
-      else if(action==="leave") await db.query("DELETE FROM subscription_member WHERE user_id=$1 AND group_name=$2",[u.id,group]);
+      const previousGroups = ["join","leave"].includes(action) ? (await db.query(
+        "SELECT group_name,expires_at FROM subscription_member WHERE user_id=$1 AND group_name=ANY($2::text[])",
+        [u.id,names])).rows : undefined;
+      if(action==="join") await db.query(`INSERT INTO subscription_member(user_id,expires_at,group_name)
+        SELECT $1,now()+make_interval(days=>$2),unnest($3::text[])
+        ON CONFLICT(user_id,group_name) DO UPDATE SET expires_at=greatest(subscription_member.expires_at,excluded.expires_at)`,[...params,names]);
+      else if(action==="leave"){
+        if(!previousGroups?.length) continue;
+        await db.query("DELETE FROM subscription_member WHERE user_id=$1 AND group_name=ANY($2::text[])",[u.id,names]);
+      }
+      else if(action==="dismiss"){
+        if(!u.renewal_requested_at) continue;
+        await db.query("UPDATE app_user SET renewal_requested_at=NULL WHERE id=$1",[u.id]);
+      }
       else if(action==="exception" || action==="clear") await db.query("UPDATE app_user SET plan_exception=$3,plan_exception_until=now()+make_interval(days=>$2) WHERE id=$1",[u.id,action==="clear"?null:days,action==="clear"?null:limits]);
       else if(action==="end"){
         if(!u.current_term || u.plan_tier!=="pro") fail(422,"仅适用于有期限的 Pro");
@@ -177,14 +196,22 @@ export async function changePlans(pool:Pool,actor:Actor,input:Static<typeof Plan
         if(action==="renew" && u.plan_tier==="pro" && !u.plan_expires_at) fail(409,"长期 Pro 无需续期");
         await db.query(`UPDATE app_user SET plan_tier=CASE WHEN $3='cancel' THEN 'free' ELSE 'pro' END,
           plan_source=CASE WHEN $3='cancel' THEN 'canceled' WHEN $3='trial' THEN 'trial' ELSE 'manual' END,
-          plan_end_requested=false,plan_started_at=now(),updated_at=now(),
+          plan_end_requested=false,renewal_requested_at=NULL,
+          plan_started_at=CASE WHEN $3='renew' AND plan_expires_at>now() THEN plan_started_at ELSE now() END,updated_at=now(),
           plan_expires_at=CASE WHEN $3='cancel' THEN now() ELSE
             (CASE WHEN $3='renew' THEN greatest(now(),plan_expires_at) ELSE now() END)+make_interval(days=>$2) END
           WHERE id=$1`,[...params,action]);
       }
+      changed++;
       await db.query(`INSERT INTO app_audit_log(id,actor_user_id,action,resource_type,resource_id,meta_json)
-        VALUES(gen_random_uuid(),$1,'subscription.changed','app_user',$2,$3)`,[actor.userId,u.id,{...input,ids:undefined,previousTier:u.plan_tier,previousExpiry:u.plan_expires_at}]);
+        SELECT gen_random_uuid(),$1,'subscription.changed','app_user',id::text,
+          $3::jsonb || jsonb_build_object('tier',plan_tier,'expiry',plan_expires_at,'endRequested',plan_end_requested)
+        FROM app_user WHERE id=$2`,[actor.userId,u.id,{
+          action,days,note:input.note,limits,previousGroups,groups:previousGroups ? names : undefined,
+          previousTier:u.plan_tier,previousExpiry:u.plan_expires_at,previousRequest:u.renewal_requested_at,
+          previousException:["clear","exception"].includes(action)?u.plan_exception:undefined,
+        }]);
     }
-    return {changed:users.length};
+    return {changed};
   });
 }

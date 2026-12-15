@@ -1,4 +1,5 @@
 import { changePlans, getEffectiveEntitlements, PlanChange } from "./subscriptions";
+import { changePreference, Preference, subscriptionAdminData, TemplateChange, updateTemplate } from "./subscription-management";
 import { randomUUID } from "node:crypto";
 import { Type } from "@sinclair/typebox";
 import type { FastifyInstance } from "fastify";
@@ -340,6 +341,15 @@ export async function accessRoutes(
       const catalog = await pool.query("SELECT plan_tier AS tier, report_limits AS limits FROM plan_collection_policy ORDER BY plan_tier");
       return {...plan,catalog:catalog.rows};
     });
+  api.post("/v1/access/subscription/preference", {
+    config: { auth: { access:"viewer_write",browserOnly:true },rateLimit:{max:10,timeWindow:"1 minute"} },
+    schema:{body:Preference},
+  }, async request=>changePreference(pool,request.actor!,request.body));
+  api.get("/v1/access/subscription-admin", {config:{auth:{access:"admin",browserOnly:true}}},
+    async request=>subscriptionAdminData(pool,request.actor!));
+  api.patch("/v1/access/subscription-template", {
+    config:{auth:{access:"admin_mfa",browserOnly:true}},schema:{body:TemplateChange},
+  }, async request=>updateTemplate(pool,request.actor!,request.body));
   api.get("/v1/access/subscription-groups", {config:{auth:{access:"admin",browserOnly:true}}}, async () => {
     const groups = await pool.query(`SELECT g.name, g.limits,
       count(m.user_id) FILTER (WHERE m.expires_at>now() AND u.status='active')::int AS members

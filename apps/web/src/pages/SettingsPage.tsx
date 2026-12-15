@@ -1,4 +1,5 @@
-import { Subscription, SubscriptionAdmin } from '../components/Subscription';
+import { Subscription } from '../components/Subscription';
+import { SubscriptionAdmin } from '../components/SubscriptionAdmin';
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
