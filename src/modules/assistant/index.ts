@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Type } from '@sinclair/typebox';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import type { Pool } from 'pg';
+import type { Pool,PoolClient } from 'pg';
+import { fields, sequenceRunner, startSequence, stopSequence } from './execution';
 import { Id, ParamsId } from '../../../packages/contracts/src/common';
 import type { Actor } from '../../../packages/contracts/src/access';
 import {
@@ -28,16 +29,20 @@ type Dependencies = {
 
 const read = { auth:{ access:'authenticated',browserOnly:true } } as const;
 const write = { auth:{ access:'viewer_write',browserOnly:true } } as const;
-const fields = 'id,thread_id AS "threadId",question,page_path AS path,plan,receipts,created_at AS "createdAt"';
 const question = Type.String({ minLength:1, maxLength:600, pattern:'\\S' });
 const TurnInput = Type.Object({
   id:Id,threadId:Id,question,path:Type.String({maxLength:4096}),useModel:Type.Boolean(),
   previousId:Type.Optional(Id),
 }, {additionalProperties:false});
+const Action=Type.Union([Type.Literal('analyze'),Type.Literal('save'),Type.Literal('generate')]);
 const Confirm = Type.Object({
-  action:Type.Union([Type.Literal('analyze'),Type.Literal('save'),Type.Literal('generate')]),
+  action:Action,
   confirmed:Type.Literal(true),
 }, {additionalProperties:false});
+const Sequence=Type.Object({
+  actions:Type.Array(Action,{minItems:2,maxItems:3,uniqueItems:true}),
+  confirmed:Type.Literal(true),
+},{additionalProperties:false});
 
 async function lookup(pool:Pool, userId:string, turnId:string) {
   const {rows:[row]}=await pool.query<AgentTurn>(
@@ -78,7 +83,8 @@ async function bindTargets(deps:Dependencies,actor:Actor,plan:Plan,prior?:AgentT
   }
 }
 
-async function executeWrite(deps:Dependencies,actor:Actor,turn:AgentTurn,action:AssistantWrite):Promise<Receipt>{
+async function executeWrite(deps:Dependencies,actor:Actor,turn:AgentTurn,action:AssistantWrite,
+  guard?:(client:PoolClient)=>Promise<void>):Promise<Receipt>{
   const {pool,archive}=deps;
   if(!turn.plan.tools.includes(action)) fail(409,'此步骤不在当前任务中');
   const current=turn.receipts[action];
@@ -92,16 +98,16 @@ async function executeWrite(deps:Dependencies,actor:Actor,turn:AgentTurn,action:
       title:topic.slice(0,160)+' · 资料分析', topic, platforms:platform?[platform]:['web','reddit','x'],
       from:days?new Date(cutoff.getTime()-days*86400000).toISOString():undefined,
       to:cutoff.toISOString(), profile:'fast',sampleLimit:500, skipLlm:true, useModelTerms:false,
-    },{executionKind:'analysis'});
+    },{executionKind:'analysis',onInserted:guard});
     return {runId:run.id};
   }
   const studyId=await studyFrom(pool,actor,archive,turn);
   if(!studyId)fail(409,'尚无可用研究，请先完成分析');
   if(action==='save'){
-    const saved=await saveResearchProject(pool,archive,actor,{studyId});
+    const saved=await saveResearchProject(pool,archive,actor,{studyId},guard);
     return {projectId:saved.projectId};
   }
-  const run=await startResearchReport(pool,archive,actor,{studyId,requestId:'turn-'+turn.id});
+  const run=await startResearchReport(pool,archive,actor,{studyId,requestId:'turn-'+turn.id},guard);
   return {runId:run.runId};
 }
 
@@ -109,6 +115,19 @@ export function registerAssistant(app:FastifyInstance,deps:Dependencies){
   const {pool,archive,origin,refresh,resolveReportLlm}=deps;
   const api=app.withTypeProvider<TypeBoxTypeProvider>();
   const inFlight = new Set<string>();
+  const processBatch=sequenceRunner(pool,archive,(actor,turn,step,guard)=>executeWrite(deps,actor,turn,step,guard));
+  let working:Promise<void>|undefined;
+  let timer:NodeJS.Timeout|undefined;
+  function kick(){
+    if(working)return;
+    working=processBatch().catch(()=>app.log.warn('Assistant sequence worker unavailable')).finally(()=>{working=undefined;});
+  }
+  app.addHook('onListen',async()=>{
+    kick();
+    timer=setInterval(kick,2500);
+    timer.unref();
+  });
+  app.addHook('onClose',async()=>{clearInterval(timer);await working;});
 
   // Reserve once per explicit request, immediately before the first provider call.
   // A support-check pass is part of the same operation. Unknown usage stays unknown.
@@ -161,8 +180,9 @@ export function registerAssistant(app:FastifyInstance,deps:Dependencies){
   api.get('/v1/assistant/threads',{config:read},async(request,reply)=>{
     reply.header('Cache-Control','private, no-store');
     const {rows}=await pool.query(`
-      SELECT t.id,t.updated_at AS "updatedAt",q.question,q.count FROM assistant_thread t
-      JOIN LATERAL (SELECT question,count(*) OVER()::int AS count FROM assistant_turn
+      SELECT t.id,t.updated_at AS "updatedAt",q.question,q.count,q.running FROM assistant_thread t
+      JOIN LATERAL (SELECT question,count(*) OVER()::int AS count,
+        count(*) FILTER (WHERE execution_due_at IS NOT NULL) OVER()::int AS running FROM assistant_turn
         WHERE thread_id=t.id ORDER BY created_at ASC LIMIT 1) q ON true
       WHERE t.owner_user_id=$1 ORDER BY t.updated_at DESC LIMIT 50`,[request.actor!.userId]);
     return {threads:rows};
@@ -222,6 +242,7 @@ export function registerAssistant(app:FastifyInstance,deps:Dependencies){
     const actor=await refresh(request);
     const turn=await lookup(pool,actor.userId,request.params.id);
     if(!turn)fail(404,'消息已不可用');
+    if(turn.execution?.state==='running')fail(409,'已在连续执行中，请先停止后续步骤');
     const {action}=request.body;
     const result=await executeWrite(deps,actor,turn,action);
     const {rows:[updated]}=await pool.query<AgentTurn>(
@@ -229,6 +250,18 @@ export function registerAssistant(app:FastifyInstance,deps:Dependencies){
       [turn.id,actor.userId,{[action]:result}]);
     if(!updated)fail(409,'会话已删除，请在研究或报告中核对执行结果');
     return {turn:updated};
+  });
+  api.post('/v1/assistant/turns/:id/execute',{config:write,schema:{params:ParamsId,body:Sequence}},async(request,reply)=>{
+    reply.header('Cache-Control','private, no-store');
+    const actor=await refresh(request);
+    const turn=await lookup(pool,actor.userId,request.params.id);
+    if(!turn)fail(404,'消息已不可用');
+    const updated=await startSequence(pool,actor,turn,request.body.actions);
+    kick();
+    return {turn:updated};
+  });
+  api.post('/v1/assistant/turns/:id/stop',{config:write,schema:{params:ParamsId}},async request=>{
+    return {turn:await stopSequence(pool,await refresh(request),request.params.id)};
   });
   api.post('/v1/assistant/interpret',{
     config:{...write,rateLimit:{max:5,timeWindow:'1 minute'}},

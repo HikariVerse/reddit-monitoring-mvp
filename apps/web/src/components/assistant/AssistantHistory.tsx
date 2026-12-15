@@ -11,9 +11,10 @@ export function AssistantHistory({onSelect,english=false}:{onSelect:()=>void;eng
   const context=useContext(AssistantContext)
   const cache=useQueryClient()
   const [removeId,setRemove]=useState<string>()
-  const history=useQuery({
+  const history=useQuery<{threads:Conversation[]}>({
     queryKey:['assistant-threads'],queryFn:({signal})=>liveFetch<{threads:Conversation[]}>('/assistant/threads',{signal,cache:'no-store'}),
     gcTime:0,retry:false,
+    refetchInterval:q=>q.state.data?.threads.some(t=>t.running)&&!q.state.error?5000:false,
   })
   const remove=useMutation({
     mutationFn:(id:string)=>liveFetch('/assistant/threads/'+id,{method:'DELETE'}),
@@ -34,11 +35,11 @@ export function AssistantHistory({onSelect,english=false}:{onSelect:()=>void;eng
      !history.isPending&&!list.length?<p>{english?'Your first question will appear here.':'提问后可以在这里继续会话。'}</p>:
       list.map(t=><div className="ast-record" key={t.id}>
         <button type="button" title={t.question} className={'nav-item '+(t.id===context?.threadId?'is-active':'')} aria-current={t.id===context?.threadId?'page':undefined} onClick={()=>select(t.id)}>
-          <MessageSquare size={14}/><span>{t.question}<small>{new Date(t.updatedAt).toLocaleDateString()} · {t.count}{english?' turns':' 个问题'}</small></span>
+          <MessageSquare size={14}/><span>{t.question}<small>{new Date(t.updatedAt).toLocaleDateString()} · {t.running?(english?'Running':'执行中'):t.count+(english?' turns':' 个问题')}</small></span>
         </button>
         <button className="ast-remove" aria-label={(english?'Delete ':'删除会话 ')+t.question} onClick={()=>{remove.reset();setRemove(t.id)}}><Trash2 size={14}/></button>
         {removeId===t.id&&<div className="ast-confirm">
-          <p>{english?'Delete questions? Your projects and tasks will remain.':'删除这段会话？已创建的项目和任务会保留。'}</p>
+          <p>{english?'Delete questions and stop future steps? Your projects and submitted tasks remain.':'删除会话并停止后续步骤？已创建的项目和提交的任务会保留。'}</p>
           <button onClick={()=>setRemove(undefined)}>{english?'Keep':'取消'}</button>
           <button disabled={remove.isPending} onClick={()=>remove.mutate(t.id)}>{english?'Delete':'确认删除'}</button>
           {remove.error&&<p role="alert">{formatApiError(remove.error)}</p>}

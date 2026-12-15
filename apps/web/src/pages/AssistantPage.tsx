@@ -24,8 +24,9 @@ export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,c
   const [model,setModel]=useState(false)
   const [picked,setPicked]=useState<string>()
   const [history,setHistory]=useState(false)
-  const thread=useQuery({
+  const thread=useQuery<HistoryData>({
     queryKey:['assistant-thread',threadId],enabled:signedIn&&!!threadId,gcTime:0,retry:false,refetchOnWindowFocus:'always',
+    refetchInterval:q=>q.state.data?.turns.some(t=>t.execution?.state==='running')&&!q.state.error?2500:false,
     queryFn:({signal})=>liveFetch<HistoryData>('/assistant/threads/'+threadId,{signal,cache:'no-store'}),
   })
   const turns=signedIn?(!thread.error&&thread.data?.turns||[]):guest
@@ -35,6 +36,8 @@ export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,c
   const object=target.reportId||target.studyId||target.projectId
   const awaiting=!!threadId&&thread.isPending
   const replace=(turn:AgentTurn)=>{
+    void cache.cancelQueries({queryKey:['assistant-thread',turn.threadId]})
+    if(turn.execution)void cache.invalidateQueries({queryKey:['assistant-threads']})
     cache.setQueryData<HistoryData>(['assistant-thread',turn.threadId],data=>{
       const items=data?.turns??[]
       const idx=items.findIndex(t=>t.id===turn.id)

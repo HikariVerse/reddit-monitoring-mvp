@@ -10,7 +10,7 @@ type Budget=Usage&{day:string;resetsAt:string;limit:number;remaining:number;usag
 
 export function ModelBudget() {
   const {t}=useI18n()
-  const budget=useQuery({
+  const budget=useQuery<Budget>({
     queryKey:['shared-model-budget'],retry:false,staleTime:10000,
     queryFn:({signal})=>liveFetch<Budget>('/reports/llm/budget',{signal,cache:'no-store'}),
     refetchInterval:q=>q.state.data?.pendingCalls?10000:false,

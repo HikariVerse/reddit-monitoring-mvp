@@ -14,6 +14,7 @@ export { requireRecentMfa } from "./mfa-sql";
 export { accessRoutes, accessRoutes as registerAccessModule } from "./routes";
 export {
   bootstrapOwner,
+  continuingSession,
   findActor,
   getUserEmailsByIds,
   getUserQuotaRecord,

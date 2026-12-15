@@ -197,6 +197,9 @@ export async function readBrief(pool: Pool, archive: ArchiveRuntimeFacade, actor
   const title=result.retrieval?.purpose || result.query;
   const studies=result.platformStudies?.flatMap(s=>s.study?[s.study]:[]) ?? [];
   if (!studies.length) studies.push(result);
+  // Lead with sources that actually returned analyzable records. Keep the same
+  // relative order within each group so reference numbers stay predictable.
+  studies.sort((a,b)=>Number(b.sourceProfile.analyzedDocuments>0)-Number(a.sourceProfile.analyzedDocuments>0));
   const limitations=["结论仅描述已分析样本，不代表市场总体。不同来源独立计算，不直接相加。"];
   const refs=new Map<string,{id:string;title:string;source:string;url:string;studyId:string;total?:number}>();
   const windows=studies.map(s=>{
@@ -227,10 +230,10 @@ export async function readBrief(pool: Pool, archive: ArchiveRuntimeFacade, actor
   const references=[...refs.values()];
   const text=[title,url,...windows.flatMap(w=>[
     `${w.source} · ${range(w.range)} · 分析 ${w.analyzed} / ${w.raw} · ${w.unit} · ${w.sampled?"抽样":"未抽样"}`,
-    ...w.warnings,...w.findings.flatMap(f=>[
+    ...w.findings.flatMap(f=>[
       `${f.status} · ${f.title} ${f.detail} ${f.reference?"["+f.reference+"]":""}`,
       ...(f.counts??[]).map(c=>`${c.label} · ${c.value} ${c.reference?"["+c.reference+"]":""}`),
-    ]),
+    ]), ...w.warnings,
   ]),...limitations].join("\n");
   return {kind,id,title,url,text,canonical,windows,limitations,references,createdAt:result.generatedAt,version:result.dataVersion};
 }

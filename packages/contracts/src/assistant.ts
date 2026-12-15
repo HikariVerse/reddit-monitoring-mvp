@@ -21,14 +21,21 @@ export type Plan = {
   strategy: 'local'|'model';
 };
 export type Receipt = {runId?:string;projectId?:string};
+export type Execution = {
+  state:'running'|'paused'|'stopped'|'completed';
+  step?:AssistantWrite;
+  message:string;
+  updatedAt:string;
+};
 export type AgentTurn = {
   id:string; threadId:string; question:string; path:string;
   plan: Plan;
   receipts: Partial<Record<AssistantWrite,Receipt>>;
+  execution?:Execution|null;
   createdAt:string;
 };
 export type Conversation = {
-  id:string; question:string; updatedAt:string; count:number;
+  id:string; question:string; updatedAt:string; count:number; running:number;
 };
 
 const pages = new Set(['/','/focus','/product','/app/feed','/ai','/assistant','/content','/projects','/explore','/reports','/reports/new','/sources','/workspace','/settings','/docs','/guide','/admin/queue']);

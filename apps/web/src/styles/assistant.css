@@ -36,6 +36,19 @@
 .ast-plan li {display:flex;align-items:center;gap:6px;counter-increment:step}
 .ast-plan li::before {content:counter(step);font-variant-numeric:tabular-nums;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;width:20px;height:20px;color:var(--accent)}
 .ast-plan li:not(:last-child)::after {content:"";width:16px;height:1px;background:var(--line);margin:0 6px 0 0}
+.ast-plan li[aria-current] {color:var(--accent);font-weight:600}
+.ast-plan li[aria-current]::before {background:var(--accent);color:var(--paper);border-color:var(--accent)}
+.ast-sequence {color:var(--ink);font-size:13px}
+.ast-sequence>button {display:inline-flex;font-size:13px;color:var(--accent);margin:8px 12px 0 0;text-underline-offset:3px}
+.ast-sequence>button:not(.fg-main) {text-decoration:underline}
+.ast-sources button {display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;width:100%;border-block:1px solid var(--line);border-radius:0;padding:10px 2px;margin-bottom:8px;font-variant-numeric:tabular-nums}
+.ast-sources button span:nth-child(2) {font-weight:600;color:var(--accent)}
+.ast-sources small {padding:3px 0}
+.ast-sequence .ast-approval {margin-top:14px}
+.ast-sequence .ast-approval p {margin:4px 0}
+.ast-sequence .ast-approval button {padding:8px 12px}
+.ast-sequence [role=status] {margin:12px 0 0}
+.ast-step:empty {display:none}
 .ast-approval {background:var(--tint);padding:16px 18px;border-radius:12px;font-size:13px}
 .ast-approval button,.ast-job button {display:inline-flex;margin:4px 6px 2px 0}
 .ast-job strong {font-size:14px;margin-bottom:10px}

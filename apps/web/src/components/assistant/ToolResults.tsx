@@ -27,8 +27,23 @@ function BriefReader({turn,studyId,answer,go}:Pick<Props,'turn'|'go'>&{studyId?:
     retry:false,gcTime:0,
   })
   const brief=answer.brief!
+  const windows=brief.windows??[]
+  const usable=windows.filter(w=>w.analyzed>0)
+  const findings=usable.flatMap(w=>(w.findings??[]).filter(f=>f.reference).slice(0,2).map(f=>({...f,source:w.source}))).slice(0,3)
   return <>
-    <p className="ast-abstract">{brief.text.split('\n').slice(2).filter(line=>!/^\[.*?\].*https?:\/\//.test(line)).slice(0,5).join('\n')}</p>
+    {brief.kind==='study'&&windows.length>0?<div className="ast-sources">
+      {usable.map(w=>{
+        const unit=w.unit==='article_event'?'个资讯事件':w.unit==='document'?'篇资料':w.unit
+        const range=[w.range?.from?.slice(0,10),w.range?.to?.slice(0,10)].filter(Boolean).join(' 至 ')
+        return <button key={w.studyId??w.source} onClick={()=>go(w.studyId?studyPath(w.studyId):obj.path)}>
+          <span>{w.source}<small>{range||'无可用日期'}{w.sampled?' · 抽样':''}</small></span>
+          <span>分析 {w.analyzed.toLocaleString()} {unit}</span><ArrowUpRight size={14}/>
+        </button>
+      })}
+      {usable.length<windows.length&&<small>没有有效样本的来源 · {windows.filter(w=>!w.analyzed).map(w=>w.source).join('、')}</small>}
+      {findings.map(f=><p key={f.source+f.title+f.reference}><b>{f.title}</b> · {f.detail}<small>{f.source}</small></p>)}
+      {brief.limitations?.[0]&&<small>{brief.limitations[0]}</small>}
+    </div>:<p className="ast-abstract">{brief.text.split('\n').slice(2).filter(line=>!/^\[.*?\].*https?:\/\//.test(line)).slice(0,5).join('\n')}</p>}
     <details><summary>查看完整简报</summary><p>{brief.text}</p></details>
     <button className="fg-link" onClick={()=>go(obj.path)}><span>打开{studyId?'研究':'报告'}核对范围</span><ArrowUpRight size={15}/></button>
     {answer.links.length>0&&<details><summary>{answer.links.length} 组可追溯引用</summary><Links answer={answer} go={go}/></details>}
@@ -123,18 +138,51 @@ export function ToolResults({turn,go,signedIn,replace}:Props){
   const studyId=tools.includes('analyze')?
     run?.dataAccess==='available'&&run.state==='ready'&&typeof run.stepProgress.studyId==='string'?run.stepProgress.studyId:undefined:turn.plan.studyId
   const saved=turn.receipts.save?.projectId
-  const pending=tools.filter(t=>writes.includes(t as AssistantWrite)&&!turn.receipts[t as AssistantWrite]).length
+  const delivered=!generated.error&&generated.data?.run.dataAccess==='available'?generated.data.run.reportId:undefined
+  const actions=writes.filter(t=>tools.includes(t))
+  const pending=actions.filter(t=>!turn.receipts[t]).length
+  const running=turn.execution?.state==='running'
+  const canRun=actions.length>1&&(!!turn.plan.studyId||actions.includes('analyze'))
+  const [preview,setPreview]=useState(false)
+  const sequence=useMutation({
+    mutationFn:(action:'stop'|'execute')=>liveFetch<{turn:AgentTurn}>('/assistant/turns/'+turn.id+'/'+action,{
+      method:'POST',body:JSON.stringify(action==='stop'?{}:{actions,confirmed:true}),
+    }),
+    retry:false,onSuccess:({turn:t})=>{replace(t);setPreview(false)},
+  })
+  const cost=actions.filter(t=>t!=='save'&&!turn.receipts[t]).length
   const hidden=(tool:AssistantTool)=>tools.includes('analyze')&&!studyId&&['brief','evidence','save','generate','schedule'].includes(tool)
   return <>
     {tools.length>1&&<div className="ast-plan">
-      <button aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{turn.plan.strategy==='model'?'模型规划':'执行步骤'} · {tools.length} 步{pending>0&&signedIn?' · '+pending+' 项需确认':''}<ChevronDown size={14}/></button>
-      {expanded&&<ol>{tools.map(t=><li key={t}>{labels[t]}</li>)}</ol>}
+      <button aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{turn.plan.strategy==='model'?'模型规划':'执行步骤'} · {tools.length} 步{pending>0&&signedIn&&!running?' · '+pending+' 项需确认':''}<ChevronDown size={14}/></button>
+      {expanded&&<ol>{tools.map(t=><li key={t} aria-current={running&&turn.execution?.step===t?'step':undefined}>{labels[t]}</li>)}</ol>}
+      {signedIn&&canRun&&<div className="ast-sequence">
+        {turn.execution&&<p role="status">{turn.execution.message}</p>}
+        {delivered&&<button className="fg-main" onClick={()=>go('/reports/'+delivered)}>阅读报告<ArrowUpRight size={15}/></button>}
+        {delivered&&saved&&<button onClick={()=>go('/projects?projectId='+saved)}>打开项目<ArrowUpRight size={15}/></button>}
+        {running?<button disabled={sequence.isPending} onClick={()=>sequence.mutate('stop')}>停止后续步骤</button>:
+          turn.execution?.state!=='completed'&&(pending>0||turn.execution?.state==='paused')&&<>
+            {!preview?<button onClick={()=>setPreview(true)}>{turn.execution?'核对并继续':'一次确认连续执行'}</button>:
+              <div className="ast-approval">
+                <h3>确认执行{turn.plan.topic?'「'+turn.plan.topic+'」':''}</h3>
+                {actions.includes('analyze')&&!turn.receipts.analyze&&<p>分析{turn.plan.platform||'网站、Reddit 和 X'}已有资料，{turn.plan.days?'近 '+turn.plan.days+' 天':'不限起始时间'}，截至 {new Date(turn.createdAt).toLocaleString()}。快速分析，上限 500。</p>}
+                {studyId&&<button onClick={()=>go(studyPath(studyId))}>核对研究范围<ArrowUpRight size={14}/></button>}
+                {actions.includes('save')&&!turn.receipts.save&&<p>沿用已关联项目，未关联时按研究主题新建私有项目。</p>}
+                {actions.includes('generate')&&!turn.receipts.generate&&<p>从快照生成纯数据电商研究报告。</p>}
+                <p>共需 {cost} 次研究任务额度。不会采集新数据、调用模型或发送邮件。关闭页面后仍会运行，退出登录或授权超过 24 小时后暂停。</p>
+                <button className="fg-main" disabled={sequence.isPending} onClick={()=>sequence.mutate('execute')}>确认并连续执行</button>
+                <button disabled={sequence.isPending} onClick={()=>setPreview(false)}>改为分步执行</button>
+              </div>}
+          </>}
+        {sequence.error&&<p role="alert">{formatApiError(sequence.error)}</p>}
+      </div>}
     </div>}
     {tools.filter(t=>!hidden(t)).map(tool=><section className="ast-step" key={tool}>
       {signedIn&&writes.includes(tool as AssistantWrite)?
         tool==='analyze'&&turn.receipts.analyze?<RunStatus job={analysis} go={go}/>:
-        tool==='generate'&&turn.receipts.generate?<RunStatus job={generated} go={go}/>:
-        tool==='save'&&saved?<button onClick={()=>go('/projects?projectId='+saved)}><Check size={16}/>已保存 · 打开项目<ArrowUpRight size={15}/></button>:
+        tool==='generate'&&turn.receipts.generate?delivered&&canRun?null:<RunStatus job={generated} go={go}/>:
+        tool==='save'&&saved?delivered&&canRun?null:<button onClick={()=>go('/projects?projectId='+saved)}><Check size={16}/>已保存 · 打开项目<ArrowUpRight size={15}/></button>:
+        running||preview||sequence.isPending?null:
         <Approval action={tool as AssistantWrite} turn={turn} studyId={studyId} go={go} replace={replace}/>:
         <ReadResult tool={tool} turn={turn} go={go} studyId={studyId} signedIn={signedIn}/>}
     </section>)}

@@ -60,6 +60,26 @@ export async function findActor(
       }
     : null;
 }
+/** Revalidate a previously confirmed assistant sequence without reusing a bearer
+ * credential or extending login activity. The original source grant is a ceiling. */
+export async function continuingSession(db:Pool|PoolClient, identity:{
+  userId:string;sessionId:string;role:Actor["role"];sourceIds:string[]|null
+}, lock=false):Promise<Actor>{
+  const {rows:[row]}=await db.query(`
+    SELECT s.id,s.scopes,s.allowed_source_ids,u.id AS user_id,u.role,${effectiveTierSql} AS plan_tier
+    FROM app_session s JOIN app_user u ON u.id=s.user_id
+    WHERE s.id=$1 AND u.id=$2 AND s.client_kind='browser' AND s.expires_at>clock_timestamp()
+      AND u.status='active' AND s.credential_version=u.credential_version AND u.role=$3
+      AND (${browserIdlePolicy})
+      AND (s.mfa_verified_at IS NOT NULL OR NOT EXISTS (SELECT 1 FROM app_auth_mfa WHERE user_id=u.id))
+    ${lock?'FOR SHARE OF s,u':''}`,[identity.sessionId,identity.userId,identity.role]);
+  if(!row)fail(401,'assistant_confirmation_expired');
+  const sources:string[]|null=row.allowed_source_ids;
+  return {userId:row.user_id,sessionId:row.id,clientKind:'browser',role:row.role,planTier:row.plan_tier,
+    email:'',scopes:row.scopes,allowedSourceIds:sources===null?identity.sourceIds:
+      sources.filter(id=>identity.sourceIds===null||identity.sourceIds.includes(id))};
+}
+
 export async function createSession(
   client: Pool | PoolClient,
   userId: string,
