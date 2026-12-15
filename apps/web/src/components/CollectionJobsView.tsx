@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { History, RefreshCw } from 'lucide-react';
 import { formatApiError, useRecentJobsQuery } from '../api/hooks';
 import type { Actor, CollectionSource, RecentJobDto } from '../contracts/api';
@@ -28,17 +27,17 @@ function collectionJobStatus(status: RecentJobDto['status']): readonly [string, 
   return statuses[status] ?? [status, status];
 }
 
-export function CollectionJobsView({ actor, sources, initialSourceId, onInspect, onOpenSource }: {
+export function CollectionJobsView({ actor, sources, sourceId, status, onFilter, onInspect, onOpenSource }: {
   actor: Actor;
   sources: CollectionSource[];
-  initialSourceId: string;
+  sourceId: string;
+  status:string;
+  onFilter:(sourceId:string,status:string)=>void;
   onInspect: (id: string) => void;
   onOpenSource: (id: string) => void;
 }) {
   const { lang, t } = useI18n();
   const isAdmin = actor.clientKind === 'browser' && actor.role !== 'viewer';
-  const [status, setStatus] = useState('');
-  const [sourceId, setSourceId] = useState(initialSourceId);
   const jobsQuery = useRecentJobsQuery({ status: status || undefined, sourceId: sourceId || undefined, limit: 50 });
   const jobs = jobsQuery.data?.jobs ?? [];
   const number = new Intl.NumberFormat(lang === 'zh' ? 'zh-CN' : 'en');
@@ -71,11 +70,11 @@ export function CollectionJobsView({ actor, sources, initialSourceId, onInspect,
           <p className="ds-card-sub">{t('Latest 50 matching jobs. Timestamps use UTC.', '最多展示最近 50 条匹配任务，时间为 UTC。')}</p>
         </div>
         <div className="collection-toolbar">
-          <select className="wb-select" aria-label={t('Filter by job status', '按任务状态筛选')} value={status} onChange={e => setStatus(e.target.value)}>
+          <select className="wb-select" aria-label={t('Filter by job status', '按任务状态筛选')} value={status} onChange={e => onFilter(sourceId,e.target.value)}>
             <option value="">{t('All statuses', '全部状态')}</option>
             {Object.entries(statuses).filter(([value]) => value !== 'completed').map(([value, label]) => <option key={value} value={value}>{t(label[0], label[1])}</option>)}
           </select>
-          <select className="wb-select" aria-label={t('Filter by source', '按来源筛选')} value={sourceId} onChange={e => setSourceId(e.target.value)}>
+          <select className="wb-select" aria-label={t('Filter by source', '按来源筛选')} value={sourceId} onChange={e => onFilter(e.target.value,status)}>
             <option value="">{t('All sources', '全部来源')}</option>
             {sources.map(source => <option key={source.id} value={source.id}>{source.label}</option>)}
           </select>

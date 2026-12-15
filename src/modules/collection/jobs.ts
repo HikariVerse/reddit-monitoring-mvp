@@ -101,9 +101,13 @@ export async function jobRoutes(app: FastifyInstance, pool: Pool, listProjectBat
   api.get(
     "/v1/source-jobs/:id",
     { config: { auth: { access: "authenticated", machineScope: "read" } }, schema: { params: ParamsId } },
-    async (request) => {
+    async (request,reply) => {
+      reply.header("Cache-Control","private, no-store");
       const job = (
-        await pool.query("SELECT * FROM source_collection_job WHERE id=$1", [
+        await pool.query(`SELECT id,collection_source_id,status,purpose,operation,provider,provider_state,
+           request_count,records_processed,records_inserted,records_updated,request_json,result_summary,
+           from_at,to_at,page_size,max_pages,created_at,finished_at,next_run_at,error
+           FROM source_collection_job WHERE id=$1`, [
           request.params.id,
         ])
       ).rows[0];
@@ -115,7 +119,21 @@ export async function jobRoutes(app: FastifyInstance, pool: Pool, listProjectBat
       ) {
         fail(403, "You can only inspect your own collection jobs");
       }
-      return { job: { ...job, error: collectionDiagnostic(job.error) } };
+      // Diagnostic views must never echo worker state, cursors, raw inputs or lease credentials.
+      const {provider_state,request_json,result_summary}=job;
+      const runId=provider_state?.runId;
+      return { job: { ...job, error: collectionDiagnostic(job.error),
+        provider_state:{phase:provider_state?.phase,
+          runId:typeof runId==="string" && /^[\w.-]{1,120}$/.test(runId)?runId:undefined},
+        request_json:{
+          from:job.from_at,to:job.to_at,pageSize:job.page_size,maxPages:job.max_pages,
+          includeComments:request_json?.includeComments===true,
+          externalIdCount:Array.isArray(request_json?.externalIds)?request_json.externalIds.length:undefined,
+        },
+        result_summary:{
+          creditsUsed:Number.isFinite(result_summary?.creditsUsed)?result_summary.creditsUsed:undefined,
+          warning:typeof result_summary?.warning==="string"?collectionDiagnostic(result_summary.warning):undefined,
+        } } };
     },
   );
   for (const action of ["cancel", "retry", "continue"] as const) {
@@ -159,6 +177,11 @@ export async function jobRoutes(app: FastifyInstance, pool: Pool, listProjectBat
           ) {
             fail(403, "You can only manage your own collection jobs");
           }
+          if (!job || job.collection_source_id!==source.id) fail(409,"Job changed. Refresh to review.");
+          if (job.purpose==="ingest" || job.operation==="ingest" || job.provider==="external_ingest")
+            fail(409,"Push input cannot be replayed. Check the original sender.");
+          if (action==="cancel" && !["queued","running","retrying"].includes(job.status))
+            fail(409,"Job is no longer active");
           const phase = job.provider_state.phase;
           const unresolved = ["starting", "unknown"].includes(phase);
           if (action === "cancel") {
@@ -186,6 +209,7 @@ export async function jobRoutes(app: FastifyInstance, pool: Pool, listProjectBat
             if (unresolved && !request.body.acknowledgePotentialCharge)
               fail(409, "Confirm potential duplicate charge before retrying");
             const resume = ["running", "reading"].includes(phase);
+            if (resume && !job.provider_state.runId) fail(409,"No persisted run to continue");
             if (!resume && request.actor!.role === "viewer") {
               const pageSize = job.page_size ?? 20;
               const refresh = Array.isArray(job.request_json?.externalIds);
@@ -206,7 +230,9 @@ export async function jobRoutes(app: FastifyInstance, pool: Pool, listProjectBat
               ],
             );
             await client.query(
-              "UPDATE collection_source SET automatic_collection_blocked=FALSE WHERE id=$1",
+              `UPDATE collection_source SET automatic_collection_blocked=FALSE WHERE id=$1
+                 AND NOT EXISTS (SELECT 1 FROM source_collection_job WHERE collection_source_id=$1
+                   AND provider_state->>'phase' IN ('starting','unknown'))`,
               [source.id],
             );
           }

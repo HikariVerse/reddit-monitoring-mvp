@@ -1,12 +1,9 @@
 import { useState } from 'react';
 import { AlertTriangle, Check, KeyRound, Play, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
 import { apiClient } from '../api/client';
-import {
-  formatApiError,
-  useProviderCredentialsQuery,
-  useRevokeProviderCredentialMutation,
-  useSaveProviderCredentialMutation,
-} from '../api/hooks';
+import {formatApiError,useProviderCredentialsQuery} from '../api/hooks';
+import {useQueryClient} from '@tanstack/react-query';
+import {useAccessAction} from './useAccessAction';
 import type { CredentialProviderName, ProviderCredentialStatus } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
 
@@ -34,14 +31,14 @@ const PROVIDER_META: Record<CredentialProviderName, { title: string; platform: s
 export function ProviderCredentialsTab({ canManage }: { canManage: boolean }) {
   const { t } = useI18n();
   const credsQuery = useProviderCredentialsQuery(canManage);
-  const saveMut = useSaveProviderCredentialMutation();
-  const revokeMut = useRevokeProviderCredentialMutation();
-
+  const cache=useQueryClient();
+  const {run,blocked,feedback}=useAccessAction();
   const [inputs, setInputs] = useState<Partial<Record<CredentialProviderName, string>>>({});
   const [confirmLive, setConfirmLive] = useState<Partial<Record<CredentialProviderName, boolean>>>({});
   const [probeMsg, setProbeMsg] = useState<Partial<Record<CredentialProviderName, { ok: boolean; text: string }>>>({});
-  const [errMsg, setErrMsg] = useState<string | null>(null);
-  const [probing, setProbing] = useState<CredentialProviderName | null>(null);
+  async function refresh() {
+    await Promise.all(['providerCredentials','capabilities','sources','quotasSummary'].map(k=>cache.invalidateQueries({queryKey:[k]})));
+  }
 
   if (!canManage) {
     return (
@@ -58,45 +55,43 @@ export function ProviderCredentialsTab({ canManage }: { canManage: boolean }) {
   const networkEnabled = credsQuery.data?.networkEnabled ?? false;
 
   const handleSave = async (item: ProviderCredentialStatus) => {
-    setErrMsg(null);
     const val = (inputs[item.provider] || '').trim();
     if (!val) return;
-    try {
-      await saveMut.mutateAsync({
-        provider: item.provider,
+    return run({label:t('Save upstream key','保存采集供应商密钥')+' · '+item.provider,submit:async()=>{
+      await apiClient.saveProviderCredential(item.provider,{
         apiKey: val,
         revision: item.revision > 0 ? item.revision : undefined,
       });
       setInputs((prev) => ({ ...prev, [item.provider]: '' }));
+      setConfirmLive(prev=>({...prev,[item.provider]:false}));
+      await refresh();
       setProbeMsg((prev) => ({
         ...prev,
         [item.provider]: { ok: true, text: networkEnabled
           ? t('Key saved. Verify the key if needed, then enable the provider budget and select or create a pull source.', '密钥已保存。可先验证密钥，然后启用渠道预算并选择或新建拉取来源。')
           : t('Key saved. Collection still requires source networking on the server.', '密钥已保存。开启服务端采集联网后才能拉取。') },
       }));
-    } catch (err) {
-      setErrMsg(formatApiError(err));
-    }
+    }});
   };
 
   const handleRevoke = async (provider: CredentialProviderName) => {
-    setErrMsg(null);
-    try {
-      await revokeMut.mutateAsync(provider);
+    if (!window.confirm(t('Remove the stored credential? The service may fall back to an environment key.','撤销后台密钥？服务可能回退到环境变量中的密钥。')+' '+provider)) return;
+    return run({label:t('Revoke upstream key','撤销采集供应商密钥')+' · '+provider,submit:async()=>{
+      await apiClient.revokeProviderCredential(provider);
+      setConfirmLive(prev=>({...prev,[provider]:false}));
+      setInputs(prev=>({...prev,[provider]:''}));
+      await refresh();
       setProbeMsg((prev) => ({
         ...prev,
         [provider]: { ok: true, text: t('DB override revoked; reverted to env fallback if any.', '已撤销后台密钥；如有环境变量则自动回退。') },
       }));
-    } catch (err) {
-      setErrMsg(formatApiError(err));
-    }
+    }});
   };
 
   const handleTest = async (provider: CredentialProviderName) => {
-    setErrMsg(null);
-    setProbing(provider);
     const paidConfirmed = Boolean(confirmLive[provider]);
-    try {
+    setConfirmLive(prev=>({...prev,[provider]:false}));
+    return run({label:(paidConfirmed?t('Live probe, may incur charges','真实探测，可能计费'):t('Dry check','本地校验'))+' · '+provider,submit:async()=>{
       const res = await apiClient.testProviderCredential(provider, paidConfirmed);
       setProbeMsg((prev) => ({
         ...prev,
@@ -104,11 +99,7 @@ export function ProviderCredentialsTab({ canManage }: { canManage: boolean }) {
           ? t('The server has loaded the key. Use a live probe to verify it with the provider.', '服务端已加载密钥。要确认服务商接受这把密钥，请使用真实探测。')
           : `[${res.mode}${res.status ? ` ${res.status}` : ''}] ${res.reason}` },
       }));
-    } catch (err) {
-      setErrMsg(formatApiError(err));
-    } finally {
-      setProbing(null);
-    }
+    }});
   };
 
   return (
@@ -130,7 +121,7 @@ export function ProviderCredentialsTab({ canManage }: { canManage: boolean }) {
       </div>
 
       {credsQuery.isError && <div role="alert" className="wb-alert wb-alert--error">{formatApiError(credsQuery.error)}</div>}
-      {errMsg && <div role="alert" className="wb-alert wb-alert--error">{errMsg}</div>}
+      {feedback}
 
       <div className="ds-grid">
         {credentials.map((item) => {
@@ -186,14 +177,21 @@ export function ProviderCredentialsTab({ canManage }: { canManage: boolean }) {
                       autoComplete="new-password"
                       className="wb-input"
                       placeholder={t('Paste new API key (>= 8 chars)...', '粘贴新 API Key（至少 8 位）...')}
+                      disabled={blocked}
                       value={val}
-                      onChange={(e) => setInputs((prev) => ({ ...prev, [item.provider]: e.target.value }))}
+                      onChange={(e) => {
+                        const value=e.target.value;
+                        setInputs(prev=>({...prev,[item.provider]:value}));
+                        setConfirmLive(prev=>({...prev,[item.provider]:false}));
+                        setProbeMsg(prev=>({...prev,[item.provider]:undefined}));
+                      }}
                     />
                   </div>
 
                   <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--muted)', cursor: 'pointer' }}>
                     <input
                       type="checkbox"
+                      disabled={blocked || !networkEnabled || !item.configured || Boolean(val.trim())}
                       checked={Boolean(confirmLive[item.provider])}
                       onChange={(e) => setConfirmLive((prev) => ({ ...prev, [item.provider]: e.target.checked }))}
                     />
@@ -205,7 +203,7 @@ export function ProviderCredentialsTab({ canManage }: { canManage: boolean }) {
                     <button
                       type="button"
                       className="ds-btn"
-                      disabled={val.trim().length < 8 || saveMut.isPending}
+                      disabled={val.trim().length < 8 || blocked}
                       onClick={() => handleSave(item)}
                     >
                       <Check size={12} /> {item.source === 'db' ? t('Rotate Key', '更新密钥') : t('Save Key', '保存密钥')}
@@ -213,7 +211,7 @@ export function ProviderCredentialsTab({ canManage }: { canManage: boolean }) {
                     <button
                       type="button"
                       className="ds-btn ds-btn--ghost"
-                      disabled={!item.configured || probing !== null || (Boolean(confirmLive[item.provider]) && !networkEnabled)}
+                      disabled={!item.configured || blocked || Boolean(val.trim()) || (Boolean(confirmLive[item.provider]) && !networkEnabled)}
                       onClick={() => handleTest(item.provider)}
                     >
                       <Play size={12} /> {confirmLive[item.provider] ? t('Live Probe', '真实探测') : t('Dry Check', '本地校验')}
@@ -222,7 +220,7 @@ export function ProviderCredentialsTab({ canManage }: { canManage: boolean }) {
                       <button
                         type="button"
                         className="ds-btn ds-btn--danger"
-                        disabled={revokeMut.isPending}
+                        disabled={blocked}
                         onClick={() => handleRevoke(item.provider)}
                       >
                         <Trash2 size={12} /> {t('Revoke DB Key', '撤销后台密钥')}

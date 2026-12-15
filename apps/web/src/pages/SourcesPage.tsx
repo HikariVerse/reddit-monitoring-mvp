@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { kaixCollectionBudget, providerResourceReservation, viewerCollectionDemand } from '../../../../packages/contracts/src/collection-budget';
 import '../styles/collection.css';
 import {
@@ -10,7 +9,6 @@ import {
   RefreshCw,
   Unlock,
   Upload,
-  X,
 } from 'lucide-react';
 import {
   formatApiError,
@@ -19,8 +17,6 @@ import {
   useBudgetsQuery,
   useCollectSourceMutation,
   useIngestSourceMutation,
-  useJobActionMutation,
-  useJobDetailQuery,
   useProviderCredentialsQuery,
   useQuotasSummaryQuery,
   useRefreshSourceMutation,
@@ -31,6 +27,8 @@ import {
 import { InlineMfaStepUp } from '../components/InlineMfaStepUp';
 import { ProviderBudgetEditor } from '../components/ProviderBudgetEditor';
 import { CollectionJobsView } from '../components/CollectionJobsView';
+import { JobInspector } from '../components/JobInspector';
+import { AccessDestinations } from '../components/AccessDestinations';
 import { LegacySourcesPanel } from '../components/LegacySourcesPanel';
 import { OpsControlView } from '../components/OpsControlView';
 import { ProviderCredentialsTab } from '../components/ProviderCredentialsTab';
@@ -75,7 +73,6 @@ export function SourcesPage({
 }) {
   const { t } = useI18n();
   const sourceStatus = useSourceStatus();
-  const queryClient = useQueryClient();
   const canWrite = actor.clientKind === 'browser' && actor.role !== 'viewer';
 
   const sp = new URLSearchParams(initialQueryString);
@@ -326,8 +323,6 @@ export function SourcesPage({
       });
       collectIdemRef.current = { sig: '', key: generateUuidV4() };
       setOpsMsg({ text: t(`Dispatched collect job ${res.jobId}`, `已入队采集任务 ${res.jobId}`), jobId: res.jobId });
-      setJobActionError('');
-      setAckJobCharge(false);
       setInspectJobId(res.jobId);
     } catch (err) {
       setOpsMsg({ text: formatApiError(err), isError: true });
@@ -433,22 +428,13 @@ export function SourcesPage({
     }
   };
 
-  // Job Action & Budget Modal
-  const jobActionMut = useJobActionMutation();
-  const [inspectJobId, setInspectJobId] = useState<string | null>(() => sp.get('jobId'));
-  const [jobActionError, setJobActionError] = useState('');
-  const [jobNotice, setJobNotice] = useState('');
-  const jobDetailQuery = useJobDetailQuery(inspectJobId);
-  const inspectedJob = jobDetailQuery.data?.job;
-  const completedSourceId = inspectedJob?.status === 'succeeded' || inspectedJob?.status === 'completed' ? inspectedJob.source_id : null;
-  useEffect(() => {
-    if (!completedSourceId) return;
-    for (const queryKey of [['sources'], ['jobs', completedSourceId], ['recentJobs'], ['budgets'], ['quotasSummary'], ['content'], ['overview'], ['contentFacets']]) {
-      void queryClient.invalidateQueries({ queryKey });
-    }
-  }, [queryClient, completedSourceId, inspectedJob?.id]);
-  const [ackJobCharge, setAckJobCharge] = useState(false);
-
+  const inspectJobId=sp.get('jobId');
+  const fromJob=sp.get('fromJob');
+  const setInspectJobId=(id:string|null)=>{
+    const next=new URLSearchParams(initialQueryString);
+    if(id) next.set('jobId',id); else next.delete('jobId');
+    onNavigate('/sources'+(next.size?'?'+next.toString():''));
+  };
   const [editBudget, setEditBudget] = useState<ProviderBudget | null>(null);
   const blockedCount = domainSources.filter((s) => s.automaticCollectionBlocked).length;
 
@@ -492,15 +478,26 @@ export function SourcesPage({
         </div>
       </div>
 
+      {canWrite && (tab==='providers'||tab==='models'||tab==='budgets') &&
+        <AccessDestinations active={tab} admin onNavigate={onNavigate}/>}
       {tab === 'sources' && blockedCount > 0 && (
         <div className="wb-alert wb-alert--warn" role="status">
           <AlertTriangle size={16} /> {blockedCount} {t('sources paused by unresolved provider requests.', '个来源因渠道请求未决而被阻断。')}
         </div>
       )}
 
-      {tab === 'jobs' && jobNotice && <p className="wb-alert wb-alert--success" role="status">{jobNotice}</p>}
+      {fromJob && isValidUuid(fromJob) && <button type="button" className="ds-btn ds-btn--ghost" style={{marginBottom:10}}
+        onClick={()=>onNavigate('/sources?tab=jobs&jobId='+encodeURIComponent(fromJob))}>
+        ← {t('Return to job','返回任务')} · {fromJob.slice(0,8)}
+      </button>}
       {tab === 'jobs' ? (
-        <CollectionJobsView key={routeSourceId ?? ''} actor={actor} sources={sources} initialSourceId={routeSourceId ?? ''}
+        <CollectionJobsView actor={actor} sources={sources} sourceId={routeSourceId ?? ''} status={sp.get('status')??''}
+          onFilter={(sourceId,status)=>{
+            const next=new URLSearchParams({tab:'jobs'});
+            if(sourceId) next.set('sourceId',sourceId);
+            if(status) next.set('status',status);
+            onNavigate('/sources?'+next.toString());
+          }}
           onOpenSource={id => {
             setStateFilter('all');
             setGroupFilter('');
@@ -510,7 +507,7 @@ export function SourcesPage({
             const source = sources.find(item => item.id === id);
             const domain = source && isResearchSource(source) ? 'research' : 'feed';
             onNavigate('/sources?tab=sources&domain=' + domain + '&sourceId=' + id);
-          }} onInspect={id => { setJobActionError(''); setAckJobCharge(false); setInspectJobId(id); }} />
+          }} onInspect={setInspectJobId} />
       ) : tab === 'budgets' ? (
         <QuotasManagementView
           actor={actor}
@@ -948,8 +945,6 @@ export function SourcesPage({
                     )}
 
                     {opsMsg && <div role={opsMsg.isError ? 'alert' : 'status'} className={`wb-alert ${opsMsg.isError ? 'wb-alert--error' : 'wb-alert--success'}`}>{opsMsg.text}{opsMsg.jobId && <button className="ds-btn ds-btn--ghost" type="button" onClick={() => {
-                      setJobActionError('');
-                      setAckJobCharge(false);
                       setInspectJobId(opsMsg.jobId ?? null);
                     }}>{t('Job details', '任务详情')}</button>}</div>}
 
@@ -1092,9 +1087,7 @@ export function SourcesPage({
                         </>}
                       </>}
                       onJobs={() => onNavigate(jobsPath)}
-                      jobHistory={<SourceJobHistory sourceId={selectedSource.id} onInspect={id => {
-                        setJobActionError(''); setAckJobCharge(false); setInspectJobId(id);
-                      }} />}
+                      jobHistory={<SourceJobHistory sourceId={selectedSource.id} onInspect={setInspectJobId} />}
                       diagnostics={<>
                         {selectedSource.tags.length > 0 && <p>{t('Tags', '标签')} · {selectedSource.tags.join(', ')}</p>}
                         {selectedSource.fallbackProvider && <p>{t('Backup service', '备用服务')} · {selectedSource.fallbackProvider}</p>}
@@ -1192,100 +1185,12 @@ export function SourcesPage({
       )}
       {importOpen && canWrite && <SourceImportDialog defaultFormat={domainFilter === 'research' ? 'json' : 'opml'} onClose={() => setImportOpen(false)} />}
 
-      {/* Job Detail & Control Modal */}
-      {inspectJobId && (
-        !jobDetailQuery.data?.job ? <div role={jobDetailQuery.error ? 'alert' : 'status'} className="wb-alert">
-          {jobDetailQuery.error ? formatApiError(jobDetailQuery.error) : t('Loading job details…', '正在加载任务详情…')}
-          <button className="ds-btn ds-btn--ghost" type="button" onClick={() => setInspectJobId(null)}>{t('Close', '关闭')}</button>
-        </div> : (
-        <div className="sr-modal-backdrop" onClick={() => setInspectJobId(null)}>
-          <div role="dialog" aria-modal="true" aria-labelledby="collection-job-title" className="sr-modal collection-dialog" style={{ width: 'min(560px, 100%)', padding: '22px 26px' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h3 id="collection-job-title" style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 650 }}>
-                {t('Job details', '任务详情')} · {jobDetailQuery.data.job.id.slice(0, 8)}
-              </h3>
-              <button type="button" className="sr-btn sr-btn--subtle sr-btn--xs" aria-label={t('Close job details', '关闭任务详情')} onClick={() => setInspectJobId(null)}>
-                <X size={14} />
-              </button>
-            </div>
-            {(() => {
-              const job = jobDetailQuery.data!.job;
-              const risky = job.provider_state.phase === 'starting' || job.provider_state.phase === 'unknown';
-              const source = sources.find(item => item.id === job.source_id);
-              const waiting = job.status === 'queued' || job.status === 'retrying';
-              const waitingForBudget = waiting && job.error === 'Waiting for provider budget';
-              const finished = job.status === 'succeeded' || job.status === 'completed';
-              const actionLabels = { cancel: t('Cancel job', '取消任务'), retry: t('Retry job', '重试任务'), continue: t('Resume provider run', '续跑渠道任务') };
-              return (
-                <div className="collection-form">
-                  <div className="collection-toolbar">
-                    <span className="collection-status">{t('Status', '状态')} · {job.status}</span>
-                    <span className="collection-status">{t('Provider phase', '渠道阶段')} · {job.provider_state.phase ?? '—'}</span>
-                    <span className="collection-status">{job.provider}</span>
-                  </div>
-                  <code>{job.id}</code>
-                  <span>{t('Processed / inserted / updated', '处理 / 新增 / 更新')} · {job.records_processed} / {job.records_inserted ?? '—'} / {job.records_updated ?? '—'}</span>
-                  {job.provider_state.runId && <span>Provider run · {job.provider_state.runId}</span>}
-                  {waiting && <p role="status" className="collection-hint">{waitingForBudget
-                    ? t('Waiting for the channel budget or minimum execution interval.', '等待渠道预算或最短执行间隔。')
-                    : t('Waiting for the collection worker.', '等待采集 Worker 执行。')} {job.next_run_at && Number.isFinite(Date.parse(job.next_run_at)) &&
-                    <time dateTime={job.next_run_at}>{t('Earliest attempt (UTC)', '最早尝试时间（UTC）')} · {job.next_run_at.slice(0, 19).replace('T', ' ')}</time>}</p>}
-                  {job.error && !waitingForBudget && <div role="alert" className="wb-alert wb-alert--error">{job.error}</div>}
-                  {jobActionError && <div role="alert" className="wb-alert wb-alert--error">{jobActionError}</div>}
-                  {job.source_id && <a href={'/content?sourceId=' + job.source_id}>{t('View stored content for this source', '查询该来源的已入库内容')}</a>}
-                  {finished && job.source_id && canWrite && <a href={'/projects?new=1&sourceId=' + job.source_id}>{t('Monitor this source', '将此来源纳入监测')}</a>}
-                  {finished && job.records_processed === 0 && <p className="collection-hint">{t('This run returned no items. Check the target and time window before submitting again.', '此次执行未返回内容。再次提交前请核对来源目标和时间范围。')}</p>}
-                  {job.result_summary?.creditsUsed !== undefined &&
-                    <span>{t('Credits reported by the provider', '渠道报告的积分用量')} · {job.result_summary.creditsUsed}</span>}
-                  {job.result_summary?.warning && <div className="wb-alert wb-alert--warn">{job.result_summary.warning}</div>}
-                  {job.request_json && <details className="collection-disclosure">
-                    <summary>{t('Request parameters', '查看请求参数')}</summary>
-                    <pre className="collection-code">{JSON.stringify(job.request_json, null, 2)}</pre>
-                  </details>}
-                  {job.purpose !== 'ingest' && source && source.state !== 'active' && <p className="collection-hint">
-                    {t('Activate this source before managing its jobs.', '启用该来源后才能管理任务。')}
-                  </p>}
-                  {source?.state === 'active' && job.purpose !== 'ingest' && ['queued', 'running', 'retrying', 'failed', 'cancelled'].includes(job.status) && (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
-                      {risky && ['failed', 'cancelled'].includes(job.status) && (
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#8f3f2a', fontWeight: 600 }}>
-                          <input type="checkbox" checked={ackJobCharge} onChange={(e) => setAckJobCharge(e.target.checked)} />
-                          <span>{t('I accept possible duplicate provider charges.', '我了解重试可能产生重复渠道费用。')}</span>
-                        </label>
-                      )}
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        {(['failed', 'cancelled'].includes(job.status)
-                          ? (job.provider_state.phase === 'running' || job.provider_state.phase === 'reading' ? (['continue'] as const) : (['retry'] as const))
-                          : (['cancel'] as const)).map((act) => (
-                          <button
-                            key={act}
-                            type="button"
-                            className={`ds-btn ${act === 'cancel' ? 'ds-btn--danger' : ''}`}
-                            disabled={jobActionMut.isPending || (act !== 'cancel' && risky && !ackJobCharge)}
-                            onClick={async () => {
-                              try {
-                                await jobActionMut.mutateAsync({ jobId: job.id, sourceId: job.source_id, action: act, acknowledgePotentialCharge: ackJobCharge });
-                                const message = t('Job action submitted.', '任务操作已提交。') + ' · ' + job.id.slice(0, 8);
-                                if (tab === 'jobs') setJobNotice(message);
-                                else setOpsMsg({ text: message });
-                                setInspectJobId(null);
-                              } catch (err) {
-                                setJobActionError(formatApiError(err));
-                              }
-                            }}
-                          >
-                            {actionLabels[act]}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
-        </div>
-      ))}
+      {inspectJobId && (isValidUuid(inspectJobId) ?
+        <JobInspector key={inspectJobId} id={inspectJobId} sources={sources} budgets={budgets}
+          onClose={()=>setInspectJobId(null)} onNavigate={onNavigate}/> :
+        <div role="alert" className="wb-alert wb-alert--error">{t('Invalid job link','任务链接无效')}
+          <button className="ds-btn" onClick={()=>setInspectJobId(null)}>{t('Close','关闭')}</button>
+        </div>)}
 
       {editBudget && <ProviderBudgetEditor budget={editBudget} onClose={() => setEditBudget(null)} />}
     </div>
