@@ -63,6 +63,7 @@ import {
 
 export type ExploreStoredRequest = ExploreAnalyzeRequest & {
   windowVersion?: 2;
+  commerceVersion?: 2;
   conditionPlan?: "selection_conditions_v1";
   researchAccess?: ResearchAccess;
   modelExpansion?: ResearchQueryExpansion | null;
@@ -742,6 +743,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   const reviewedScope = body.retrievalPlan && (body.sourceMode==='project_content'||body.sourceMode==='live_content'||
     body.sourceMode==='reddit_api'||(body.sourceMode==='archive' && body.archiveRefId));
   const selectionVersion = options?.replay ? options.replay.request.selectionVersion : reviewedScope ? "v3.13" : "v3.12";
+  const commerceVersion = options?.replay ? options.replay.request.commerceVersion : 2;
   const windowVersion = options?.replay ? options.replay.request.windowVersion : 2;
   let appliedWindowVersion: 2 | undefined;
   const requested = explorePanels(body.analysisFocus);
@@ -882,11 +884,13 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       ...(currentSelection ? { anchors: indexedTerms, candidateTerms: secondaryTerms } : {}),
       ...(body.retrievalPlan ? { reviewedPlan: true, exclusions: body.retrievalPlan.exclusions } : {}),
       ...(reviewedSelection && body.retrievalPlan?.related.length ? { reviewedSecondary:true } : {}),
+      ...(commerceVersion ? {commerceVersion} : {}),
       ...(reviewedSelection ? {targetFactsVersion:2} : {}),
       ...(targetAdmission ? { rolesVersion: 2, width: booleanQuery ? "exact" : retrievalWidth } : alignedSelection ? { rolesVersion: 1 } : {}) }
     : undefined;
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
+    .update(commerceVersion === 2 ? 'commerce-v2' : '')
     .update(windowVersion === 2 ? 'target-window-v2' : '')
     .update(body.analysisFocus ? JSON.stringify(['panels-v1',body.analysisFocus,plannedPanels]) : '')
     .update(selectionVersion ?? "v3.1").update(conditionPlan ?? "").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '')
@@ -935,7 +939,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         sourceMode: body.sourceMode,
         scopeHash,
         dataVersion: response.dataVersion,
-        request: { ...body, cutoff: redditPool || alignedSelection ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion, conditionPlan, windowVersion: appliedWindowVersion },
+        request: { ...body, cutoff: redditPool || alignedSelection ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion, conditionPlan, windowVersion: appliedWindowVersion, commerceVersion },
         response,
         onlineInput,
       }).finally(()=>progress?.record('saveMs',saving));
@@ -1413,7 +1417,7 @@ async function readStudyEvidence(
   let pending = evidenceReplays.get(studyId);
   if (!pending) {
     if (evidenceReplays.size >= 4) fail(503, "study_evidence_replay_busy");
-    const { researchAccess: _researchAccess, modelExpansion, selectionVersion: _selectionVersion, conditionPlan: _conditionPlan, windowVersion: _windowVersion, ...originalRequest } = saved.request;
+    const { researchAccess: _researchAccess, modelExpansion, selectionVersion: _selectionVersion, conditionPlan: _conditionPlan, windowVersion: _windowVersion, commerceVersion: _commerceVersion, ...originalRequest } = saved.request;
     pending = executeExploreAnalysis(pool, bridge, actor, { ...originalRequest, runId: undefined }, { replay: saved, modelExpansion })
       .finally(() => evidenceReplays.delete(studyId));
     evidenceReplays.set(studyId, pending);
@@ -1432,7 +1436,7 @@ export async function executeTermTrial(pool:Pool,bridge:ExploreArchiveBridge,act
   const start = Date.now();
   try {
     const saved = await loadAuthorizedStudy(pool,bridge,actor,trial.studyId);
-    const {researchAccess,modelExpansion,selectionVersion:_version,conditionPlan:_conditions,windowVersion:_windowVersion,
+    const {researchAccess,modelExpansion,selectionVersion:_version,conditionPlan:_conditions,windowVersion:_windowVersion,commerceVersion:_commerceVersion,
       ...scope} = saved.request;
     if (!scope.cutoff || !researchAccess) fail(422,"trial_scope_unsupported");
     const {base,plan,term,isolated} = pairedPlans(scope,saved.response,trial,modelExpansion);
@@ -1658,7 +1662,7 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
       const studyId = String((request.params as { studyId?: string }).studyId ?? "");
       if (!studyId || !bridge.studyStore) fail(404, "study_not_found");
       const saved = await loadAuthorizedStudy(pool, bridge, request.actor!, studyId);
-      const { researchAccess: _researchAccess, modelExpansion: _modelExpansion, windowVersion: _windowVersion, ...publicRequest } = saved.request;
+      const { researchAccess: _researchAccess, modelExpansion: _modelExpansion, windowVersion: _windowVersion, commerceVersion: _commerceVersion, ...publicRequest } = saved.request;
       return { ...saved, request: publicRequest };
     },
   );
@@ -1678,7 +1682,7 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     const studyId = await bridge.studyStore?.latestProjectStudyId(request.params.id, request.actor!.userId);
     if (!studyId) return { study: null };
     const saved = await loadAuthorizedStudy(pool, bridge, request.actor!, studyId);
-    const { researchAccess: _researchAccess, modelExpansion: _modelExpansion, windowVersion: _windowVersion, ...publicRequest } = saved.request;
+    const { researchAccess: _researchAccess, modelExpansion: _modelExpansion, windowVersion: _windowVersion, commerceVersion: _commerceVersion, ...publicRequest } = saved.request;
     return { study: saved.response, request: publicRequest };
   });
 }
