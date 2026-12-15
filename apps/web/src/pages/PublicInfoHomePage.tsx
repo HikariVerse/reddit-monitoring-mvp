@@ -2,10 +2,10 @@ import { type FormEvent, useMemo, useState } from 'react';
 import { ArrowRight, RefreshCw } from 'lucide-react';
 import {
   formatApiError,
-  useAnnotationsListQuery,
+  useBookmarkStates,
   useInfiniteStoriesQuery,
   usePublicSourcesQuery,
-  useSaveAnnotationMutation,
+  useBookmarkMutation,
   useStoriesQuery,
 } from '../api/hooks';
 import { useAiEventsQuery } from '../api/ai-client';
@@ -115,12 +115,7 @@ export function PublicInfoHomePage({
 
   const aiEventsQuery = useAiEventsQuery({ limit: 4 }, true);
 
-  const annotations = useAnnotationsListQuery(Boolean(actor)).data?.annotations;
-  const savedIds = useMemo(
-    () => new Set(annotations?.filter((a) => a.favorite).map((a) => a.content_id)),
-    [annotations],
-  );
-  const { mutateAsync: saveBookmark, isPending: savingBookmark } = useSaveAnnotationMutation();
+  const {mutateAsync:saveBookmark,isPending:saving}=useBookmarkMutation();
 
   const handleSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -146,10 +141,13 @@ export function PublicInfoHomePage({
       return;
     }
     try {
-      await saveBookmark({ contentId });
-      setNotice(t('Bookmarked to Workspace.', '已收藏到我的研究。'));
+      const state=annotations?.find(item=>item.content_id===contentId);
+      await saveBookmark({contentId,revision:state?.revision??0,favorite:!state?.favorite});
+      setNotice(state?.favorite?t('Bookmark removed. Notes retained.','已取消收藏，笔记会保留。'):
+        t('Bookmarked to Workspace.', '已收藏到我的研究。'));
     } catch (err) {
-      setNotice(formatApiError(err));
+      setNotice(err instanceof Error && err.message==='annotation_changed'?
+        t('Changed elsewhere. Check the latest bookmark before trying again.','其他窗口已修改，请核对最新收藏状态后再操作。'):formatApiError(err));
     }
   };
 
@@ -181,6 +179,14 @@ export function PublicInfoHomePage({
       }),
     [picksQuery.data?.pages, featuredSelection?.story, hotItems, selectedGroup],
   );
+
+  const bookmarkStates=useBookmarkStates(actor?.userId,[
+    ...feedSections.allVisible.map(item=>item.representative.id),
+    ...(featuredSelection?[featuredSelection.story.representative.id]:[]),
+  ]);
+  const annotations=bookmarkStates.isError?undefined:bookmarkStates.data;
+  const savedIds=new Set(annotations?.filter(item=>item.favorite).map(item=>item.content_id));
+  const savingBookmark=saving || Boolean(actor && !annotations);
 
   const fullFeedParams = new URLSearchParams({ scope: homeScope });
   if (homeScope === 'social') {
@@ -250,6 +256,10 @@ export function PublicInfoHomePage({
           </button>
         </div>
 
+        {bookmarkStates.isError && <div className="sh-notice" role="alert">
+          {t('Bookmark state unavailable.','暂时无法读取收藏状态。')}
+          <button type="button" className="auth-link" onClick={()=>void bookmarkStates.refetch()}>{t('Retry','重试')}</button>
+        </div>}
         {notice && (
           <div className="sh-notice" role="status">
             <span>{notice}</span>

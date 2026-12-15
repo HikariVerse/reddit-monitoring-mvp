@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { buildApp } from "../../apps/api/src/app";
 import { bootstrapOwner } from "../../src/modules/access/sql";
 import { testDatabase } from "../helpers/database";
-import { seedBulletin } from "../helpers/bulletin-fixtures";
+import { addBoardPosts,seedBulletin } from "../helpers/bulletin-fixtures";
 
 test("manage favorites and preserve notes across card, reader and workspace",{timeout:90000},async t=>{
   const db=await testDatabase();
@@ -18,7 +18,7 @@ test("manage favorites and preserve notes across card, reader and workspace",{ti
   const email="brief-browser@example.test",password="test-brief-browser-fixture";
   await bootstrapOwner(db.pool,password,email);
   await db.pool.query("UPDATE app_user SET role='viewer' WHERE email=$1",[email]);
-  const {date,linkTitle}=await seedBulletin(db.pool,{rising:true});
+  const {date,linkTitle,linkSource}=await seedBulletin(db.pool,{rising:true});
   const socket=createServer().listen(0,"127.0.0.1");
   await once(socket,"listening");
   const port=(socket.address() as {port:number}).port;
@@ -96,11 +96,23 @@ test("manage favorites and preserve notes across card, reader and workspace",{ti
   await page.reload();
   await panel.getByText("Budget for roof panels").waitFor();
   assert.equal(await panel.getByText(linkTitle).count(),0);
+  await addBoardPosts(db.pool,linkSource,105);
+  await db.pool.query(`INSERT INTO content_annotation(user_id,content_id,favorite,note,created_at,updated_at)
+    SELECT u.id,c.id,true,'older sample',now(),CASE WHEN c.title='Solar sensor prices rise in Europe'
+      THEN now()-interval '1 year' ELSE now() END FROM app_user u CROSS JOIN content c
+    WHERE u.email=$1 AND (c.title='Solar sensor prices rise in Europe' OR c.title LIKE 'Comparison survey %')`,[email]);
+  const defaultPage=await (await page.request.get(origin+"/api/v1/workspace/annotations")).json();
+  assert.equal(defaultPage.annotations.length,100);
+  assert.equal(defaultPage.total,107);
+  const states=await page.request.post(origin+"/api/v1/workspace/bookmark-states",{headers:{origin},data:{ids:[legacy.content_id,id]}});
+  assert.deepEqual((await states.json()).states,[{content_id:legacy.content_id,favorite:true,revision:1}]);
   await page.setViewportSize({width:1280,height:860});
   await page.goto(origin+"/app/feed?scope=info&view=digest&sourceGroup=tech-media&date="+date);
   await page.locator(".story-card").nth(1).waitFor();
   if(process.env.COLLECTION_SCREENSHOTS) await page.screenshot({path:"output/playwright/collection/stories.png"});
-  const first=page.locator(".story-card").first();
+  const older=page.locator(".story-card").filter({hasText:"Solar sensor prices rise in Europe"});
+  await older.getByRole("button",{name:"已收藏",exact:true}).waitFor();
+  const first=page.locator(".story-card").filter({hasText:"Orbit introduces solar powered telescope kits"});
   await first.getByRole("button",{name:"收藏",exact:true}).click();
   await first.getByRole("button",{name:"已收藏",exact:true}).click();
   await first.getByRole("button",{name:"收藏",exact:true}).waitFor();

@@ -107,6 +107,24 @@ export async function workspaceRoutes(
     },
   );
 
+  // Only return state for cards the browser is displaying. No private notes or bodies.
+  api.post("/v1/workspace/bookmark-states",{
+    config:{auth:{access:"authenticated",browserOnly:true}},
+    schema:{body:Type.Object({ids:Type.Array(ParamsId.properties.id,{minItems:1,maxItems:1000,uniqueItems:true})},{additionalProperties:false})},
+  },async (request,reply)=>{
+    reply.header("Cache-Control","private, no-store");
+    const actor=request.actor!;
+    const compiled=compileContentFilter(actor,{},undefined,{},false,resolveContentVisibility?.(actor));
+    const user=compiled.values.push(actor.userId);
+    const ids=compiled.values.push(request.body.ids);
+    const {rows}=await pool.query(
+      `SELECT a.content_id,a.favorite,a.revision FROM content_annotation a
+       JOIN content c ON c.id=a.content_id JOIN source p ON p.id=c.source_id
+       WHERE a.user_id=$${user} AND a.content_id=ANY($${ids}::uuid[]) AND ${compiled.text}
+         AND c.availability NOT IN ('removed','deleted')`,compiled.values);
+    return {states:rows};
+  });
+
   api.get("/v1/workspace/annotations", {
     config:readAuth,
     schema:{querystring:Type.Object({

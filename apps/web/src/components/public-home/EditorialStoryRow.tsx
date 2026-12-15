@@ -97,9 +97,10 @@ export function EditorialStoryRow({
             type="button"
             className={`sh-icon-btn ${isSaved ? 'is-saved' : ''}`}
             disabled={savingBookmark}
+            aria-pressed={isSaved}
             onClick={() => onBookmark(rep.id)}
-            title={isSaved ? t('Saved to Workspace', '已收藏') : t('Save to Workspace', '收藏到工作台')}
-            aria-label={isSaved ? t(`Saved: ${title}`, `已收藏：${title}`) : t(`Save: ${title}`, `收藏：${title}`)}
+            title={isSaved ? t('Remove bookmark and keep notes', '取消收藏并保留笔记') : t('Save to Workspace', '收藏到工作台')}
+            aria-label={isSaved ? t(`Remove bookmark · ${title}`, `取消收藏 · ${title}`) : t(`Save: ${title}`, `收藏：${title}`)}
           >
             <Bookmark size={14} fill={isSaved ? 'currentColor' : 'none'} aria-hidden="true" />
           </button>

@@ -187,6 +187,8 @@ export function FeaturedSignal({
             type="button"
             className="sh-btn-dark-ghost"
             disabled={savingBookmark}
+            aria-pressed={isSaved}
+            title={isSaved?t('Remove bookmark and keep notes','取消收藏并保留笔记'):undefined}
             onClick={() => onBookmark(rep.id)}
           >
             <Bookmark size={13} fill={isSaved ? 'currentColor' : 'none'} aria-hidden="true" />

@@ -208,6 +208,26 @@ export function useAnnotationsListQuery(enabled: boolean) {
   });
 }
 
+export function useBookmarkStates(userId:string|undefined,contentIds:string[]) {
+  const ids=[...new Set(contentIds)];
+  type State={content_id:string;favorite:boolean;revision:number};
+  return useQuery({
+    queryKey:['annotations','visible',userId,ids],
+    enabled:Boolean(userId && ids.length),retry:false,
+    gcTime:0,refetchOnMount:'always',refetchOnWindowFocus:'always',
+    queryFn:async ({signal})=>{
+      const states:State[]=[];
+      for(let start=0;start<ids.length;start+=1000){
+        const response=await liveFetch<{states:State[]}>('/workspace/bookmark-states',{
+          method:'POST',signal,cache:'no-store',body:JSON.stringify({ids:ids.slice(start,start+1000)}),
+        });
+        states.push(...response.states);
+      }
+      return states;
+    },
+  });
+}
+
 export function useAnnotationQuery(contentId: string | null) {
   return useQuery({
     queryKey: ['annotation', contentId],

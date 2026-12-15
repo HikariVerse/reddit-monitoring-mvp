@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import {
   formatApiError,
-  useAnnotationsListQuery,
+  useBookmarkStates,
   useInfiniteStoriesQuery,
   usePublicSourcesQuery,
   useBookmarkMutation,
@@ -171,11 +171,6 @@ export function StoriesPage({
 
   const [density, setDensity] = useState<'comfortable' | 'compact'>(loadDensity);
   const [reader, setReader] = useState<(ReaderPreview & {story?: StoryItem; briefingPath?: string}) | null>(null);
-  const annotations = useAnnotationsListQuery(Boolean(actor)).data?.annotations;
-  const savedIds = useMemo(
-    () => new Set(annotations?.filter((item) => item.favorite).map((item) => item.content_id)),
-    [annotations],
-  );
   const { mutateAsync: saveBookmark, isPending: isSavingBookmark } = useBookmarkMutation();
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
@@ -247,6 +242,9 @@ export function StoriesPage({
 
   const pages = useMemo(() => storiesQuery.data?.pages ?? [], [storiesQuery.data?.pages]);
   const stories = useMemo(() => pages.flatMap((p) => p.items), [pages]);
+  const bookmarkStates=useBookmarkStates(v2Mode?undefined:actor?.userId,stories.map(s=>s.representative.id));
+  const annotations=bookmarkStates.isError?undefined:bookmarkStates.data;
+  const savedIds=useMemo(()=>new Set(annotations?.filter(item=>item.favorite).map(item=>item.content_id)),[annotations]);
   const totalCount = pages[0]?.totalCount ?? stories.length;
   const remaining = Math.max(0, totalCount - stories.length);
   const latestEdition = new Date().toISOString().slice(0, 10);
@@ -484,7 +482,7 @@ export function StoriesPage({
       }
       try {
         const current=annotations?.find(a=>a.content_id===contentId);
-        await saveBookmark({ contentId,revision:current?.revision,favorite:!current?.favorite });
+        await saveBookmark({ contentId,revision:current?.revision??0,favorite:!current?.favorite });
         setStatusNotice(current?.favorite ? t('Bookmark removed. Notes retained.','已取消收藏，笔记会保留。') :
           t('Bookmarked to Workspace.', '已收藏到我的研究。'));
       } catch (err) {
@@ -924,6 +922,10 @@ export function StoriesPage({
         </div>
       )}
 
+      {bookmarkStates.isError && <div role="alert" className="wb-alert">
+        {t('Bookmark state unavailable.','暂时无法读取收藏状态。')}
+        <button type="button" className="auth-link" onClick={()=>void bookmarkStates.refetch()}>{t('Retry','重试')}</button>
+      </div>}
       {statusNotice && (
         <div role="status" className="wb-alert wb-alert--info" style={{ marginBottom: 12 }}>
           <span>{statusNotice}</span>
@@ -1066,7 +1068,7 @@ export function StoriesPage({
                   <button
                     type="button"
                     className={`story-act-btn ${saved ? 'is-saved' : ''}`}
-                    disabled={isSavingBookmark}
+                    disabled={isSavingBookmark || Boolean(actor && !annotations)}
                     aria-pressed={saved}
                     title={saved?t('Remove bookmark and keep notes','取消收藏并保留笔记'):undefined}
                     onClick={() => void handleBookmark(item.id)}
