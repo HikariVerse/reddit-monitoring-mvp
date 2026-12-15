@@ -920,7 +920,7 @@ export function ProjectsPage({
         <ExploreInsightsWorkspace embedded key={selectedProject.id} initialProjectId={selectedProject.id}
           initialQuery={selectedProject.research_goal ?? ''} onNavigate={go} />
       ) : activeView === 'summary' && selectedProject ? (
-        <ProjectSummaryView key={selectedProject.id} project={selectedProject} monitors={monitors} onNavigate={go} />
+        <ProjectSummaryView actorId={actor.userId} onOpen={handleOpenInlineDetail} key={selectedProject.id} project={selectedProject} monitors={monitors} onNavigate={go} />
       ) : activeView === 'collect' && selectedProject ? (
         <div style={{ display: 'grid', gap: 12 }}>
           <div>

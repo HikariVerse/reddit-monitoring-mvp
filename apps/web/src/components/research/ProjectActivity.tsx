@@ -1,3 +1,4 @@
+import { ProjectArrivals, ProjectHistory } from './ProjectChanges';
 import { useMemo, useState } from 'react';
 import { Activity as Pulse, ArrowUpRight, CircleAlert, Compass, Database, FileText, RefreshCw, Search } from 'lucide-react';
 import { formatApiError, useProjectBatchesQuery, useRecentJobsQuery } from '../../api/hooks';
@@ -137,7 +138,7 @@ export function ResearchTasksView({actor,projects,search,onNavigate:go}:{actor:A
   </div>;
 }
 
-export function ProjectSummaryView({project,monitors,onNavigate:go}:{project:Project;monitors:IntelMonitorDto[];onNavigate:Go}){
+export function ProjectSummaryView({project,monitors,onNavigate:go,actorId,onOpen}:{actorId:string;onOpen:(id:string)=>void;project:Project;monitors:IntelMonitorDto[];onNavigate:Go}){
   const { t }=useI18n();
   const path=(view:string)=>projectPath(view,project.id);
   const work=useActivity(project.id,8);
@@ -162,15 +163,17 @@ export function ProjectSummaryView({project,monitors,onNavigate:go}:{project:Pro
         <div className="ra-line"><Compass size={15}/>{snap?t('Saved analysis','已保存的分析'):t('Current scope','当前研究范围')}
           {snap && <time dateTime={snap.generatedAt}>{utcLabel(snap.generatedAt)} UTC</time>}</div>
         <h2>{snap?t(formatProjectStudySamples(snap,'en'),formatProjectStudySamples(snap,'zh')):
-          batchMode?t((project.enabled_batch_count ?? 0)+' enabled batches · '+(ds?.item_count ?? 0)+' items',(project.enabled_batch_count ?? 0)+' 份启用批次 · '+(ds?.item_count ?? 0)+' 条资料'):
+          batchMode?t((project.enabled_batch_count ?? 0)+' enabled batches · '+(ds?.item_count ?? 0)+' batch entries',(project.enabled_batch_count ?? 0)+' 份启用批次 · '+(ds?.item_count ?? 0)+' 条批次记录'):
           t(project.source_ids.length+' bound sources',project.source_ids.length+' 个绑定来源')}</h2>
         {newer.length>0 && <p>{t(newer.length+' batches added since this snapshot. Update the analysis to include changes.', '快照保存后新增 '+newer.length+' 份启用批次。要纳入新资料，请在洞察探索中更新分析。')}</p>}
         {!ready && <p>{t('Attach an existing batch or collect materials before analyzing.','当前范围暂无可分析的样本。可引入已有资料，或核对采集范围。')}</p>}
         <div className="ra-buttons">
           <button className="ds-btn" type="button" onClick={()=>go(path(ready?'overview':'batches'))}>{snap?t('Open saved analysis','打开已保存分析'):ready?t('Explore this project','分析项目资料'):t('Review materials','查看研究资料')}<ArrowUpRight size={14}/></button>
           <button className="ds-btn ds-btn--ghost" type="button" onClick={()=>go(path('overview')+'&legacy=1')}>{t('Dashboard & export','数据看板与导出')}</button>
+          {snap && <ProjectHistory actorId={actorId} project={project} go={go}/>}
         </div>
       </div>
+      {hasData && <ProjectArrivals key={actorId+project.revision} project={project} actorId={actorId} go={go} onOpen={onOpen}/>}
       <section className="ra-card" aria-label={t('Recent activity','近期动态')}>
         <div className="ra-top"><h2><Pulse size={16}/>{t('Recent activity','近期动态')}</h2>
           <button type="button" className="ra-link" onClick={()=>go(path('my-jobs'))}>{t('All tasks','全部任务')} <ArrowUpRight size={13}/></button></div>

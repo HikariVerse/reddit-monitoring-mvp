@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { projectChanges } from '../../src/modules/projects/changes';
 import { mkdir } from 'node:fs/promises';
 import test from 'node:test';
 import { chromium } from 'playwright';
+import { commitContentBatch, prepareContentBatch } from '../../src/modules/content/index';
+import { transaction } from '../../src/storage/db';
+import { batchItem } from '../helpers/content-batch-fixtures';
 import { bootstrapOwner } from '../../src/modules/access/sql';
 import { buildApp } from '../../apps/api/src/app';
 import { testDatabase } from '../helpers/database';
@@ -33,11 +38,40 @@ test('research space handles real task states and preserves project context', as
   await post('/auth/login',{email,password});
   const {id}=await post('/projects',{name:'轻量通勤耳机',description:'核对佩戴舒适度、降噪和通话体验，比较改款前后的口碑。',datasetMode:'batch',visibility:'private',sourceIds:[],filter:{}});
   const source=(await db.pool.query(`INSERT INTO collection_source(id,platform_id,primary_provider,label,target,content_kind,delivery_mode,created_at,updated_at)
-    SELECT gen_random_uuid(),id,'twitterapis','Commuter audio notes','{"type":"account","account":"example"}','post','pull',NOW(),NOW() FROM source WHERE code='x' RETURNING id`)).rows[0];
+    SELECT gen_random_uuid(),id,'twitterapis','Commuter audio notes','{"type":"account","account":"example"}','post','pull',NOW(),NOW() FROM source WHERE code='x' RETURNING id,platform_id`)).rows[0];
+  const batchIds:string[]=[];
   for(const label of ['通勤体验与环境噪声','近三月佩戴体验对比','售后与更换配件']){
     const batch=await db.pool.query("INSERT INTO collection_batch(id,collection_source_id,label,visibility) VALUES(gen_random_uuid(),$1,$2,'shared') RETURNING id",[source.id,label]);
     await db.pool.query('INSERT INTO monitor_project_batch(project_id,batch_id) VALUES($1,$2)',[id,batch.rows[0].id]);
+    batchIds.push(batch.rows[0].id);
   }
+  const ago=(days:number)=>new Date(Date.now()-days*86400000).toISOString();
+  const contentIds:string[]=[];
+  await db.pool.query('UPDATE monitor_project_batch SET added_at=$2 WHERE batch_id=$1',[batchIds[0],ago(10)]);
+  for(const [index,title] of ['上一期降噪实测','耳挂配件更换指南','通勤长时间佩戴反馈'].entries()){
+    const externalId=String(555008000+index),fetchedAt=ago(index===0?9:0.1);
+    await transaction(db.pool,async client=>{
+      const item=batchItem(source.id,{platform:'x',kind:'post',externalId,title,text:'Commuter earbuds and office calls',
+        publishedAt:ago(index===2?1:14),fetchedAt,url:'https://x.com/i/status/'+externalId,
+        platformDetails:{platform:'x',conversationId:externalId,isReply:false,isRepost:false,isQuote:false,sensitive:false}});
+      item.observation={...item.observation,provider:'twitterapis',fetchedAt,sourceObservedAt:null,metrics:{}};
+      await commitContentBatch(client,{id:source.id,platformId:source.platform_id,platform:'x',provider:'twitterapis',contentKinds:['post']},prepareContentBatch([item]),fetchedAt);
+    });
+    const cid=(await db.pool.query('SELECT id FROM content WHERE external_id=$1',[externalId])).rows[0].id;
+    contentIds.push(cid);
+    await db.pool.query('INSERT INTO collection_batch_item VALUES($1,$2)',[batchIds[index],cid]);
+    if(index===0)await db.pool.query('INSERT INTO collection_batch_item VALUES($1,$2)',[batchIds[2],cid]);
+  }
+  await db.pool.query("UPDATE collection_batch b SET item_count=(SELECT COUNT(*) FROM collection_batch_item i WHERE i.batch_id=b.id) WHERE b.id=ANY($1::uuid[])",[batchIds]);
+  const changes=async(category:string,offset=0)=>page.request.get(origin+'/api/v1/projects/'+id+'/changes?'+new URLSearchParams({from:ago(7),to:ago(0),offset:String(offset),category}));
+  const response=await changes('all');
+  assert.equal(response.status(),200,await response.text());
+  const stats=await response.json();
+  assert.deepEqual([stats.current,stats.previous,stats.published,stats.older,stats.undated],[2,1,1,1,0]);
+  assert.deepEqual(stats.platforms,[{platform:'x',current:2,previous:1}]);
+  assert.equal((await (await changes('older')).json()).items[0].id,contentIds[1]);
+  assert.equal((await (await changes('previous')).json()).items[0].id,contentIds[0]);
+  assert.equal((await (await changes('all',2)).json()).items.length,0);
   for(const [title,kind,state,label] of [
     ['充电仓反馈','report','canceled','已由用户取消'],
     ['地铁真无线耳机','report','pure_data_ready','已生成纯数据报告'],
@@ -70,7 +104,29 @@ test('research space handles real task states and preserves project context', as
     await page.getByRole('region',{name:'近期动态'}).getByText('通话体验').waitFor();
     const batch=page.getByRole('button',{name:/近三月佩戴体验对比/});
     await batch.waitFor();
+    await page.getByRole('button',{name:'核对原文'}).waitFor();
     await check('summary-'+width);
+    await page.getByRole('button',{name:'核对原文'}).click();
+    await page.getByRole('button',{name:'补入旧文 1'}).click();
+    const older=page.getByRole('button',{name:/耳挂配件更换指南/});
+    await older.waitFor();
+    await older.scrollIntoViewIfNeeded();
+    await check('changes-'+width);
+    await older.click();
+    await page.getByRole('dialog').getByText(/耳挂配件更换指南/).first().waitFor();
+    await page.getByRole('button',{name:'关闭阅读抽屉'}).first().click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
+    await page.getByRole('button',{name:'补入旧文 1',pressed:true}).waitFor();
+    if(width===1440){
+      await page.getByRole('button',{name:/标记已核对至/}).click();
+      await page.reload();
+      await page.getByLabel('核对时段').selectOption('checkpoint');
+      await page.getByRole('button',{name:'核对原文'}).click();
+      await page.getByRole('button',{name:'本期新增 0'}).waitFor();
+      await page.getByRole('button',{name:'清除核对记录'}).click();
+      await page.getByRole('button',{name:'本期新增 2'}).waitFor();
+    }
+    await page.getByRole('button',{name:'收起明细'}).click();
     await batch.click();
     await page.locator('tr[aria-current=true]').getByText('近三月佩戴体验对比').waitFor();
     await check('batches-'+width);
@@ -102,10 +158,24 @@ test('research space handles real task states and preserves project context', as
   const study={studyId,sourceProfile:{sourceMode:'project_content',sourceLabel:'Project',engine:'python_potion_worker',
     engineLabel:'Fixture',potionModelReady:false,rawDocuments:13,analyzedDocuments:12,isSampled:false,sampleCap:2000,
     timeRange:{from:null,to:null,activeDays:0},platformBreakdown:[{platform:'x',documents:12,sharePct:100}],impactNotes:[]},
-    query:'通话体验',panels:[],guidedNextSteps:[],dataVersion:'v1',generatedAt:new Date(Date.now()-86400000).toISOString(),elapsedMs:1};
+    query:'通话体验',panels:[],guidedNextSteps:[],dataVersion:'v1',generatedAt:ago(15),elapsedMs:1};
   await db.pool.query(`INSERT INTO report_explore_study(study_id,owner_user_id,project_id,source_mode,scope_hash,data_version,request_json,response_json)
     SELECT $1,id,$2,'project_content',$1,'v1',$3,$4 FROM app_user WHERE email=$5`,[studyId,id,
-    {query:study.query,platforms:['x'],projectId:id,sourceMode:'project_content',profile:'fast'},study,email]);
+    {query:study.query,platforms:['x'],projectId:id,sourceMode:'project_content',profile:'fast',researchAccess:{onlineDocumentIds:contentIds.slice(1)}},study,email]);
+  for(const [key,ids] of [['e',contentIds.slice(0,2)],['f',['00000000-0000-4000-8000-000000000000']]] as const){
+    const earlier=key.repeat(32);
+    await db.pool.query(`INSERT INTO report_explore_study(study_id,owner_user_id,project_id,source_mode,scope_hash,data_version,request_json,response_json,created_at)
+      SELECT $1,id,$2,'project_content',$1,'v1',$3,$4,NOW()-INTERVAL '2 days' FROM app_user WHERE email=$5`,[earlier,id,
+      {query:study.query,platforms:['x'],projectId:id,sourceMode:'project_content',profile:'fast',researchAccess:{onlineDocumentIds:ids}},
+      {...study,studyId:earlier,generatedAt:ago(23),sourceProfile:{...study.sourceProfile,analyzedDocuments:6}},email]);
+  }
+  const history=await page.request.get(origin+'/api/v1/explore/projects/'+id+'/history');
+  assert.equal(history.status(),200,await history.text());
+  const entries=(await history.json()).studies;
+  assert.deepEqual(entries.map((s:{studyId:string})=>s.studyId),[studyId,'e'.repeat(32)]);
+  assert.equal(JSON.stringify(entries).includes(contentIds[0]),false);
+  assert.equal(entries[1].samePlan,true);
+  assert.deepEqual(entries[1].overlap,{added:1,retained:1,absent:1});
   await db.pool.query(`UPDATE report_run SET state='ready',stage_label='已保存研究',step_progress_json=$1,finished_at=NOW(),updated_at=NOW()
     WHERE title='通话体验'`,[{studyId,analyzedDocuments:12}]);
   await page.setViewportSize({width:1440,height:900});
@@ -113,6 +183,14 @@ test('research space handles real task states and preserves project context', as
   await page.getByRole('button',{name:'打开已保存分析'}).waitFor();
   await page.getByText(/快照保存后新增 3 份启用批次/).waitFor();
   await check('summary-snapshot');
+  await page.getByRole('button',{name:'对比历史分析'}).click();
+  await page.getByText(/新增 1 · 重合 1 · 未再纳入 1/).waitFor();
+  await check('history');
+  await page.setViewportSize({width:390,height:844});
+  await page.getByText(/新增 1 · 重合 1 · 未再纳入 1/).scrollIntoViewIfNeeded();
+  await check('history-mobile');
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByRole('button',{name:'收起对比'}).click();
   await page.getByRole('button',{name:'复用结果生成报告'}).click();
   await page.waitForURL('**/reports/new?**');
   const params=new URL(page.url()).searchParams;
@@ -120,4 +198,26 @@ test('research space handles real task states and preserves project context', as
   assert.equal(params.get('projectId'),id);
   await page.getByRole('region',{name:'复用的研究快照'}).waitFor();
   assert.deepEqual(errors,[]);
+
+  const access={userId:randomUUID(),email:'other@example.test',role:'viewer' as const,clientKind:'browser' as const,
+    sessionId:randomUUID(),scopes:[],allowedSourceIds:[source.id]};
+  const window={from:ago(7),to:ago(0),category:'all' as const,offset:0};
+  await assert.rejects(projectChanges(db.pool,access,id,window),{statusCode:404});
+  await assert.rejects(projectChanges(db.pool,access,id,{...window,from:ago(367)}),{statusCode:422});
+  await db.pool.query("UPDATE monitor_project SET visibility='shared' WHERE id=$1",[id]);
+  assert.equal((await projectChanges(db.pool,{...access,allowedSourceIds:[]},id,window)).current,0);
+  await db.pool.query("UPDATE collection_batch SET visibility='private' WHERE id=$1",[batchIds[1]]);
+  const visible=await projectChanges(db.pool,access,id,window);
+  assert.deepEqual(visible.items.map(row=>row.id),[contentIds[2]]);
+  await db.pool.query("UPDATE monitor_project_batch SET status='disabled' WHERE batch_id=$1",[batchIds[2]]);
+  assert.equal((await projectChanges(db.pool,access,id,window)).current,0);
+  const sourceProject=randomUUID();
+  await db.pool.query("INSERT INTO monitor_project (id,name,visibility) VALUES ($1,'visible sources','shared')",[sourceProject]);
+  await db.pool.query("INSERT INTO monitor_project_source VALUES($1,$2)",[sourceProject,source.id]);
+  const sources=await projectChanges(db.pool,access,sourceProject,window);
+  assert.deepEqual(sources.items.map(row=>row.id),[contentIds[2]]);
+  assert.equal(sources.batchMode,false);
+  await db.pool.query("UPDATE content SET availability='removed' WHERE id=$1",[contentIds[2]]);
+  assert.equal((await projectChanges(db.pool,access,sourceProject,window)).current,0);
+  await assert.rejects(projectChanges(db.pool,{...access,allowedSourceIds:[]},sourceProject,window),{statusCode:404});
 });
