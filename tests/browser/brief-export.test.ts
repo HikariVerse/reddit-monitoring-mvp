@@ -102,6 +102,27 @@ test("read and export citable AI and study briefs without leaking a revoked snap
   }});
   assert.ok([403,404].includes(blocked.status()));
   await brief.getByText("复制 Markdown",{exact:true}).click();
-  await brief.getByText(/请核对登录状态|简报不可用/).waitFor();
+  await page.getByText("研究暂不可用，请核对资料权限和快照有效期。").waitFor();
+  assert.equal(await brief.count(),0);
+  assert.equal(await page.locator("html").getAttribute("data-clipboard"),null);
+
+  const {rows:[saved]}=await db.pool.query(
+    `INSERT INTO report_document(owner_user_id,template,title,summary,evidence_json)
+      SELECT id,'custom','引用回查演示','应在撤权后隐藏的摘要','[]'::jsonb FROM app_user WHERE email=$1 RETURNING id`,[email]);
+  await db.pool.query("UPDATE app_user SET quota_override=$1 WHERE email=$2",[{exportEnabled:false},email]);
+  await page.goto(origin+"/reports/"+saved.id);
+  const copy=page.getByRole("button",{name:"复制摘要",exact:true});
+  await copy.click();
+  await page.getByText(/无法确认导出权限/).waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-clipboard"),null);
+  await db.pool.query("UPDATE app_user SET quota_override=$1 WHERE email=$2",[{exportEnabled:true},email]);
+  await copy.click();
+  await page.getByText("已复制摘要",{exact:true}).waitFor();
+  assert.match(await page.locator("html").getAttribute("data-clipboard") ?? "",/应在撤权后隐藏的摘要/);
+  await page.locator("html").evaluate(el=>el.removeAttribute("data-clipboard"));
+  await db.pool.query("UPDATE report_document SET deleted_at=now() WHERE id=$1",[saved.id]);
+  await copy.click();
+  await page.getByText(/无法打开该报告/).waitFor();
+  assert.equal(await page.locator(".rw-reader").count(),0);
   assert.equal(await page.locator("html").getAttribute("data-clipboard"),null);
 });

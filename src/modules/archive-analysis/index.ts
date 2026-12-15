@@ -18,6 +18,7 @@ import { loadEffectivePolicyForUser } from "../collection/index";
 import { assertProjectWritable, projectSources, resolveProjectScope } from "../projects/index";
 import {
   assertResearchAccess,
+  assertStudyAccess,
   executeExploreAnalysis,
   executeExploreEvidence,
   filterAuthorizedOnlineDocIds,
@@ -242,6 +243,7 @@ export interface ArchiveRuntimeFacade {
   ) => Promise<ArchiveReference>;
   runExplore: (actor: Actor, req: ExploreAnalyzeRequest) => Promise<ExploreAnalyzeResponse>;
   resolveEvidence: (actor: Actor, req: ExploreEvidenceRequest) => Promise<ExploreEvidenceResponse>;
+  assertStudyAccess: (actor:Actor, studyId:string)=>Promise<void>;
   loadStudy: (actor: Actor, studyId: string) => ReturnType<typeof loadAuthorizedStudy>;
   reverifyResearchAccess: (actor: Actor, access: ResearchAccess) => Promise<void>;
   projectStudySummaries: (actor: Actor, projectIds: string[]) => Promise<Map<string, import("../../../packages/contracts/src/projects").ProjectStudySummary>>;
@@ -475,6 +477,7 @@ export async function registerArchiveAnalysisModule(
     ensureProjectArchiveRef,
     runExplore: (actor, req) => executeExploreAnalysis(pool, bridge, actor, req),
     resolveEvidence: (actor, req) => executeExploreEvidence(pool, bridge, actor, req),
+    assertStudyAccess: (actor,studyId)=>assertStudyAccess(pool,bridge,actor,studyId),
     loadStudy: (actor, studyId) => loadAuthorizedStudy(pool, bridge, actor, studyId),
     async retainStudy(actor, studyId) {
       await loadAuthorizedStudy(pool, bridge, actor, studyId);
@@ -529,7 +532,8 @@ export async function registerArchiveAnalysisModule(
             if (row.research_access) {
               if (row.research_access.archiveSourceId && authorizedArchiveId !== row.research_access.archiveSourceId) return;
               if (row.research_access.onlineDocumentIds.some((id) => !authorizedOnlineIds.has(id))) return;
-            } else if (row.source_mode === "archive" && legacyArchiveStatus?.state === "archive_forbidden") {
+            } else if (actor.allowedSourceIds !== null ||
+                (row.source_mode === "archive" && legacyArchiveStatus?.state === "archive_forbidden")) {
               return;
             }
             const breakdown = Array.isArray(row.platform_breakdown) ? row.platform_breakdown : [];

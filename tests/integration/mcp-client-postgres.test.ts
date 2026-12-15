@@ -159,6 +159,61 @@ test("official MCP client saves a study and generates a pure data report once wi
   }
   assert.ok((await readResearchRun(db.pool,archive,browser,browserRun.runId)).reportId);
   assert.equal(await balance(),2,"Assistant operations do not spend MCP credits");
+  const access=(suffix:string)=>app.inject({headers,url:"/v1/research/access/"+suffix});
+  const checkReport=async(status:number)=>{
+    for(const url of ["/v1/reports/"+run.reportId,"/v1/reports/"+run.reportId+"/export",
+      "/v1/research/access/report/"+run.reportId,exportUrl+"?format=json",exportUrl+"?format=markdown"]){
+      const res=await app.inject({url,headers});
+      assert.equal(res.statusCode,status,url+" "+res.body.slice(0,120));
+      assert.doesNotMatch(res.body,/Headphone test/);
+    }
+    const response=await app.inject({url:"/v1/reports/runs/"+runId,headers});
+    const masked=response.json().run;
+    assert.equal(masked.dataAccess,"revoked");
+    assert.equal(masked.reportId,null);
+    assert.equal(masked.title,"资料不可用");
+    assert.doesNotMatch(response.body,/Headphone test/);
+    assert.equal((await call("report",{id:run.reportId})).isError,true);
+    assert.equal((await call("report_run",{runId})).isError,true);
+    await assert.rejects(readResearchRun(db.pool,archive,browser,runId));
+  };
+  const checkStudy=async()=>{
+    for(const url of ["/v1/explore/studies/"+studyId,"/v1/research/access/study/"+studyId,
+      "/v1/research/brief/study/"+studyId+"?format=markdown","/v1/research/brief/study/"+studyId+"?format=json"]){
+      const res=await app.inject({url,headers});
+      assert.ok([403,404,410].includes(res.statusCode),url+" "+res.body.slice(0,120));
+    }
+    const res=await app.inject({method:"POST",url:"/v1/explore/evidence",headers,payload:{studyId:ref.studyId,evidenceId:ref.id,limit:1}});
+    assert.ok([403,404,410].includes(res.statusCode),res.body.slice(0,120));
+    assert.equal((await call("study",{id:studyId})).isError,true);
+    assert.equal((await call("evidence",evidenceArgs)).isError,true);
+  };
+  await db.pool.query("UPDATE app_user SET quota_override=$1 WHERE email=$2",[{allowedSourceIds:[sourceId],exportEnabled:false},email]);
+  for(const suffix of ["report/"+run.reportId,"study/"+studyId]){
+    const read=await access(suffix);
+    assert.equal(read.statusCode,200,read.body);
+    assert.deepEqual(read.json(),{allowed:true});
+    assert.match(read.headers["cache-control"]!,/no-store/);
+    assert.equal((await access(suffix+"?purpose=export")).statusCode,403);
+  }
+  await db.pool.query("UPDATE app_user SET quota_override=$1 WHERE email=$2",[{allowedSourceIds:[sourceId]},email]);
+  for(const state of ["removed","deleted"]){
+    await db.pool.query("UPDATE content SET availability=$1",[state]);
+    await checkStudy();
+    await checkReport(403);
+  }
+  await db.pool.query("UPDATE content SET availability='available'");
+  assert.equal((await access("report/"+run.reportId+"?purpose=export")).statusCode,200);
+  const deleted=await app.inject({method:"DELETE",url:"/v1/reports/"+run.reportId,headers});
+  assert.equal(deleted.statusCode,200,deleted.body);
+  await checkReport(404);
+  const {rows:[original]}=await db.pool.query("SELECT request_json FROM report_explore_study WHERE study_id=$1",[studyId]);
+  await db.pool.query("UPDATE report_explore_study SET request_json=request_json-'researchAccess' WHERE study_id=$1",[studyId]);
+  await checkStudy();
+  await db.pool.query("UPDATE report_explore_study SET request_json=$1 WHERE study_id=$2",[original.request_json,studyId]);
+  assert.equal((await access("study/"+studyId)).statusCode,200);
+  await db.pool.query("UPDATE report_explore_study SET expires_at=now()-interval '1 second'");
+  await checkStudy();
   await db.pool.query("DELETE FROM app_session WHERE id=$1",[browser.sessionId]);
   await assert.rejects(readResearchRun(db.pool,archive,browser,runId),/Authorization changed/);
   await app.inject({method:"DELETE",url:"/v1/personal-mcp/"+grant.json().id,headers});

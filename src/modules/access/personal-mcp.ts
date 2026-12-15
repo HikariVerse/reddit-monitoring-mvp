@@ -8,7 +8,7 @@ import { ParamsId } from "../../../packages/contracts/src/common";
 import { evidencePage, link, markdown, publicBrief, readBrief, recentStudies } from "./reading-brief";
 export { readBrief } from "./reading-brief";
 import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
-import { listReports, listRuns } from "../reports/sql";
+import { assertStoredReportAccess, listReports, listRuns } from "../reports/sql";
 import { readFeedStream } from "../feed/sql";
 import { assertBrowserExportAllowed, contentVisibility, loadEffectivePolicyForUser } from "../collection/index";
 import { AppError, fail } from "../../shared/errors";
@@ -146,6 +146,23 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
   }, (req, reply) => {
     reply.header("Cache-Control", "private, no-store");
     return recentRuns(pool, archive, req.actor!, "");
+  });
+  api.get("/v1/research/access/:kind/:id",{
+    config:{auth:{access:"authenticated",browserOnly:true}},
+    schema:{
+      params:Type.Union([
+        Type.Object({kind:Type.Literal("report"),id:ParamsId.properties.id}),
+        Type.Object({kind:Type.Literal("study"),id:Type.String({pattern:"^[A-Za-z0-9_-]{1,128}$"})}),
+      ]),
+      querystring:Type.Object({purpose:Type.Optional(Type.Literal("export"))},{additionalProperties:false}),
+    },
+  },async(req,reply)=>{
+    reply.header("Cache-Control","private, no-store");
+    const {kind,id}=req.params;
+    if (kind==="report") await assertStoredReportAccess(pool,req.actor!,id,archive);
+    else await archive.assertStudyAccess(req.actor!,id);
+    if (req.query.purpose==="export") await assertBrowserExportAllowed(pool,req.actor!);
+    return {allowed:true};
   });
   api.get("/v1/research/brief/:kind/:id", {
     config: { auth: { access: "authenticated", browserOnly: true } },

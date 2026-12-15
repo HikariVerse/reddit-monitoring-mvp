@@ -196,6 +196,14 @@ export function createPgExploreStudyStore(pool: Pool, beforeProjectSave?: (
       });
     },
     loadInputForOwner: (studyId, ownerUserId) => loadStudyInput(pool, studyId, ownerUserId),
+    async loadAuthorizationForOwner(studyId,ownerUserId) {
+      const {rows:[row]}=await pool.query<{
+        project_id:string|null; archive_ref_id:string|null; source_mode:string; access:ResearchAccess|null;
+      }>(`SELECT project_id,archive_ref_id,source_mode,request_json->'researchAccess' AS access
+           FROM report_explore_study WHERE study_id=$1 AND owner_user_id=$2 AND expires_at>NOW()`,[studyId,ownerUserId]);
+      return row ? {projectId:row.project_id,archiveRefId:row.archive_ref_id,sourceMode:row.source_mode,
+        request:{researchAccess:row.access ?? undefined}} : null;
+    },
     async loadStudyForOwner(studyId, ownerUserId) {
       const { rows } = await pool.query<{
         study_id: string;
@@ -551,9 +559,7 @@ export async function assertRunAccessReverified(
   const plan = row.plan_json as unknown as ReportRunCreateInputType;
   const scopes = (row.snapshot_json as { scopes?: ReportScopeSummary[] } | null)?.scopes ?? [];
   if (row.report_id) {
-    const report = (await pool.query<ReportDocumentRow>('SELECT * FROM report_document WHERE id=$1', [row.report_id])).rows[0];
-    if (report) await assertReportAccessReverified(pool, actor, report, archiveRuntime, memo);
-    else if (scopes.length) await assertScopeAccessReverified(pool, actor, scopes, archiveRuntime, memo);
+    await assertStoredReportAccess(pool,actor,row.report_id,archiveRuntime,memo);
   } else if (scopes.length) await assertScopeAccessReverified(pool, actor, scopes, archiveRuntime, memo);
   const studyId = plan.reuseStudyId ?? (typeof row.step_progress_json?.studyId === 'string' ? row.step_progress_json.studyId : undefined);
   if (!row.report_id && studyId) {
@@ -581,8 +587,9 @@ export async function formatRunForActor(
   } catch (error) {
     if (!(error instanceof AppError)) throw error;
     return { ...formatRun(row), dataAccess: error.statusCode < 500 ? 'revoked' as const : 'unavailable' as const,
-      stageLabel: '研究资料当前不可访问；仅保留个人任务状态', stepProgress: {}, llmUsage: {}, dataVersion: '', scopeHash: '',
-      errorCode: 'run_data_unavailable', errorMessage: '恢复资料权限后可重新查看。' };
+      title:'资料不可用',reportId:null,projectId:null,draftId:null,scheduleSlot:null,
+      stageLabel: '仅保留个人任务状态', stepProgress: {}, llmUsage: {}, dataVersion: '', scopeHash: '',
+      errorCode: 'run_data_unavailable', errorMessage: '请核对报告、研究快照是否仍存在，以及当前资料权限。' };
   }
 }
 
@@ -622,6 +629,13 @@ export function formatRun(row: ReportRunRow) {
 }
 
 // ---------------- Reports & Access Re-verification ----------------
+
+export async function assertStoredReportAccess(pool:Pool,actor:Actor,id:string,archiveRuntime?:ArchiveRuntimeFacade,memo?:ScopeAccessMemo) {
+  const {rows:[report]}=await pool.query<Pick<ReportDocumentRow,'owner_user_id'|'scope_json'>>(
+    "SELECT owner_user_id,scope_json FROM report_document WHERE id=$1 AND deleted_at IS NULL",[id]);
+  if (!report) fail(404,"Report not found");
+  await assertReportAccessReverified(pool,actor,report,archiveRuntime,memo);
+}
 
 export async function assertReportAccessReverified(
   pool: Pool,

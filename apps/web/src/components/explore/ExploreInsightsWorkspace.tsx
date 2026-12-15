@@ -1,3 +1,4 @@
+import { useSnapshotAccess } from '../../api/useSnapshotAccess';
 import { FocusName } from './ExploreFocusPicker';
 import { ExploreRunTiming } from './ExploreRunTiming';
 import { BriefExport } from '../BriefExport';
@@ -44,6 +45,7 @@ import { ExploreControlPanel } from './ExploreControlPanel';
 import { ExploreEvidenceModal } from './ExploreEvidenceModal';
 import { ExplorePanelCard } from './ExplorePanelCard';
 import { ExploreProgressPanel } from './ExploreProgressPanel';
+import { ExplorePeriods } from "./ExplorePeriods";
 import { ExploreReading, type TrialAction } from './ExploreReading';
 import { readingSources, composeReading } from './readingSources';
 import { ExploreResearchSummary } from './ExploreResearchSummary';
@@ -298,7 +300,10 @@ export function ExploreInsightsWorkspace({
   const multi = sources.length>1;
   const child = multi && activePlatform && platformResult?.platform===activePlatform ? platformResult.study : null;
   const childName=activePlatform?t(EXPLORE_PLATFORMS[activePlatform][0],EXPLORE_PLATFORMS[activePlatform][1]):'';
-  useAssistantSelection('/explore', {
+  const {denied}=useSnapshotAccess('study',research?.studyId);
+  useAssistantSelection('/explore', denied ? {
+    studyId:null,projectId:null,evidenceId:null,evidenceStudyId:null,query:null,panel:null,platform:null,
+  } : {
     studyId:(activePlatform?result:research)?.studyId, projectId:resultProjectId,
     evidenceId:evidenceState?.evidenceId, evidenceStudyId:evidenceState?.studyId,
     query:research?.query??queryText, panel:focusPanel, platform:activePlatform,
@@ -552,6 +557,12 @@ export function ExploreInsightsWorkspace({
   };
 
   const returnTarget = returnTo || (initialProjectId ? `/projects?view=overview&projectId=${encodeURIComponent(initialProjectId)}` : null);
+
+  if (denied) return <section className="explore-page-wrap">
+    <p role="alert">{t('Study unavailable. Check access and snapshot expiry.','研究暂不可用，请核对资料权限和快照有效期。')}</p>
+    <button type="button" className="ds-btn" onClick={()=>location.reload()}>{t('Reload','重新读取')}</button>
+    <a href="/explore" className="ds-btn ds-btn--ghost">{t('New study','新建研究')}</a>
+  </section>;
 
   return (
     <section className="explore-page-wrap">
@@ -944,6 +955,8 @@ export function ExploreInsightsWorkspace({
             trialRef={trialRef} onApplyPlan={lastScope ? reviewTrialPlan : undefined}
             onEvidence={(studyId,evidenceId,title)=>setEvidenceState({studyId,evidenceId,title})}
             onPanel={inspectPanel} onGuide={handleGuidedAction} onRefine={handleRefineWithTerm}/>
+          {(!multi || child) && <ExplorePeriods study={result}
+            onEvidence={(evidenceId,title)=>setEvidenceState({studyId:result.studyId,evidenceId,title})}/>}
           <div className="explore-support" id="explore-panel-focus" tabIndex={-1}>
           <Card className="gap-0 overflow-hidden p-0">
             <CardContent className="explore-source-card-body p-0">

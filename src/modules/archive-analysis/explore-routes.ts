@@ -81,7 +81,15 @@ export interface ExploreOnlineInput {
   primaryDocumentIds?: string[];
 }
 
+interface StudyAuthorization {
+  projectId:string|null;
+  archiveRefId:string|null;
+  sourceMode:string;
+  request:{researchAccess?:ResearchAccess};
+}
+
 export interface ExploreStudyStore {
+  loadAuthorizationForOwner?: (studyId:string, ownerUserId:string)=>Promise<StudyAuthorization|null>;
   retainStudy: (actor: Actor, studyId: string) => Promise<void>;
   saveStudy: (entry: {
     studyId: string;
@@ -209,15 +217,26 @@ export async function loadAuthorizedStudy(pool: Pool, bridge: ExploreArchiveBrid
   return authorizeLoadedStudy(pool,bridge,actor,saved);
 }
 
+export async function assertStudyAccess(pool:Pool,bridge:ExploreArchiveBridge,actor:Actor,studyId:string) {
+  if (!bridge.studyStore?.loadAuthorizationForOwner) {
+    await loadAuthorizedStudy(pool,bridge,actor,studyId);
+    return;
+  }
+  const authorization=await bridge.studyStore.loadAuthorizationForOwner(studyId,actor.userId);
+  if (!authorization) fail(404,"study_not_found");
+  await authorizeLoadedStudy(pool,bridge,actor,authorization);
+}
+
 // The cache lookup has already read the complete JSON snapshot for this owner.
 // Apply the same live permission checks without fetching its large payload twice.
-async function authorizeLoadedStudy(pool:Pool,bridge:ExploreArchiveBridge,actor:Actor,
-  saved:NonNullable<Awaited<ReturnType<ExploreStudyStore['loadStudyForOwner']>>>) {
+async function authorizeLoadedStudy<T extends StudyAuthorization>(pool:Pool,bridge:ExploreArchiveBridge,actor:Actor,saved:T) {
   if (saved.projectId) await resolveProjectScope(pool, actor, saved.projectId);
   if (saved.archiveRefId && saved.projectId) await bridge.getProjectArchiveRef(actor, saved.projectId, saved.archiveRefId);
   if (saved.request.researchAccess) {
     await assertResearchAccess(pool, bridge, actor, saved.request.researchAccess);
-  } else if (saved.sourceMode === "archive" && (await bridge.checkArchiveStatus(pool, actor)).state === "archive_forbidden") {
+  } else if (actor.allowedSourceIds !== null ||
+      (saved.sourceMode === "archive" && (await bridge.checkArchiveStatus(pool, actor)).state === "archive_forbidden")) {
+    // Legacy snapshots have no document list to intersect with a restricted source grant.
     fail(403, "study_source_revoked");
   }
   return saved;

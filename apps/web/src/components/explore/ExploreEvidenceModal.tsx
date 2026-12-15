@@ -241,6 +241,9 @@ export function ExploreEvidenceModal({
 
   const query = useQuery({
     queryKey: ['explore-evidence', studyId, evidenceId, intersections, offset],
+    gcTime:0,
+    refetchOnMount:'always',
+    refetchOnWindowFocus:'always',
     queryFn: ({ signal }) =>
       liveFetch<ExploreEvidenceResponse>('/explore/evidence', {
         method: 'POST',
@@ -272,6 +275,13 @@ export function ExploreEvidenceModal({
     }
   }, [itemPrefix, offset, query.isFetching]);
 
+  if (query.isError) return <Drawer open onOpenChange={open=>{if (!open) onClose()}}>
+    <DrawerContent side="right">
+      <DrawerTitle>{t('Evidence unavailable','证据暂不可用')}</DrawerTitle>
+      <Alert variant="destructive">{t('Check access and snapshot validity before reloading.','请核对资料权限和快照有效期后重新读取。')}</Alert>
+      <Button type="button" onClick={()=>void query.refetch()}>{t('Reload','重新读取')}</Button>
+    </DrawerContent>
+  </Drawer>;
   return (
     <Drawer open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DrawerContent
@@ -476,11 +486,6 @@ export function ExploreEvidenceModal({
               <Skeleton className="h-24 w-full rounded-lg" />
               <Skeleton className="h-24 w-full rounded-lg" />
             </div>
-          )}
-          {drawerTab === 'evidence' && query.error && (
-            <Alert variant="destructive">
-              {query.error instanceof Error ? query.error.message : String(query.error)}
-            </Alert>
           )}
           {drawerTab === 'evidence' && query.data && query.data.items.length === 0 && (
             <p className="py-8 text-center text-xs text-muted-foreground">

@@ -1,3 +1,4 @@
+import { useSnapshotAccess } from '../../api/useSnapshotAccess';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { BriefExport } from '../BriefExport';
@@ -110,6 +111,8 @@ export function ReportDetailView({
 
 function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string)=>void}) {
   const detailQuery = useReportDetailQuery(reportId);
+  const {denied,verifyExport}=useSnapshotAccess('report',reportId);
+  const [exportBlocked,setExportBlocked]=useState(false);
   const runActionMut = useReportRunActionMutation();
   const [drawerState, setDrawerState] = useState<{ title: string; items: ReportEvidenceItem[]; refs?: string[]; sectionId?: string } | null>(null);
   const [pointEvidence, setPointEvidence] = useState<NonNullable<NonNullable<ReportChartSpec['pointEvidence']>[number]> | null>(null);
@@ -243,7 +246,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
     );
   }
 
-  if (detailQuery.isError || !report) {
+  if (denied || detailQuery.isError || !report) {
     return (
       <div className="ds-page">
         <div className="ds-card" style={{ padding: 24, display: 'grid', gap: 12 }}>
@@ -275,7 +278,15 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
     ...brief.notes.flatMap(note=>note.next ? [note.next] : [])].join('\n');
   const studyId = report.scopes.find((scope) => scope.rootStudyId)?.rootStudyId ?? report.scopes[0]?.studyId;
 
+  const allowExport = async () => {
+    const ok=await verifyExport();
+    setExportBlocked(!ok);
+    if (!ok) setCopyFallback(false);
+    return ok;
+  };
+
   const handleCopySummary = async () => {
+    if (!await allowExport()) return;
     try {
       await navigator.clipboard.writeText(copyText);
       setCopyFallback(false);
@@ -340,7 +351,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
             {copiedSummary ? <Check size={13} /> : <Copy size={13} />}
             <span>{copiedSummary ? t('已复制摘要','Copied') : t('复制摘要','Copy summary')}</span>
           </button>
-          <button type="button" className="ds-btn ds-btn--ghost" onClick={() => window.print()}>
+          <button type="button" className="ds-btn ds-btn--ghost" onClick={async () => { if (await allowExport()) window.print(); }}>
             <Printer size={13} />
             <span>{t("打印完整报告","Print full report")}</span>
           </button>
@@ -351,6 +362,9 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
         </div>
       </div>
 
+      {exportBlocked && <div className="wb-alert wb-alert--error" role="alert">
+        {t('无法确认导出权限，请核对登录状态、资料权限和导出权益。','Unable to verify export permission. Check session and access.')}
+      </div>}
       {copyFallback && <div className="wb-alert" role="status">
         浏览器无法访问剪贴板。请选中以下摘要复制。
         <textarea readOnly aria-label="可复制的报告摘要" value={copyText} onFocus={e => e.target.select()} className="wb-input" rows={5} />

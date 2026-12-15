@@ -550,6 +550,9 @@ export function useDeleteReportDraftMutation() {
 export function useReportRunsQuery(params?: { projectId?: string; scheduleId?: string; limit?: number }, enabled = true) {
   return useQuery({
     queryKey: ['reportRuns', params],
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     queryFn: () => reportsApi.listRuns(params),
     enabled,
     refetchInterval: (q) => {
@@ -564,6 +567,9 @@ export function useReportRunsQuery(params?: { projectId?: string; scheduleId?: s
 export function useReportRunQuery(id: string | null) {
   return useQuery({
     queryKey: ['reportRun', id],
+    gcTime: 0,
+    refetchOnMount: 'always',
+    refetchOnWindowFocus: 'always',
     queryFn: () => reportsApi.getRun(id!),
     enabled: Boolean(id),
     refetchInterval: (q) => {
@@ -612,6 +618,7 @@ export function useReportDetailQuery(id: string | null) {
   return useQuery({
     queryKey: ['reportDetail', id],
     queryFn: ({signal}) => reportsApi.getReport(id!,signal),
+    refetchOnWindowFocus: false,
     enabled: Boolean(id),
     gcTime: 0,
     refetchOnMount: 'always',
@@ -625,6 +632,8 @@ export function useDeleteReportMutation() {
     onSuccess: (_,id) => {
       qc.removeQueries({queryKey:['reportDetail',id]});
       qc.removeQueries({queryKey:['reportPair']});
+      void qc.invalidateQueries({queryKey:['reportRun']});
+      void qc.invalidateQueries({queryKey:['snapshot-access','report',id]});
       void qc.invalidateQueries({ queryKey: ['reports'] });
       void qc.invalidateQueries({ queryKey: ['reportRuns'] });
     },
