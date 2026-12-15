@@ -109,9 +109,9 @@ export async function registerReportsRoutes(
 
   // 4. Runs (Async orchestrated research tasks)
   api.get("/v1/reports/runs", { config: read }, async (request) => {
-    const q = request.query as { projectId?: string; limit?: string };
+    const q = request.query as { projectId?: string; scheduleId?: string; limit?: string };
     const limit = Math.min(100, Math.max(1, Number(q.limit) || 30));
-    return { runs: await listRuns(pool, request.actor!, { projectId: q.projectId || undefined, limit }, archiveRuntime) };
+    return { runs: await listRuns(pool, request.actor!, { projectId: q.projectId || undefined, scheduleId: q.scheduleId || undefined, limit }, archiveRuntime) };
   });
 
   api.post(

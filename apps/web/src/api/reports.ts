@@ -433,9 +433,10 @@ export const reportsApi = {
   deleteDraft(id: string) {
     return liveFetch<{ deleted: boolean }>(`/reports/drafts/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
-  listRuns(params?: { projectId?: string; limit?: number }) {
+  listRuns(params?: { projectId?: string; scheduleId?: string; limit?: number }) {
     const qs = new URLSearchParams();
     if (params?.projectId) qs.set('projectId', params.projectId);
+    if (params?.scheduleId) qs.set('scheduleId', params.scheduleId);
     if (params?.limit) qs.set('limit', String(params.limit));
     return liveFetch<{ runs: ReportRunDto[] }>(`/reports/runs${qs.toString() ? `?${qs}` : ''}`);
   },
@@ -459,6 +460,7 @@ export const reportsApi = {
     if (params?.template) qs.set('template', params.template);
     if (params?.projectId) qs.set('projectId', params.projectId);
     if (params?.search) qs.set('search', params.search);
+    if (params?.scheduleId) qs.set('scheduleId', params.scheduleId);
     if (params?.limit) qs.set('limit', String(params.limit));
     return liveFetch<{ reports: ReportSummaryDto[] }>(`/reports${qs.toString() ? `?${qs}` : ''}`);
   },
@@ -528,7 +530,7 @@ export function useDeleteReportDraftMutation() {
   });
 }
 
-export function useReportRunsQuery(params?: { projectId?: string; limit?: number }, enabled = true) {
+export function useReportRunsQuery(params?: { projectId?: string; scheduleId?: string; limit?: number }, enabled = true) {
   return useQuery({
     queryKey: ['reportRuns', params],
     queryFn: () => reportsApi.listRuns(params),

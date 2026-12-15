@@ -475,14 +475,15 @@ function createScopeAccessMemo(): ScopeAccessMemo {
   return { projects: new Map(), batches: new Map(), researchAccess: new Map() };
 }
 
-export async function listRuns(pool: Pool, actor: Actor, opts?: { projectId?: string; limit?: number }, archiveRuntime?: ArchiveRuntimeFacade) {
+export async function listRuns(pool: Pool, actor: Actor, opts?: { projectId?: string; scheduleId?: string; limit?: number }, archiveRuntime?: ArchiveRuntimeFacade) {
   const { rows } = await pool.query<ReportRunRow>(
     `SELECT * FROM report_run
      WHERE owner_user_id = $1
        AND ($2::uuid IS NULL OR project_id = $2)
+       AND ($4::uuid IS NULL OR schedule_id = $4)
      ORDER BY created_at DESC
      LIMIT $3`,
-    [actor.userId, opts?.projectId ?? null, opts?.limit ?? 30],
+    [actor.userId, opts?.projectId ?? null, opts?.limit ?? 30, opts?.scheduleId ?? null],
   );
   const memo = createScopeAccessMemo();
   return Promise.all(rows.map((row) => formatRunForActor(pool, actor, row, archiveRuntime, memo)));
@@ -791,6 +792,14 @@ export function validateScheduleConfig(config: Record<string, unknown>, projectI
   for (const key of ['retrievalPlan', 'retrievalWidth', 'useModelTerms', 'groupBy', 'accelMode', 'useV2Sentiment'] as const) {
     if (config[key] !== undefined && !Value.Check(ReportRunCreateInput.properties[key], config[key])) fail(422, 'invalid_schedule_retrieval_plan');
   }
+  if (config.windowMode === "fixed") {
+    const {windowStart, windowEnd} = config;
+    const valid = (value: unknown): value is string => typeof value === "string" &&
+      /T.*(Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
+    if (!valid(windowStart) || !valid(windowEnd) || Date.parse(windowStart) >= Date.parse(windowEnd) ||
+        config.kind === "collection") fail(422, "invalid_fixed_window");
+  }
+  if (config.storyView !== undefined && !["latest","hot"].includes(String(config.storyView))) fail(422,"invalid_story_view");
   const kind = config.kind ?? "report";
   if (kind !== "report" && kind !== "analysis" && kind !== "collection") fail(422, "invalid_research_schedule_kind");
   if (kind !== "report" && !projectId) fail(422, "research_schedule_project_required");

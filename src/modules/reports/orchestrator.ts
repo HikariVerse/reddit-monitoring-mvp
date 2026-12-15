@@ -1448,8 +1448,8 @@ export async function triggerReportScheduleOnce(
 
   const now = new Date();
   const end = slotOverride ? now : schedule.next_run_at;
-  const windowTo = end.toISOString();
-  const slot = slotOverride ?? `${schedule.id}:${windowTo}`;
+  const slotTime = end.toISOString();
+  const slot = slotOverride ?? `${schedule.id}:${slotTime}`;
   const cfg = schedule.config_json ?? {};
   const { kind, collectionAction } = validateScheduleConfig(cfg, schedule.project_id);
   // AUD-P2-05: Optional bounded wait for in-flight collection jobs on the same project before periodic report/analysis
@@ -1500,7 +1500,9 @@ export async function triggerReportScheduleOnce(
       return { runId: null, status: "skipped", skippedReason: "daily_token_budget_exceeded" };
     }
   }
+  const windowTo = cfg.windowMode === "fixed" ? new Date(String(cfg.windowEnd)).toISOString() : slotTime;
   let windowStart = new Date(end.getTime() - schedule.window_hours * 3_600_000);
+  if (cfg.windowMode === "fixed") windowStart = new Date(String(cfg.windowStart));
   if (cfg.windowMode === "cumulative") {
     const start = typeof cfg.windowStart === "string" ? Date.parse(cfg.windowStart) : schedule.created_at.getTime();
     if (!Number.isFinite(start) || start >= end.getTime()) fail(422, "invalid_schedule_window_start");
@@ -1520,7 +1522,7 @@ export async function triggerReportScheduleOnce(
   }
   const runInput: ReportRunCreateInputType = {
     template: schedule.template,
-    title: `${schedule.name} · ${windowTo.slice(0, 16).replace("T", " ")} UTC`,
+    title: `${schedule.name} · ${slotTime.slice(0, 16).replace("T", " ")} UTC`,
     topic: String(cfg.topic ?? schedule.name),
     question: typeof cfg.question === "string" ? cfg.question : undefined,
     focus: typeof cfg.focus === "string" ? cfg.focus : undefined,
@@ -1531,6 +1533,7 @@ export async function triggerReportScheduleOnce(
     primarySource: (cfg.primarySource as ReportRunCreateInputType["primarySource"]) ?? (
       kind === "analysis" ? "platforms" : schedule.template === "industry" ? "stories" : schedule.monitor_id ? "monitor" : schedule.project_id ? "project" : "stories"
     ),
+    storyView: cfg.storyView === "hot" ? "hot" : undefined,
     sourceGroup: typeof cfg.sourceGroup === "string" ? cfg.sourceGroup : undefined,
     englishQuery: typeof cfg.englishQuery === "string" ? cfg.englishQuery : undefined,
     retrievalPlan: cfg.retrievalPlan as ReportRunCreateInputType['retrievalPlan'],
