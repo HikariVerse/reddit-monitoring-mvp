@@ -2,6 +2,7 @@ import { type AgentTurn, type AssistantTool } from '../../../../packages/contrac
 import type { ExploreEvidenceResponse } from '../../../../packages/contracts/src/explore'
 import { liveFetch, apiClient } from '../api/client'
 import { reportsApi } from '../api/reports'
+import { compareReports } from './compareReports'
 import { aiApi } from '../api/ai-client'
 import type { Plan as Subscription } from './subscription'
 import { cardScope, selectedFeed, resolveTurn, type Answer, type Brief, type Turn } from './assistant'
@@ -24,20 +25,25 @@ const noObject:Answer={
   links:[{label:'打开探索',href:'/explore'},{label:'选择报告',href:'/reports?view=list'}],
 }
 
-async function compare(turn:AgentTurn):Promise<Answer>{
+async function compare(turn:AgentTurn,signal:AbortSignal):Promise<Answer>{
   const ids=turn.plan.reportIds??[]
   if(ids.length<2) return {title:'还需要一份报告',body:'当前能读取的报告不足两份。',links:[{label:'查看报告库',href:'/reports?view=list'}]}
-  const reports=await Promise.all(ids.map(async id=>(await reportsApi.getReport(id)).report))
+  const reports=await Promise.all(ids.map(async id=>(await reportsApi.getReport(id,signal)).report))
   const [a,b]=reports
-  const scope=(r:typeof a)=>r.scopes.map(s=>[s.sourceKind,s.sourceLabel,s.query,s.analyzedUnit,s.range.from,s.range.to,s.samplingNote])
-  const same=JSON.stringify(scope(a))===JSON.stringify(scope(b))&&a.scopes.length>0
-  return {title:'两份报告的资料范围',body:same?'来源、查询、时间范围和抽样说明相同。请再核对版本和去重口径。':
-    '口径或资料范围存在差异，请按来源分别阅读。样本量的差异不能直接解释为趋势。',
-    links:reports.map(r=>({label:r.title,href:'/reports/'+r.id,detail:[
+  const {sameScope,pairs}=compareReports(a,b)
+  const scope=sameScope?'来源、查询、时间范围和抽样说明相同。请再核对版本和去重口径。':
+    '口径或资料范围存在差异，请按来源分别阅读。样本量的差异不能直接解释为趋势。'
+  const measures=pairs.slice(0,3).map(({first,second,aligned})=>[
+    first.scope.sourceLabel,first.metric.label,first.metric.formatted+' / '+second.metric.formatted,
+    aligned?first.basis:'检索、抽样或窗口不同或不完整',
+  ].join(' · '))
+  return {title:'两份报告的资料范围',body:[scope,...measures].join('\n'),
+    links:[{label:'打开报告对照',href:'/reports?view=list&compare='+ids.join(','),detail:pairs.length+' 个同口径指标'},
+      ...reports.map(r=>({label:r.title,href:'/reports/'+r.id,detail:[
       r.createdAt.slice(0,10)+' · '+r.evidenceCount+' 条证据',
       ...r.scopes.map(s=>s.sourceLabel+' · '+(s.range.from?.slice(0,10)??'起点未知')+' 至 '+(s.range.to?.slice(0,10)??'终点未知')+' · 分析 '+s.analyzedCount+' '+s.analyzedUnit),
       r.summary.slice(0,230),
-    ].join('\n')}))}
+    ].join('\n')}))]}
 }
 
 async function evidence(turn:AgentTurn, studyId:string|undefined,signal:AbortSignal):Promise<Answer>{
@@ -137,7 +143,7 @@ export async function readTool(turn:AgentTurn,tool:AssistantTool,studyId:string|
     return {title:'当前资讯选摘',body:data.from.slice(0,10)+' 至 '+data.to.slice(0,10)+' · 已收录 '+data.totalCount+' 个故事，最多列出前 6 个。',
       links:data.items.map(({representative:r,excerpt,sourceCount})=>({label:r.title,href:r.url||path,detail:[r.sourceLabel,sourceCount+' 个来源',excerpt?.slice(0,150)].filter(Boolean).join(' · ')}))}
   }
-  if(tool==='compare')return compare(turn)
+  if(tool==='compare')return compare(turn,signal)
   if(tool==='evidence')return evidence(turn,studyId,signal)
   const intent:Turn['intent']=tool==='guide'?'help':tool==='schedule'?'plan':tool==='brief'||tool==='projects'||tool==='news'||tool==='reports'||tool==='runs'?tool:'help'
   const source=(intent==='brief'||intent==='plan')&&target?target.path:path

@@ -77,7 +77,7 @@ async function bindTargets(deps:Dependencies,actor:Actor,plan:Plan,prior?:AgentT
       if(run.dataAccess==='available'&&run.reportId)plan.reportIds=[run.reportId];
     }
   }
-  if (plan.tools.includes('compare') || (!plan.studyId && !plan.reportIds && plan.tools.includes('reports'))) {
+  if ((plan.tools.includes('compare') && plan.reportIds?.length!==2) || (!plan.studyId && !plan.reportIds && plan.tools.includes('reports'))) {
     const reports=await listReports(pool,actor,{limit:6},archive);
     plan.reportIds=Array.from(new Set([...(plan.reportIds??[]),...reports.map(r=>r.id)])).slice(0,plan.tools.includes('compare')?2:1);
   }
@@ -218,7 +218,7 @@ export function registerAssistant(app:FastifyInstance,deps:Dependencies){
     if(useModel){
       const raw=await withModel(request,'plan:'+id,cfg=>planAssistantActions({
         question:prompt,page:page.route.startsWith('/reports/')?'/reports':page.route,
-        hasStudy:Boolean(page.studyId||prior?.plan.studyId),hasReport:Boolean(page.reportId||prior?.plan.reportIds?.length),
+        hasStudy:Boolean(page.studyId||prior?.plan.studyId),hasReport:Boolean(page.reportId||page.reportPair||prior?.plan.reportIds?.length),
       },cfg));
       suggestion=parseSuggestion(raw)??undefined;
       if(!suggestion)fail(502,'无法核验模型返回的步骤。请用标准模式重试。');

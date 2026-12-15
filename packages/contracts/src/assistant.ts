@@ -39,7 +39,7 @@ export type Conversation = {
 };
 
 const pages = new Set(['/','/focus','/product','/app/feed','/ai','/assistant','/content','/projects','/explore','/reports','/reports/new','/sources','/workspace','/settings','/docs','/guide','/admin/queue']);
-const keys = ['view','scope','tab','guide','channel','studyId','evidenceId','evidenceStudyId','projectId','monitorId','window','mode','includeNews',
+const keys = ['view','scope','tab','guide','channel','studyId','evidenceId','evidenceStudyId','projectId','monitorId','window','mode','includeNews','compare',
   'feedIds','offset','orderVersion','storyTopic','storyFrom','storyTo','drillTier','drillSourceId','drillGroup','drillLang','includeTrends','diverse',
   'sourceGroup','storyTerm','query','q','sourceId','platform','event','vendor','eventType','eventStatus','precision','from','to','language','tier','date','asOf','panel','topic'];
 
@@ -52,6 +52,11 @@ export function assistantPath(raw: string) {
   for (const key of keys) {
     const value = source.get(key)?.trim();
     if (!value || value.length > 300 || /[\u0000-\u001f]/.test(value)) continue;
+    if (key==='compare') {
+      const ids=value.toLowerCase().split(',');
+      if (!(route==='/reports'&&source.get('view')==='list'||route==='/projects'&&source.get('view')==='reports') ||
+        ids.length!==2 || ids[0]===ids[1] || !ids.every(id=>/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id))) continue;
+    }
     if (key==='feedIds' && !/^[a-f0-9-]{36}(?:,[a-f0-9-]{36}){0,5}$/i.test(value)) continue;
     if (key.endsWith('Id') && !/^[\w.:-]{1,128}$/.test(value)) continue;
     params.set(key,value);
@@ -68,7 +73,7 @@ export function pageTarget(path: string) {
   const studyId = ['/explore','/projects','/reports/new'].includes(route) ? params.get('studyId') ?? undefined : undefined;
   const topic = params.get('storyTerm') || params.get('query') || params.get('q') || params.get('topic') || undefined;
   const platform = params.get('platform');
-  return {route,projectId,reportId,studyId,topic:topic?.slice(0,256),
+  return {route,projectId,reportId,reportPair:params.get('compare')?.split(','),studyId,topic:topic?.slice(0,256),
     platform: (platform==='reddit'||platform==='x'||platform==='web' ? platform : undefined) as Plan['platform'],
     evidenceId:params.get('evidenceId')??undefined, evidenceStudyId:params.get('evidenceStudyId')??undefined};
 }
@@ -100,13 +105,13 @@ export function planTurn(question:string, path:string, suggestion?:Suggestion, h
   const topic=suggestion?.topic||topicIn(question)||target.topic;
   const tools = new Set<AssistantTool>(suggestion?.tools??[]);
   const add = (name:AssistantTool)=>tools.add(name);
-  const resource=Boolean(target.studyId||target.reportId||target.projectId||hasPrior);
+  const resource=Boolean(target.studyId||target.reportId||target.reportPair||target.projectId||hasPrior);
   const instructions= /怎么|如何|帮助|操作步骤|用途|指南|本页能|使用说明|how (can|do|to)/i.test(q);
   if(!suggestion){
     if(instructions) add('guide');
     else {
       const scheduled=/创建计划|安排.*(?:计划|推送)|定时|每[日天周月]|订阅.*(?:报告|简报|资讯)|周期报告|设置.*推送|schedule (a|this)/.test(q);
-      const compare=/对比|比较|差异|compare/.test(q) && /报告|两份|reports/.test(q);
+      const compare=/对照|对比|比较|差异|compare/.test(q) && (target.reportPair||/报告|两份|reports/.test(q));
       const evidence=/证据|引用|原文|依据|支撑|出处|evidence|sources? for/.test(q);
       const generate=!scheduled && /(?:生成|新建|制作|创建|撰写|输出|出一份|写一份|整理成|转为|转成).{0,20}(?:报告|研究简报)|(?:make|create|generate|write).*report/.test(q);
       const save=/保存(?:到|为|这|当前|研究|项目|本次|并|结果)|加入项目|存入|存为|save (this|study|to)|^保存$/.test(q);
@@ -135,7 +140,7 @@ export function planTurn(question:string, path:string, suggestion?:Suggestion, h
     }
   }
   // A proposed action is a preview only. Writes have separate authenticated confirmation endpoints.
-  if (tools.has('compare')) add('reports');
+  if (tools.has('compare')&&!target.reportPair) add('reports');
   if (tools.has('evidence') && !tools.has('compare')) add('brief');
   if (tools.has('analyze') && !topic) { tools.delete('analyze'); add('guide'); }
   if (tools.has('analyze')) add('brief');
@@ -146,6 +151,6 @@ export function planTurn(question:string, path:string, suggestion?:Suggestion, h
   const days = suggestion?.days ?? (window>=1&&window<=365?window:/(?:近|过去|最近)\s*(?:一周|七天|7天)|last week/.test(q)?7:
     /近一个月|最近一月/.test(q)?30:undefined);
   return {strategy:suggestion?'model':'local', tools:order.filter(t=>tools.has(t)),topic,days,
-    studyId:target.studyId,reportIds:target.reportId?[target.reportId]:undefined, projectId:target.projectId,
+    studyId:target.studyId,reportIds:target.reportId?[target.reportId]:target.reportPair, projectId:target.projectId,
     evidenceId:target.evidenceId,evidenceStudyId:target.evidenceStudyId, platform:target.platform};
 }

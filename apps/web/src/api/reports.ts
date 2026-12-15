@@ -14,6 +14,16 @@ import type {
 } from '../../../../packages/contracts/src/reports';
 
 export type { ReportTemplateType };
+export type ReportFilters = {
+  template?: ReportTemplateType;
+  projectId?: string;
+  search?: string;
+  mode?: ReportSummaryDto['mode'];
+  origin?: 'scheduled'|'manual';
+  before?: string;
+  after?: string;
+  limit?: number;
+};
 
 export interface ReportScopeSummary {
   id: string;
@@ -462,16 +472,14 @@ export const reportsApi = {
       body: JSON.stringify(body),
     });
   },
-  listReports(params?: { template?: ReportTemplateType; projectId?: string; search?: string; limit?: number }) {
+  listReports(params?: ReportFilters, signal?:AbortSignal) {
     const qs = new URLSearchParams();
-    if (params?.template) qs.set('template', params.template);
-    if (params?.projectId) qs.set('projectId', params.projectId);
-    if (params?.search) qs.set('search', params.search);
-    if (params?.limit) qs.set('limit', String(params.limit));
-    return liveFetch<{ reports: ReportSummaryDto[] }>(`/reports${qs.toString() ? `?${qs}` : ''}`);
+    for (const [key,value] of Object.entries(params??{})) if(value) qs.set(key,String(value));
+    return liveFetch<{ reports: ReportSummaryDto[]; nextCursor:string|null; previousCursor:string|null }>(
+      `/reports${qs.toString() ? `?${qs}` : ''}`, {signal,cache:'no-store'});
   },
-  getReport(id: string) {
-    return liveFetch<{ report: ReportDetailDto }>(`/reports/${encodeURIComponent(id)}`);
+  getReport(id: string,signal?:AbortSignal) {
+    return liveFetch<{ report: ReportDetailDto }>(`/reports/${encodeURIComponent(id)}`,{signal,cache:'no-store'});
   },
   deleteReport(id: string) {
     return liveFetch<{ deleted: boolean }>(`/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
@@ -590,12 +598,12 @@ export function useReportRunActionMutation() {
 }
 
 export function useReportsListQuery(
-  params?: { template?: ReportTemplateType; projectId?: string; search?: string; limit?: number },
+  params?: ReportFilters,
   enabled = true,
 ) {
   return useQuery({
     queryKey: ['reports', params],
-    queryFn: () => reportsApi.listReports(params),
+    queryFn: ({signal}) => reportsApi.listReports(params,signal),
     enabled,
   });
 }
@@ -603,8 +611,10 @@ export function useReportsListQuery(
 export function useReportDetailQuery(id: string | null) {
   return useQuery({
     queryKey: ['reportDetail', id],
-    queryFn: () => reportsApi.getReport(id!),
+    queryFn: ({signal}) => reportsApi.getReport(id!,signal),
     enabled: Boolean(id),
+    gcTime: 0,
+    refetchOnMount: 'always',
   });
 }
 
@@ -612,7 +622,12 @@ export function useDeleteReportMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => reportsApi.deleteReport(id),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['reports'] }),
+    onSuccess: (_,id) => {
+      qc.removeQueries({queryKey:['reportDetail',id]});
+      qc.removeQueries({queryKey:['reportPair']});
+      void qc.invalidateQueries({ queryKey: ['reports'] });
+      void qc.invalidateQueries({ queryKey: ['reportRuns'] });
+    },
   });
 }
 

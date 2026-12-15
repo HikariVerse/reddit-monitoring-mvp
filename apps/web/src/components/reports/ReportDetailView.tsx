@@ -29,6 +29,7 @@ import {
 } from '../../api/reports';
 import { formatApiError } from '../../api/hooks';
 import { safeHttpUrl } from '../../lib/sourceLabels';
+import { reportReturnPath } from '../../lib/reportLibrary';
 import { ReportChartRenderer } from './ReportChartRenderer';
 import { ExploreEvidenceModal } from '../explore/ExploreEvidenceModal';
 import './evidence-breakdown.css';
@@ -250,7 +251,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
             {detailQuery.isError ? formatApiError(detailQuery.error) : '无法打开该报告（可能已被删除或数据源访问权限已变更）。'}
           </div>
           <div>
-            <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate('/reports?view=list')}>
+            <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(reportReturnPath(location.search))}>
               返回我的报告
             </button>
           </div>
@@ -300,7 +301,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate('/reports?view=list')}>
+          <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(reportReturnPath(location.search))}>
             <ArrowLeft size={13} />
             <span>{t("返回我的报告","Back to reports")}</span>
           </button>
