@@ -45,6 +45,8 @@ test("V3 study is temporary until saved and a reused result produces one immutab
     },
   };
   await bootstrapOwner(db.pool, password, email);
+  // The full lifecycle suite submits many independent runs on one account.
+  await db.pool.query(`UPDATE plan_collection_policy SET report_limits=report_limits || '{"dailyReports":100,"maxSchedules":20}'::jsonb`);
   await db.pool.query("UPDATE source_provider_budget SET enabled=true,daily_requests=20,monthly_requests=20,daily_resources=1000,monthly_resources=1000 WHERE provider='twitterapis'");
   const app = await buildApp({ pool: db.pool, origin, secureCookies: false, providers: [provider], publicRegistration: true, rateLimitMax: 500,
     sessionSecret: "v3-isolated-research".repeat(3) });

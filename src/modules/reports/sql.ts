@@ -1,3 +1,4 @@
+import { getEffectiveEntitlements, scheduleBlock } from "../access/index";
 import { evidenceUrl } from "../../connectors/reddit/evidence-link";
 import { randomUUID } from "node:crypto";
 import { Value } from "@sinclair/typebox/value";
@@ -872,11 +873,21 @@ function assertScheduleGuardrails(
 }
 
 export async function createSchedule(pool: Pool | PoolClient, actor: Actor, input: ReportScheduleCreateInputType, scheduleId: string = randomUUID()) {
+  if (!("release" in pool)) return transaction(pool, client => insertSchedule(client, actor, input, scheduleId));
+  return insertSchedule(pool, actor, input, scheduleId);
+}
+
+async function insertSchedule(pool: PoolClient, actor: Actor, input: ReportScheduleCreateInputType, scheduleId: string) {
   const { kind } = validateScheduleConfig(input.config, input.projectId);
   assertScheduleGuardrails(actor, input.cadence, input.intervalMinutes, kind);
   if (input.projectId) {
     const project = await projectSources(pool, actor, input.projectId);
     if (kind !== "report" && !project.can_edit) fail(403, "project_not_writable");
+  }
+  if (input.enabled !== false) {
+    const plan = await getEffectiveEntitlements(pool,actor.userId,true);
+    const block = scheduleBlock(plan,scheduleId,input.cadence,input.intervalMinutes);
+    if(block) fail(403, block);
   }
   const timezone = input.timezone ?? "Asia/Shanghai";
   const nextRun = await computeNextRunAt(pool, input.cadence, input.intervalMinutes, timezone);
@@ -912,6 +923,11 @@ export async function createSchedule(pool: Pool | PoolClient, actor: Actor, inpu
 }
 
 export async function updateSchedule(pool: Pool, actor: Actor, id: string, patch: ReportSchedulePatchInputType) {
+  return transaction(pool, async client => editSchedule(client,actor,id,patch));
+}
+
+async function editSchedule(pool: PoolClient, actor: Actor, id: string, patch: ReportSchedulePatchInputType) {
+  const plan = await getEffectiveEntitlements(pool,actor.userId,true);
   const existing = await pool.query<ReportScheduleRow>(
     "SELECT * FROM report_schedule WHERE id = $1 AND owner_user_id = $2",
     [id, actor.userId],
@@ -927,6 +943,10 @@ export async function updateSchedule(pool: Pool, actor: Actor, id: string, patch
     assertScheduleGuardrails(actor, nextCadence, nextInterval, kind);
     if (kind !== "report" && cur.project_id && !(await projectSources(pool, actor, cur.project_id)).can_edit) fail(403, "project_not_writable");
   }
+  if(patch.enabled ?? cur.enabled) {
+    const block = scheduleBlock(plan,id,nextCadence,nextInterval);
+    if(block) fail(403,block);
+  }
   const timezone = patch.timezone ?? cur.timezone;
   const nextRun = patch.cadence || patch.intervalMinutes !== undefined || patch.timezone !== undefined || (patch.enabled && !cur.enabled)
     ? await computeNextRunAt(pool, nextCadence, nextInterval, timezone)
@@ -934,6 +954,8 @@ export async function updateSchedule(pool: Pool, actor: Actor, id: string, patch
   const { rows } = await pool.query<ReportScheduleRow>(
     `UPDATE report_schedule
      SET name = $3, cadence = $4, interval_minutes = $5, timezone = $6, window_hours = $7,
+         last_error = CASE WHEN $8 AND last_status='plan_paused' THEN NULL ELSE last_error END,
+         last_status = CASE WHEN $8 AND last_status='plan_paused' THEN NULL ELSE last_status END,
          enabled = $8, config_json = $9::jsonb, max_daily_tokens = $10, next_run_at = $11, updated_at = NOW()
      WHERE id = $1 AND owner_user_id = $2
      RETURNING *`,

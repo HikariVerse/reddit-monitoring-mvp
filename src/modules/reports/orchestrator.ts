@@ -13,7 +13,7 @@ import type { ContentProvider } from "../../connectors/shared/content-provider.i
 import { fail } from "../../shared/errors";
 import { notifyChannel } from "../../platform/pg-notify";
 import { transaction } from "../../storage/db";
-import { getUserRoleStatus } from "../access/index";
+import { getUserRoleStatus, getEffectiveEntitlements, scheduleBlock } from "../access/index";
 import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
 import { cancelUnstartedResearchCollection, collectionDiagnostic, enqueueOnDemandCollection, loadEffectivePolicyForUser } from "../collection/index";
 import { attachBatchToProject, projectSources, writeProject } from "../projects/index";
@@ -1233,7 +1233,17 @@ export async function startOrReuseReportRun(
     .slice(0, 32);
 
   const runId = randomUUID();
-  const { rows: [inserted] } = await pool.query<ReportRunRow>(
+  const { rows: [inserted] } = await transaction(pool, async client => {
+    const plan = await getEffectiveEntitlements(client, actor.userId, true);
+    if (plan.reportsUsed >= plan.dailyReports) {
+      const duplicate = await client.query(
+        "SELECT 1 FROM report_run WHERE owner_user_id=$1 AND (idempotency_key=$2 OR (schedule_id=$3 AND schedule_slot=$4))",
+        [actor.userId,input.idempotencyKey??null,extra?.scheduleId??null,extra?.scheduleSlot??null],
+      );
+      if (!duplicate.rowCount) fail(429, "今日研究任务额度已用完，UTC 零点重置");
+      return { rows: [] as ReportRunRow[] };
+    }
+    return client.query<ReportRunRow>(
     `WITH owned AS (
        SELECT id FROM report_draft
        WHERE id=$3::uuid AND owner_user_id=$2 AND status='draft' AND ($12::int IS NULL OR revision=$12)
@@ -1264,7 +1274,8 @@ export async function startOrReuseReportRun(
       scopeHash,
       JSON.stringify({ ...input, executionKind: extra?.executionKind }), input.draftRevision ?? null,
     ],
-  );
+    );
+  });
   if (!inserted) {
     const existing = await findExisting();
     if (!existing && input.draftId) fail(409, "草稿已更新、不可用或已提交，请返回报告工作台核对。");
@@ -1432,6 +1443,15 @@ export async function triggerReportScheduleOnce(
       [schedule.id],
     );
     return { runId: null, status: "revoked", skippedReason: "owner_inactive" };
+  }
+  const plan = await getEffectiveEntitlements(pool, schedule.owner_user_id);
+  const block = scheduleBlock(plan, schedule.id, schedule.cadence, schedule.interval_minutes);
+  if (block) {
+    await pool.query(
+      "UPDATE report_schedule SET enabled=false,last_status='plan_paused',last_error=$2,updated_at=now() WHERE id=$1 AND enabled AND date_trunc('milliseconds',updated_at)=$3",
+      [schedule.id,block,schedule.updated_at],
+    );
+    return {runId:null,status:"skipped",skippedReason:block};
   }
   if (schedule.project_id) {
     try {

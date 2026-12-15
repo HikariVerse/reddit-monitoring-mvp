@@ -18,6 +18,8 @@ test('natural one-minute rolling and cumulative schedules include late arrivals 
   const db = await testDatabase(); t.after(db.close);
   const started = Date.now(), email = 'periodic@v3.test', password = 'isolated-periodic-validation', origin = 'http://periodic-v3.test';
   await bootstrapOwner(db.pool, password, email);
+  // This isolated timing fixture intentionally runs at one-minute cadence.
+  await db.pool.query(`UPDATE plan_collection_policy SET report_limits=report_limits || '{"minMinutes":1}'::jsonb`);
   await db.pool.query('UPDATE source_provider_budget SET enabled=false');
   const source = (await db.pool.query(`INSERT INTO collection_source(id,platform_id,primary_provider,label,target,content_kind,delivery_mode,created_at,updated_at)
     SELECT gen_random_uuid(),id,'twitterapis','Late arrival fixture','{"type":"search","query":"Headphones"}','post','pull',NOW(),NOW() FROM source WHERE code='x' RETURNING id,platform_id`)).rows[0];

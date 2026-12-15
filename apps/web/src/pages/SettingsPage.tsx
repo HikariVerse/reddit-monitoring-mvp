@@ -1,3 +1,4 @@
+import { Subscription, SubscriptionAdmin } from '../components/Subscription';
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -572,6 +573,7 @@ export function SettingsPage({
         </div>
       )}
 
+      {tab === 'quota' && <Subscription userId={actor.userId}/>}
       {tab === 'quota' && (
         <QuotasManagementView
           actor={actor}
@@ -603,6 +605,7 @@ export function SettingsPage({
               <div className="ds-card-bd" style={{ paddingTop: 4 }}>
                 {canManage && usersQuery.data?.users ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <SubscriptionAdmin users={usersQuery.data.users} owner={actor.role === 'owner'}/>
                     {usersQuery.data.users.map((u) => (
                       <div key={u.id} className="note-row" style={{ flexWrap: 'wrap', gap: 8 }}>
                         <span className="u-avatar">{u.email.slice(0, 2).toUpperCase()}</span>

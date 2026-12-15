@@ -1,3 +1,4 @@
+import { changePlans, getEffectiveEntitlements, PlanChange } from "./subscriptions";
 import { randomUUID } from "node:crypto";
 import { Type } from "@sinclair/typebox";
 import type { FastifyInstance } from "fastify";
@@ -333,6 +334,12 @@ export async function accessRoutes(
       return { revoked: true };
     },
   );
+  api.get("/v1/access/subscription", { config: { auth: { access: "authenticated", browserOnly:true } } },
+    async request => getEffectiveEntitlements(pool, request.actor!.userId));
+  api.get("/v1/access/subscriptions/:id", { config:{auth:{access:"admin",browserOnly:true}}, schema:{params:ParamsId} },
+    async request => getEffectiveEntitlements(pool, request.params.id));
+  api.post("/v1/access/subscriptions", { config:{auth:{access:"admin_mfa",browserOnly:true}}, schema:{body:PlanChange} },
+    async request => changePlans(pool, request.actor!, request.body));
   api.get("/v1/access/users", { config: { auth: { access: "admin" } } }, async (request) => {
     const actor = request.actor!;
     if (actor.clientKind !== "browser" || actor.role === "viewer")

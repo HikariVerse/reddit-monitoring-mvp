@@ -1,3 +1,4 @@
+import { effectiveTierSql } from "./subscriptions";
 import {
   createHash,
   randomBytes,
@@ -29,7 +30,7 @@ export async function findActor(
   const row = (
     await pool.query(
       `WITH valid AS MATERIALIZED (
-         SELECT s.id,s.client_kind,s.scopes,s.allowed_source_ids,u.id AS user_id,u.email,u.role,u.plan_tier
+         SELECT s.id,s.client_kind,s.scopes,s.allowed_source_ids,u.id AS user_id,u.email,u.role,${effectiveTierSql} AS plan_tier
          FROM app_session s JOIN app_user u ON u.id=s.user_id
          WHERE s.token_hash=$1 AND s.client_kind=$2 AND s.expires_at>NOW()
            AND u.status='active' AND s.credential_version=u.credential_version
@@ -209,7 +210,7 @@ export async function listUsers(pool: Pool) {
     createdAt: string;
     updatedAt: string;
   }>(
-    `SELECT id,email,role,status,plan_tier AS "planTier",created_at AS "createdAt",updated_at AS "updatedAt"
+    `SELECT id,email,role,status,${effectiveTierSql} AS "planTier",created_at AS "createdAt",updated_at AS "updatedAt"
      FROM app_user ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, created_at ASC`,
   );
   return result.rows;
@@ -246,6 +247,9 @@ export async function updateUserAccess(
     }
     const nextRole = patch.role ?? target.role;
     const nextStatus = patch.status ?? target.status;
+    if (patch.planTier) await client.query(
+      "UPDATE app_user SET plan_source='manual',plan_started_at=now(),plan_expires_at=NULL,plan_end_requested=false WHERE id=$1",[targetId],
+    );
     const nextTier = patch.planTier ?? target.plan_tier;
     const bumpCred =
       nextRole !== target.role || nextStatus !== target.status ? 1 : 0;
@@ -318,7 +322,7 @@ export async function getUserQuotaRecord(
       status: string;
       plan_tier: "free" | "pro";
       quota_override: Record<string, unknown> | null;
-    }>(`SELECT status, plan_tier, quota_override FROM app_user WHERE id=$1${lockClause}`, [userId])
+    }>(`SELECT status, ${effectiveTierSql} AS plan_tier, quota_override FROM app_user WHERE id=$1${lockClause}`, [userId])
   ).rows[0];
 }
 
@@ -357,7 +361,7 @@ export async function listUsersForQuotaSummary(db: Pool | PoolClient) {
       plan_tier: "free" | "pro";
       quota_override: Record<string, unknown> | null;
     }>(
-      `SELECT id, email, role, status, plan_tier, quota_override
+      `SELECT id, email, role, status, ${effectiveTierSql} AS plan_tier, quota_override
        FROM app_user
        ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, created_at ASC`,
     )

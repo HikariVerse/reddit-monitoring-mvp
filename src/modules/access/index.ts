@@ -1,9 +1,10 @@
+export { getEffectiveEntitlements, scheduleBlock } from "./subscriptions";
 import type { Pool } from "pg";
 import { pruneAccountEmail } from "./email-sql";
 import { pruneMfaChallenges } from "./mfa-sql";
 import { pruneExpiredBrowserSessions } from "./sql";
 
-export { accountEmailProvider, type AccountEmailProvider } from "./email-provider";
+export { sendPlainEmail, accountEmailProvider, type AccountEmailProvider } from "./email-provider";
 export { accountPublicPosts, emailRoutes } from "./email-routes";
 export { createLoginThrottle } from "./login-throttle";
 export { mfaConfig } from "./mfa-crypto";
@@ -31,3 +32,4 @@ export async function pruneAccessArtifacts(pool: Pool) {
 }
 
 export { listStaffOwnerIds } from "./sql";
+export { verifiedAccountEmail } from "./email-sql";
