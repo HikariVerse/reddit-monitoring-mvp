@@ -1,3 +1,4 @@
+import { aiPlanPath } from '../lib/automationScope';
 import { useAssistantSelection } from '../lib/assistantContext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, ChartNoAxesColumn, Newspaper, ShieldCheck } from 'lucide-react';
@@ -124,6 +125,9 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
               <Newspaper size={14} /> {t('Official Updates', '官方动态')}
               {updatesQ.isSuccess && <b>{updates.length}</b>}
             </a>
+            {onNavigate && <button type="button" className="ai-pill-btn" onClick={()=>onNavigate(aiPlanPath({
+              vendor:selectedVendor,eventType:selectedEventType,eventStatus:selectedStatus,q:searchQuery,from:timeline.from,to:timeline.to,
+            }))}>{t('Schedule calendar report','订阅日历报告')}</button>}
             {isAdmin && onNavigate && (
               <button
                 type="button"

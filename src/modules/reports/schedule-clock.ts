@@ -7,6 +7,10 @@ export type ScheduleClock = Pick<ReportScheduleRow,
 
 export async function scheduleWindow(pool: Pool, schedule: ScheduleClock, end: Date) {
   const cfg = schedule.config_json;
+  if (cfg.windowMode==="recent_days") {
+    const midnight = Date.UTC(end.getUTCFullYear(),end.getUTCMonth(),end.getUTCDate()+1);
+    return {from:new Date(midnight-Number(cfg.windowDays)*86400000).toISOString(),to:new Date(midnight).toISOString()};
+  }
   const windowTo = cfg.windowMode === "fixed" ? new Date(String(cfg.windowEnd)).toISOString() : end.toISOString();
   let windowStart = new Date(end.getTime() - schedule.window_hours * 3_600_000);
   if (cfg.windowMode === "fixed") windowStart = new Date(String(cfg.windowStart));

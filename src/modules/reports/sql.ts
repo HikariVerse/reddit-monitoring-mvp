@@ -644,6 +644,10 @@ async function assertScopeAccessReverified(
   memo?: ScopeAccessMemo,
 ) {
   for (const scope of scopes) {
+    if (scope.aiEventIds?.length) {
+      const visible = await pool.query("SELECT id FROM ai_release_event WHERE id=ANY($1::uuid[]) AND publication_status='published'",[scope.aiEventIds]);
+      if (visible.rowCount !== scope.aiEventIds.length) fail(403, "report_source_revoked");
+    }
     if (scope.researchAccess) {
       if (!archiveRuntime) fail(503, "analysis_runtime_unavailable");
       const key = JSON.stringify([scope.researchAccess.archiveSourceId ?? "", scope.researchAccess.onlineDocumentIds]);
@@ -809,10 +813,24 @@ export function validateScheduleConfig(config: Record<string, unknown>, projectI
   for (const key of ['retrievalPlan', 'retrievalWidth', 'useModelTerms', 'groupBy', 'accelMode', 'useV2Sentiment'] as const) {
     if (config[key] !== undefined && !Value.Check(ReportRunCreateInput.properties[key], config[key])) fail(422, 'invalid_schedule_retrieval_plan');
   }
+  if (config.aiFilters !== undefined && (config.primarySource !== "stories" || (config.kind ?? "report") !== "report" ||
+      config.feedSelection || config.sourceGroup || config.storyView || config.skipLlm !== true ||
+      typeof config.topic !== "string" || config.topic.length>120 || !Value.Check(ReportRunCreateInput.properties.aiFilters, config.aiFilters))) {
+    fail(422,"invalid_schedule_ai_filters");
+  }
+  for (const field of ["archiveRefId","batchIds","sourceIds","subreddits"] as const) {
+    if (config[field]!==undefined && !Value.Check(ReportRunCreateInput.properties[field], config[field])) fail(422,"invalid_schedule_scope");
+  }
   if (config.feedSelection !== undefined && (config.primarySource !== "stories" ||
       (config.kind ?? "report") !== "report" || !Value.Check(ScheduleFeedSelection,config.feedSelection))) {
     fail(422,"周期计划只能保存可重复的资讯筛选。");
   }
+  if (config.windowMode==="recent_days" && (!Number.isInteger(config.windowDays) || Number(config.windowDays)<1 || Number(config.windowDays)>3650)) {
+    fail(422,"invalid_schedule_days");
+  }
+  if (config.primarySource==="explore_study" && (typeof config.reuseStudyId!=="string" ||
+    !config.reuseStudyId.trim() || config.reuseStudyId.length>128 || config.skipLlm!==true ||
+    (config.kind??"report")!=="report" || config.batchIds || config.archiveRefId)) fail(422,"invalid_schedule_snapshot");
   if (config.windowMode === "fixed") {
     const {windowStart, windowEnd} = config;
     const valid = (value: unknown): value is string => typeof value === "string" &&
@@ -966,7 +984,8 @@ async function insertSchedule(pool: PoolClient, actor: Actor, input: ReportSched
   return formatSchedule(schedule);
 }
 
-export async function updateSchedule(pool: Pool, actor: Actor, id: string, patch: ReportSchedulePatchInputType) {
+export async function updateSchedule(pool: Pool | PoolClient, actor: Actor, id: string, patch: ReportSchedulePatchInputType) {
+  if ("release" in pool) return editSchedule(pool,actor,id,patch);
   return transaction(pool, async client => editSchedule(client,actor,id,patch));
 }
 

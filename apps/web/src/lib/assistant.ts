@@ -2,10 +2,17 @@ import type { ReportFeedSelection } from '../../../../packages/contracts/src/rep
 import { feedPlanPath } from '../../../../packages/contracts/src/feed-scope'
 import { findLessons, guideFor } from './fieldGuide'
 import { apiClient, liveFetch } from '../api/client'
+import { aiPlanPath } from './automationScope'
 import { reportsApi } from '../api/reports'
 
 export type Turn = { question:string; path:string; intent: 'help'|'brief'|'projects'|'reports'|'news'|'plan'|'create'|'runs' }
-export type Brief = {title:string;text:string;url:string;references:{id:string;title:string;url:string;studyId?:string}[]}
+export type Brief = {
+  kind?:'study'|'report'; title:string; text:string; url:string;
+  references:{id:string;title:string;url:string;studyId?:string;source?:string}[];
+  windows?:{studyId?:string;source:string;unit:string;analyzed:number;raw?:number;sampled?:boolean;range?:{from?:string|null;to?:string|null};
+    findings?:{title:string;detail:string;reference?:string}[]}[];
+  limitations?:string[];
+}
 type Link = {label:string;href:string;detail?:string}
 export type Answer = {title:string;body:string;links:Link[];brief?:Brief;running?:boolean}
 
@@ -62,6 +69,7 @@ export function cardScope(params:URLSearchParams) {
 export function planPath(path:string) {
   const [route,query]=path.split('?')
   const params=new URLSearchParams(query)
+  if(route==='/ai')return aiPlanPath(Object.fromEntries(params))
   if(route==='/app/feed'){
     const view=params.get('view')
     const selection=selectedFeed(params)
@@ -70,15 +78,14 @@ export function planPath(path:string) {
       sourceGroup:params.get('sourceGroup')||undefined,feedSelection:selection})
   }
   const out=new URLSearchParams({tab:'automation'})
-  for(const key of ['projectId','monitorId','sourceGroup']) {
+  for(const key of ['projectId','monitorId','sourceGroup','studyId','savedQuery']) {
     const val=params.get(key)
     if(val)out.set(key,val)
   }
   const topic=params.get('storyTerm')||params.get('query')||params.get('q')||params.get('topic')
   if(route==='/focus'&&params.get('channel'))out.set('sourceGroup',params.get('channel')!)
   if(topic)out.set('topic',topic)
-  if(route==='/ai')out.set('source','ai_events')
-  else if(out.has('monitorId'))out.set('source','monitor')
+  if(out.has('monitorId'))out.set('source','monitor')
   else if(out.has('projectId'))out.set('source','project')
   else if(['/focus','/app/feed','/explore'].includes(route))out.set('source','stories')
   if(params.get('view')==='hot')out.set('storyView','hot')
@@ -99,11 +106,12 @@ export async function resolveTurn({path,question,intent}:Turn, signedIn:boolean,
         else link.set('topic',report.title.slice(0,300))
       }else{
         const study=await liveFetch<{response:{query:string};projectId?:string}>('/explore/studies/'+encodeURIComponent(obj.id),{signal})
+        link.set('studyId',obj.id)
         if(study.projectId)link.set('projectId',study.projectId)
         link.set('topic',study.response.query.slice(0,300))
       }
       return {title:'创建新的周期报告',
-        body:link.has('projectId')?'沿用关联项目，按新窗口重新取样。请核对主题和执行时间。':'已带入关键词或报告标题，用作资讯检索起点。请先调整关键词、核对来源，新计划不会重复发送原快照。',
+        body:link.has('studyId')?'可按原研究条件重新取样，也可锁定原研究成员。请核对检索范围和执行时间。':link.has('projectId')?'沿用关联项目，按新窗口重新取样。请核对主题和执行时间。':'已带入关键词或报告标题，用作资讯检索起点。请先调整关键词、核对来源，新计划不会重复发送原快照。',
         links:[{label:'检查计划草稿',href:planPath('/explore?'+link)}]}
     }
     const scope=new URLSearchParams()

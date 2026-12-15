@@ -204,6 +204,10 @@ export function WorkspacePage({
                   >
                     {sq.query.kind === 'research' ? t('Open query', '打开查询') : t('Run', '运行')}
                   </button>
+                  {sq.query.kind==='research' && onNavigate && <button type="button" className="auth-link"
+                    onClick={()=>onNavigate('/settings?tab=automation&savedQuery='+encodeURIComponent(sq.id))}>
+                    {t('Schedule report','周期报告')}
+                  </button>}
                   <button
                     type="button"
                     style={{ border: 0, background: 'none', fontWeight: 600, color: '#a8462f', cursor: 'pointer', fontSize: 11 }}

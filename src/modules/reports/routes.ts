@@ -9,6 +9,7 @@ import {
   ReportRunActionInput,
   ReportRunCreateInput,
   ReportScheduleCreateInput,
+  ScheduledAiFilters,
   ReportScheduleCadence,
   ReportSchedulePatchInput,
   ResourceDiscoverRequest,
@@ -44,6 +45,7 @@ import {
   upsertDraft,
   type ReportScheduleRow,
 } from "./sql";
+import { aiBulletin } from "./ai-bulletin";
 import { schedulerHealth, scheduleWindow } from "./schedule-clock";
 import { reportMail, authorizeReportMail, revokeReportMail } from "./report-mail";
 import { REPORT_MODULE_CATALOG } from "./types";
@@ -189,15 +191,26 @@ export async function registerReportsRoutes(
     request => reportMail(orchDeps, request.actor!, request.params.id, request.body.confirm));
 
   // 6. Periodic Report Schedules
+  api.post("/v1/reports/schedules/ai-preview", {
+    config:read, schema:{body:Type.Object({
+      aiFilters:ScheduledAiFilters, topic:Type.String({maxLength:120}),
+      from:Type.String({format:"date-time"}), to:Type.String({format:"date-time"}),
+    },{additionalProperties:false})},
+  }, async request => {
+    const {scopes:[scope],evidence} = await aiBulletin(pool,request.body);
+    return {count:scope.analyzedCount,note:scope.samplingNote,samples:evidence.slice(0,5)};
+  });
+
   api.get("/v1/reports/schedules/health", {config: read}, () => schedulerHealth(pool));
 
   api.post("/v1/reports/schedules/preview", {
     config: read,
     schema: {body: Type.Object({
       scheduleId: Type.Optional(Id),
-      windowMode: Type.Optional(Type.String({pattern:"^(fixed|rolling|period|cumulative)$"})),
+      windowMode: Type.Optional(Type.String({pattern:"^(fixed|rolling|period|cumulative|recent_days)$"})),
       windowStart: Type.Optional(Type.String({maxLength:64})),
       windowEnd: Type.Optional(Type.String({maxLength:64})),
+      windowDays: Type.Optional(Type.Integer({minimum:1,maximum:3650})),
       windowHours: Type.Optional(Type.Integer({minimum:1,maximum:8760})),
       cadence: ReportScheduleCadence,
       timezone: Type.String({minLength:1,maxLength:64}),
@@ -206,8 +219,8 @@ export async function registerReportsRoutes(
   }, async request => {
     const {cadence, timezone, intervalMinutes} = request.body;
     if (cadence==="custom_interval" && !intervalMinutes) fail(422,"schedule_interval_required");
-    const {scheduleId,windowMode,windowStart,windowEnd,windowHours} = request.body;
-    validateScheduleConfig({windowMode,windowStart,windowEnd});
+    const {scheduleId,windowMode,windowStart,windowEnd,windowHours,windowDays} = request.body;
+    validateScheduleConfig({windowMode,windowStart,windowEnd,windowDays});
     const current = scheduleId && (await pool.query<ReportScheduleRow>(
       "SELECT * FROM report_schedule WHERE id=$1 AND owner_user_id=$2", [scheduleId, request.actor!.userId],
     )).rows[0];
@@ -221,7 +234,7 @@ export async function registerReportsRoutes(
         after && after.getTime() > Date.now() ? after : new Date()));
     }
     const clock = {cadence, timezone, interval_minutes:intervalMinutes ?? null, window_hours:windowHours ?? 24,
-      created_at: current ? current.created_at : new Date(), config_json:{windowMode,windowStart,windowEnd}};
+      created_at: current ? current.created_at : new Date(), config_json:{windowMode,windowStart,windowEnd,windowDays}};
     const windows = await Promise.all(times.map(end => scheduleWindow(pool,clock,end)));
     return {times,windows,preserved};
   });

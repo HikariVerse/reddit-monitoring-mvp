@@ -26,6 +26,7 @@ export interface ReportScopeSummary {
   engineLabel: string;
   projectId?: string | null;
   archiveRefId?: string | null;
+  aiEventIds?: string[];
   sourceIds?: string[];
   batchIds?: string[];
   monitorId?: string | null;

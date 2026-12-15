@@ -12,7 +12,7 @@ import type {
   ReportRunStateType,
 } from "../../../packages/contracts/src/reports";
 import type { ContentProvider } from "../../connectors/shared/content-provider.interface";
-import { fail } from "../../shared/errors";
+import { AppError, fail } from "../../shared/errors";
 import { notifyChannel } from "../../platform/pg-notify";
 import { transaction } from "../../storage/db";
 import { onlyFeedMetricsChanged } from "./bulletin-selection";
@@ -439,7 +439,7 @@ export async function executeReportRun(
       } else if (projectId) {
         // Verify project is readable; if writable, we can attach batches/archiveRef
         const proj = await projectSources(pool, actor, projectId);
-        if (proj.can_edit && batchIds.length > 0 && proj.dataset_mode === "batch") {
+        if (!runRow.schedule_id && proj.can_edit && batchIds.length > 0 && proj.dataset_mode === "batch") {
           for (const bid of batchIds) {
             await attachBatchToProject(pool, actor, projectId, bid).catch(() => {});
           }
@@ -1198,6 +1198,7 @@ export async function startOrReuseReportRun(
   },
 ) {
   const { pool } = deps;
+  if (input.aiFilters && (!extra?.scheduleSlot || input.primarySource!=="stories" || input.feedSelection)) fail(422, "invalid_ai_source");
   if (input.feedSelection && (input.primarySource !== "stories" || input.collectionAction?.enabled || input.collectionActions?.some(item => item.action.enabled) ||
       (input.mode === "continuous" && !extra?.scheduleSlot) || input.tracking || input.supplementalMaterial?.length)) fail(422, "invalid_feed_source");
   if (input.expectedFeedVersion && !input.feedSelection) fail(422, "feed_scope_required");
@@ -1548,6 +1549,11 @@ export async function triggerReportScheduleOnce(
     primarySource: (cfg.primarySource as ReportRunCreateInputType["primarySource"]) ?? (
       kind === "analysis" ? "platforms" : schedule.template === "industry" ? "stories" : schedule.monitor_id ? "monitor" : schedule.project_id ? "project" : "stories"
     ),
+    reuseStudyId: cfg.primarySource==="explore_study" ? String(cfg.reuseStudyId) : undefined,
+    aiFilters: cfg.aiFilters as ReportRunCreateInputType["aiFilters"],
+    sourceIds: cfg.sourceIds as ReportRunCreateInputType["sourceIds"],
+    batchIds: cfg.batchIds as ReportRunCreateInputType["batchIds"],
+    archiveRefId: cfg.archiveRefId as ReportRunCreateInputType["archiveRefId"],
     feedSelection: cfg.feedSelection as ReportRunCreateInputType["feedSelection"],
     storyView: cfg.storyView === "hot" ? "hot" : undefined,
     sourceGroup: typeof cfg.sourceGroup === "string" ? cfg.sourceGroup : undefined,
@@ -1604,9 +1610,16 @@ export async function tickDueReportSchedules(deps: ReportOrchestratorDeps): Prom
       count++;
     } catch (err) {
       deps.logError?.(err, `Report schedule ${sched.id} failed`);
+      if (sched.config_json.primarySource==="explore_study" && err instanceof AppError && [403,404,410].includes(err.statusCode)) {
+        await deps.pool.query(
+          "UPDATE report_schedule SET enabled=false,last_status='revoked',last_error='固定快照已过期或无权读取，请重新选择研究。',retry_after=NULL,updated_at=now() WHERE id=$1 AND enabled AND revision=$2 AND date_trunc('milliseconds',next_run_at)=$3",
+          [sched.id,sched.revision,sched.next_run_at],
+        );
+        continue;
+      }
       await deps.pool.query(
         "UPDATE report_schedule SET last_status = 'error', last_error = $2, retry_after = NOW() + INTERVAL '15 minutes', updated_at = NOW() WHERE id = $1 AND enabled AND revision=$3 AND date_trunc('milliseconds',next_run_at)=$4",
-        [sched.id, err instanceof Error ? err.message : "schedule_error", sched.revision, sched.next_run_at],
+        [sched.id, err instanceof AppError ? err.message : "调度暂不可用，请检查后台日志。", sched.revision, sched.next_run_at],
       );
     }
   }

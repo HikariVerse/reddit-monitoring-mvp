@@ -277,4 +277,88 @@ test('scheduler exposes fresh lane pulses, previews the retained DST slot and de
   assert.equal(failed.deferred,true);
   assert.equal(failed.next_run_at.toISOString(),slot);
   assert.equal(await tickDueReportSchedules(deps),0);
+  const relative=await app.inject({url:url+'/preview',method:'POST',headers,payload:{
+    scheduleId:id,timezone:'America/New_York',cadence:'daily',windowMode:'recent_days',windowDays:3,
+  }});
+  assert.deepEqual(relative.json().windows[0],{from:'2026-03-06T00:00:00.000Z',to:'2026-03-09T00:00:00.000Z'});
+});
+
+test('published calendar preview and report share all filters and block reads after withdrawal', {timeout:90_000}, async t => {
+  const {db,app,headers,url} = await fixture(t);
+  const pool = db.pool;
+  await pool.query("INSERT INTO ai_vendor(slug,name,website_url) VALUES ('trial-a','A','https://a.test'),('trial-b','B','https://b.test')");
+  for(const [vendor,kind,status,publication,title,date] of [
+    ['trial-a','model_release','released','published','Hiking tent','2026-07-10'],
+    ['trial-b','model_release','released','published','Hiking tent B','2026-07-10'],
+    ['trial-a','model_update','released','published','Hiking change','2026-07-10'],
+    ['trial-a','model_release','retired','published','Hiking old','2026-07-10'],
+    ['trial-a','model_release','released','unpublished','Hiking draft','2026-07-10'],
+    ['trial-a','model_release','released','published','Other','2026-07-10'],
+    ['trial-a','model_release','released','published','Hiking later','2026-07-11'],
+  ]) await pool.query(`INSERT INTO ai_release_event(vendor_id,event_type,event_status,publication_status,title,event_date)
+    SELECT id,$2,$3,$4,$5,$6 FROM ai_vendor WHERE slug=$1`,[vendor,kind,status,publication,title,date]);
+  const aiFilters={vendor:'trial-a',eventType:'model_release',eventStatus:'released'};
+  const scope={aiFilters,topic:'Hiking',from:'2026-07-10T00:00:00Z',to:'2026-07-11T00:00:00Z'};
+  const preview=await app.inject({url:url+'/ai-preview',method:'POST',headers,payload:scope});
+  assert.equal(preview.statusCode,200,preview.body);
+  assert.equal(preview.json().count,1);
+  const evidence=preview.json().samples[0];
+  assert.equal(evidence.title,'Hiking tent');
+  const config={kind:'report',primarySource:'stories',skipLlm:true,useModelTerms:false,topic:scope.topic,
+    windowMode:'fixed',windowStart:scope.from,windowEnd:scope.to,aiFilters};
+  const create=(cfg:object)=>app.inject({url,method:'POST',headers,payload:{
+    name:'Release notes',template:'industry',cadence:'daily',enabled:false,config:cfg,
+  }});
+  assert.equal((await create({...config,aiFilters:{eventStatus:'invalid'}})).statusCode,422);
+  const made=await create(config);
+  assert.equal(made.statusCode,200,made.body);
+  const triggered=await app.inject({method:'POST',url:url+'/'+made.json().schedule.id+'/trigger',headers});
+  assert.equal(triggered.statusCode,200,triggered.body);
+  let reportId:string|undefined;
+  for(let i=0;i<120;i++){
+    const run=(await pool.query('SELECT report_id,state,error_code,error_message FROM report_run WHERE id=$1',[triggered.json().runId])).rows[0];
+    if(run.report_id){reportId=run.report_id;break;}
+    if(['failed','needs_action'].includes(run.state)) assert.fail(JSON.stringify(run));
+    await delay(70);
+  }
+  assert.ok(reportId);
+  const read=()=>app.inject({url:'/v1/reports/'+reportId,headers});
+  const report=await read();
+  assert.equal(report.statusCode,200,report.body);
+  assert.deepEqual(report.json().report.evidence,[evidence]);
+  await pool.query("UPDATE ai_release_event SET publication_status='unpublished' WHERE id=$1",[evidence.documentId]);
+  assert.ok([403,404].includes((await read()).statusCode));
+});
+
+test('fixed membership reuses only the authorized study and cannot fall back to a broader search', {timeout:90_000}, async t => {
+  const {db,app,headers,url,deps} = await fixture(t);
+  const pool=db.pool;
+  const {rows:[study]}=await pool.query('SELECT study_id, request_json, response_json FROM report_explore_study ORDER BY created_at DESC LIMIT 1');
+  assert.ok(study?.study_id);
+  const config={kind:'report',primarySource:'explore_study',reuseStudyId:study.study_id,skipLlm:true,useModelTerms:false,topic:'Headphones'};
+  const made=await app.inject({method:'POST',url,headers,payload:{name:'Pinned',template:'social',cadence:'daily',enabled:false,config}});
+  assert.equal(made.statusCode,200,made.body);
+  const trigger=()=>app.inject({method:'POST',url:url+'/'+made.json().schedule.id+'/trigger',headers});
+  const started=await trigger();
+  assert.equal(started.statusCode,200,started.body);
+  let ready=false;
+  for(let i=0;i<120;i++){
+    const run=(await pool.query('SELECT report_id,state,error_code,error_message,plan_json,snapshot_json FROM report_run WHERE id=$1',[started.json().runId])).rows[0];
+    if(run.report_id){
+      assert.equal(run.plan_json.reuseStudyId,study.study_id);
+      assert.equal(run.snapshot_json.scopes[0].rootStudyId ?? run.snapshot_json.scopes[0].studyId,study.study_id);
+      ready=true;break;
+    }
+    if(['failed','needs_action'].includes(run.state)) assert.fail(JSON.stringify({code:run.error_code,message:run.error_message}));
+    await delay(70);
+  }
+  assert.ok(ready);
+  await pool.query("UPDATE report_explore_study SET expires_at=now()-interval '1 day' WHERE study_id=$1",[study.study_id]);
+  const expired=await trigger();
+  assert.ok([403,404,410].includes(expired.statusCode),expired.body);
+  const scheduleId=made.json().schedule.id;
+  await pool.query("UPDATE report_schedule SET enabled=true,next_run_at=now()-interval '1 minute' WHERE id=$1",[scheduleId]);
+  await tickDueReportSchedules(deps);
+  assert.equal((await pool.query('SELECT enabled FROM report_schedule WHERE id=$1',[scheduleId])).rows[0].enabled,false);
+  assert.equal((await pool.query('SELECT id FROM report_run WHERE schedule_id=$1',[scheduleId])).rowCount,1);
 });

@@ -9,6 +9,7 @@ import type { Actor } from "../../../packages/contracts/src/access";
 import type { ExploreAnalyzeResponse, ExploreMetricResult, ExplorePanelResult } from "../../../packages/contracts/src/explore";
 import type { ReportRunCreateInputType, ReportWindow } from "../../../packages/contracts/src/reports";
 import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
+import { aiBulletin } from "./ai-bulletin";
 import { selectBulletin } from "./bulletin-selection";
 import { adaptCardPage, activityRange, savedPoint } from "./bulletin-page";
 import { getMonitorOverview, listMonitorPosts, listResearchTasks, runL2ResearchComparison } from "../intelligence/index";
@@ -69,6 +70,7 @@ export async function adaptStoriesAnalysis(
   actor: Actor,
   req: ReportRunCreateInputType,
 ): Promise<AdaptedAnalysisBundle> {
+  if (req.aiFilters) return aiBulletin(pool, {...req,aiFilters:req.aiFilters});
   if (req.feedSelection?.cards) return adaptCardPage(pool, actor, req);
   const {view, win, stories: effectiveStories, list, matches, insights, keywordStoryKeys, topicStoryKeys,
     sourceIds, dates, version, label, capped, count} = await selectBulletin(pool, actor, req);

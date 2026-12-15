@@ -120,6 +120,29 @@ test("automation: preview, consent, mobile withdrawal, edit and filter", {timeou
   await page.getByText(/沿用来源筛选/).waitFor();
   assert.equal(await page.getByLabel("回溯小时").inputValue(),"6");
   assert.match(await page.locator(".service-config").first().innerText(),/Reddit/);
+  await page.goto(origin+'/settings?tab=automation&source=ai_events&vendor=trial-a&eventType=model_release&topic=Hiking');
+  await page.getByText(/trial-a · model_release/).waitFor();
+  await page.getByRole('button',{name:'预览执行时间'}).click();
+  await page.getByRole('button',{name:'查看下次范围内已有资料'}).click();
+  await page.getByText('0 项 AI 事件').waitFor();
+  await screenshot('ai-calendar');
+  await page.getByRole('button',{name:'保存为暂停计划'}).click();
+  await page.getByText(/Hiking · 定期报告 已保存/).waitFor();
+  const calendar=(await db.pool.query("SELECT config_json,enabled FROM report_schedule WHERE name='Hiking · 定期报告'")).rows[0];
+  assert.equal(calendar.enabled,false);
+  assert.equal(calendar.config_json.aiFilters.vendor,'trial-a');
+  const item = (await db.pool.query(`INSERT INTO content_saved_query (id,user_id,name,query,created_at,updated_at)
+    SELECT gen_random_uuid(),id,'Travel monitor',$1::jsonb,now(),now() FROM app_user WHERE email=$2 RETURNING id`,
+    [JSON.stringify({kind:'research',query:'Camping',purpose:'check',profile:'fast',platforms:['x','reddit'],
+      fromDate:'',toDate:'',timeWindow:{mode:'relative',days:4}}),email])).rows[0];
+  await page.goto(origin+'/settings?tab=automation&savedQuery='+item.id);
+  await page.getByText(/x \/ reddit/).waitFor();
+  assert.equal(await page.getByLabel('天数').inputValue(),'4');
+  await page.getByRole('button',{name:'保存为暂停计划'}).click();
+  await page.getByText(/Camping · 定期报告 已保存/).waitFor();
+  const seeded=(await db.pool.query("SELECT config_json FROM report_schedule WHERE name='Camping · 定期报告'")).rows[0].config_json;
+  assert.equal(seeded.windowMode,'recent_days');
+  assert.deepEqual(seeded.platforms,['x','reddit']);
   assert.deepEqual(errors,[]);
   assert.equal((await db.pool.query("SELECT 1 FROM report_mail")).rowCount,0);
 });

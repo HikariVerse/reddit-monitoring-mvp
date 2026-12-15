@@ -1,4 +1,5 @@
 import { Type, type Static } from "@sinclair/typebox";
+import { AiEventsQuery } from "./ai-catalog";
 import { Id, Platform } from "./common";
 import { StoryQuery } from "./content-stories";
 import { FeedMode } from "./feed";
@@ -6,6 +7,9 @@ import { ResearchRetrievalPlan, ResearchSupplementalMaterial } from './retrieval
 import { ExploreGroupBy } from './explore';
 
 const strict = { additionalProperties: false };
+
+export const ScheduledAiFilters = Type.Pick(AiEventsQuery, ["vendor","eventStatus","eventType"],strict);
+export type ScheduledAiFilters = Static<typeof ScheduledAiFilters>;
 
 export const FeedSelection = Type.Object({
   ...Type.Omit(StoryQuery, ["date","view","sourceGroup","offset","limit"]).properties,
@@ -217,6 +221,7 @@ export type ReportCollectionPlanItem = Static<typeof ReportCollectionPlanItem>;
 export const ReportRunCreateInput = Type.Object(
   {
     draftRevision: Type.Optional(Type.Integer({ minimum: 1 })),
+    aiFilters: Type.Optional(ScheduledAiFilters),
     expectedFeedVersion: Type.Optional(Type.String({ maxLength: 128 })),
     draftId: Type.Optional(Id),
     idempotencyKey: Type.Optional(Type.String({ minLength: 4, maxLength: 120 })),
