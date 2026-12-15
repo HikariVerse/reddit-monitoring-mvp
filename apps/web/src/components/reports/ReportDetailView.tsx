@@ -2,6 +2,7 @@ import { feedVersionParts } from '../../../../../packages/contracts/src/feed-sco
 import { useSnapshotAccess } from '../../api/useSnapshotAccess';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { DecisionReader } from './DecisionReader';
 import { BriefExport } from '../BriefExport';
 import { chapterGroups, chapterLimitations, distinctFindings, evidenceContexts, findingContext, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from '../../../../../packages/contracts/src/report-reading';
 import { ReportBrief, EvidenceLinks, EvidencePassages, type InspectEvidence } from './ReportBrief';
@@ -275,7 +276,19 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
   const purpose = readingPurpose(report.provenance,report.title);
   const coverage = summarizeReportScopes(report.scopes);
   const coverageLine = reportCoverageLine(report.scopes) || report.subtitle;
-  const copyText = [report.title, purpose, coverageLine, '', brief.executive?.narrative?.summary || report.summary,
+  const decision=report.sections.find(section=>section.id==='executive_summary')?.decision;
+  const mismatch=decision?.groups.some(g=>g.items.some(item=>{
+    const source=evidenceMap.get(item.evidenceId);
+    return !source || !item.quote.trim() || !(source.excerpt.includes(item.quote) || source.title===item.quote);
+  }));
+  if(mismatch)return <div className="ds-page">
+    <div className="wb-alert wb-alert--error" role="alert">部分引用与保存的原文不一致或已无法查看。请重新核对资料权限。</div>
+    <button type="button" className="ds-btn ds-btn--ghost" onClick={()=>void detailQuery.refetch()}>重新核对</button>
+    <button type="button" className="ds-btn ds-btn--quiet" onClick={()=>onNavigate(reportReturnPath(location.search))}>返回我的报告</button>
+  </div>;
+  const copyText=decision ? [...new Set([report.title,decision.question,decision.headline,decision.basis,
+    decision.missing,decision.action,...decision.limitations].filter(Boolean))].join('\n') :
+    [report.title, purpose, coverageLine, '', brief.executive?.narrative?.summary || report.summary,
     ...brief.notes.flatMap(note=>note.next ? [note.next] : [])].join('\n');
   const studyId = report.scopes.find((scope) => scope.rootStudyId)?.rootStudyId ?? report.scopes[0]?.studyId;
 
@@ -317,12 +330,20 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
             <ArrowLeft size={13} />
             <span>{t("返回我的报告","Back to reports")}</span>
           </button>
+          {decision?<button type="button" className="ds-btn ds-btn--ghost dr-tools-toggle"
+            aria-expanded={tocOpen} aria-controls="dr-tools" onClick={()=>setTocOpen(v=>!v)}>
+            {tocOpen?'收起工具':'阅读与导出'}
+          </button>:
           <button type="button" className="ds-btn ds-btn--ghost" aria-controls="report-toc" aria-expanded={tocOpen} onClick={() => setTocOpen(v => !v)}>
             <ListTree size={14} />{tocOpen ? t('收起目录','Hide contents') : t('展开目录','Show contents')}
-          </button>
+          </button>}
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <div id={decision?'dr-tools':undefined} style={{ display: decision && !tocOpen ? 'none':'flex', alignItems:'center', gap:8, flexWrap:'wrap' }}>
+          {decision && <div role="group" className="rw-themes" aria-label="阅读主题">
+            {([['light','浅色'],['sepia','纸感'],['dark','深色阅读']] as const).map(([value,label])=>
+              <button key={value} className="rw-mode-toggle" type="button" aria-pressed={theme===value} onClick={()=>setTheme(value)}>{label}</button>)}
+          </div>}
           {report.projectId && (
             <button
               type="button"
@@ -347,6 +368,11 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
               <span>{t("回到探索结果","Explore results")}</span>
             </button>
           )}
+          {decision && studyId && <button type="button" className="ds-btn ds-btn--ghost" onClick={()=>{
+            const params=new URLSearchParams({studyId,question:''});
+            if(report.projectId && !report.projectDeleted)params.set('projectId',report.projectId);
+            onNavigate('/reports/new?'+params.toString());
+          }}>用这份研究换个问题</button>}
           <BriefExport kind="report" id={reportId}/>
           <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void handleCopySummary()}>
             {copiedSummary ? <Check size={13} /> : <Copy size={13} />}
@@ -374,6 +400,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
       {regenNotice && <div className="wb-alert wb-alert--success">{regenNotice}</div>}
 
       {/* Main Layout: Sticky TOC + Editorial Research Document */}
+      {decision ? <DecisionReader decision={decision} report={report} evidence={evidenceMap} printing={printing} open={openEvidence} allowCopy={allowExport}/> :
       <div className={tocOpen ? 'rw-reader-grid' : 'rw-reader-grid is-wide'}>
         <aside id="report-toc" hidden={!tocOpen} className="ds-card rw-reader-toc">
           <strong className="rw-reader-overline">{t("报告目录","Contents")}</strong>
@@ -860,7 +887,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
           </details>
           {printing && <footer className="rw-metric-note">SIFTLINE · {report.id} · {report.createdAt.slice(0,16).replace('T',' ')} UTC</footer>}
         </article>
-      </div>
+      </div>}
 
       {/* Slide-over Evidence Drawer with Search */}
       {pointEvidence && <ExploreEvidenceModal studyId={pointEvidence.studyId} evidenceId={pointEvidence.evidenceId}
