@@ -90,7 +90,9 @@ export function panelView(panel:ExplorePanelId,rows:Row[],hasChart:boolean,point
   const n=points ?? (temporal && rows.some(r=>'documents' in r)
     ? rows.filter(r=>finite(r.documents)).length : rows.length);
   if (!hasChart || n<2) return 'rows';
-  if (temporal) return n<4 ? 'compare' : 'plot';
-  if (n<=3 || n>16 || panel==='P09' || panel==='P05' || panel==='P10' || panel==='P11') return 'compare';
+  if (temporal) return n<3 ? 'compare' : 'plot';
+  // Prefer visual charts first for sentiment, topics, needs, pain points, brands and pricing
+  // whenever an ECharts option is available and the row count fits a clean chart.
+  if (n > 18) return 'compare';
   return 'plot';
 }

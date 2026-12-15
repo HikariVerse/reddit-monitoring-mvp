@@ -1,0 +1,634 @@
+/* Modern BI-grade visual polish, layout hierarchy & micro-interactions for Explore */
+
+/* Hide the 3-step onboarding illustration automatically once analysis results populate the sidebar nav */
+.explore-guide-slot:not(:empty) + .explore-side-help {
+  margin-top: 8px;
+  opacity: 0.78;
+}
+.explore-guide-slot:not(:empty) + .explore-side-help:not([open]) {
+  border-top: 1px solid var(--line, #e8eeea);
+  padding-top: 8px;
+}
+
+@keyframes exPanelReveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ================= Left Sidebar Analysis Navigation Tree ================= */
+.ex-side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 2px 12px;
+  animation: exPanelReveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ex-side-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--line, #e2e8f0);
+  background: var(--white, #ffffff);
+  color: var(--muted, #64748b);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ex-side-search:focus-within {
+  border-color: var(--accent-deep, #236b58);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-deep, #236b58) 14%, transparent);
+}
+
+.ex-side-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 12px;
+  color: var(--ink, #14221c);
+}
+
+.ex-side-rec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--accent-deep, #236b58) 7%, transparent);
+  color: var(--accent-deep, #236b58);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: all 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ex-side-rec:hover {
+  background: color-mix(in srgb, var(--accent-deep, #236b58) 13%, transparent);
+}
+
+.ex-side-rec.is-active {
+  background: var(--accent-deep, #236b58);
+  color: #ffffff;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--accent-deep, #236b58) 28%, transparent);
+}
+
+.ex-side-rec-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  font-variant-numeric: tabular-nums;
+}
+
+.ex-side-rec:not(.is-active) .ex-side-rec-badge {
+  background: color-mix(in srgb, var(--accent-deep, #236b58) 14%, transparent);
+}
+
+.ex-side-section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--faint, #8a948c);
+  padding: 2px 6px 0;
+  margin: 0;
+}
+
+.ex-side-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ex-side-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ex-side-group-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-2, #334155);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.ex-side-group-hd:hover {
+  background: color-mix(in srgb, var(--ink, #14221c) 5%, transparent);
+  color: var(--ink, #14221c);
+}
+
+.ex-side-group-hd.is-active {
+  color: var(--accent-deep, #236b58);
+}
+
+.ex-side-group-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ex-side-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-left: 10px;
+  border-left: 1px solid var(--line, #e6ece8);
+  margin-left: 13px;
+}
+
+.ex-side-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted, #57635c);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.ex-side-item:hover {
+  background: color-mix(in srgb, var(--accent-deep, #236b58) 7%, transparent);
+  color: var(--ink, #14221c);
+  transform: translateX(2px);
+}
+
+.ex-side-item.is-active {
+  background: color-mix(in srgb, var(--accent-deep, #236b58) 12%, transparent);
+  color: var(--accent-deep, #236b58);
+  font-weight: 600;
+}
+
+.ex-side-item.is-active::before {
+  content: "";
+  position: absolute;
+  left: -11px;
+  top: 5px;
+  bottom: 5px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--accent-deep, #236b58);
+}
+
+.ex-side-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--accent-deep, #236b58);
+  opacity: 0.72;
+}
+
+.ex-side-dot.is-limited {
+  background: #cbd5e1;
+  opacity: 0.9;
+}
+
+/* ================= Unified Sticky Workspace Header ================= */
+.ex-sticky-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 16px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--ex-border, #dce3de) 80%, transparent);
+  background: color-mix(in srgb, var(--ex-surface, #ffffff) 90%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 4px 20px -8px rgba(15, 23, 42, 0.08);
+  transition: box-shadow 180ms ease;
+}
+
+.ex-sticky-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ex-sticky-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ex-sticky-query {
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ex-ink, #14221c);
+}
+
+.ex-sticky-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: var(--ex-bg-soft, #f3f6f4);
+  color: var(--ex-muted, #5c6a62);
+  font-variant-numeric: tabular-nums;
+}
+
+.ex-sticky-pill--meaning {
+  background: color-mix(in srgb, var(--ex-primary, #236b58) 11%, transparent);
+  color: var(--ex-primary, #236b58);
+  font-weight: 600;
+}
+
+.ex-sticky-pill--meaning button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 12px;
+  opacity: 0.75;
+}
+.ex-sticky-pill--meaning button:hover {
+  opacity: 1;
+}
+
+.ex-sticky-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.ex-sticky-platforms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--ex-border-soft, #e8eeea) 85%, transparent);
+}
+
+.ex-plat-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--ex-bg-soft, #f3f6f4);
+}
+
+.ex-plat-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ex-muted, #5c6a62);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ex-plat-tab:hover:not(:disabled) {
+  color: var(--ex-ink, #14221c);
+  background: rgba(255, 255, 255, 0.65);
+}
+
+.ex-plat-tab.is-active {
+  background: var(--ex-surface, #ffffff);
+  color: var(--ex-primary, #236b58);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+.ex-plat-tab:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ex-plat-count {
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  opacity: 0.8;
+}
+
+.ex-plat-share {
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ex-primary, #236b58) 10%, transparent);
+  color: var(--ex-primary, #236b58);
+}
+
+.ex-plat-note {
+  font-size: 11.5px;
+  color: var(--ex-muted, #64748b);
+}
+
+/* ================= Sleek Polysemy Disambiguation Card ================= */
+.ex-meaning-card {
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--ex-primary, #236b58) 20%, var(--ex-border, #dce3de));
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ex-primary, #236b58) 4%, var(--ex-surface, #ffffff)) 0%,
+    var(--ex-surface, #ffffff) 100%
+  );
+  padding: 14px 16px;
+  animation: exPanelReveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ex-meaning-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ex-meaning-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ex-ink, #14221c);
+}
+
+.ex-meaning-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.ex-meaning-table th {
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ex-muted, #64748b);
+  border-bottom: 1px solid var(--ex-border-soft, #e8eeea);
+  text-align: left;
+}
+
+.ex-meaning-table th.is-num,
+.ex-meaning-table td.is-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ex-meaning-table td {
+  padding: 9px 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--ex-border-soft, #e8eeea) 65%, transparent);
+  vertical-align: middle;
+}
+
+.ex-meaning-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.ex-meaning-table tbody tr {
+  transition: background 140ms ease;
+}
+
+.ex-meaning-table tbody tr:hover {
+  background: color-mix(in srgb, var(--ex-primary, #236b58) 4%, transparent);
+}
+
+.ex-meaning-num-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 32px;
+  padding: 3px 8px;
+  border: 0 !important;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ex-ink, #14221c);
+  font-weight: 600;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.ex-meaning-num-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ex-primary, #236b58) 11%, transparent);
+  color: var(--ex-primary, #236b58);
+}
+
+.ex-meaning-num-btn:disabled {
+  color: #cbd5e1;
+  font-weight: 400;
+  cursor: default;
+}
+
+.ex-meaning-terms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ex-meaning-chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--ex-bg-soft, #f3f6f4);
+  color: var(--ex-muted, #55645c);
+  font-size: 11px;
+}
+
+.ex-meaning-drill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--ex-primary, #236b58) 32%, transparent);
+  background: transparent;
+  color: var(--ex-primary, #236b58);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.ex-meaning-drill:hover {
+  background: var(--ex-primary, #236b58);
+  color: #ffffff;
+}
+
+/* ================= Executive Highlights Strip ================= */
+.ex-highlights {
+  display: grid;
+  gap: 10px;
+  animation: exPanelReveal 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ex-canvas-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 2px;
+}
+
+.ex-canvas-head-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.ex-canvas-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ex-ink, #14221c);
+}
+
+.ex-canvas-sub {
+  font-size: 12px;
+  color: var(--ex-muted, #64748b);
+}
+
+.ex-canvas-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ================= Modernized Analysis Panel Canvas ================= */
+.ex-modern-panels {
+  display: grid;
+  gap: 16px;
+  animation: exPanelReveal 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ex-modern-panels .analysis-panel {
+  border-radius: 14px !important;
+  border: 1px solid color-mix(in srgb, var(--ex-border, #dce3de) 78%, transparent) !important;
+  box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.05) !important;
+  transition: border-color 180ms ease, box-shadow 180ms ease !important;
+}
+
+.ex-modern-panels .analysis-panel:hover {
+  border-color: color-mix(in srgb, var(--ex-primary, #236b58) 28%, var(--ex-border, #dce3de)) !important;
+  box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.1) !important;
+}
+
+/* Soften heavy boxed row-evidence buttons inside tables into crisp inline text-links */
+.ex-modern-panels table button[class*="border"],
+.ex-modern-panels table .ds-btn {
+  border-color: transparent !important;
+  background: color-mix(in srgb, var(--ex-primary, #236b58) 8%, transparent) !important;
+  color: var(--ex-primary, #236b58) !important;
+  border-radius: 7px !important;
+  font-weight: 600 !important;
+  padding: 3px 10px !important;
+  transition: background 140ms ease, color 140ms ease !important;
+}
+
+.ex-modern-panels table button[class*="border"]:hover,
+.ex-modern-panels table .ds-btn:hover {
+  background: var(--ex-primary, #236b58) !important;
+  color: #ffffff !important;
+}
+
+/* Compact inline fallback nav when embedded inside a Project */
+.ex-inline-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--ex-bg-soft, #f3f6f4);
+}
+
+.ex-inline-nav button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ex-muted, #5c6a62);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.ex-inline-nav button.is-active {
+  background: var(--ex-surface, #ffffff);
+  color: var(--ex-primary, #236b58);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+/* Footer utility bar for secondary tools (sample composition, periods, AI summary) */
+.ex-footer-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ex-side-nav,
+  .ex-meaning-card,
+  .ex-highlights,
+  .ex-modern-panels {
+    animation: none;
+  }
+}

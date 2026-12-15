@@ -244,7 +244,13 @@ export function buildMeaningMatrix(
     })
     .filter((row) => row.total > 0)
     .sort((a, b) => b.total - a.total);
-  return rows.length >= 2 || (staticEntry && rows.length >= 1) ? rows : [];
+  if (staticEntry) {
+    return rows.length >= 2 ? rows : [];
+  }
+  const classifiedTotal = rows.reduce((sum, r) => sum + r.total, 0);
+  if (classifiedTotal < 10) return [];
+  const significant = rows.filter((r) => r.total >= 5 && r.total / classifiedTotal >= 0.15);
+  return significant.length >= 2 ? significant : [];
 }
 
 export async function quickSearch(

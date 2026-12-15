@@ -1,24 +1,23 @@
 import { useSnapshotAccess } from '../../api/useSnapshotAccess';
-import { FocusName } from './ExploreFocusPicker';
-import { ExploreRunTiming } from './ExploreRunTiming';
 import { ExploreMeaningPicker } from './ExploreMeaningPicker';
 import { ExploreOverviewMatrix } from './ExploreOverviewMatrix';
+import { ExploreSidebarNav } from './ExploreSidebarNav';
+import { ExploreSynthesis } from './ExploreSynthesis';
 import { recommendExplorePanels } from './explorePanelRecommend';
+import { synthesizeSources } from '../../../../../packages/contracts/src/source-synthesis';
 import type { MeaningChoice } from '../../../../../packages/contracts/src/quick-search';
-import { useAssistantSelection } from '../../lib/assistantContext';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { recordExposure, type Exposure, type ReviewState } from './recommendations';
-import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Database, FileText, FolderPlus, Info, Layers, Lock, Search, Unlock } from 'lucide-react';
-import { ExploreDirectory } from './ExploreDirectory';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, Info, Layers, Lock, Search, Sparkles, Unlock } from 'lucide-react';
 import '../../styles/explore.css';
+import './explore-modern.css';
 import type {
   ExploreAnalyzeRequest,
   ExploreAnalyzeResponse,
   ExploreCapabilitiesResponse,
   ExploreEvidenceResponse,
   ExploreGroupBy,
-  ExploreGuidedStep,
   ExplorePanelId,
   ExplorePanelResult,
   ExploreProfile,
@@ -49,11 +48,11 @@ import { ExploreProgressPanel } from './ExploreProgressPanel';
 import { ExploreMaterialCheck } from './ExploreMaterialCheck';
 import { ExplorePeriods } from "./ExplorePeriods";
 import { StudyDates } from './StudyLeads';
-import { ExploreReading, type TrialAction } from './ExploreReading';
 import { readingSources, composeReading } from './readingSources';
 import { ExploreResearchSummary } from './ExploreResearchSummary';
-import { buildExplorePanelRules, EXPLORE_SCENARIO_LIST, type ExploreTopicId } from './explorePanelMeta';
+import { buildExplorePanelRules, EXPLORE_PANEL_META, EXPLORE_SCENARIO_LIST, EXPLORE_SHORT_NAMES, type ExploreTopicId } from './explorePanelMeta';
 import { EXPLORE_PLATFORMS, EXPLORE_SOURCE_OPTIONS, formatExploreError, type ExploreResearchPlatform } from './exploreSources';
+import { useAssistantSelection } from '../../lib/assistantContext';
 
 function createRunId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -154,8 +153,6 @@ export function ExploreInsightsWorkspace({
   const modelAvailable = useReportModulesQuery().data?.llm.configured === true;
   const [useModelTerms, setUseModelTerms] = useState(initialRequest?.useModelTerms ?? false);
   const [retrievalPlan, setRetrievalPlan] = useState<ResearchRetrievalPlan | undefined>(initialRequest?.retrievalPlan);
-  const catalogButton = useRef<HTMLButtonElement>(null);
-  const trialRef=useRef<TrialAction|undefined>(undefined);
   const [preview, setPreview] = useState<{ signature: string; value: ResourceDiscoveryResponse }>();
   const prepareReport = useMutation({
     mutationFn: async () => {
@@ -208,12 +205,6 @@ export function ExploreInsightsWorkspace({
   const [groupBy, setGroupBy] = useState<ExploreGroupBy>(initialRequest?.groupBy ?? 'group');
   const [profile, setProfile] = useState<ExploreProfile>(initialSavedQuery?.profile ?? initialRequest?.profile ?? 'fast');
   const [analysisFocus,setAnalysisFocus]=useState<ExploreAnalyzeRequest['analysisFocus']>(initialRequest?.analysisFocus);
-  const saveQuery = useMutation({
-    mutationFn: (filter: SavedResearchQuery) => liveFetch('/workspace/queries', {
-      method: 'POST', body: JSON.stringify({ name: filter.query.slice(0, 100) || t('Platform research', '平台研究'), filter }),
-    }),
-    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['queries'] }); },
-  });
   const [includeComments, setIncludeComments] = useState(initialRequest?.includeComments ?? false);
   const [sampleLimitText, setSampleLimitText] = useState(String(initialRequest?.limit ?? 2000));
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -254,8 +245,6 @@ export function ExploreInsightsWorkspace({
   });
 
   const resultBar=useRef<HTMLDivElement>(null);
-  const startTime=useRef(0);
-  const [frame,setFrame]=useState<{id:string;ms:number}>();
   const analyzeMut = useMutation({
     mutationFn: (payload: ExploreAnalyzeRequest) =>
       liveFetch<ExploreAnalyzeResponse>('/explore/analyze', {
@@ -274,12 +263,8 @@ export function ExploreInsightsWorkspace({
       }
       setLastScope(request);
       setDisplayedResult(study);
-      const started=startTime.current;
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
-        if(startTime.current!==started)return;
-        setFrame({id:study.studyId,ms:Math.round(performance.now()-started)});
-        resultBar.current?.scrollIntoView({behavior:'instant',block:'start'});
-        resultBar.current?.focus({preventScroll:true});
+        resultBar.current?.scrollIntoView({behavior:'smooth',block:'start'});
       }));
       setActivePlatform(reading);
       setEvidenceState(null);
@@ -288,7 +273,6 @@ export function ExploreInsightsWorkspace({
       setFocusPanel(undefined);
       setShowImpactDetails(false);
       setPreview(undefined);
-      saveQuery.reset();
       setEditResearch(false);
       retainProject.reset();
       const destination = projectForRequest(request);
@@ -314,12 +298,6 @@ export function ExploreInsightsWorkspace({
   const reviewKey=useMemo(()=>['explore-review',research?.studyId ?? initialStudyId ?? null] as const,
     [research?.studyId,initialStudyId]);
   type History={exposures:Exposure[]; review:ReviewState};
-  const {data:history}=useQuery<History>({
-    queryKey:reviewKey,queryFn:skipToken,gcTime:30*60_000,initialData:{exposures:[],review:{votes:[]}},
-  });
-  const {review,exposures}=history ?? {review:{votes:[]},exposures:[]};
-  const setReview=(value:ReviewState)=>queryClient.setQueryData<History>(reviewKey,
-    old=>({review:value,exposures:old?.exposures ?? []}));
   const trackExposure=useCallback((study:string,ref:string,page:ExploreEvidenceResponse,filtered:readonly string[])=>{
     queryClient.setQueryData<History>(reviewKey,old=>{
       const next=recordExposure(old?.exposures ?? [],study,ref,page,filtered);
@@ -472,8 +450,6 @@ export function ExploreInsightsWorkspace({
     }
     const meta = EXPLORE_SOURCE_OPTIONS.find((source) => source.mode === payload.sourceMode);
     setActiveRun({ runId: payload.runId, query: payload.query, platforms: payload.sourceMode === "platforms" ? platforms : undefined, sourceLabel: meta ? t(meta.titleEn, meta.titleZh) : payload.sourceMode });
-    startTime.current=performance.now();
-    setFrame(undefined);
     analyzeMut.mutate(payload);
   };
 
@@ -593,22 +569,7 @@ export function ExploreInsightsWorkspace({
       editor?.querySelector('summary')?.focus({preventScroll:true});
     });
   };
-  const handleGuidedAction = (step:ExploreGuidedStep,studyId:string,platform?:ExploreResearchPlatform) => {
-    if (step.evidenceRefId) {
-      setEvidenceState({studyId,evidenceId:step.evidenceRefId,title:step.title});
-    } else if (step.suggestedQuery || step.suggestedSourceMode) {
-      if (step.suggestedQuery?.startsWith(queryText.trim()+' ') && trialRef.current) {
-        trialRef.current(step.suggestedQuery.slice(queryText.trim().length).trim(),studyId);
-        return;
-      }
-      if (step.suggestedSourceMode && !inheritProjectScope) setSourceMode(step.suggestedSourceMode);
-      if (step.suggestedQuery) updateTopic(step.suggestedQuery);
-      editScope();
-    } else if (step.targetPanelId) inspectPanel(step.targetPanelId,platform);
-  };
-
   const handleRefineWithTerm = (term: string) => {
-    if (trialRef.current) return trialRef.current(term,result?.studyId);
     if (retrievalPlan) {
       const related=[...new Set([...retrievalPlan.related,term])];
       return reviewTrialPlan(related.length<=8 && term.length<=80 ? {...retrievalPlan,related} : retrievalPlan);
@@ -767,41 +728,8 @@ export function ExploreInsightsWorkspace({
         />
       )}
 
-      {/* Compact scope summary bar once analysis completes (AUD-P1-10: elevate results into first viewport) */}
-      {result && !editResearch && !analyzeMut.isPending && (
-        <div ref={resultBar} tabIndex={-1} className="explore-result-bar" role="region"
-          aria-label={t('Analysis results','分析结果')}>
-          <div className="explore-query-main">
-            <Search size={15} className="explore-query-icon" aria-hidden="true" />
-            <span className="explore-query-text">{research?.query || result.query || t('Full scope', '全范围')}</span>
-            {!multi && <span className="em-admitted">{platformResult?.platform?t(EXPLORE_PLATFORMS[platformResult.platform][0],EXPLORE_PLATFORMS[platformResult.platform][1]):result.sourceProfile.sourceLabel}
-              {' · '}{result.sourceProfile.analyzedDocuments.toLocaleString()}{result.sourceProfile.sampleUnit==='article_event'?t(' events',' 个事件'):t(' core items',' 篇核心原文')}</span>}
-            {lastScope?.analysisFocus && <Badge variant="outline"><FocusName value={lastScope.analysisFocus}/></Badge>}
-            {lastScope?.retrievalPlan && <span>{t('Reviewed terms','自定义检索规则')}</span>}
-            {multi && <span>{t('Original scope','原研究范围')} · {sources.filter(s=>s.study).length}/{sources.length} {t('sources ready','个平台已完成')}</span>}
-          </div>
-          <div className="explore-query-actions">
-            {openReport && (
-              <Button type="button" size="xs" onClick={openReport}>
-                <FileText size={12} />
-                <span>{t('Generate Report', '生成报告')}</span>
-              </Button>
-            )}
-            {research && !resultProjectId && onNavigate && research.sourceProfile.analyzedDocuments > 0 && (
-              <Button type="button" size="xs" variant="outline" disabled={saveProject.isPending}
-                aria-busy={saveProject.isPending} onClick={() => saveProject.mutate({study:research})}>
-                <FolderPlus size={12} />
-                <span>{saveProject.isPending ? t('Saving…', '正在保存…') : t('Save to Research', '保存到研究')}</span>
-              </Button>
-            )}
-            <Button type="button" size="xs" variant="outline" onClick={editScope}>
-              {savedProjectStudy ? t('Update analysis', '更新分析') : t('Edit query & scope', '修改条件')}
-            </Button>
-          </div>
-          {displayedResult && lastScope?.runId && <ExploreRunTiming runId={lastScope.runId}
-            studyId={displayedResult.studyId} firstFrameMs={frame?.id===displayedResult.studyId?frame.ms:undefined}/>}
-        </div>
-      )}
+      {/* Compact anchor for scrolling to top of results */}
+      {result && !editResearch && !analyzeMut.isPending && <div ref={resultBar} tabIndex={-1} />}
 
       {archiveRefId && !archiveScope && <div role="status" className="flex flex-wrap items-center gap-2 text-xs">
         {archiveReferences.isPending ? t('Checking archive scope…', '正在核对归档范围…') : <>
@@ -965,98 +893,158 @@ export function ExploreInsightsWorkspace({
         />
       )}
 
-      {result && research && !editResearch && !analyzeMut.isPending && (
-        <>
-          {savedProjectStudy && <h2 className="text-lg font-semibold">{t('Saved analysis', '已保存的分析')}</h2>}
+      {result && research && !editResearch && !analyzeMut.isPending && (() => {
+        const availablePanels = result.panels
+          .map((p) => p.panel_id)
+          .filter((id) => result.sourceProfile.sampleUnit !== 'article_event' || id <= 'P08');
+        const limitedPanels = result.panels
+          .filter((p) => !p.metrics.some((m) => ['ready', 'exploratory'].includes(m.state)) ||
+            plan?.findings.some((f) => f.panel === p.panel_id && f.status === 'gap'))
+          .map((p) => p.panel_id);
+        const crossChecks = multi && !activePlatform
+          ? synthesizeSources(
+              sources.flatMap(({ study, platform, reason }) => (platform ? [{ platform, study, reason }] : [])),
+              plan?.question ?? '',
+              sources[0]?.sourceOverlap,
+            )
+          : [];
+        const activeSourceName = platformResult?.platform
+          ? t(EXPLORE_PLATFORMS[platformResult.platform][0], EXPLORE_PLATFORMS[platformResult.platform][1])
+          : result.sourceProfile.sourceLabel;
+        const canvasHeading = selectedPanel
+          ? t(EXPLORE_PANEL_META[selectedPanel].titleEn, EXPLORE_SHORT_NAMES[selectedPanel])
+          : scenario
+            ? t(scenario.titleEn, scenario.titleZh)
+            : `${t('Smart picks:', '智能推荐：')}${topicRecommendation.themeLabel}`;
+        const canvasSubtitle = selectedPanel
+          ? t(EXPLORE_PANEL_META[selectedPanel].subtitleEn, EXPLORE_PANEL_META[selectedPanel].subtitleZh)
+          : scenario
+            ? t(scenario.descEn, scenario.descZh)
+            : topicRecommendation.reason;
+        return (
+          <>
+            {/* Left Sidebar Permanent Dimension Tree (zero modal, instant switching) */}
+            <ExploreSidebarNav
+              activeTopic={activeScenario}
+              focusPanel={selectedPanel}
+              recommended={recommended}
+              available={availablePanels}
+              limited={limitedPanels}
+              themeLabel={topicRecommendation.themeLabel}
+              onSelectRecommended={() => {
+                setActiveScenario(undefined);
+                setFocusPanel(undefined);
+              }}
+              onChoose={(topic, panel) => {
+                setActiveScenario(topic);
+                setFocusPanel(panel);
+                requestAnimationFrame(() => {
+                  document.getElementById('explore-panel-focus')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                });
+              }}
+            />
 
-          <ExploreOverviewMatrix
-            research={research}
-            sources={sources}
-            activePlatform={activePlatform}
-            onSelectPlatform={selectSource}
-            onDrillMeaning={(choice) => {
-              setSelectedMeaning(choice);
-              runExplore({
-                ...lastScope,
-                selectedMeaning: {
-                  id: choice.id,
-                  label: choice.label,
-                  ...(choice.includeTerms?.length ? { includeTerms: choice.includeTerms } : {}),
-                  ...(choice.excludeTerms?.length ? { excludeTerms: choice.excludeTerms } : {}),
-                },
-              });
-            }}
-            onClearMeaning={() => {
-              setSelectedMeaning(null);
-              runExplore({ ...lastScope, selectedMeaning: undefined });
-            }}
-          />
+            {/* Unified Sticky Header + Platform Tabs + Sleek Polysemy Matrix */}
+            <ExploreOverviewMatrix
+              research={research}
+              sources={sources}
+              activePlatform={activePlatform}
+              primaryDetailPlatform={platformResult?.platform}
+              dateControl={canRedate ? (
+                <StudyDates
+                  from={fromDate}
+                  to={toDate}
+                  apply={(from, to) => runExplore({
+                    ...lastScope,
+                    from: from ? from + 'T00:00:00.000Z' : null,
+                    to: to ? new Date(Date.parse(to + 'T00:00:00Z') + 86400000).toISOString() : null,
+                    cutoff: undefined,
+                  }, { from, to })}
+                />
+              ) : undefined}
+              canSaveProject={Boolean(research && !resultProjectId && onNavigate && research.sourceProfile.analyzedDocuments > 0)}
+              savingProject={saveProject.isPending}
+              onGenerateReport={openReport}
+              onSaveProject={() => saveProject.mutate({ study: research })}
+              onEditScope={editScope}
+              editLabel={savedProjectStudy ? t('Update analysis', '更新分析') : t('Edit scope', '修改条件')}
+              onSelectPlatform={selectSource}
+              onDrillMeaning={(choice) => {
+                setSelectedMeaning(choice);
+                runExplore({
+                  ...lastScope,
+                  selectedMeaning: {
+                    id: choice.id,
+                    label: choice.label,
+                    ...(choice.includeTerms?.length ? { includeTerms: choice.includeTerms } : {}),
+                    ...(choice.excludeTerms?.length ? { excludeTerms: choice.excludeTerms } : {}),
+                  },
+                });
+              }}
+              onClearMeaning={() => {
+                setSelectedMeaning(null);
+                runExplore({ ...lastScope, selectedMeaning: undefined });
+              }}
+            />
 
-          <ExploreReading key={research.studyId+':'+activePlatform} sources={sources} selected={activePlatform} onSelect={selectSource} exposures={exposures}
-            dateControl={canRedate && <StudyDates from={fromDate} to={toDate} apply={(from,to)=>runExplore({
-              ...lastScope,from:from?from+'T00:00:00.000Z':null,
-              to:to?new Date(Date.parse(to+'T00:00:00Z')+86400000).toISOString():null,
-              cutoff:undefined,
-            },{from,to})}/>}
-            scope={lastScope} expandDates={(from,to)=>{
-              setFromDate(from);
-              setToDate(to);
-              setQueryWindowMode('fixed');
-              setPreview(undefined);
-              editScope();
-              requestAnimationFrame(()=>{
-                const date=document.querySelector<HTMLInputElement>('.explore-page-wrap input[type=date]');
-                date?.scrollIntoView({block:'center'});
-                date?.focus({preventScroll:true});
-              });
-            }}
-            review={review} setReview={setReview}
-            onReport={openReport} onCatalog={result.panels.length ? ()=>catalogButton.current?.click() : undefined}
-            trialRef={trialRef} onApplyPlan={lastScope ? reviewTrialPlan : undefined}
-            onEvidence={(studyId,evidenceId,title)=>setEvidenceState({studyId,evidenceId,title})}
-            onPanel={inspectPanel} onGuide={handleGuidedAction} onRefine={handleRefineWithTerm}/>
-          {(!multi || child) && <ExplorePeriods study={result}
-            onEvidence={(evidenceId,title)=>setEvidenceState({studyId:result.studyId,evidenceId,title})}/>}
-          <div className="explore-support">
-          <Card className="gap-0 overflow-hidden p-0">
-            <CardContent className="explore-source-card-body p-0">
-              <div className="explore-source-head">
-                <div className="explore-source-title">
-                  <Database size={14} className="text-primary" aria-hidden="true" />
-                  <strong>{platformResult?.platform
-                    ? t(EXPLORE_PLATFORMS[platformResult.platform][0], EXPLORE_PLATFORMS[platformResult.platform][1])
-                    : result.sourceProfile.sourceLabel}</strong>
-                  <span className="tabular-nums">
-                    {t('Candidates', '候选')} {result.sourceProfile.rawDocuments.toLocaleString()} · {result.sourceProfile.sampleUnit === 'article_event'
-                      ? t('Deduplicated events', '去重事件') : t('Core', '核心')} {result.sourceProfile.analyzedDocuments.toLocaleString()}
-                  </span>
-                  {result.sourceProfile.isSampled && <Badge variant="outline">{t('Sampled', '抽样')}</Badge>}
-                  <span className="explore-source-unit">
-                    {result.sourceProfile.timeRange.from
-                      ? `${result.sourceProfile.timeRange.from} — ${result.sourceProfile.timeRange.to ?? '…'} UTC · ${result.sourceProfile.timeRange.activeDays} ${t('active days', '个活跃日')}`
-                      : t('Date coverage unavailable', '日期覆盖未确认')}
-                  </span>
+            {/* Compact Cross-Source Synthesis Highlight (only in multi-platform overview when valid leads exist) */}
+            {crossChecks.length > 0 && crossChecks[0].status !== 'gap' && (
+              <div className="ex-highlights">
+                <ExploreSynthesis
+                  checks={crossChecks}
+                  onEvidence={(studyId, evidenceId, title) => setEvidenceState({ studyId, evidenceId, title })}
+                  onPanel={inspectPanel}
+                />
+              </div>
+            )}
+
+            {/* Main Visual Canvas (Chart-First, Zero Redundant Navigation Stack) */}
+            <section className="ex-modern-panels" id="explore-panel-focus" tabIndex={-1}>
+              <div className="ex-canvas-head">
+                <div className="ex-canvas-head-left">
+                  <Sparkles size={15} className="text-primary" aria-hidden="true" />
+                  <h2 className="ex-canvas-title">{canvasHeading}</h2>
+                  <span className="ex-canvas-sub">{canvasSubtitle}</span>
                 </div>
-                <div className="explore-source-actions">
+                <div className="ex-canvas-tools">
+                  {(activeScenario || selectedPanel) && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => {
+                        setActiveScenario(undefined);
+                        setFocusPanel(undefined);
+                      }}
+                    >
+                      <ArrowLeft size={12} />
+                      <span>{t('Back to smart picks', '返回智能推荐')}</span>
+                    </Button>
+                  )}
+                  <span className="ex-sticky-pill">
+                    {activeSourceName} · {result.sourceProfile.analyzedDocuments.toLocaleString()}
+                    {result.sourceProfile.sampleUnit === 'article_event' ? t(' events', ' 事件') : t(' core', ' 样本')}
+                    {result.sourceProfile.timeRange.from ? ` · ${result.sourceProfile.timeRange.from}–${result.sourceProfile.timeRange.to ?? '…'}` : ''}
+                  </span>
                   {result.semanticContext?.relatedEvidence && (
-                    <Button type="button" size="xs" variant="outline" onClick={() => {
+                    <Button type="button" size="xs" variant="ghost" onClick={() => {
                       const related = result.semanticContext?.relatedEvidence;
                       if (related) setEvidenceState({ studyId: result.studyId, evidenceId: related.id, title: t('Related research material', '关联研究资料') });
                     }}>
                       <Layers size={12} />
-                      <span>{t('Related material', '查看关联资料')} · {result.semanticContext.relatedEvidence.member_count}</span>
+                      <span>{t('Related', '关联资料')} · {result.semanticContext.relatedEvidence.member_count}</span>
                     </Button>
                   )}
                   <Button type="button" variant="ghost" size="xs" aria-expanded={showImpactDetails}
-                    onClick={() => setShowImpactDetails(value => !value)}>
+                    onClick={() => setShowImpactDetails((value) => !value)}>
                     <Info size={12} />
-                    {showImpactDetails ? t('Hide scope details', '收起口径说明') : t('Sample composition & methods', '样本构成与方法')}
+                    <span>{showImpactDetails ? t('Hide scope', '收起口径') : t('Scope & method', '样本口径')}</span>
                   </Button>
                 </div>
               </div>
-              {result.retrieval?.warnings.map((warning) => <p className="m-0 text-xs text-text-secondary" key={warning}>{warning}</p>)}
+
               {result.sourceProfile.analyzedDocuments === 0 && Boolean(cap?.archiveMonths.length) && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300/70 bg-amber-50/70 px-3 py-2 text-xs text-amber-950">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/70 px-3 py-2 text-xs text-amber-950">
                   <span>
                     {t(
                       `No matching samples in this date window. Local archive covers ${cap!.archiveMonths[0]} to ${cap!.archiveMonths[cap!.archiveMonths.length - 1]}.`,
@@ -1072,8 +1060,7 @@ export function ExploreInsightsWorkspace({
                       const lastMonth = cap!.archiveMonths[cap!.archiveMonths.length - 1];
                       const [ly, lm] = lastMonth.split('-').map(Number);
                       const lastDay = new Date(Date.UTC(ly, lm, 0)).toISOString().slice(0, 10);
-                      const nextFrom = `${firstMonth}-01`;
-                      setFromDate(nextFrom);
+                      setFromDate(`${firstMonth}-01`);
                       setToDate(lastDay);
                       editScope();
                     }}
@@ -1084,191 +1071,161 @@ export function ExploreInsightsWorkspace({
               )}
 
               {showImpactDetails && (
-                <div className="explore-source-details">
-                  <div className="explore-detail-group">
-                    <span className="explore-detail-title">{t('Sample composition', '样本构成')}</span>
-                    {kindCounts && result.sourceProfile.sampleUnit !== 'article_event' && <p className="explore-detail-note">
-                      {t('Core posts', '核心帖子')} {kindCounts.posts} · {t('Comments', '评论')} {kindCounts.comments} · {t('Other', '其他')} {kindCounts.other}
-                    </p>}
-                    <div className="explore-detail-chips">
-                      {result.sourceProfile.platformBreakdown.map(pb => <span className="explore-detail-chip" key={pb.platform}>
-                        {pb.platform} · {pb.documents.toLocaleString()} ({pb.sharePct}%)
-                      </span>)}
-                    </div>
-                    {roleRows.length > 0 && <>
-                      <span className="explore-detail-note">{t('Inspect admission decisions by role', '按资料归类核查准入与排除依据')}</span>
-                      <div className="explore-detail-chips">
-                        {roleRows.map(([role, ref]) => <Button key={role} type="button" size="xs" variant="outline"
-                          onClick={() => setEvidenceState({studyId:result.studyId, evidenceId:ref.id, title:roleLabels[role] ?? role})}>
-                          {roleLabels[role] ?? role} · {ref.member_count.toLocaleString()}
-                        </Button>)}
-                      </div>
-                    </>}
-                  </div>
-                  {result.sourceProfile.coverage && (() => {
-                    const coverage = result.sourceProfile.coverage;
-                    return (
+                <Card className="gap-0 overflow-hidden p-0">
+                  <CardContent className="p-0">
+                    <div className="explore-source-details">
                       <div className="explore-detail-group">
-                        <span className="explore-detail-title">{t('Collection & dedupe', '采集与去重')}</span>
-                        <dl className="explore-detail-grid">
-                          <div><dt>{t('Archive posts matched','归档命中主帖')}</dt><dd>{coverage.archiveMatchedPosts?.toLocaleString() ?? '—'}</dd></div>
-                          <div><dt>{t('Archive status','归档状态')}</dt><dd>{coverage.archive}</dd></div>
-                          <div>
-                            <dt>{t('Read from archive', '归档读取')}</dt>
-                            <dd className="tabular-nums">{coverage.archiveRetrieved.toLocaleString()}</dd>
+                        <span className="explore-detail-title">{t('Sample composition', '样本构成')}</span>
+                        {kindCounts && result.sourceProfile.sampleUnit !== 'article_event' && <p className="explore-detail-note">
+                          {t('Core posts', '核心帖子')} {kindCounts.posts} · {t('Comments', '评论')} {kindCounts.comments} · {t('Other', '其他')} {kindCounts.other}
+                        </p>}
+                        <div className="explore-detail-chips">
+                          {result.sourceProfile.platformBreakdown.map((pb) => <span className="explore-detail-chip" key={pb.platform}>
+                            {pb.platform} · {pb.documents.toLocaleString()} ({pb.sharePct}%)
+                          </span>)}
+                        </div>
+                        {roleRows.length > 0 && <>
+                          <span className="explore-detail-note">{t('Inspect admission decisions by role', '按资料归类核查准入与排除依据')}</span>
+                          <div className="explore-detail-chips">
+                            {roleRows.map(([role, ref]) => <Button key={role} type="button" size="xs" variant="outline"
+                              onClick={() => setEvidenceState({ studyId: result.studyId, evidenceId: ref.id, title: roleLabels[role] ?? role })}>
+                              {roleLabels[role] ?? role} · {ref.member_count.toLocaleString()}
+                            </Button>)}
                           </div>
-                          <div>
-                            <dt>{t('Read from online', '站内读取')}</dt>
-                            <dd className="tabular-nums">{coverage.onlineRetrieved.toLocaleString()}</dd>
-                          </div>
-                          <div>
-                            <dt>{t('Duplicate identities removed', '同一内容身份移除')}</dt>
-                            <dd className="tabular-nums">{coverage.duplicateIdentities.toLocaleString()}</dd>
-                          </div>
-                        </dl>
-                        {(coverage.countIsLowerBound || coverage.archive !== 'used') && (
-                          <p className="explore-detail-note">
-                            {[
-                              coverage.countIsLowerBound ? t('Candidate count is a lower bound', '候选量为下限') : null,
-                              coverage.archive !== 'used' ? t('Archive was not included in this run', '本次仅使用站内资料') : null,
-                            ].filter(Boolean).join(' · ')}
-                          </p>
-                        )}
+                        </>}
                       </div>
-                    );
-                  })()}
-
-                  {Boolean(result.semanticContext?.coreAliases?.length) && (
-                    <div className="explore-detail-group">
-                      <span className="explore-detail-title">{t('Names accepted as core passages', '核心语段准入名称')}</span>
-                      <div className="explore-detail-chips">
-                        {result.semanticContext!.coreAliases!.map((alias) => (
-                          <span className="explore-detail-chip" key={alias}>{alias}</span>
-                        ))}
+                      {result.sourceProfile.coverage && (() => {
+                        const coverage = result.sourceProfile.coverage;
+                        return (
+                          <div className="explore-detail-group">
+                            <span className="explore-detail-title">{t('Collection & dedupe', '采集与去重')}</span>
+                            <dl className="explore-detail-grid">
+                              <div><dt>{t('Archive posts matched', '归档命中主帖')}</dt><dd>{coverage.archiveMatchedPosts?.toLocaleString() ?? '—'}</dd></div>
+                              <div><dt>{t('Read from archive', '归档读取')}</dt><dd className="tabular-nums">{coverage.archiveRetrieved.toLocaleString()}</dd></div>
+                              <div><dt>{t('Read from online', '站内读取')}</dt><dd className="tabular-nums">{coverage.onlineRetrieved.toLocaleString()}</dd></div>
+                              <div><dt>{t('Duplicate identities removed', '同一内容身份移除')}</dt><dd className="tabular-nums">{coverage.duplicateIdentities.toLocaleString()}</dd></div>
+                            </dl>
+                          </div>
+                        );
+                      })()}
+                      <div className="explore-detail-group">
+                        <span className="explore-detail-title">{t('Retrieval & engine', '检索与引擎')}</span>
+                        <dl className="explore-detail-list">
+                          <div><dt>{t('Analysis engine', '实际分析引擎')}</dt><dd>{result.sourceProfile.engineLabel}</dd></div>
+                          {result.retrieval?.archiveQuery && <div><dt>{t('Archive query', '归档检索式')}</dt><dd className="explore-detail-mono">{result.retrieval.archiveQuery}</dd></div>}
+                          {Boolean(result.retrieval?.onlineTerms.length) && <div><dt>{t('Online terms', '站内检索词')}</dt><dd>{result.retrieval?.onlineTerms.join(' · ')}</dd></div>}
+                        </dl>
                       </div>
                     </div>
-                  )}
-
-                  <div className="explore-detail-group">
-                    <span className="explore-detail-title">{t('Retrieval & notes', '检索与说明')}</span>
-                    <dl className="explore-detail-list">
-                      <div>
-                        <dt>{t('Analysis engine', '实际分析引擎')}</dt>
-                        <dd>{result.sourceProfile.engineLabel}</dd>
-                      </div>
-                      <div>
-                        <dt>{t('Source & duration', '数据源与耗时')}</dt>
-                        <dd>{result.sourceProfile.sourceLabel} · {(result.elapsedMs / 1000).toFixed(1)}s</dd>
-                      </div>
-                      {result.retrieval?.archiveQuery && (
-                        <div>
-                          <dt>{t('Archive query', '归档检索式')}</dt>
-                          <dd className="explore-detail-mono">{result.retrieval.archiveQuery}</dd>
-                        </div>
-                      )}
-                      {result.retrieval?.passes?.map((pass,i)=><div key={i}><dt>{pass.source} · {t('Retrieved / added','读取 / 新增')} {pass.read} / {pass.added}</dt><dd>{pass.terms.join(' · ')}</dd></div>)}
-                      {Boolean(result.retrieval?.onlineTerms.length) && (
-                        <div>
-                          <dt>{t('Online terms', '站内检索词')}</dt>
-                          <dd>{result.retrieval?.onlineTerms.join(' · ')}</dd>
-                        </div>
-                      )}
-                    </dl>
-                    {result.sourceProfile.impactNotes.length > 0 && (
-                      <ul className="explore-detail-notes">
-                        {result.sourceProfile.impactNotes.map((note, idx) => <li key={idx}>{note}</li>)}
-                      </ul>
-                    )}
-                  </div>
-                </div>
+                  </CardContent>
+                </Card>
               )}
-            </CardContent>
-          </Card>
 
-          <div className="explore-tool-directory" id="explore-panel-focus" tabIndex={-1}>
-            {!detailsVisible && featured.length > 0 && (
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs">
-                <span>
-                  <strong className="text-foreground">{t('Recommended focus:', '智能推荐视角：')}{topicRecommendation.themeLabel}</strong>
-                  <span className="ml-2 text-muted-foreground">{topicRecommendation.reason}</span>
-                </span>
-                <span className="text-muted-foreground tabular-nums">
-                  {t(`Showing ${featured.length} core panels`, `优先展示 ${featured.length} 项核心分析`)}
-                </span>
-              </div>
-            )}
-            <ExploreDirectory triggerRef={catalogButton} key={result.studyId} source={result.sourceProfile.sourceLabel}
-              active={activeScenario} focus={selectedPanel} suggested={recommended}
-              available={result.panels.map(p=>p.panel_id).filter(id=>result.sourceProfile.sampleUnit!=='article_event'||id<='P08')}
-              limited={result.panels.filter(p=>!p.metrics.some(m=>['ready','exploratory'].includes(m.state)) ||
-                plan?.findings.some(f=>f.panel===p.panel_id && f.status==='gap')).map(p=>p.panel_id)}
-              onChoose={(topic,panel)=>{ setActiveScenario(topic); setFocusPanel(panel); }}/>
-            {!detailsVisible && !featured.length && <p className="explore-reading-gap">
-              {t('No supported recommendations. Check the scope or open the analysis directory.','该来源暂缺可推荐的分析项。可核对样本范围或打开分析目录。')}
-            </p>}
+              {!detailsVisible && !featured.length && (
+                <p className="explore-reading-gap">
+                  {t('No supported panels for this source yet. Switch platform above or edit scope.', '当前来源暂无可展示的图表，请切换上方平台或修改条件。')}
+                </p>
+              )}
 
-            {!detailsVisible && featured.map(pid=><div key={result.studyId+pid} data-panel-id={'explore.'+pid}>
-              <ExplorePanelCard panel={panelMap[pid]!} query={result.query} sourceProfile={result.sourceProfile} generatedAt={result.generatedAt}
-                question={plan?.question} calendar={panelMap.P01?.metrics.find(m=>m.metric_id==='SL01')?.data}
-                studyId={result.studyId} projectId={resultProjectId}
-                onOpenEvidence={(evidenceId,title)=>setEvidenceState({studyId:result.studyId,evidenceId,title})}
-                onRefineQuery={pid==='P04'?handleRefineWithTerm:undefined}/>
-            </div>)}
-            {detailsVisible && <>
-              <p className="m-0 text-xs text-text-secondary">{scenario && t(scenario.descEn, scenario.descZh)}</p>
-            <AdaptiveLayerLayout
-              group={resolvedGroup}
-              onSetOverride={setOverride}
-              onClearOverride={clearOverride}
-              onResetAll={resetLayer}
-              renderFullPanel={(evPanel, headerExtras) => {
-                const pid = evPanel.id.replace('explore.', '') as ExplorePanelId;
-                const panelData = panelMap[pid];
-                if (!panelData) return null;
-                return (
+              {!detailsVisible && featured.map((pid) => (
+                <div key={result.studyId + ':' + pid} data-panel-id={'explore.' + pid}>
                   <ExplorePanelCard
-                    key={`${result.studyId}:${activeScenario}:${pid}`}
-                    panel={panelData}
-                    topic={activeScenario}
-                    question={plan?.question}
-                    calendar={panelMap.P01?.metrics.find(m=>m.metric_id==='SL01')?.data}
+                    panel={panelMap[pid]!}
                     query={result.query}
                     sourceProfile={result.sourceProfile}
                     generatedAt={result.generatedAt}
+                    question={plan?.question}
+                    calendar={panelMap.P01?.metrics.find((m) => m.metric_id === 'SL01')?.data}
                     studyId={result.studyId}
                     projectId={resultProjectId}
-                    headerExtras={headerExtras}
-                    onOpenEvidence={(evidenceId, title) =>
-                      setEvidenceState({ studyId: result.studyId, evidenceId, title })
-                    }
+                    onOpenEvidence={(evidenceId, title) => setEvidenceState({ studyId: result.studyId, evidenceId, title })}
                     onRefineQuery={pid === 'P04' ? handleRefineWithTerm : undefined}
                   />
-                );
-              }}
-            />
-            </>}
-            {(detailsVisible ? activeScenario==='needs' : featured.some(pid=>pid==='P10'||pid==='P11'||pid==='P14')) &&
-              Boolean(result.semanticContext?.opportunityMetrics?.length) && <details className="explore-related">
-              <summary>{t('Related sample · separate population','关联样本 · 独立统计')} · {result.semanticContext?.opportunityDocuments ?? '—'}</summary>
-            {(['P10', 'P14'] as const).map((pid) => panelMap[pid] && <ExplorePanelCard
-              key={`${result.studyId}:related:${pid}`} topic="related" query={result.query}
-              generatedAt={result.generatedAt}
-              panel={{ ...panelMap[pid], metrics: result.semanticContext!.opportunityMetrics!.filter((metric) =>
-                pid === 'P10' ? ['PR02', 'PR03', 'OD03', 'OD04'].includes(metric.metric_id) : ['PR13', 'OD16'].includes(metric.metric_id)) }}
-              sourceProfile={{ ...result.sourceProfile, analyzedDocuments: result.semanticContext!.opportunityDocuments ?? 0,
-                sourceLabel: `${result.sourceProfile.sourceLabel} · 关联资料`,
-                impactNotes: [t('This related sample is separate from the core sample used for sentiment and brand voice.', '本卡分母为已判定关联样本；核心口碑、品牌声量和原研究分母保持原值。')] }}
-              onOpenEvidence={(evidenceId, title) => setEvidenceState({ studyId: result.studyId, evidenceId, title })} />)}
-            </details>}
-            {result.sourceProfile.analyzedDocuments>0 && <ExploreResearchSummary
-              key={result.studyId+':'+(detailsVisible ? activeScenario : featured.join('-'))}
-              studyId={result.studyId}
-              panelIds={detailsVisible ? scenario?.panels : featured.length ? featured : undefined}
-              title={t('Summarize this view','归纳当前明细')+' · '+result.sourceProfile.sourceLabel}/>}
-          </div>
-          </div>
-        </>
-      )}
+                </div>
+              ))}
+
+              {detailsVisible && (
+                <AdaptiveLayerLayout
+                  group={resolvedGroup}
+                  onSetOverride={setOverride}
+                  onClearOverride={clearOverride}
+                  onResetAll={resetLayer}
+                  renderFullPanel={(evPanel, headerExtras) => {
+                    const pid = evPanel.id.replace('explore.', '') as ExplorePanelId;
+                    const panelData = panelMap[pid];
+                    if (!panelData) return null;
+                    return (
+                      <ExplorePanelCard
+                        key={`${result.studyId}:${activeScenario}:${pid}`}
+                        panel={panelData}
+                        topic={activeScenario}
+                        question={plan?.question}
+                        calendar={panelMap.P01?.metrics.find((m) => m.metric_id === 'SL01')?.data}
+                        query={result.query}
+                        sourceProfile={result.sourceProfile}
+                        generatedAt={result.generatedAt}
+                        studyId={result.studyId}
+                        projectId={resultProjectId}
+                        headerExtras={headerExtras}
+                        onOpenEvidence={(evidenceId, title) =>
+                          setEvidenceState({ studyId: result.studyId, evidenceId, title })
+                        }
+                        onRefineQuery={pid === 'P04' ? handleRefineWithTerm : undefined}
+                      />
+                    );
+                  }}
+                />
+              )}
+
+              {(detailsVisible ? activeScenario === 'needs' : featured.some((pid) => pid === 'P10' || pid === 'P11' || pid === 'P14')) &&
+                Boolean(result.semanticContext?.opportunityMetrics?.length) && (
+                  <details className="explore-related">
+                    <summary>{t('Related sample · separate population', '关联样本 · 独立统计')} · {result.semanticContext?.opportunityDocuments ?? '—'}</summary>
+                    {(['P10', 'P14'] as const).map((pid) => panelMap[pid] && (
+                      <ExplorePanelCard
+                        key={`${result.studyId}:related:${pid}`}
+                        topic="related"
+                        query={result.query}
+                        generatedAt={result.generatedAt}
+                        panel={{
+                          ...panelMap[pid],
+                          metrics: result.semanticContext!.opportunityMetrics!.filter((metric) =>
+                            pid === 'P10' ? ['PR02', 'PR03', 'OD03', 'OD04'].includes(metric.metric_id) : ['PR13', 'OD16'].includes(metric.metric_id),
+                          ),
+                        }}
+                        sourceProfile={{
+                          ...result.sourceProfile,
+                          analyzedDocuments: result.semanticContext!.opportunityDocuments ?? 0,
+                          sourceLabel: `${result.sourceProfile.sourceLabel} · 关联资料`,
+                          impactNotes: [t('This related sample is separate from the core sample used for sentiment and brand voice.', '本卡分母为已判定关联样本；核心口碑、品牌声量和原研究分母保持原值。')],
+                        }}
+                        onOpenEvidence={(evidenceId, title) => setEvidenceState({ studyId: result.studyId, evidenceId, title })}
+                      />
+                    ))}
+                  </details>
+                )}
+            </section>
+
+            {/* Footer Tools: AI Summary & Period Comparison */}
+            <div className="ex-footer-tools">
+              {result.sourceProfile.analyzedDocuments > 0 && (
+                <ExploreResearchSummary
+                  key={result.studyId + ':' + (detailsVisible ? activeScenario : featured.join('-'))}
+                  studyId={result.studyId}
+                  panelIds={detailsVisible ? scenario?.panels : featured.length ? featured : undefined}
+                  title={t('AI Qualitative Summary', 'AI 归纳当前视图') + ' · ' + activeSourceName}
+                />
+              )}
+              {(!multi || child) && (
+                <ExplorePeriods
+                  study={result}
+                  onEvidence={(evidenceId, title) => setEvidenceState({ studyId: result.studyId, evidenceId, title })}
+                />
+              )}
+            </div>
+          </>
+        );
+      })()}
 
       {evidenceState && (
         <ExploreEvidenceModal

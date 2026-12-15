@@ -1042,6 +1042,12 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     };
     progress?.update({stage:"finalizing", activity:"synthesizing", stageLabel: usable.length > 1
       ? "正在核对跨来源证据与重叠原文" : "正在整理本次发现", percent:96});
+    const aggregateStudyId = createHash("sha256").update(JSON.stringify([scopeHash, platformStudies.map(({ platform, study }) => [platform, study?.studyId])])).digest("hex").slice(0, 32);
+    const provisionalRoot: ExploreAnalyzeResponse = {
+      studyId: aggregateStudyId,
+      dataVersion, query: body.query.trim(), generatedAt: new Date().toISOString(), elapsedMs: Date.now() - t0,
+      sourceProfile, panels: [], retrieval, guidedNextSteps: [], platformStudies,
+    };
     let meaningMatrix: ExploreAnalyzeResponse["meaningMatrix"];
     if (body.selectedMeaning) {
       meaningMatrix = {
@@ -1050,21 +1056,26 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         rows: [],
       };
     } else if (body.query.trim()) {
-      const qs = await quickSearch(pool, actor, {
-        query: body.query.trim(),
-        platforms,
-        fromDate: body.from?.slice(0, 10),
-        toDate: body.to ? new Date(Date.parse(body.to) - 86_400_000).toISOString().slice(0, 10) : undefined,
+      const studyDocs = await studySearch(provisionalRoot, { studyId: aggregateStudyId }, async (evReq) => {
+        const savedChild = await loadAuthorizedStudy(pool, bridge, actor, evReq.studyId);
+        return readStudyEvidence(pool, bridge, actor, savedChild, evReq);
       }).catch(() => null);
-      if (qs?.documents.length) {
-        const rows = buildMeaningMatrix(body.query.trim(), qs.documents);
+      const docsForMatrix = studyDocs?.documents.length
+        ? studyDocs.documents
+        : (await quickSearch(pool, actor, {
+            query: body.query.trim(),
+            platforms,
+            fromDate: body.from?.slice(0, 10),
+            toDate: body.to ? new Date(Date.parse(body.to) - 86_400_000).toISOString().slice(0, 10) : undefined,
+          }).catch(() => null))?.documents ?? [];
+      if (docsForMatrix.length) {
+        const rows = buildMeaningMatrix(body.query.trim(), docsForMatrix);
         if (rows.length > 0) meaningMatrix = { rows };
       }
     }
     return finalizeAndPersist({
-      studyId: createHash("sha256").update(JSON.stringify([scopeHash, platformStudies.map(({ platform, study }) => [platform, study?.studyId])])).digest("hex").slice(0, 32),
-      dataVersion, query: body.query.trim(), generatedAt: new Date().toISOString(), elapsedMs: Date.now() - t0,
-      sourceProfile, panels: [], retrieval, guidedNextSteps: [], platformStudies,
+      ...provisionalRoot,
+      elapsedMs: Date.now() - t0,
       meaningMatrix,
       sourceOverlap: await verifySourceOverlap(platformStudies, retrieval?.purpose, data=>callPythonWorker(bridge,"analyze/overlap",data)),
     });
