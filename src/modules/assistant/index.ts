@@ -17,7 +17,7 @@ import { readBrief } from '../access/personal-mcp';
 import { listProjects } from '../projects/index';
 import {
   createPgExploreStudyStore, getRunForActor, listReports, planAssistantActions, readReportLlmConfig,
-  startOrReuseReportRun, summarizeExploreEvidence, type ReportLlmConfig, type ReportLlmCredentialResolver,
+  startOrReuseReportRun, summarizeExploreEvidence, sharedModelBudget, type ReportLlmConfig, type ReportLlmCredentialResolver,
 } from '../reports/index';
 
 type Dependencies = {
@@ -124,6 +124,14 @@ export function registerAssistant(app:FastifyInstance,deps:Dependencies){
     try{
       const config=readReportLlmConfig(await resolveReportLlm());
       if(!config.enabled)fail(503,'报告模型尚未启用，可使用标准模式');
+      const budget=sharedModelBudget(pool,{purpose:'assistant'});
+      config.budget={reserve:async(...args)=>{
+        try{return await budget.reserve(...args);}
+        catch(e){
+          if(e instanceof AppError&&e.statusCode===429)blocked=new AppError(429,'平台模型今日可用额度不足，请使用标准模式');
+          throw e;
+        }
+      }};
       config.beforeRequest=async()=>{
         try{
           await refresh(request);

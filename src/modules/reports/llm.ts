@@ -6,6 +6,7 @@ import type { ExploreEvidenceSummaryResponse } from "../../../packages/contracts
 import type { ReportTemplateType } from "../../../packages/contracts/src/reports";
 import { httpsUrl, isPublicIp } from "../../connectors/web/http";
 import { boundedResearchPacket } from './input-packet';
+import { estimateMaximumTokens, type TokenBudget } from './token-budget';
 import { measureMembers, unsupportedCommercialClaim, buildReportFactBindings, resolveReportFactText, reportScopeLimitations, type ReportFactBindings } from './grounded-facts';
 import type {
   ReportEvidenceItem,
@@ -28,6 +29,7 @@ export interface ReportLlmCredentialOverride {
 export type ReportLlmCredentialResolver = () => Promise<ReportLlmCredentialOverride | null>;
 
 export interface ReportLlmConfig {
+  budget?: TokenBudget;
   beforeRequest?: () => Promise<void>;
   onUsage?: (totalTokens: number | null) => void;
   enabled: boolean;
@@ -574,7 +576,7 @@ async function callOpenAiCompatibleJson(
   if (messages.filter((message) => message.role === 'user').reduce((sum, message) => sum + message.content.length, 0) > config.maxInputChars) {
     throw new Error('llm_input_budget_exceeded');
   }
-  if (dailyTokensUsed >= config.maxDailyTokens) {
+  if (!config.budget && dailyTokensUsed >= config.maxDailyTokens) {
     throw new Error("llm_daily_budget_exceeded");
   }
   const url = buildChatCompletionsUrl(config.baseUrl);
@@ -587,7 +589,13 @@ async function callOpenAiCompatibleJson(
   const failed = (error: unknown) => Object.assign(error instanceof Error ? error : new Error(String(error)),
     { llmExternalCalls: externalCalls, llmUsageUnknown: externalCalls > 0 });
 
-  try { await config.beforeRequest?.(); } catch (error) { throw failed(error); }
+  const hold=await config.budget?.reserve(estimateMaximumTokens(messages,maxTokens),config.maxDailyTokens,timeoutMs);
+  try {
+    await config.beforeRequest?.();
+  } catch (error) {
+    await hold?.release();
+    throw failed(error);
+  }
   const t0 = Date.now();
   try {
     externalCalls++;
@@ -628,7 +636,10 @@ async function callOpenAiCompatibleJson(
     const totalTokens = tokenCount(usage.total_tokens) ? Math.max(usage.total_tokens, subtotal) : subtotal;
     const usageUnknown = !tokenCount(usage.prompt_tokens) || !tokenCount(usage.completion_tokens) ||
       usage.total_tokens !== undefined && (!tokenCount(usage.total_tokens) || usage.total_tokens < subtotal);
-    dailyTokensUsed += totalTokens;
+    // Account even for malformed model content. No response is treated as free
+    // unless the provider returned a complete, internally consistent receipt.
+    await hold?.settle(totalTokens,usageUnknown);
+    if (!config.budget) dailyTokensUsed += totalTokens;
     config.onUsage?.(usageUnknown ? null : totalTokens);
     return {
       requestId: data.id ?? null,
@@ -643,6 +654,9 @@ async function callOpenAiCompatibleJson(
       externalCalls,
     };
   } catch (err) {
+    // A transport or persistence failure after dispatch cannot prove zero usage.
+    // If the database itself is unavailable the durable hold remains in place.
+    await hold?.settle(0,true).catch(()=>undefined);
     config.onUsage?.(null);
     throw failed(err);
   }
@@ -794,7 +808,7 @@ export async function planAssistantActions(
   input: {question:string;page:string;hasStudy:boolean;hasReport:boolean},
   config: ReportLlmConfig, fetcher:typeof fetch=fetch,
 ): Promise<unknown> {
-  if (!config.enabled || getDailyLlmTokensUsed()+2400>config.maxDailyTokens) return null;
+  if (!config.enabled || (!config.budget && getDailyLlmTokensUsed()+2400>config.maxDailyTokens)) return null;
   const response = await callOpenAiCompatibleJson(config, [
     {role:"system", content:[
       'Select tools for a SIFTLINE research assistant. Output JSON only: {"tools":["reports","brief","evidence"],"topic":"optional exact keyword","days":7}.',
@@ -817,7 +831,7 @@ export async function expandResearchTerms(
   config: ReportLlmConfig,
   fetcher: typeof fetch = fetch,
 ): Promise<import("../../shared/text/research-query").ResearchQueryExpansion | null> {
-  if (!config.enabled || !input.keywords.trim() || getDailyLlmTokensUsed() + 768 > config.maxDailyTokens) return null;
+  if (!config.enabled || !input.keywords.trim() || (!config.budget && getDailyLlmTokensUsed() + 768 > config.maxDailyTokens)) return null;
   try {
     const result = await callOpenAiCompatibleJson(config, [
       { role: "system", content: "Return a JSON object with arrays aliases and related for search. Use the research purpose to resolve ambiguous names. " +
@@ -851,7 +865,7 @@ export async function summarizeExploreEvidence(
   if (!packet) return null;
   const samples = packet.value.samples;
   const sampledNumbers = samples.map((sample) => sample.number);
-  if (!config.enabled || !samples.length || getDailyLlmTokensUsed() + 4096 > config.maxDailyTokens) return null;
+  if (!config.enabled || !samples.length || (!config.budget && getDailyLlmTokensUsed() + 4096 > config.maxDailyTokens)) return null;
   try {
     const isGlobalStudySummary = Boolean(context?.metrics?.length && !context?.selected);
     const reply = await callOpenAiCompatibleJson(config, [
@@ -1241,10 +1255,12 @@ async function synthesizeExecutiveSummaryImpl(params: {
 }
 
 export async function probeReportLlm(options?: {
+  budget?:TokenBudget;
   override?: ReportLlmCredentialOverride | null;
   fetcher?: typeof fetch;
 }): Promise<ReportLlmProbeResult> {
   const cfg = readReportLlmConfig(options?.override);
+  cfg.budget=options?.budget;
   let host = "";
   try {
     host = cfg.baseUrl ? new URL(cfg.baseUrl).host : "";

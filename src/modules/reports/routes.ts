@@ -19,6 +19,7 @@ import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
 import { assertBrowserExportAllowed } from "../collection/index";
 import { discoverResearchResources } from "./discovery";
 import { renderStandaloneReportHtml } from "./html-export";
+import { sharedModelBudget, readModelBudget } from './token-budget';
 import { probeReportLlm, readReportLlmConfig, type ReportLlmCredentialResolver } from "./llm";
 import {
   handleReportRunAction,
@@ -90,7 +91,12 @@ export async function registerReportsRoutes(
 
   api.get("/v1/reports/llm/probe", { config: { auth: { access: "admin", browserOnly: true } } }, async () => {
     const override = await resolveReportLlm?.();
-    return probeReportLlm({ override });
+    return probeReportLlm({ override, budget:sharedModelBudget(pool,{purpose:"probe"}) });
+  });
+  api.get("/v1/reports/llm/budget", {config:{auth:{access:"admin",browserOnly:true}}}, async (_request,reply)=>{
+    reply.header("Cache-Control","private, no-store");
+    const cfg=readReportLlmConfig(await resolveReportLlm?.());
+    return readModelBudget(pool,cfg.maxDailyTokens);
   });
 
   // 3. Drafts

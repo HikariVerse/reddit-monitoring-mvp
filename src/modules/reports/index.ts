@@ -1,5 +1,6 @@
 export { discoverResearchResources, type ResourceDiscoveryResponse } from "./discovery";
 export { renderStandaloneReportHtml } from "./html-export";
+export { sharedModelBudget, recoverModelHolds } from "./token-budget";
 export {
   probeReportLlm,
   readReportLlmConfig,

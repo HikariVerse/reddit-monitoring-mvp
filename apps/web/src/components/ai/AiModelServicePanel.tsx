@@ -19,6 +19,8 @@ import {
 import { formatApiError, isMfaRequiredError } from '../../api/hooks';
 import { useI18n } from '../../i18n/translations';
 import { InlineMfaStepUp } from '../InlineMfaStepUp';
+import { ModelBudget } from './ModelBudget';
+import { useQueryClient } from '@tanstack/react-query';
 
 interface ProviderPresetDef {
   id: ReportLlmPreset;
@@ -84,6 +86,7 @@ export function AiModelServicePanel({ onNavigate }: { onNavigate?: (path: string
   const mutations = useAiAdminMutations();
 
   const item: AiCredentialStatusItem | undefined = credsQ.data?.items.find((x) => x.provider === 'report_llm');
+  const cache=useQueryClient();
 
   const serverUrl = item?.config.apiUrl ?? item?.envConfig?.apiUrl ?? '';
   const serverModel = item?.config.model ?? item?.envConfig?.model ?? '';
@@ -243,6 +246,7 @@ export function AiModelServicePanel({ onNavigate }: { onNavigate?: (path: string
       setProbeResult({ ok: false, message: formatApiError(err) });
     } finally {
       setProbePending(false);
+      void cache.invalidateQueries({queryKey:['shared-model-budget']});
     }
   };
 
@@ -446,6 +450,7 @@ export function AiModelServicePanel({ onNavigate }: { onNavigate?: (path: string
         </header>
 
         <div style={{ padding: '22px 24px', display: 'grid', gap: 18 }}>
+          {credsQ.isSuccess&&<ModelBudget/>}
           <label className="wb-field" style={{ gap: 7 }}>
             <span style={{ fontSize: 13.5, fontWeight: 500, color: 'var(--ink-2, #374151)' }}>
               {t('Provider', '服务商')}

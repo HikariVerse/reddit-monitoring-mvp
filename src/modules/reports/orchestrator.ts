@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { sharedModelBudget, recoverModelHolds } from './token-budget';
 import { isDeepStrictEqual } from "node:util";
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
@@ -880,6 +881,7 @@ export async function executeReportRun(
     };
     await verifyCurrentAccess();
     const llmCfg = readReportLlmConfig(skipLlm ? undefined : await deps.resolveReportLlm?.());
+    llmCfg.budget=sharedModelBudget(pool,{purpose:"report",runId,scheduleId:runRow.schedule_id});
     llmCfg.beforeRequest = async () => {
       if (await isRunCancelled(pool, runId)) fail(409, "report_run_canceled");
       await verifyCurrentAccess();
@@ -991,11 +993,12 @@ export async function executeReportRun(
       await verifyCurrentAccess();
       // If ALL LLM calls failed with hard network/provider error, pause at needs_action so user can retry writing OR deliver pure data!
       if (llmSuccessCount === 0 && llmErrorCount > 0 && !runRow.schedule_id) {
+        const exhausted=calls.some(c=>c.error==="llm_daily_budget_exceeded"||c.error==="llm_schedule_budget_exceeded");
         await updateRunState(pool, runId, {
           state: "needs_action",
-          stageLabel: "报告文字整理暂不可用，分析结果已完整保留",
+          stageLabel: exhausted?"模型可用额度不足，分析结果已保留":"报告文字整理暂不可用，分析结果已完整保留",
           errorCode: "llm_synthesis_failed",
-          errorMessage: "AI 文字整理服务暂时超时或不可用。您可以重试文字整理，或直接交付纯数据统计报告。",
+          errorMessage: exhausted?"可用额度不足以覆盖本次请求。请先交付纯数据报告，或在 UTC 零点预算重置后重试。":"AI 文字整理服务暂时超时或不可用。您可以重试文字整理，或直接交付纯数据统计报告。",
           narrativeCheckpoint: checkpoints,
           llmUsage: summarizeRunUsage(),
         });
@@ -1411,6 +1414,7 @@ export async function handleReportRunAction(
 // ---------------- Restart Recovery & Real Periodic Report Scheduler ----------------
 
 export async function recoverInterruptedReportRuns(deps: ReportOrchestratorDeps): Promise<number> {
+  await recoverModelHolds(deps.pool);
   let after: string | null = null;
   let queued = 0;
   for (;;) {

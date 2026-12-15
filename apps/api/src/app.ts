@@ -56,6 +56,7 @@ import { fail } from "../../../src/shared/errors";
 import { resolveRoutePolicy } from "./route-policy";
 import { registerPersonalMcp } from "../../../src/modules/access/personal-mcp";
 import { registerAssistant } from "../../../src/modules/assistant/index";
+import { sharedModelBudget } from "../../../src/modules/reports/index";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -372,6 +373,7 @@ export async function buildApp(options: {
     refreshEvidenceActor: refreshResearchActor,
     expandResearchTerms: async (actor, input) => {
       const config = readReportLlmConfig(await resolveReportLlm());
+      config.budget = sharedModelBudget(options.pool,{purpose:"terms"});
       if (!config.enabled) return null;
       const key = JSON.stringify([actor.userId, config.model, config.baseUrl, input.keywords, input.purpose]);
       const cached = termCache.get(key);
@@ -388,6 +390,7 @@ export async function buildApp(options: {
     },
     summarizeEvidence: async (actor, input, beforeRequest) => {
       const config = readReportLlmConfig(await resolveReportLlm());
+      config.budget = sharedModelBudget(options.pool,{purpose:"evidence"});
       config.beforeRequest = beforeRequest;
       if (!config.enabled) return null;
       const key = createHash("sha256").update(JSON.stringify(["evidence-summary-v9-macro-grounded", actor.userId, config.model, config.baseUrl, config.apiKey, input])).digest("hex");

@@ -1,0 +1,87 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { Pool } from 'pg';
+import { bootstrapOwner } from '../../src/modules/access/sql';
+import { planAssistantActions, readReportLlmConfig } from '../../src/modules/reports/llm';
+import { readModelBudget, recoverModelHolds, sharedModelBudget } from '../../src/modules/reports/token-budget';
+import { testDatabase } from '../helpers/database';
+
+test('shared model budget serializes replicas, charges UTC dispatch day, and preserves uncertain usage',async t=>{
+  const db=await testDatabase();
+  const pool=db.pool;
+  const replica=new Pool({connectionString:db.url,max:3,options:'-c timezone=Pacific/Auckland'});
+  t.after(async()=>{await replica.end();await db.close();});
+  await bootstrapOwner(pool,'local-tests-only-budget');
+  const {rows:[plan]}=await pool.query(`INSERT INTO report_schedule(owner_user_id,name,template,cadence,next_run_at,max_daily_tokens)
+    SELECT id,'test','commerce','daily',now(),1500 FROM app_user RETURNING id`);
+  const one=sharedModelBudget(pool,{purpose:'report',scheduleId:plan.id});
+  const two=sharedModelBudget(replica,{purpose:'report',scheduleId:plan.id});
+  const manual=sharedModelBudget(replica,{purpose:'evidence'});
+  const snapshot=()=>readModelBudget(pool,2000);
+  const parallel=await Promise.allSettled([one.reserve(1000,2000,5000),two.reserve(1000,2000,5000)]);
+  assert.equal(parallel.filter(x=>x.status==='fulfilled').length,1);
+  const held=parallel.find(x=>x.status==='fulfilled')!;
+  assert.equal((await snapshot()).pending,1000);
+  await assert.rejects(manual.reserve(1001,2000,5000),/llm_daily_budget_exceeded/);
+  await assert.rejects(one.reserve(501,2000,5000),/llm_schedule_budget_exceeded/);
+  await held.value.settle(400,false);
+  await held.value.settle(1,false);
+  assert.equal((await snapshot()).settled,400);
+  const canceled=await two.reserve(1100,2000,5000);
+  await canceled.release();
+  assert.equal((await snapshot()).remaining,1600);
+  const timedOut=await manual.reserve(700,2000,5000);
+  await timedOut.settle(0,true);
+  const interrupted=await two.reserve(900,2000,5000);
+  await pool.query("UPDATE report_model_usage SET expires_at=clock_timestamp()-interval '1 minute' WHERE status='reserved'");
+  assert.equal(await recoverModelHolds(replica),1);
+  assert.equal((await snapshot()).unknown,1600);
+  assert.equal((await snapshot()).pending,0);
+  await assert.rejects(one.reserve(1,2000,5000),/llm_daily_budget_exceeded/);
+  // A late valid receipt can settle its original hold, never an unrelated one.
+  await interrupted.settle(250,false);
+  assert.equal((await snapshot()).remaining,650);
+  const next=await manual.reserve(650,2000,5000);
+  await pool.query("UPDATE report_model_usage SET budget_day=budget_day-1 WHERE status='reserved'");
+  await next.settle(300,false);
+  assert.equal((await snapshot()).remaining,650);
+  assert.equal((await readModelBudget(replica,2000)).day,(await snapshot()).day);
+  const {rows:[old]}=await pool.query('SELECT reported_tokens FROM report_model_usage WHERE budget_day < (now() AT TIME ZONE \'UTC\')::date');
+  assert.equal(Number(old.reported_tokens),300);
+  await timedOut.settle(1200,true);
+  assert.equal((await snapshot()).unknown,1200);
+  assert.equal((await snapshot()).remaining,150);
+});
+
+test('model transport releases preflight cancellations, accounts malformed replies and never retries an uncertain dispatch',async t=>{
+  const db=await testDatabase();
+  t.after(db.close);
+  const cfg=readReportLlmConfig(null,{REPORT_LLM_MODEL:'fixture',REPORT_LLM_BASE_URL:'http://127.0.0.1:9999/v1',REPORT_LLM_API_KEY:'fixture'});
+  cfg.budget=sharedModelBudget(db.pool,{purpose:'assistant'});
+  const input={page:'/assistant',question:'查找报告',hasStudy:false,hasReport:false};
+  const snapshot=()=>readModelBudget(db.pool,cfg.maxDailyTokens);
+  let calls=0;
+  const transport:typeof fetch=async()=>{
+    calls++;
+    if(calls>1)throw new Error('fixture_timeout');
+    return new Response(JSON.stringify({choices:[{message:{content:'not-json'}}],usage:{prompt_tokens:80,completion_tokens:5,total_tokens:85}}));
+  };
+  cfg.beforeRequest=async()=>{throw new Error('fixture_canceled');};
+  await assert.rejects(planAssistantActions(input,cfg,transport),/fixture_canceled/);
+  assert.equal(calls,0);
+  assert.equal((await snapshot()).remaining,cfg.maxDailyTokens);
+  cfg.beforeRequest=undefined;
+  await planAssistantActions(input,cfg,transport).catch(()=>undefined);
+  assert.equal((await snapshot()).settled,85);
+  await assert.rejects(planAssistantActions(input,cfg,transport),/fixture_timeout/);
+  assert.equal(calls,2);
+  const after=await snapshot();
+  assert.equal(after.unknownCalls,1);
+  assert.ok(after.unknown>320);
+  assert.equal(after.pending,0);
+  cfg.maxDailyTokens=after.settled+after.unknown;
+  await assert.rejects(planAssistantActions(input,cfg,transport),/llm_daily_budget_exceeded/);
+  assert.equal(calls,2);
+  const {rows}=await db.pool.query('SELECT * FROM report_model_usage');
+  assert.doesNotMatch(JSON.stringify(rows),/查找报告|fixture|127\.0\.0\.1|not-json/);
+});
