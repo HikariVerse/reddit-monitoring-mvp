@@ -24,7 +24,6 @@ import {
   buildActivityTrendOption,
   buildCompositionOption,
   buildHotKeywordsOption,
-  buildTopicsTreemapOption,
   type CompositionDimension,
 } from './insightChartOptions';
 import { evaluateChannelInsights, type InsightPanelDecision, type InsightPanelId } from './insightsPolicy';
@@ -356,13 +355,16 @@ export function ChannelInsightsPanel({
           <CardHeader className="ci-card-head">
             <div className="ci-card-title-wrap">
               <Flame size={13} className="ci-icon" />
-              <CardTitle className="ci-card-title">{t('Rising Terms', '正在升温的词汇')}</CardTitle>
+              <CardTitle className="ci-card-title">{insights.risingTerms.mode === 'emerging'
+                ? t('Recently observed terms', '近期新出现的词汇') : t('Rising terms', '正在升温的词汇')}</CardTitle>
               {decision.status === 'degraded' && (
-                <Badge variant="outline" className="ci-pill-badge">{t('Emerging', '新词发现')}</Badge>
+                <Badge variant="outline" className="ci-pill-badge">{t('Limited history', '历史不足')}</Badge>
               )}
             </div>
             <p className="ci-card-sub" title={insights.risingTerms.comparabilityNote}>
-              {insights.risingTerms.comparabilityNote}
+               {insights.risingTerms.mode === 'emerging'
+                ? t('No comparable prior period yet.', '上期样本不足，暂不计算升幅。')
+                : insights.risingTerms.comparabilityNote}
             </p>
           </CardHeader>
           <CardContent className="ci-card-body">
@@ -371,7 +373,7 @@ export function ChannelInsightsPanel({
                 const selected = Boolean(
                   activeDrilldown.term && activeDrilldown.term.toLowerCase() === item.term.toLowerCase(),
                 );
-                const deltaText = item.isNew
+                const deltaText = insights.risingTerms.mode === 'emerging' ? t('Recent', '近期') : item.isNew
                   ? t('New', '新上榜')
                   : `${item.deltaPctPoints >= 0 ? '+' : ''}${item.deltaPctPoints.toFixed(1)}pp`;
                 return (
@@ -399,8 +401,8 @@ export function ChannelInsightsPanel({
       );
     }
 
-    // topics
-    const option = buildTopicsTreemapOption(insights.topics.items, colors, activeDrilldown.topicId, lang);
+    // Keep the labels readable even when one topic dominates the sample.
+    const topics = insights.topics.items;
     return (
       <Card key={id} size="sm" className="ci-card" data-insight-panel="topics">
         <CardHeader className="ci-card-head">
@@ -420,23 +422,26 @@ export function ChannelInsightsPanel({
           </p>
         </CardHeader>
         <CardContent className="ci-card-body">
-          <EChartBox
-            height={132}
-            option={option}
-            ariaLabel={t('Topics treemap', '近期主要话题矩形树图')}
-            onEvents={{
-              click: (raw) => {
-                const p = raw as { data?: { topicId?: string; name?: string } };
-                if (p.data?.topicId && p.data.name) {
-                  onSelectTopic(p.data.topicId, p.data.name);
-                }
-              },
-            }}
-          />
-          {dataOptions(t('Topic counts', '话题事件数'), insights.topics.items.map(item => ({
-            key:item.topicId, name:item.label, count:item.docCount, selected:item.topicId === activeDrilldown.topicId,
-            onChoose:() => onSelectTopic(item.topicId,item.label),
-          })))}
+          <div className="feed-topic-bars" role="group" aria-label={t('Topics by event count', '各话题的事件数和占比')}>
+            {topics.map(item => (
+              <button key={item.topicId} type="button" aria-pressed={item.topicId === activeDrilldown.topicId}
+                onClick={() => onSelectTopic(item.topicId, item.label)}>
+                <span>{item.label}</span>
+                <b>{item.docCount}</b>
+                <small>{item.sharePct}%</small>
+                <span className="feed-topic-measure" aria-hidden="true">
+                  <span style={{width: Math.min(100,item.sharePct)+'%'}}/>
+                </span>
+              </button>
+            ))}
+          </div>
+          {topics.some(item=>item.sampleTitles.length) && <details className="ci-data feed-topic-examples">
+            <summary>{t('Example headlines','查看代表标题')}</summary>
+            {topics.filter(item=>item.sampleTitles.length).map(item=><section key={item.topicId}>
+              <strong>{item.label}</strong>
+              <ul>{item.sampleTitles.slice(0,2).map((text,i)=><li key={i}>{text}</li>)}</ul>
+            </section>)}
+          </details>}
         </CardContent>
       </Card>
     );

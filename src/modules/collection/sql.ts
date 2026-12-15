@@ -237,7 +237,7 @@ export async function listPublicSources(
     })
     .sort((a, b) => b.count48h - a.count48h || a._createdMs - b._createdMs || a.id.localeCompare(b.id))
     .map(({ _createdMs, ...item }) => item);
-  return { sources, groupCounts };
+  return { sources, groupCounts, sourceRestricted: actor.allowedSourceIds !== null };
 }
 
 export async function audit(

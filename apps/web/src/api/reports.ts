@@ -252,7 +252,7 @@ export interface ResourceDiscoveryResponse {
     months: string[];
     queryUsed: string;
     matchedThreads: number;
-    associatedComments: number;
+    associatedComments: number | null;
     reportedCommentsSum: number;
     needsExactVerify: boolean;
     dateRange: { earliest: string | null; latest: string | null; activeDays: number };
@@ -298,7 +298,7 @@ export interface ResourceDiscoveryResponse {
     elapsedMs: number;
   };
   recommendation: {
-    readiness: 'strong' | 'preliminary' | 'needs_collection';
+    readiness: 'strong' | 'preliminary' | 'needs_collection' | 'unverified';
     readinessLabel: string;
     primarySource: 'stories' | 'archive' | 'pg_content' | 'project' | 'monitor';
     primaryLabel: string;

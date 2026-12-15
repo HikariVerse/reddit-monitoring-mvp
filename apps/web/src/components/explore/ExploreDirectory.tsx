@@ -1,16 +1,11 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type Ref } from 'react';
 import { ArrowRight, ChartNoAxesCombined, Check, ChevronLeft, ChevronRight, LayoutGrid, MessagesSquare, ScanText, Search, Sparkles, Tags, Users, Waypoints } from 'lucide-react';
 import { useI18n } from '@/i18n/translations';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '../ui/dialog';
 import { Button } from '../ui/button';
-import { EXPLORE_PANEL_META, EXPLORE_SCENARIO_LIST, type ExploreTopicId } from './explorePanelMeta';
+import { EXPLORE_SHORT_NAMES as short, EXPLORE_PANEL_META, EXPLORE_SCENARIO_LIST, type ExploreTopicId } from './explorePanelMeta';
 import type { ExplorePanelId as Panel } from '../../../../../packages/contracts/src/explore';
 
-const short:Record<Panel,string> = {
-  P01:'讨论规模与覆盖',P02:'去重与质量',P03:'社区与互动',P04:'关键词与短语',P05:'主题与代表帖',
-  P06:'活跃时段',P07:'异常波动',P08:'事件生命周期',P09:'情感与口碑',P10:'主动需求',P11:'体验与问题',
-  P12:'价格与购买',P13:'品牌提及与比较',P14:'属性口碑与场景',
-};
 const icons={overview:ScanText,market:ChartNoAxesCombined,topics:MessagesSquare,needs:Users,brands:Waypoints,opportunities:Tags};
 
 const questions:Record<Panel,[string,string,string]> = {
@@ -30,7 +25,8 @@ const questions:Record<Panel,[string,string,string]> = {
   P14:['What works better in each setting?','同一属性在哪些场景下被提及？','属性 矩阵 场景 特征 使用条件 性能 matrix features'],
 };
 
-export function ExploreDirectory({source, active, focus, available, suggested, onChoose, limited=[]}:{
+export function ExploreDirectory({triggerRef, source, active, focus, available, suggested, onChoose, limited=[]}:{
+  triggerRef?:Ref<HTMLButtonElement>;
   source:string; active?:ExploreTopicId; focus?:Panel; available:Panel[]; suggested:Panel[];
   limited?:Panel[];
   onChoose:(topic?:ExploreTopicId, panel?:Panel)=>void;
@@ -66,7 +62,7 @@ export function ExploreDirectory({source, active, focus, available, suggested, o
     .sort((a,b)=>matches(b.items[0],b.name)-matches(a.items[0],a.name));
   return <div className="explore-directory">
     <Dialog open={open} onOpenChange={v=>{setOpen(v);if(!v)setQuery('');}}>
-      <DialogTrigger render={<Button size="sm" variant="outline"/>}>
+      <DialogTrigger ref={triggerRef} render={<Button size="sm" variant="outline"/>}>
         <LayoutGrid aria-hidden="true"/>{t('Browse analysis','分析目录')}
       </DialogTrigger>
       <DialogContent className="explore-catalog sm:max-w-4xl" aria-describedby={undefined}

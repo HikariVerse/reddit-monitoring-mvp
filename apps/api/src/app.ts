@@ -107,7 +107,12 @@ async function authorizeAuthenticatedRequest(
   const actor = request.actor;
   if (!actor || policy.publicRoute) return;
   if (actor.role === "viewer" && !policy.viewerAllowed) fail(403, "Administrator access required");
-  if (actor !== PUBLIC_GUEST_ACTOR && actor.role === "viewer" && actor.clientKind === "browser" && /^\/v1\/(?:explore|projects|reports|workspace|research|archive|content|stories|sources)(?:\/|$)/.test(request.routeOptions.url ?? "")) {
+  // Public-ready endpoints still use a signed-in viewer's source restrictions.
+  // Keep directory counts, ranked feeds and feedback scoped like the underlying stories.
+  const route = request.routeOptions.url ?? "";
+  const needsSourceScope = /^\/v1\/(?:explore|projects|reports|workspace|research|archive|content|stories|sources)(?:\/|$)/.test(route)
+    || route === "/v1/public/sources" || /^\/v1\/feed\/(?:hot|stream|events)$/.test(route);
+  if (actor !== PUBLIC_GUEST_ACTOR && actor.role === "viewer" && actor.clientKind === "browser" && needsSourceScope) {
     const { allowedSourceIds } = await loadEffectivePolicyForUser(options.pool, actor.userId);
     if (allowedSourceIds !== null) {
       actor.allowedSourceIds = actor.allowedSourceIds === null ? allowedSourceIds

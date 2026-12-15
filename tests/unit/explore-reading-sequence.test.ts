@@ -4,7 +4,7 @@ import type { ExploreAnalyzeResponse, ExplorePanelId } from "../../packages/cont
 import { explorePlan, questionPanels, type ExploreFinding } from "../../packages/contracts/src/explore-plan";
 import { timeline } from "../../packages/contracts/src/explore-intent";
 import { readingSequence } from "../../packages/contracts/src/reading-sequence";
-import { purposeOrder } from "../../packages/contracts/src/research-readings";
+import { purposeOrder, researchReadings } from "../../packages/contracts/src/research-readings";
 import type { SourceCheck } from "../../packages/contracts/src/source-synthesis";
 import { adaptExploreAnalysis } from "../../src/modules/reports/adapters";
 import { headlineMetrics } from "../../src/modules/reports/summary-selection";
@@ -81,6 +81,21 @@ function fixture(purpose:string){
     ],
   } as unknown as ExploreAnalyzeResponse;
 }
+
+test("a requested attribute outranks unrelated pairs and never borrows their evidence",()=>{
+  const purpose="对比哪款更适合宽脚";
+  const study=fixture(purpose);
+  const feedback=["1","2"].map(model=>({model,brand:"A",attribute:"耐用与磨损",polarity:"positive",threads:3,...matched("wear-"+model,3)}));
+  study.panels=[panel("P09",{SL09:{target:"product_clauses"}}),panel("P14",{MI19:{feedback}})] as unknown as ExploreAnalyzeResponse["panels"];
+  assert.equal(questionPanels(purpose)[0],"P14");
+  assert(!researchReadings(study.panels,purpose,30).some(r=>r.id==="M_MODEL_FEEDBACK"));
+  assert(!explorePlan(study).findings.some(f=>f.panel==="P14"));
+  feedback.push({brand:"A",model:"1",attribute:"鞋楦与宽度",polarity:"negative",threads:1,...matched("width",1)});
+  const result=explorePlan(study).findings.find(f=>f.panel==="P14")!;
+  assert.equal(result.evidenceId,"width");
+  assert.equal(result.status,"lead");
+  assert.match(result.detail,/尚无同属性/);
+});
 
 test("shared question-specific readings bind the matching originals, never a larger parent set",async()=>{
   for(const [question,panelId,section,metric,chart,ref,count] of [

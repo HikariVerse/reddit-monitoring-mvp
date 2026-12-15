@@ -13,8 +13,8 @@ export async function verifySourceOverlap(
 ):Promise<Response["sourceOverlap"]>{
   if(studies.filter(s=>s.study && s.study.sourceProfile.engine!=="pg_builtin_fast").length<2) return;
   const checks=synthesizeSources(studies,question||studies.find(s=>s.study?.retrieval?.purpose)?.study?.retrieval?.purpose);
-  const groups=checks.flatMap(({signals})=>{
-    if(signals.length<2 || signals.length>3 || new Set(signals.map(s=>s.studyId)).size!==signals.length ||
+  const groups=checks.flatMap(({signals,coverageOnly})=>{
+    if(coverageOnly || signals.length<2 || signals.length>3 || new Set(signals.map(s=>s.studyId)).size!==signals.length ||
         signals.some(s=>!s.evidenceId || s.kind==="change" ||
           studies.find(i=>i.study?.studyId===s.studyId)?.study?.sourceProfile.engine==="pg_builtin_fast")) return [];
     return [signals.map(({studyId,evidenceId,support})=>({studyId,evidenceId:evidenceId!,total:support}))];

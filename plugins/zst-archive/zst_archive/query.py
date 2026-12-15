@@ -14,7 +14,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import duckdb
@@ -658,9 +658,16 @@ _IN_FLIGHT = {}
 _MAX_BYTES = 48 * 1024 * 1024
 
 
-def select_archive_for_analysis(packages, spec, *, config=None):
+def select_archive_for_analysis(packages, spec, *, config=None,
+                                progress: Callable[[str, int | None], None] | None = None):
+    """Report actual stage boundaries. Cached selections only report the final count."""
+    def finish(result):
+        if progress is not None:
+            progress("selected", len(result.posts))
+        return result
+
     if not os.environ.get("ARCHIVE_POST_LOOKUP") or not packages:
-        return _select_for_analysis(packages, spec, config=config)
+        return finish(_select_for_analysis(packages, spec, config=config, progress=progress))
     versions = []
     for pkg in packages:
         files = (pkg.posts_parquet, *pkg.fts_shards)
@@ -682,9 +689,9 @@ def select_archive_for_analysis(packages, spec, *, config=None):
                 break
         pending.wait()
     if entry is not None:
-        return deepcopy(entry[0])
+        return finish(deepcopy(entry[0]))
     try:
-        result = _select_for_analysis(packages, spec, config=config)
+        result = _select_for_analysis(packages, spec, config=config, progress=progress)
         # Bound by estimated resident Python strings/rows, not only number of queries.
         size = sum(2048 + 4 * (len(r["body"] or "") + len(r["title"] or "")) for r in result.posts)
         size += sum(1536 + 4 * len(r["body"] or "") for r in result.comments)
@@ -694,10 +701,10 @@ def select_archive_for_analysis(packages, spec, *, config=None):
                 _SELECTIONS[key] = cached, size
                 while len(_SELECTIONS) > 16 or sum(v[1] for v in _SELECTIONS.values()) > _MAX_BYTES:
                     _SELECTIONS.popitem(last=False)
-        return result
     finally:
         with _CACHE_LOCK:
             _IN_FLIGHT.pop(key).set()
+    return finish(result)
 
 
 def _sparse_verification(packages, candidates, plain_tables, workers, with_comments):
@@ -735,11 +742,41 @@ def _sparse_verification(packages, candidates, plain_tables, workers, with_comme
     return tables
 
 
+def _candidate_check(packages, candidates, tree, fields, scope, config, spec=None,
+                     comments_union="", comments_params=()):
+    """Use the same exact predicate for discovery and analytics.
+
+    With a verified lookup covering *all* candidates we can filter those rows
+    directly. If plain OR branches bypassed text checks, the outer table must
+    still contain their rows (including matches from indexed comments).
+    """
+    tables = {}
+    expression = _preserve_plain_branches(tree, "{verified}", tables, packages, scope, config, spec)
+    check_comments = "comments_text" in fields
+    sparse = _sparse_verification(packages, candidates, tables,
+                                  int(_duckdb_config(config)["threads"]), check_comments)
+    complete = bool(sparse and not tables)
+    if sparse is None:
+        verified, params = _verification_sql(tree, fields, comments_union)
+        if check_comments:
+            params = _interleave_verify_params(verified, comments_union, comments_params, params)
+    elif not sparse:
+        verified, params = "FALSE", []
+    else:
+        tables.update(sparse)
+        verified, params = _verification_sql(tree, fields, "SELECT * FROM check_comments")
+        if not complete:
+            verified = ("(p.month,p.doc_id) IN (SELECT p.month,p.doc_id FROM check_posts p WHERE "
+                        + verified + ")")
+    return expression.format(verified=verified), params, tables, complete
+
+
 def _select_for_analysis(
     packages: list[MonthPackage],
     spec: QuerySpec,
     *,
     config: dict[str, str] | None = None,
+    progress: Callable[[str, int | None], None] | None = None,
 ) -> SelectionResult:
     """Select archive posts for analytics with exact full-corpus daily census and stratified-by-day sampling.
 
@@ -766,6 +803,7 @@ def _select_for_analysis(
     tree = parse_boolean_query(spec.query)
     candidates: list[tuple[str, int]] | None = None
     plain_tables = {}
+    complete_lookup = False
     verification: list[str] = []
     verify_params: list[str] = []
 
@@ -781,8 +819,12 @@ def _select_for_analysis(
         narrow = set(spec.scopes) != set(ALL_SCOPES)
         need_verify = _has_phrase(tree) or narrow
         expr = _fts_expr(tree, relaxed=need_verify)
+        if progress is not None:
+            progress("recall", None)
         recalled = _recall_candidates(packages, expr, None, immutable=False, scope=(normalized_subs, from_epoch, to_epoch), config=config, spec=spec)
         candidates = list(dict.fromkeys(recalled))
+        if progress is not None:
+            progress("recalled", len(candidates))
         if not candidates:
             return SelectionResult(
                 posts=[],
@@ -798,27 +840,13 @@ def _select_for_analysis(
                 },
             )
         if need_verify:
+            if progress is not None:
+                progress("verify", len(candidates))
             verify_scopes = spec.scopes if spec.include_comments else tuple(s for s in spec.scopes if s != "comments_text") or ("title", "body")
-            clause, extra = _verification_sql(tree, verify_scopes, comments_union if "comments_text" in verify_scopes else "")
-            expression = _preserve_plain_branches(
-                tree, "{verified}", plain_tables, packages, (normalized_subs, from_epoch, to_epoch),
-                config, spec)
-            sparse = _sparse_verification(packages, candidates, plain_tables,
-                                          int(_duckdb_config(config)["threads"]), "comments_text" in verify_scopes)
-            if sparse is None:
-                verified = clause
-                verify_params.extend(
-                    _interleave_verify_params(clause, comments_union, comments_union_params, extra)
-                    if "comments_text" in verify_scopes else extra)
-            elif not sparse:
-                verified = "FALSE"
-            else:
-                plain_tables.update(sparse)
-                predicate, params = _verification_sql(tree, verify_scopes, "SELECT * FROM check_comments")
-                verified = ("(p.month,p.doc_id) IN (SELECT p.month,p.doc_id FROM check_posts p WHERE "
-                            + predicate + ")")
-                verify_params.extend(params)
-            verification.append(expression.format(verified=verified))
+            clause, verify_params, plain_tables, complete_lookup = _candidate_check(
+                packages, candidates, tree, verify_scopes, (normalized_subs, from_epoch, to_epoch),
+                config, spec, comments_union, comments_union_params)
+            verification.append(clause)
 
     con = duckdb.connect(config=_duckdb_config(config))
     try:
@@ -828,7 +856,9 @@ def _select_for_analysis(
         params: list[Any] = []
         pkg_by_month = {pkg.month: pkg for pkg in packages}
 
-        if candidates is not None:
+        if complete_lookup:
+            from_sql = "FROM check_posts p"
+        elif candidates is not None:
             cand_tbl = pa.table({
                 "month": pa.array([m for m, _ in candidates], type=pa.string()),
                 "doc_id": pa.array([d for _, d in candidates], type=pa.uint32()),
@@ -890,6 +920,8 @@ def _select_for_analysis(
         params.extend(verify_params)
         where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
 
+        if progress is not None:
+            progress("daily", len(candidates) if candidates is not None else None)
         if candidates is not None:
             # Materialize lightweight matched keys once (<= 500k rows -> a few MB) for census + stratified sampling.
             con.execute(
@@ -937,11 +969,14 @@ def _select_for_analysis(
                 },
             )
 
+        if progress is not None:
+            progress("sample", total_matched)
         quotas = _allocate_daily_quotas(daily_counts, spec.limit)
+        day_totals = dict(daily_counts)
         quota_tbl = pa.table({
             "day": pa.array(list(quotas.keys()), type=pa.string()),
             "quota": pa.array(list(quotas.values()), type=pa.int64()),
-            "day_total": pa.array([dict(daily_counts)[d] for d in quotas.keys()], type=pa.int64()),
+            "day_total": pa.array([day_totals[d] for d in quotas.keys()], type=pa.int64()),
         })
         con.register("day_quotas", quota_tbl)
 
@@ -1012,6 +1047,8 @@ def _select_for_analysis(
                 },
             )
 
+        if progress is not None:
+            progress("posts", len(selected_keys))
         sel_tbl = pa.table({
             "month": pa.array([str(m) for m, _ in selected_keys], type=pa.string()),
             "doc_id": pa.array([int(d) for _, d in selected_keys], type=pa.uint32()),
@@ -1023,17 +1060,20 @@ def _select_for_analysis(
 
         fetch_parts: list[str] = []
         fetch_params: list[Any] = []
-        for month, m_ids in sel_by_month.items():
-            pkg = pkg_by_month.get(month)
-            if not pkg or not m_ids:
-                continue
-            lo, hi = min(m_ids), max(m_ids)
-            fetch_parts.append(
-                f"SELECT ? AS month, {posts_cols} FROM read_parquet(?) "
-                f"WHERE doc_id BETWEEN ? AND ? "
-                f"AND doc_id IN (SELECT doc_id FROM sampled_keys WHERE month = ?)"
-            )
-            fetch_params.extend([month, pkg.posts_parquet.as_posix(), lo, hi, month])
+        if complete_lookup:
+            fetch_parts.append("SELECT p.* FROM check_posts p SEMI JOIN sampled_keys USING (month, doc_id)")
+        else:
+            for month, m_ids in sel_by_month.items():
+                pkg = pkg_by_month.get(month)
+                if not pkg or not m_ids:
+                    continue
+                lo, hi = min(m_ids), max(m_ids)
+                fetch_parts.append(
+                    f"SELECT ? AS month, {posts_cols} FROM read_parquet(?) "
+                    f"WHERE doc_id BETWEEN ? AND ? "
+                    f"AND doc_id IN (SELECT doc_id FROM sampled_keys WHERE month = ?)"
+                )
+                fetch_params.extend([month, pkg.posts_parquet.as_posix(), lo, hi, month])
 
         post_sql = f"""
             SELECT p.month, p.doc_id, p.content_key, p.created_utc, p.community,
@@ -1043,7 +1083,7 @@ def _select_for_analysis(
             ORDER BY p.created_utc DESC, p.month ASC, p.doc_id ASC
         """
         from .post_lookup import fetch
-        posts = fetch(pkg_by_month, sel_by_month, int(_duckdb_config(config)["threads"]))
+        posts = None if complete_lookup else fetch(pkg_by_month, sel_by_month, int(_duckdb_config(config)["threads"]))
         if posts is None:
             cur = con.execute(post_sql, fetch_params)
             col_names = [d[0] for d in cur.description]
@@ -1051,6 +1091,8 @@ def _select_for_analysis(
 
         comments: list[dict[str, Any]] = []
         if spec.include_comments and spec.max_comments_per_post > 0 and posts:
+            if progress is not None:
+                progress("comments", len(posts))
             from .comment_lookup import fetch as fetch_comments
             # If verification loaded all candidate comments they also cover the
             # sampled keys. An OR bypass, however, may have left some out.
@@ -1109,6 +1151,45 @@ def _select_for_analysis(
         )
     finally:
         con.close()
+
+
+def _discovery_samples(con, pkg_by_month, limit, workers, complete_lookup):
+    """Fetch only the ranked sample, never text from outside disc_matched."""
+    order = "ORDER BY COALESCE(score, 0) DESC, created_utc DESC, month, doc_id"
+    top = f"SELECT month, doc_id FROM disc_matched {order} LIMIT ?"
+    args = [min(20, limit)]
+    if complete_lookup:
+        source = f"check_posts SEMI JOIN ({top}) USING (month, doc_id)"
+    else:
+        keys = {}
+        for month, doc_id in con.execute(top, args).fetchall():
+            keys.setdefault(month, []).append(doc_id)
+        if not keys:
+            return []
+        from .post_lookup import fetch
+        indexed = fetch(pkg_by_month, keys, workers, as_arrow=True)
+        args = []
+        if indexed is not None:
+            con.register("disc_samples", indexed)
+            source = "disc_samples"
+        else:
+            parts = []
+            for month, ids in keys.items():
+                ph = ",".join("?" for _ in ids)
+                parts.append("SELECT ? AS month, doc_id, community, created_utc, score, reported_comments, "
+                             f"title, body FROM read_parquet(?) WHERE doc_id IN ({ph})")
+                args.extend([month, pkg_by_month[month].posts_parquet.as_posix(), *ids])
+            source = "(" + " UNION ALL ".join(parts) + ")"
+    rows = con.execute(
+        "SELECT month, doc_id, community, created_utc, score, reported_comments, "
+        "left(COALESCE(title, ''), 240), left(COALESCE(body, ''), 320) "
+        f"FROM {source} {order}", args).fetchall()
+    return [{
+        "month": str(row[0]), "docId": int(row[1]), "community": str(row[2] or ""),
+        "createdUtc": int(row[3]) if row[3] is not None else None,
+        "score": int(row[4] or 0), "reportedComments": int(row[5] or 0),
+        "title": str(row[6] or ""), "snippet": str(row[7] or ""),
+    } for row in rows]
 
 
 def discover_archive_fast(
@@ -1175,7 +1256,17 @@ def discover_archive_fast(
         params: list[Any] = []
         pkg_by_month = {pkg.month: pkg for pkg in packages}
 
-        if candidates is not None:
+        complete_lookup = False
+        if run_verify:
+            clause, extra, tables, complete_lookup = _candidate_check(
+                packages, candidates, tree, ("title", "body"),
+                (normalized_subs, from_epoch, to_epoch), config)
+            for name, table in tables.items():
+                con.register(name, table)
+
+        if complete_lookup:
+            from_sql = "FROM check_posts p"
+        elif candidates is not None:
             cand_tbl = pa.table({
                 "month": pa.array([m for m, _ in candidates], type=pa.string()),
                 "doc_id": pa.array([d for _, d in candidates], type=pa.uint32()),
@@ -1232,14 +1323,8 @@ def discover_archive_fast(
             where_clauses.append("p.created_utc < ?")
             params.append(to_epoch)
 
-        if run_verify and tree is not None:
-            # Verify against post title/body first (much faster than scanning all comment bodies)
-            clause, extra = _verification_sql(tree, ("title", "body"), "")
-            plain_tables = {}
-            where_clauses.append(_preserve_plain_branches(
-                tree, clause, plain_tables, packages, (normalized_subs, from_epoch, to_epoch), config))
-            for name, table in plain_tables.items():
-                con.register(name, table)
+        if run_verify:
+            where_clauses.append(clause)
             params.extend(extra)
 
         where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
@@ -1290,44 +1375,8 @@ def discover_archive_fast(
 
             samples: list[dict[str, Any]] = []
             if include_samples and matched_threads > 0 and sample_limit > 0:
-                top_keys = con.execute(
-                    "SELECT month, doc_id FROM disc_matched ORDER BY COALESCE(score, 0) DESC, created_utc DESC LIMIT ?",
-                    [min(20, max(1, sample_limit))],
-                ).fetchall()
-                if top_keys:
-                    s_parts: list[str] = []
-                    s_params: list[Any] = []
-                    by_m: dict[str, list[int]] = {}
-                    for m, d in top_keys:
-                        by_m.setdefault(str(m), []).append(int(d))
-                    for m, ids in by_m.items():
-                        pkg = pkg_by_month.get(m)
-                        if not pkg:
-                            continue
-                        ph = ",".join("?" for _ in ids)
-                        s_parts.append(
-                            f"SELECT ? AS month, doc_id, community, created_utc, score, reported_comments, "
-                            f"left(COALESCE(title, ''), 240) AS title, left(COALESCE(body, ''), 320) AS snippet "
-                            f"FROM read_parquet(?) WHERE doc_id IN ({ph})"
-                        )
-                        s_params.extend([m, pkg.posts_parquet.as_posix(), *ids])
-                    if s_parts:
-                        scur = con.execute(
-                            f"SELECT month, doc_id, community, created_utc, score, reported_comments, title, snippet "
-                            f"FROM ({' UNION ALL '.join(s_parts)}) s ORDER BY COALESCE(score, 0) DESC, created_utc DESC",
-                            s_params,
-                        )
-                        for row in scur.fetchall():
-                            samples.append({
-                                "month": str(row[0]),
-                                "docId": int(row[1]),
-                                "community": str(row[2] or ""),
-                                "createdUtc": int(row[3]) if row[3] is not None else None,
-                                "score": int(row[4]) if row[4] is not None else 0,
-                                "reportedComments": int(row[5]) if row[5] is not None else 0,
-                                "title": str(row[6] or ""),
-                                "snippet": str(row[7] or ""),
-                            })
+                samples = _discovery_samples(con, pkg_by_month, sample_limit,
+                                             int(_duckdb_config(config)["threads"]), complete_lookup)
         else:
             agg_row = con.execute(
                 f"""

@@ -571,6 +571,7 @@ class Handler(BaseHTTPRequestHandler):
                     secondary_recall=data.get("secondaryRecall") is True,
                     trial_term=data["trialTerm"][:80] if isinstance(data.get("trialTerm"), str) else None,
                     trial_target=data.get("trialTarget") if isinstance(data.get("trialTarget"),str) else None,
+                    trial_attributes=data.get("trialAttributes") if isinstance(data.get("trialAttributes"),list) else None,
                     legacy_ledger_dates=data.get("legacyLedgerDates") is True,
                     admission_version=data['admissionVersion'] if data.get('admissionVersion') in (2, 3, 4, 5) else 1,
                 )

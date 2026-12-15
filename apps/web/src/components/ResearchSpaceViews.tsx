@@ -573,9 +573,9 @@ export function ProjectMaterialsView({
                     </span>
                     <span className="tag tag--mint">
                       {t('Historical Reddit archive', '历史 Reddit 归档')}:{' '}
-                      {discoverMut.data.archiveChannel.available
-                        ? `${discoverMut.data.archiveChannel.matchedThreads.toLocaleString()} ${t('threads', '主题')} / ${discoverMut.data.archiveChannel.associatedComments.toLocaleString()} ${t('comments', '评论')}`
-                        : t('Not authorized or offline', '未授权或未连接')}
+                      {['exact', 'candidate', 'empty'].includes(discoverMut.data.archiveChannel.status)
+                        ? `${discoverMut.data.archiveChannel.matchedThreads.toLocaleString()} ${t('threads', '主题')} / ${(discoverMut.data.archiveChannel.associatedComments?.toLocaleString() ?? '—')} ${t('comments', '评论')}`
+                        : t('Not verified', '尚未核实')}
                     </span>
                   </div>
                   {discoverMut.data.pgChannel.batches.length > 0 && (
@@ -793,12 +793,12 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
                 <div className="ds-card" style={{ padding: 10 }}>
                   <div style={{ color: 'var(--muted)', fontSize: 11 }}>{t('Historical Reddit Archive', '历史 Reddit 归档')}</div>
                   <b style={{ fontSize: 16 }}>
-                    {discoverMut.data.archiveChannel.available ? discoverMut.data.archiveChannel.matchedThreads.toLocaleString() : t('Locked', '未授权')}
+                    {['exact', 'candidate', 'empty'].includes(discoverMut.data.archiveChannel.status) ? discoverMut.data.archiveChannel.matchedThreads.toLocaleString() : t('Not verified', '待核实')}
                   </b>
                   <div style={{ fontSize: 10.5, color: 'var(--faint)' }}>
-                    {discoverMut.data.archiveChannel.available
-                      ? `${discoverMut.data.archiveChannel.associatedComments.toLocaleString()} ${t('comments', '条评论')}`
-                      : t('Requires archive permission', '需要归档访问权限')}
+                    {['exact', 'candidate', 'empty'].includes(discoverMut.data.archiveChannel.status)
+                      ? `${(discoverMut.data.archiveChannel.associatedComments?.toLocaleString() ?? '—')} ${t('comments', '条评论')}`
+                      : discoverMut.data.archiveChannel.message || t('Not verified', '尚未核实')}
                   </div>
                 </div>
                 <div className="ds-card" style={{ padding: 10 }}>

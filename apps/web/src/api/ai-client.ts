@@ -265,7 +265,7 @@ function toQs(params: Record<string, string | number | undefined | null>): strin
 
 export const aiApi = {
   listVendors: () => aiFetch<{ items: AiVendorItem[] }>('/v1/ai/vendors'),
-  listEvents: (q: { vendor?: string; eventType?: string; status?: string; from?: string; to?: string; q?: string; limit?: number }) =>
+  listEvents: (q: { vendor?: string; eventType?: string; eventStatus?: string; from?: string; to?: string; q?: string; limit?: number }) =>
     aiFetch<{ items: AiReleaseEventItem[] }>(`/v1/ai/events${toQs(q)}`),
   getEventDetail: (id: string) => aiFetch<AiEventDetail>(`/v1/ai/events/${encodeURIComponent(id)}`),
   listUpdates: (q: { vendor?: string; limit?: number }) =>
@@ -445,7 +445,7 @@ export function useAiVendorsQuery(enabled = true) {
 }
 
 export function useAiEventsQuery(
-  params: { vendor?: string; eventType?: string; status?: string; from?: string; to?: string; q?: string; limit?: number },
+  params: Parameters<typeof aiApi.listEvents>[0],
   enabled = true,
 ) {
   return useQuery({

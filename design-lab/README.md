@@ -9,7 +9,7 @@ npm run design-lab
 ```
 
 - 默认访问：`http://localhost:5178`
-- 设计规范与令牌基准：[DESIGN.md](./DESIGN.md)
+- 实验室历史令牌参考：[DESIGN.md](./DESIGN.md)
 - 正式生产构建 `npm run build:web` 不会打包 `design-lab/`。
 
 ## 分支与 Design Lab 快速迭代工作流

@@ -1,7 +1,7 @@
 import type { ExploreAnalyzeResponse, ExplorePanelId } from "./explore";
 import { attributePhraseMatch, purposeOrder, researchReadings } from "./research-readings";
 import { directSignals, intent as questionIntent, studyQuestion, timeline } from "./explore-intent";
-import { observedAlerts, topicContributions, topicExpressions } from "./panel-comparisons";
+import { demandZh, observedAlerts, topicContributions, topicExpressions } from "./panel-comparisons";
 
 type Row = Record<string, unknown>;
 type Id = ExplorePanelId;
@@ -13,6 +13,7 @@ export interface ExploreFinding {
   strength: number;
   membership?:string;
   support?:number;
+  anomaly?:{basis:string; date:string; observed:number; baseline:number; history:number; days:number};
   weeks?:NonNullable<ReturnType<ReturnType<typeof timeline>["latestWeeks"]>>;
 }
 const rows = (x: unknown): Row[] => Array.isArray(x) ? x.filter(r=>r && typeof r==="object") : [];
@@ -57,14 +58,14 @@ export function explorePlan(study: Pick<ExploreAnalyzeResponse,"query"|"retrieva
   }
   const candidates=new Map<Id,{finding:ExploreFinding; relevance:number}>();
   function add(panel:Id, title:string, detail:string, action:string, relevance:number, row?:Row,
-    counts?:ExploreFinding['counts'], status?:ExploreFinding["status"], weeks?:ExploreFinding["weeks"]) {
+    counts?:ExploreFinding['counts'], status?:ExploreFinding["status"], chart?:Pick<ExploreFinding,"weeks"|"anomaly">) {
     const ref=obj(row?.evidence_ref);
     const evidenceId=matchingReference(row);
     const score=relevance+(evidenceId?1:0);
     const membership=evidenceId && typeof ref.membership_key==="string" ? ref.membership_key : undefined;
     const support=evidenceId ? num(ref.member_count) : undefined;
     if (score>(candidates.get(panel)?.relevance??-1)) candidates.set(panel,{finding:{panel,title,detail,action,evidenceId,
-      counts, membership, support, weeks, strength:score, status:status ?? (evidenceId && (support??0)>1?"supported":"lead")},relevance:score});
+      counts, membership, support, ...chart, strength:score, status:status ?? (evidenceId && (support??0)>1?"supported":"lead")},relevance:score});
   }
   const trend=data("SL01");
   const time=timeline(new Map([["SL01",trend]]));
@@ -84,7 +85,7 @@ export function explorePlan(study: Pick<ExploreAnalyzeResponse,"query"|"retrieva
     const comparison=!change?"持平":(change>0?"增加 ":"减少 ")+Math.abs(change)+unit;
     add("P01",basis+" · 后 7 天"+comparison,
       weeks.from+" 至 "+weeks.end+"，连续两个完整七日窗口。"+(archive?"按主检索全量统计。":"仅比较入选材料。"),
-      "查看日分布",focus==="trend"?9:5,undefined,undefined,"supported",weeks);
+      "查看日分布",focus==="trend"?9:5,undefined,undefined,"supported",{weeks});
   } else if(peak) {
     const tied=(complete.length?complete:days).filter(r=>count(r)===count(peak)).length;
     add("P01",basis+(complete.length?"完整日":"有记录日")+"峰值 "+count(peak)+unit,
@@ -93,13 +94,15 @@ export function explorePlan(study: Pick<ExploreAnalyzeResponse,"query"|"retrieva
   }
   if(alerts.length || desired.includes("P07") && metrics.has("SL04")){
     const first=alerts[0];
-    const basisName=anomalies.basis==="archive_matches"?"归档主帖命中":"入选样本";
+    const basisName=anomalies.basis==="archive_matches"?"归档主帖命中":study.sourceProfile.sampleUnit==="article_event"?"入选事件":"入选样本";
     const signal=first ? String(first.date)+" · "+(num(first.z)>0?"异常上升":"异常回落") : "";
     const baseline=first ? basisName+" "+count(first)+"，此前 "+num(first.observed_history_days)+" 个完整日均值 "+
       (Math.round(num(first.baseline)*10)/10)+"。共 "+alerts.length+" 个异常日，需核对同期事件。":"";
     add("P07",first?signal:verified.eligible?"未发现异常日":"尚未形成有效基线",
       first?baseline:verified.eligible?verified.eligible+" 个可判定日期，其余日期未参与判断":"需连续完整观测和足够历史，缺测不能当作零",
-      "检查异常基线",first?10:0,anomalies.basis==="archive_matches"?undefined:first,undefined,first||verified.eligible?"supported":"gap");
+      "检查异常基线",first?10:0,anomalies.basis==="archive_matches"?undefined:first,undefined,first||verified.eligible?"supported":"gap",
+      first ? {anomaly:{basis:basisName,date:String(first.date),observed:count(first),baseline:num(first.baseline),
+        history:num(first.observed_history_days),days:alerts.length}} : undefined);
   }
   if(!archive && alerts.length) {
     const life=rows(data("SL17").lifecycles).find(l=>l.peak===alerts[0].date);
@@ -117,8 +120,16 @@ export function explorePlan(study: Pick<ExploreAnalyzeResponse,"query"|"retrieva
     }
   }
   const audience=rank(data("SR01").groups).filter(r=>r.group && !["unknown","all"].includes(String(r.group)));
-  if(audience.length) add("P03","讨论较多的来源 · "+audience[0].group,
-    audience.slice(0,3).map(r=>r.group+" "+count(r)+" 条").join(" · ")+"，仅限本次样本","比较来源构成",audience.length>1?5:1,audience[0],countsFor(audience,"group"));
+  if(audience.length){
+    const displayed=audience.slice(0,3);
+    const n=displayed.reduce((sum,r)=>sum+count(r),0);
+    // SR01 groups are mutually exclusive. Only show concentration when the source confirms the denominator.
+    const verifiedShare=n<=total && displayed.every(r=>typeof r.share==="number" && Math.abs(r.share-count(r)/total)<1e-6);
+    const portion=(n/Math.max(total,1)).toLocaleString("zh-CN",{style:"percent",maximumFractionDigits:1});
+    const title=verifiedShare ? (displayed.length>1?"前 "+displayed.length+" 组":"单组")+"占样本 "+portion : "讨论较多的来源 · "+audience[0].group;
+    add("P03",title,displayed.map(r=>r.group+" "+count(r)+" 条").join(" · ")+"，仅限本次样本",
+      "比较来源构成",audience.length>1?5:1,audience[0],countsFor(audience,"group"));
+  }
   const topics=rank(data("SR08").topics).filter(r=>r.name);
   const named=topicExpressions(topics);
   const phrase=named[0];
@@ -147,10 +158,17 @@ export function explorePlan(study: Pick<ExploreAnalyzeResponse,"query"|"retrieva
   if(priceDocs || desired.includes("P12") && metrics.has("PR24")) add("P12",groups.length?groups.length+" 组金额可分别核对":"暂无可比金额组",
     priceDocs+" 条资料提及价格或消费，"+num(price.omitted_mentions)+" 次金额待核实。预算与成交分开看","核对金额用途",groups.length?6:0,data("PR24"),undefined,groups.length?"supported":"gap");
   const demand=data("PR02");
-  const demandRows=rank(demand.states);
-  if(count(demand)) add("P10",count(demand)+" 条明确诉求",
-    "占本组样本 "+(100*count(demand)/Math.max(1,total)).toFixed(1)+"%，涉及 "+demandRows.length+" 类意图，求助不等于购买","核对具体诉求",
-    Math.min(9,2+24*count(demand)/Math.max(total,1)),demand);
+  const demandRows=rank(demand.states).filter(r=>count(r)<=count(demand) && typeof r.state==="string" &&
+    Object.hasOwn(demandZh,r.state)).map(r=>({...r,label:demandZh[String(r.state)]}));
+  const requests=count(demand);
+  if(requests && requests<=total){
+    const leading=demandRows[0];
+    const share=100*requests/total<0.1?"不足 0.1":(100*requests/total).toLocaleString("zh-CN",{maximumFractionDigits:1});
+    const context=leading ? leading.label+" "+count(leading)+" 条，意图可重叠。" : "";
+    add("P10",requests+" 条明确诉求 · 占样本 "+share+"%",context+"求助不等于购买。",
+      "核对具体诉求",Math.min(9,2+24*requests/total)+(leading && count(leading)>=2?2:0),demand,
+      leading ? countsFor(demandRows,"label") : undefined);
+  }
   const {issue,setup:postSetup,repeated}=signals;
   if(issue){
     add("P11",(postSetup?"配置后":"")+(repeated?"多串出现的症状":"待核问题线索")+" · "+issue.name,
@@ -173,8 +191,10 @@ export function explorePlan(study: Pick<ExploreAnalyzeResponse,"query"|"retrieva
   for(const reading of researchReadings(study.panels,question,total)){
     const panel=intentPanels[reading.section]?.[0];
     if(reading.amounts && !groups.length && !desired.includes("P12")) continue;
-    if(!panel || !reading.evidence_ref || (!reading.comparison && !reading.needs && !reading.amounts)) continue;
-    add(panel,reading.label,reading.observation.zh,"核对判断依据",desired.includes(panel)?12:5,reading as unknown as Row);
+    const single=reading.id==="M_MODEL_FEEDBACK" && !reading.comparison && desired[0]==="P14";
+    if(!panel || !reading.evidence_ref || (!single && !reading.comparison && !reading.needs && !reading.amounts)) continue;
+    add(panel,reading.label,reading.observation.zh+(single && focus==="compare"?"。尚无同属性的另一款可对照。":""),
+      "核对判断依据",desired.includes(panel)?12:5,reading as unknown as Row,undefined,single?"lead":undefined);
   }
   const quality=data("SL26");
   if(quality.kept!=null && desired.includes("P02"))add("P02","核对重复与独立性","内容代表数 "+quality.kept+"，本次分析 "+total+" 条","查看去重口径",3);

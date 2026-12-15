@@ -86,3 +86,21 @@ export function observedAlerts<T extends Row>(rows:T[],data:Row={}) {
   const anomalies=days.filter((r):r is T & {z:number}=>finite(r.z) && (marked.has(r.date) || r.alert===1 || r.alert===-1 || r.is_anomaly===true));
   return {days,anomalies,eligible};
 }
+
+// The reading, analysis chart and report use the same demand labels.
+export const demandZh: Record<string, string> = {
+  recommendation_request: "求推荐",
+  purchase_inquiry: "咨询购买渠道",
+  alternative_search: "找替代/平替",
+  feature_request: "功能诉求",
+  unmet_need: "未满足需求",
+  partial_solution: "部分满足/仍有缺口",
+  solution_search: "求解决方案",
+  explicit_need: "明确需求",
+  bundled_need: "组合需求",
+  workaround: "绕行替代方案",
+  solution_dissatisfied: "对现有方案不满",
+  solution_satisfied: "对现有方案满意",
+  solution_mentioned: "提及现有方案",
+  solution_recommended: "推荐现有方案",
+};

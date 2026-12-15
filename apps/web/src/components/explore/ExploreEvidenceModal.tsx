@@ -161,7 +161,7 @@ export function ExploreEvidenceModal({
   initialIntersections?: string[];
   initialOffset?: number;
   projectId?: string;
-  onExposure?: (study:string,ref:string,response:ExploreEvidenceResponse,filtered:boolean)=>void;
+  onExposure?: (study:string,ref:string,response:ExploreEvidenceResponse,intersections:readonly string[])=>void;
   onClose: () => void;
 }) {
   const { t, lang } = useI18n();
@@ -251,9 +251,9 @@ export function ExploreEvidenceModal({
   });
   useEffect(()=>{
     if (query.isSuccess && query.data.items.length && !query.isPlaceholderData && drawerTab==='evidence') {
-      onExposure?.(studyId,evidenceId,query.data,intersections.length>0);
+      onExposure?.(studyId,evidenceId,query.data,intersections);
     }
-  },[query.data,query.isSuccess,query.isPlaceholderData,intersections.length,studyId,evidenceId,drawerTab,onExposure]);
+  },[query.data,query.isSuccess,query.isPlaceholderData,intersections,studyId,evidenceId,drawerTab,onExposure]);
   const summaryEnabled = useReportModulesQuery().data?.llm.configured === true;
   const summaryScope = JSON.stringify([studyId, evidenceId, intersections, lang]);
   const summaryRequest = useMutation({

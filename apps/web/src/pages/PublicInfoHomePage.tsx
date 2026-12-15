@@ -410,11 +410,10 @@ export function PublicInfoHomePage({
 
           {feedSections.leadCards.length > 0 && (
             <div className={`sh-lead-grid ${leadGridModifier}`}>
-              {feedSections.leadCards.map((story, idx) => (
+              {feedSections.leadCards.map((story) => (
                 <EditorialStoryCard
                   key={story.storyKey}
                   story={story}
-                  variantIndex={idx}
                   isSaved={savedIds.has(story.representative.id)}
                   savingBookmark={savingBookmark}
                   onOpenReader={openStoryReader}

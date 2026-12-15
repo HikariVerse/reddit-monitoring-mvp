@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronRight, MessageSquare } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { AlertTriangle, ChevronDown, ChevronRight, CornerDownRight, MessageSquare } from 'lucide-react';
 import { type ContentThreadResponse, formatContentAuthor } from '../../contracts/api';
 import { useI18n } from '../../i18n/translations';
+import { formatExactTime } from '../../lib/sourceLabels';
+import { EvidenceText } from '../stories/EvidenceText';
 
 export function ThreadTreeView({
   thread,
@@ -16,139 +18,115 @@ export function ThreadTreeView({
 }) {
   const { t } = useI18n();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-
-  const toggle = (id: string) => setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
-
+  const anchors = useRef(new Map<string, HTMLElement>());
+  const authors = new Map(thread?.nodes.map(({item}) => [item.id, formatContentAuthor(item.author)]));
+  if (thread) authors.set(thread.root.id, formatContentAuthor(thread.root.author));
+  const remember = (id: string, element: HTMLElement | null) => {
+    if (element) anchors.current.set(id, element);
+    else anchors.current.delete(id);
+  };
+  const reveal = (id: string) => {
+    const target = anchors.current.get(id);
+    target?.scrollIntoView({block: 'center'});
+    target?.focus({preventScroll: true});
+  };
+  const labels = {top:t('Top score', '热评优先'), matches:t('Matched only', '仅看命中'), op:t('OP replies', '只看楼主')};
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-        <div className="seg ink">
-          {(['top', 'matches', 'op'] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              className={view === v ? 'on' : ''}
-              onClick={() => onChangeView(v)}
-            >
-              {v === 'top'
-                ? t('Top Score', '热评排序 (top)')
-                : v === 'matches'
-                  ? t('Matched Only', '仅命中节点 (matches)')
-                  : t('OP Replies', '楼主发言 (op)')}
+    <section className="reading-stack reading-thread">
+      <div className="reading-surface reading-stack">
+        <div className="reading-split">
+          <h3 className="reading-heading">
+            <MessageSquare size={16} aria-hidden />
+            {t('Stored replies', '已存讨论')}
+          </h3>
+          <span className="reading-hint">{t('Read-only · no collection charges', '只读 · 不触发付费采集')}</span>
+        </div>
+        <div className="reading-views" role="group" aria-label={t('Filter replies', '筛选回复')}>
+          {(['top', 'matches', 'op'] as const).map(v => (
+            <button key={v} type="button" aria-pressed={view === v} onClick={() => onChangeView(v)}>
+              {labels[v]}
             </button>
           ))}
         </div>
-        <span style={{ fontSize: 11, color: 'var(--muted)' }}>
-          {t('Read-only stored thread graph (never triggers paid crawl)', '只读已存评论树（永不触发收费外网抓取）')}
-        </span>
+        {loading && <p role="status" className="reading-hint">{t('Loading replies…', '正在读取回复…')}</p>}
+        {thread?.contextMissing && (
+          <div className="reading-row" role="status">
+            <AlertTriangle size={15} aria-hidden />
+            {t('The original post or a parent reply is missing.', '原帖或部分上级回复缺失。')}
+          </div>
+        )}
+        {thread?.capped && (
+          <p className="reading-hint">{t('Showing up to 200 nodes, including the root.', '本次最多展示 200 个节点，包含主帖。')}</p>
+        )}
       </div>
 
-      {loading && (
-        <div style={{ padding: 18, fontSize: 13, color: 'var(--muted)' }}>
-          {t('Loading thread hierarchy...', '正在加载评论树结构...')}
-        </div>
-      )}
-
-      {thread?.contextMissing && (
-        <div className="wb-alert wb-alert--warn">
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <AlertTriangle size={15} />
-            {t(
-              'Root or parent chain missing (orphan comment seed or >32 hops).',
-              '父链 / 根帖缺失（孤儿评论节点或父链超过 32 跳）。',
-            )}
-          </span>
-        </div>
-      )}
-
-      {thread?.capped && (
-        <div className="wb-alert wb-alert--info">
-          {t('Thread output reached the 200-node cap; remaining replies are truncated.', '评论树已达 200 节点返回上限，其余回复未展开。')}
-        </div>
-      )}
-
       {!loading && thread && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {/* Root Summary */}
-          <div style={{ background: 'var(--paper)', border: '1px solid var(--wb-border)', borderRadius: 6, padding: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
-              <span style={{ fontSize: 12, fontWeight: 700 }}>
-                {t('Root Seed', '讨论根节点')} · {formatContentAuthor(thread.root.author)}
-              </span>
-              <span className="wb-pill wb-pill--purple">depth 0</span>
+        <>
+          <article className="reading-surface thread-root" ref={el => remember(thread.root.id, el)} tabIndex={-1}>
+            <div className="reading-row">
+              <span className="reading-state">{thread.contextMissing ? t('Starting point', '起始节点') : t('Original post', '主帖')}</span>
+              <strong>{authors.get(thread.root.id)}</strong>
+              {thread.root.publishedAt && <time dateTime={thread.root.publishedAt}>{formatExactTime(thread.root.publishedAt)}</time>}
             </div>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>{thread.root.title || thread.root.text?.slice(0, 120)}</div>
-          </div>
+            {thread.root.title && <h3>{thread.root.title}</h3>}
+            {thread.root.text && (
+              <details className="reading-record" open={!thread.root.title && thread.root.text.length <= 180}>
+                <summary>{t('Read original text', '查看原文内容')}</summary>
+                <EvidenceText text={thread.root.text} />
+              </details>
+            )}
+          </article>
 
-          {thread.nodes.length === 0 ? (
-            <div style={{ padding: 16, textAlign: 'center', fontSize: 12, color: 'var(--muted)', border: '1px dashed var(--wb-border)', borderRadius: 6 }}>
-              {t('No replies match the selected thread view.', '当前评论视图下暂无匹配回复节点。')}
-            </div>
-          ) : (
-            thread.nodes.map((node) => {
-              const isCollapsed = Boolean(collapsed[node.item.id]);
-              const indentPx = Math.min(node.depth, 8) * 18;
-              const extObj = (node.item.platformDetails as { extensions?: Record<string, unknown> } | undefined)?.extensions;
-              const isOp =
-                extObj?.isOp === true ||
-                Boolean(
-                  thread.root.author?.handle &&
-                    node.item.author?.handle?.toLowerCase() === thread.root.author.handle.toLowerCase(),
-                ) ||
-                Boolean(
-                  thread.root.author?.externalId &&
-                    node.item.author?.externalId === thread.root.author.externalId,
-                );
-              const score = node.item.observations[0]?.metrics['reddit.score'];
-
-              return (
-                <div
-                  key={node.item.id}
-                  style={{
-                    marginLeft: indentPx,
-                    borderLeft: `2px solid ${node.matched ? 'var(--purple)' : 'var(--wb-border)'}`,
-                    background: node.matched ? 'var(--wisteria-soft)' : 'var(--white)',
-                    borderTop: '1px solid var(--wb-border-soft)',
-                    borderRight: '1px solid var(--wb-border-soft)',
-                    borderBottom: '1px solid var(--wb-border-soft)',
-                    borderRadius: '0 6px 6px 0',
-                    padding: '10px 12px',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
-                      <button
-                        type="button"
-                        onClick={() => toggle(node.item.id)}
-                        style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer', display: 'inline-flex', color: 'var(--muted)' }}
-                        aria-label="Toggle comment node"
-                      >
-                        {isCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                      </button>
-                      <MessageSquare size={12} color="var(--muted)" />
-                      <strong>{formatContentAuthor(node.item.author)}</strong>
-                      {isOp && <span className="wb-pill wb-pill--teal">OP</span>}
-                      {node.matched && <span className="wb-pill wb-pill--purple">{t('Matched', '命中条件')}</span>}
-                      {node.contextMissing && (
-                        <span className="wb-pill wb-pill--amber">{t('Parent missing', '父链缺失')}</span>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: 'var(--muted)' }}>
-                      <span>depth {node.depth}</span>
-                      {typeof score === 'number' && <span className="tabular-nums">score {score}</span>}
-                    </div>
-                  </div>
-                  {!isCollapsed && (
-                    <div style={{ marginTop: 6, fontSize: 13, lineHeight: 1.5, color: 'var(--ink)' }}>
-                      {node.item.text || <em style={{ color: 'var(--muted)' }}>[{node.item.textState}]</em>}
-                    </div>
-                  )}
-                </div>
-              );
-            })
+          {!thread.nodes.length && (
+            <div className="reading-surface reading-hint">{t('No replies match this view.', '当前视图下暂无匹配回复。')}</div>
           )}
-        </div>
+          {thread.nodes.map(node => {
+            const {item, parentId} = node;
+            const folded = !!collapsed[item.id];
+            const extensions = item.platformDetails?.extensions as Record<string, unknown> | undefined;
+            const isOp = ('isOp' in node && node.isOp === true) || extensions?.isOp === true ||
+              (thread.root.author?.handle && item.author?.handle?.toLowerCase() === thread.root.author.handle.toLowerCase()) ||
+              (thread.root.author?.externalId && item.author?.externalId === thread.root.author.externalId);
+            const metrics = item.observations.at(-1)?.metrics;
+            const score = metrics?.['reddit.score'] ?? metrics?.['x.likes'] ?? metrics?.['bluesky.likes'];
+            const parent = parentId && !node.contextMissing ? authors.get(parentId) : null;
+            const indent = Math.min(5, Math.max(1, node.depth));
+            return (
+              <article key={item.id} tabIndex={-1} ref={el => remember(item.id, el)}
+                className="reading-surface thread-reply" data-match={node.matched}
+                style={{marginInlineStart:`min(${indent * 14}px, ${indent * 3}%)`}}>
+                <header className="reading-split">
+                  <div className="reading-row">
+                    <button type="button" className="thread-toggle" aria-expanded={!folded}
+                      aria-label={t(`${folded?'Expand':'Collapse'} reply by ${authors.get(item.id)}`,
+                        `${folded?'展开':'收起'} ${authors.get(item.id)} 的回复`)}
+                      onClick={() => setCollapsed(prev => ({...prev, [item.id]: !folded}))}>
+                      {folded ? <ChevronRight size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />}
+                      <strong>{authors.get(item.id)}</strong>
+                    </button>
+                    {isOp && <span className="reading-state">{t('OP', '楼主')}</span>}
+                    {node.matched && <span className="reading-state">{t('Matched', '命中')}</span>}
+                    {node.contextMissing && <span className="reading-state">{t('Parent missing', '父链缺失')}</span>}
+                  </div>
+                  <div className="reading-row">
+                    {item.publishedAt && <time dateTime={item.publishedAt}>{formatExactTime(item.publishedAt)}</time>}
+                    {typeof score === 'number' && <span>
+                      {item.platform === 'reddit' ? t('Score', '得分') : t('Likes', '点赞')} {score}
+                    </span>}
+                  </div>
+                </header>
+                {parentId && parent && (
+                  <button className="thread-parent" type="button" onClick={() => reveal(parentId)}>
+                    <CornerDownRight size={13} aria-hidden /> {t('Reply to', '回复')} {parent}
+                  </button>
+                )}
+                {!folded && (item.text ? <EvidenceText text={item.text} />
+                  : <em className="reading-hint">[{item.textState}]</em>)}
+              </article>
+            );
+          })}
+        </>
       )}
-    </div>
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-import { rankedTerms, topicContributions, observedAlerts } from "../../../packages/contracts/src/panel-comparisons";
+import { rankedTerms, topicContributions, observedAlerts, demandZh } from "../../../packages/contracts/src/panel-comparisons";
 import { timeline as observationTimeline, studyQuestion } from "../../../packages/contracts/src/explore-intent";
 import { synthesizeSources, sourceCheckText } from "../../../packages/contracts/src/source-synthesis";
 import { applyBreakdowns, prepareBreakdowns } from "./research-breakdowns";
@@ -1029,6 +1029,7 @@ export async function adaptExploreAnalysis(
           },
           ...(census && sl01Days.length ? [{
             id:"C_P01_SAMPLE",title:"入选分析样本的时间分布（受抽样、准入及来源合并影响）",kind:"line" as const,
+            pointEvidence:pointsFor("discussion_trend",sl01Days,row=>String(row.period??row.date??"")),
             unit:"条",xLabels:sl01Days.map(d=>String(d.period??d.date??"")),
             series:[{name:"入选样本",data:sl01Days.map(d=>typeof d.documents==="number"? d.documents:null),color:"#64748b"}],
           }] : []),
@@ -1428,22 +1429,6 @@ export async function adaptExploreAnalysis(
   const demandN = asNum(pr02?.data.denominator ?? pr02?.selected_documents);
   const demandRate = demandN > 0 ? activeDemandCount / demandN : null;
   const p10State = mapMetricState(pr02?.state ?? od03?.state);
-  const demandZh: Record<string, string> = {
-    recommendation_request: "求推荐",
-    purchase_inquiry: "咨询购买渠道",
-    alternative_search: "找替代/平替",
-    feature_request: "功能诉求",
-    unmet_need: "未满足需求",
-    partial_solution: "部分满足/仍有缺口",
-    solution_search: "求解决方案",
-    explicit_need: "明确需求",
-    bundled_need: "组合需求",
-    workaround: "绕行替代方案",
-    solution_dissatisfied: "对现有方案不满",
-    solution_satisfied: "对现有方案满意",
-    solution_mentioned: "提及现有方案",
-    solution_recommended: "推荐现有方案",
-  };
   sectionsById.set("active_demand", {
     id: "active_demand",
     moduleId: "active_demand",

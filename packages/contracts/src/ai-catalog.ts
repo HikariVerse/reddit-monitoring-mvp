@@ -135,6 +135,8 @@ export const AiEventsQuery = Type.Object({
   vendor: Type.Optional(Type.String({ maxLength: 64 })),
   eventType: Type.Optional(AiEventType),
   eventStatus: Type.Optional(AiEventStatus),
+  // Older workbench bundles send "status". Prefer eventStatus when both are present.
+  status: Type.Optional(AiEventStatus),
   from: Type.Optional(Type.String({ format: "date" })),
   to: Type.Optional(Type.String({ format: "date" })),
   q: Type.Optional(Type.String({ maxLength: 120 })),

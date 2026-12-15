@@ -42,6 +42,12 @@ export interface ExplorePanelMeta {
   fieldGlossary: readonly { field: string; meaning: string }[];
 }
 
+export const EXPLORE_SHORT_NAMES:Record<ExplorePanelId,string> = {
+  P01:'讨论规模与覆盖',P02:'去重与质量',P03:'社区与互动',P04:'关键词与短语',P05:'主题与代表帖',
+  P06:'活跃时段',P07:'异常波动',P08:'事件生命周期',P09:'情感与口碑',P10:'主动需求',P11:'体验与问题',
+  P12:'价格与购买',P13:'品牌提及与比较',P14:'属性口碑与场景',
+};
+
 export const EXPLORE_PANEL_META: Record<ExplorePanelId, ExplorePanelMeta> = {
   P01: {
     id: 'P01',

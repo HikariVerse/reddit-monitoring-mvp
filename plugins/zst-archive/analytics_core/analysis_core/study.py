@@ -145,7 +145,7 @@ class Study:
 
     @classmethod
     @managed_job("first_batch_ingest")
-    def ingest(cls, documents, *, data_version, config=None, coverage_days=None, encoder=None, admission_context=None):
+    def ingest(cls, documents, *, data_version, config=None, coverage_days=None, encoder=None, admission_context=None, progress=None):
         if not isinstance(data_version, str) or not data_version:
             raise ValueError("data_version is required")
         config = config or Config()
@@ -184,6 +184,8 @@ class Study:
         texts = [row["text"] for row in rows]
         args = (config.seeds,) if config.seeds else ()
         core_aliases = ()
+        if progress:
+            progress("admission")
         if config.admission_version >= 2 and config.seeds:
             from .admission import prepare
             pairs, core_aliases = prepare([admission_documents[row['document_id']] for row in rows], config.seeds,
@@ -208,6 +210,8 @@ class Study:
                        focus_coordinates=admitted.get("focus_coordinates", ()))
             if row["focus"] and len(norm) >= config.min_chars:
                 candidates.append({"doc_id": row["document_id"], "norm": norm, "text": row["text"]})
+        if progress:
+            progress("dedupe")
         with operator("selected_dedupe"):
             kept, dedupe = features.dedupe(pd.DataFrame(candidates, columns=["doc_id", "norm", "text"]),
                                            near=config.near_duplicates)

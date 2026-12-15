@@ -1,182 +1,168 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Circle, Clock, Loader2 } from 'lucide-react';
-import type { ExplorePanelId, ExploreProgressResponse } from '../../../../../packages/contracts/src/explore';
+import { Check, CircleAlert, Clock3, LoaderCircle, Minus } from 'lucide-react';
+import type { ExplorePanelId, ExploreProgressResponse, ExploreSourceProgress } from '../../../../../packages/contracts/src/explore';
 import { liveFetch } from '@/api/client';
 import { useI18n } from '@/i18n/translations';
-import { Badge } from '../ui/badge';
-import { Card, CardContent } from '../ui/card';
-import { Progress } from '../ui/progress';
+import { EXPLORE_PANEL_META, EXPLORE_SHORT_NAMES } from './explorePanelMeta';
+import { EXPLORE_PLATFORMS, type ExploreResearchPlatform, type ExploreTranslate } from './exploreSources';
+import { ExploreWalkthrough } from './ExploreWalkthrough';
+import './explore-progress.css';
 
-const ALL_PANELS: readonly { id: ExplorePanelId; shortZh: string; shortEn: string }[] = [
-  { id: 'P01', shortZh: '声量覆盖', shortEn: 'Volume' },
-  { id: 'P02', shortZh: '语料去重', shortEn: 'Dedupe' },
-  { id: 'P03', shortZh: '分组互动', shortEn: 'Groups' },
-  { id: 'P04', shortZh: '特征词汇', shortEn: 'Lexical' },
-  { id: 'P05', shortZh: '主题聚类', shortEn: 'Topics' },
-  { id: 'P06', shortZh: '主题节律', shortEn: 'Rhythm' },
-  { id: 'P07', shortZh: '异常检测', shortEn: 'Anomalies' },
-  { id: 'P08', shortZh: '事件周期', shortEn: 'Lifecycle' },
-  { id: 'P09', shortZh: '情感口碑', shortEn: 'Sentiment' },
-  { id: 'P10', shortZh: '主动需求', shortEn: 'Demand' },
-  { id: 'P11', shortZh: '痛点聚类', shortEn: 'Pain' },
-  { id: 'P12', shortZh: '价格决策', shortEn: 'Pricing' },
-  { id: 'P13', shortZh: '品牌格局', shortEn: 'Brands' },
-  { id: 'P14', shortZh: '属性机会', shortEn: 'Opportunities' },
-];
+type Snapshot = ExploreProgressResponse | ExploreSourceProgress;
+const panelIds = Object.keys(EXPLORE_PANEL_META) as ExplorePanelId[];
+const steps = ['retrieving','ingesting','computing_panels','finalizing','completed'];
+const phase = (p: Snapshot | undefined) => Math.max(0,steps.indexOf(p?.stage ?? 'retrieving'));
+const ended = (p: Snapshot) => p.stage==='completed' || p.stage==='unavailable';
+const panelTitle = (id:string,t:ExploreTranslate) => {
+  const meta = EXPLORE_PANEL_META[id as ExplorePanelId];
+  return meta ? t(meta.titleEn,EXPLORE_SHORT_NAMES[meta.id]) : id;
+};
 
-const STAGES: readonly { key: string; labelZh: string; labelEn: string }[] = [
-  { key: 'retrieving', labelZh: '1. 召回数据', labelEn: '1. Retrieve' },
-  { key: 'ingesting', labelZh: '2. 清洗去重', labelEn: '2. Dedupe' },
-  { key: 'computing_panels', labelZh: '3. 计算 14 项分析', labelEn: '3. Compute 14 Panels' },
-  { key: 'finalizing', labelZh: '4. 生成洞察引导', labelEn: '4. Finalize' },
-];
-
-function stageRank(stage: string): number {
-  if (stage === 'retrieving') return 0;
-  if (stage === 'ingesting') return 1;
-  if (stage === 'computing_panels') return 2;
-  if (stage === 'finalizing' || stage === 'completed') return 3;
-  return 0;
+function Elapsed() {
+  const [seconds,setSeconds] = useState(0);
+  useEffect(()=>{
+    const start = Date.now();
+    const timer = window.setInterval(()=>setSeconds(Math.floor((Date.now()-start)/1000)),1000);
+    return ()=>window.clearInterval(timer);
+  },[]);
+  return <span className="xp-elapsed"><Clock3 size={14} aria-hidden="true"/>
+    {String(Math.floor(seconds/60)).padStart(2,'0')}:{String(seconds%60).padStart(2,'0')}</span>;
 }
 
-export function ExploreProgressPanel({
-  runId,
-  query,
-  sourceLabel,
-}: {
-  runId: string;
-  query: string;
-  sourceLabel: string;
-}) {
-  const { t } = useI18n();
-  const [elapsedSec, setElapsedSec] = useState(0);
+function activity(p: Snapshot | undefined, t:ExploreTranslate) {
+  if (!p) return t('Connecting…','正在连接分析服务');
+  if (p.stage==='unavailable') return t('Unavailable','此来源暂不可用');
+  if (p.stage==='completed') {
+    if (p.analyzedDocuments===0) return t('No items qualified','没有入选样本');
+    return p.cached ? t('Saved analysis loaded','已读取已有分析') : t('Complete','已完成');
+  }
+  if (p.stage==='computing_panels' && p.currentPanel)
+    return t('Analyzing ','正在分析')+panelTitle(p.currentPanel,t);
+  const names:Record<string,[string,string]> = {
+    preparing:['Preparing scope','准备资料范围'],planning:['Preparing query','整理检索条件'],
+    access:['Checking access and existing studies','核对权限与已有研究'],scope:['Checking available sources','核对可用范围'],
+    online:['Searching stored records','检索站内资料'], queued:['Waiting for the archive worker','等待归档检索'],
+    recall:['Searching the index','检索归档索引'],recalled:['Candidates found','已取得候选'],
+    verify:['Verifying phrases and exclusions','核对原文短语与排除条件'],daily:['Counting by day','统计每日命中'],
+    sample:['Sampling across days','按日期抽样'], posts:['Loading selected posts','读取抽样原文'],
+    comments:['Loading comments','读取关联评论'],selected:['Primary samples loaded','已读取主检索样本'],
+    related:['Checking related records','核对关联资料'],normalizing:['Preparing samples','整理样本与日期'],
+    admission:['Checking subject and context','核对研究对象与语境'],dedupe:['Checking for duplicates','识别重复原文'],
+    computing_panels:['Analyzing evidence','分析样本'],finalizing:['Linking evidence','关联原文与发现'],
+    synthesizing:['Cross-checking sources','核对来源与证据'], saving:['Saving results','保存分析与证据'],cached:['Loading saved study','读取已有研究'],
+  };
+  const label=names[p.activity ?? p.stage];
+  return label ? t(...label) : t('Processing', p.stageLabel);
+}
 
-  useEffect(() => {
-    const start = Date.now();
-    const timer = window.setInterval(() => {
-      setElapsedSec(Math.round((Date.now() - start) / 100) / 10);
-    }, 200);
-    return () => window.clearInterval(timer);
-  }, [runId]);
+function SourceRow({p,name}:{p:Snapshot;name:string}) {
+  const {t}=useI18n();
+  const missing=p.stage==='unavailable';
+  const status = missing?'missing':p.stage==='completed'?'done':'busy';
+  const unit = 'platform' in p && p.platform==='web' ? t('events','事件') : t('core','核心样本');
+  const metrics:[string,number|null|undefined][] = [
+    [t('Index candidates','索引候选'),p.archiveCandidates], [t('Archive hits','归档命中'),p.archiveMatches],
+    [t('Posts selected','抽样主帖'),p.selectedPosts],
+    [t('Input records','初选资料'),p.rawDocuments===p.selectedPosts ? null : p.rawDocuments],
+    [unit,p.analyzedDocuments],
+  ];
+  return <li className="xp-source" data-status={status}>
+    <div className="xp-source-head">
+      <b>{name}</b>
+      <span>{activity(p,t)}</span>
+      {missing?<CircleAlert size={15}/>:<strong>{p.percent}%</strong>}
+    </div>
+    <div className="xp-track" aria-hidden="true"><i style={{width:p.percent+'%'}}/></div>
+    {!missing && <div className="xp-counts">
+      {metrics.map(([k,n])=>n==null?null:<span key={k}>{k} <b>{n.toLocaleString()}</b></span>)}
+    </div>}
+    {!missing && p.analyzedDocuments!==0 && (phase(p)===2 || p.completedPanels.length>0) && <details className="xp-details">
+      <summary>{t('Analysis details','分析项明细')} · {p.completedPanels.length}/{p.totalPanels}</summary>
+      <ul>{panelIds.filter(id=>!ended(p)||p.completedPanels.includes(id)).map(id=>{
+        const done=p.completedPanels.includes(id);
+        const active=p.currentPanel===id;
+        return <li key={id} data-active={active}>
+          {done?<Check size={14}/>:active?<LoaderCircle size={14} className="xp-spin"/>:<Minus size={14}/>}
+          <span className="sr-only">{done?t('Done','已完成'):active?t('In progress','进行中'):t('Waiting','等待中')}</span>
+          {panelTitle(id,t)}
+        </li>;
+      })}</ul>
+    </details>}
+  </li>;
+}
 
-  const progressQuery = useQuery({
-    queryKey: ['explore-progress', runId],
-    queryFn: ({ signal }) => liveFetch<ExploreProgressResponse>(`/explore/progress/${encodeURIComponent(runId)}`, { signal }),
-    refetchInterval: 800,
-    retry: false,
+interface Props {
+  runId:string;
+  query:string;
+  sourceLabel:string;
+  platforms?:ExploreResearchPlatform[];
+}
+
+export function ExploreProgressPanel({runId, query, sourceLabel, platforms}:Props) {
+  const {t}=useI18n();
+  const progress=useQuery({
+    queryKey:['explore-progress',runId],
+    queryFn:({signal})=>liveFetch<ExploreProgressResponse>('/explore/progress/'+encodeURIComponent(runId),{signal}),
+    refetchInterval:state=>state.state.data?.stage==='completed' ? false : 800,
+    refetchIntervalInBackground:false, retry:false, gcTime:0,
   });
-
-  const p = progressQuery.data;
-  const percent = p?.percent ?? 6;
-  const activeRank = stageRank(p?.stage ?? 'retrieving');
-  const completedSet = new Set(p?.completedPanels ?? []);
-  const currentPanel = p?.currentPanel ?? null;
-
-  return (
-    <Card className="explore-surface-card gap-0 py-0 shadow-xs" role="status" aria-live="polite">
-      <CardContent className="space-y-4 p-0">
-        {/* Top status header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <Loader2 size={18} className="shrink-0 animate-spin text-primary" />
-            <div className="min-w-0">
-              <div className="truncate text-sm font-semibold text-foreground">
-                {p?.stageLabel || t('Connecting to analytics engine…', '正在连接分析引擎并召回数据…')}
-              </div>
-              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span>{sourceLabel}</span>
-                <span>·</span>
-                <span>{query ? `「${query}」` : t('Full panorama', '数据全景')}</span>
-                {p?.rawDocuments !== null && p?.rawDocuments !== undefined && (
-                  <>
-                    <span>·</span>
-                    <span>
-                      {t('Retrieved', '已召回')} {p.rawDocuments.toLocaleString()} {t('docs', '条')}
-                    </span>
-                  </>
-                )}
-                {p?.analyzedDocuments !== null && p?.analyzedDocuments !== undefined && (
-                  <>
-                    <span>·</span>
-                    <span>
-                      {t('Deduplicated', '去重保留')} {p.analyzedDocuments.toLocaleString()} {t('docs', '条')}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
+  const p=progress.data;
+  const rows:Snapshot[] = p?.sources?.length ? p.sources : p ? [p] : [];
+  const usable=rows.filter(r=>r.stage!=='unavailable');
+  const multiple=Boolean(p?.sources?.length);
+  const percent=p?.percent ?? 0;
+  const title=activity(p,t);
+  const labels=[t('Retrieve','检索资料'),t('Qualify','筛选去重'),t('Analyze','内容分析'),t('Cross-check','整理证据')];
+  const scope=platforms?.map(k=>t(EXPLORE_PLATFORMS[k][0],EXPLORE_PLATFORMS[k][1])).join(' / ')||sourceLabel;
+  return <div className="xp-container">
+    <div className="xp-layout">
+      <section className="xp-monitor" aria-label={t('Analysis progress','分析进度')}>
+        <header>
+          <div>
+            <small>{t('Research in progress','正在研究')} · {scope}</small>
+            <h2>{query||t('All available material','全部可用资料')}</h2>
           </div>
-
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="gap-1 font-mono text-[11px] tabular-nums">
-              <Clock size={11} />
-              <span>{elapsedSec.toFixed(1)}s</span>
-            </Badge>
-            <Badge variant="secondary" className="font-mono text-xs tabular-nums">
-              {percent}%
-            </Badge>
-          </div>
+          <Elapsed/>
+        </header>
+        <div className="xp-headline">
+          <strong role="status"><LoaderCircle size={17} className="xp-spin" aria-hidden="true"/>{title}</strong>
+          <b>{percent}%</b>
         </div>
-
-        {/* Real progress bar */}
-        <Progress value={percent} className="h-2" />
-
-        {/* 4 Stage Stepper */}
-        <div className="explore-stage-grid">
-          {STAGES.map((st, idx) => {
-            const done = idx < activeRank || p?.stage === 'completed';
-            const running = idx === activeRank && p?.stage !== 'completed';
-            return (
-              <div
-                key={st.key}
-                className={`explore-stage-item ${done ? 'is-done' : running ? 'is-running' : ''}`}
-              >
-                {done ? (
-                  <CheckCircle2 size={14} className="shrink-0 text-primary" />
-                ) : running ? (
-                  <Loader2 size={14} className="shrink-0 animate-spin text-primary" />
-                ) : (
-                  <Circle size={14} className="shrink-0 text-muted-foreground/50" />
-                )}
-                <span className="truncate">{t(st.labelEn, st.labelZh)}</span>
-              </div>
-            );
+        <div role="progressbar" aria-label={t('Overall milestones','总体阶段进度')}
+          aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={percent+'% · '+title} className="xp-track xp-main-track">
+          <i style={{width:percent+'%'}}/>
+        </div>
+        <ol className="xp-steps">
+          {labels.map((name,i)=>{
+            const done = usable.filter(r=>phase(r)>i).length;
+            const complete = i===3 ? p?.stage==='completed' : !!usable.length && done===usable.length;
+            const active = !complete && (i===3 ? p?.stage==='finalizing' : usable.some(r=>phase(r)===i));
+            const status = complete ? t('Done','已完成') : active ? t('In progress','进行中') : t('Pending','等待中');
+            const only=usable.length===1 ? usable[0] : undefined;
+            const count=i===0 ? only?.rawDocuments : i===1 ? only?.analyzedDocuments : null;
+            let detail=status;
+            if(multiple && i<3 && usable.length>1)detail=t(done+'/'+usable.length+' sources',done+'/'+usable.length+' 个来源完成');
+            else if(complete && count!=null)detail=i===0 ? t(count.toLocaleString()+' input records','初选 '+count.toLocaleString()+' 条') :
+              t(count.toLocaleString()+' retained','入选 '+count.toLocaleString()+' 条');
+            else if(i===2 && (active||complete) && only && only.analyzedDocuments!==0) {
+              const ratio=only.completedPanels.length+'/'+only.totalPanels;
+              detail=t(ratio+' done',ratio+' 项完成');
+            }
+            return <li key={name} data-state={complete?'done':active?'active':'waiting'}>
+              <span>{complete?<Check aria-hidden="true" size={14}/>:i+1}</span>
+              <div><b>{name}</b><small>{detail}</small></div>
+            </li>;
           })}
-        </div>
-
-        {/* 12 Panel live completion chips */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11.5px] text-muted-foreground">
-            <span>{t('Business Panel Progress', '12 项业务分析面板实时进度')}</span>
-            <span className="font-mono tabular-nums">
-              {completedSet.size} / {ALL_PANELS.length}
-            </span>
-          </div>
-          <div className="explore-panel-progress-grid">
-            {ALL_PANELS.map((item) => {
-              const isDone = completedSet.has(item.id);
-              const isCurrent = currentPanel === item.id;
-              return (
-                <div
-                  key={item.id}
-                  className={`explore-panel-chip ${isDone ? 'is-done' : isCurrent ? 'is-running' : ''}`}
-                >
-                  {isDone ? (
-                    <CheckCircle2 size={12} className="shrink-0 text-primary" />
-                  ) : isCurrent ? (
-                    <Loader2 size={12} className="shrink-0 animate-spin text-primary" />
-                  ) : (
-                    <Circle size={12} className="shrink-0 opacity-40" />
-                  )}
-                  <span className="font-mono text-[10.5px]">{item.id}</span>
-                  <span className="truncate">{t(item.shortEn, item.shortZh)}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
+        </ol>
+        {progress.isError && <p role="status">{t('Progress temporarily unavailable. The request is still running.','暂时无法刷新进度，分析请求仍在运行。')}</p>}
+        {!!rows.length && <ul className="xp-sources">{rows.map(row=>{
+          const label='platform' in row ? t(EXPLORE_PLATFORMS[row.platform][0],EXPLORE_PLATFORMS[row.platform][1]) : scope;
+          return <SourceRow key={label} p={row} name={label}/>;
+        })}</ul>}
+        <small className="xp-caption">{t('Milestones reflect completed work, not time remaining.','进度按实际处理环节更新，耗时取决于检索范围。')}</small>
+      </section>
+      <ExploreWalkthrough/>
+    </div>
+  </div>;
 }

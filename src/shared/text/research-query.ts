@@ -176,6 +176,17 @@ export function sanitizeArchiveQuery(raw: string): string {
   return stripped.slice(0, 240);
 }
 
+// Exact matching preserves an explicit expression. A Latin topic with several words
+// is a phrase, even when its purpose is written in a different language.
+export function exactArchiveExpression(parsed: ParsedResearchQuery): string {
+  const topic = parsed.originalTopic.trim();
+  if (parsed.translationSource === "user_override") return parsed.englishQuery;
+  if (/[\u4e00-\u9fff]/.test(topic)) return parsed.englishExactQuery || parsed.englishQuery;
+  if (/\b(?:AND|OR|NOT)\b|["()]/i.test(topic)) return topic;
+  const literal = topic.replace(/\s+/g, " ");
+  return literal.includes(" ") ? '"' + literal + '"' : literal;
+}
+
 export function appendArchiveAliases(base: string, aliases: readonly string[]): string {
   const clauses = base ? [`(${base})`] : [];
   const seen = new Set(base.split(/\s+OR\s+/i).map(term=>term.replace(/[()"]/g,"").trim().toLowerCase()));

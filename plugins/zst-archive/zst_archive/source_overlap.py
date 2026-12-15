@@ -105,7 +105,11 @@ def compare_groups(data, lookup):
                 complete = complete and signature[3]
                 signatures.append(signature)
             populations.append(signatures)
-            threads.append(len({study.rows[i]["thread_id"] for i in members if study.rows[i].get("thread_id")}))
+            # Reposts under new thread IDs cannot supply independent evidence.
+            # Preserve the number checked; cap thread support by distinct texts.
+            identified = [(study.rows[i]["thread_id"], sig[0]) for i, sig in zip(members, signatures)
+                          if study.rows[i].get("thread_id") and sig[0]]
+            threads.append(min(len({t for t, _ in identified}), len({text for _, text in identified})))
         flags = {"exact": 0, "linked": 0, "near": 0}
         for left, right in combinations(populations, 2):
             for a in left:

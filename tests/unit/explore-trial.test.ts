@@ -6,7 +6,7 @@ import type { Actor } from "../../packages/contracts/src/access";
 import type { ExploreAnalyzeRequest, ExploreAnalyzeResponse } from "../../packages/contracts/src/explore";
 import { ExploreTrialRequest, ExploreTrialResponse } from "../../packages/contracts/src/explore-trial";
 import { executeTermTrial, type ExploreArchiveBridge } from "../../src/modules/archive-analysis/explore-routes";
-import { pairedPlans, compareTrial, trialSample, type TrialSample } from "../../src/modules/archive-analysis/term-trial";
+import { pairedPlans, compareTrial, trialSample, trialTerms, trialAttributes, trialTarget, type TrialSample } from "../../src/modules/archive-analysis/term-trial";
 
 const request:ExploreAnalyzeRequest={sourceMode:"archive",query:"headphones",useModelTerms:true,
   cutoff:"2026-10-09T00:00:00Z",limit:300,subreddits:["audio"],from:"2026-09-01",to:"2026-10-01",
@@ -41,6 +41,41 @@ test("trial rejects unsupported scopes, duplicate and covert query changes",()=>
     {...study,retrieval:{coreTerms:["headphones","cans"],relatedTerms:["audio"],onlineTerms:[],warnings:[],method:"model"}},trial);
   assert.deepEqual(automatic.plan.aliases,["cans"]);
   assert.deepEqual(automatic.plan.related,["audio","earbuds"]);
+});
+
+test("a saved expansion can be isolated only in the role actually used, never in fixed conditions",()=>{
+  const retrieval={coreTerms:["headphones","headset"],relatedTerms:["ear pads"],onlineTerms:[],method:"saved",warnings:[]};
+  const auto={...request,retrievalPlan:undefined};
+  const model={model:"test",aliases:["headset"],related:["other"]};
+  const stored={...study,retrieval};
+  const remove={...trial,role:"alias" as const,term:"Headset",isolate:true};
+  assert.deepEqual(trialTerms(auto,retrieval,model),[
+    {role:"alias",term:"headset",origin:"model"},
+    {role:"related",term:"ear pads",origin:"automatic"},
+  ]);
+  const {base,plan,isolated}=pairedPlans(auto,stored,remove,model);
+  assert.equal(isolated,"model");
+  assert.deepEqual(base.aliases,[]);
+  assert.deepEqual({...base,aliases:["headset"]},plan);
+  assert.deepEqual(plan.related,["ear pads"]);
+  assert.equal(pairedPlans(request,stored,remove).isolated,"reviewed");
+  assert.throws(()=>pairedPlans(request,stored,{...remove,role:"related"}),/trial_term_not_isolatable/);
+  assert.throws(()=>pairedPlans(request,stored,{...remove,term:"gift"}),/trial_term_not_isolatable/);
+  assert.throws(()=>pairedPlans({...request,retrievalPlan:{...request.retrievalPlan!,archiveQuery:'headphones OR "headset"'}},
+    stored,remove),/trial_term_not_isolatable/);
+  assert.throws(()=>pairedPlans({...request,supplementalMaterial:[{batchId:"a",query:"headset",role:"core"}]},
+    stored,remove),/trial_term_not_isolatable/);
+  assert.deepEqual(request.retrievalPlan?.aliases,["headset"]);
+});
+
+test("the trial counts the exact business evidence behind the reading",()=>{
+  assert.equal(trialTarget({...request,query:"选购时用户有哪些需求？"}),"selection");
+  const comparison={...request,purpose:"对比不同型号降噪效果"};
+  assert.equal(trialTarget(comparison),"feedback");
+  assert.deepEqual(trialAttributes(comparison),["降噪与通透"]);
+  assert.deepEqual(trialAttributes({...request,purpose:"Which shoe fits wide feet?"}),["鞋楦与宽度"]);
+  assert.equal(trialTarget({...comparison,sourceMode:"info_stream"}),undefined);
+  assert.equal(trialTarget({...request,purpose:"直接比较的型号"}),"model");
 });
 
 test("trial distinguishes sample churn, literal matches, repeated threads, repeated text and context",()=>{

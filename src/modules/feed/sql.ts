@@ -161,6 +161,7 @@ export async function readFeedStream(
       pickedRows.map((r) => ({ id: r.id, platformId: r.platformId, kind: r.kind, externalId: r.externalId })),
       2,
       publicVisibility,
+      actor.allowedSourceIds,
     ),
     loadViewerBookmarkState(pool, actor, pickedRows.map((r) => r.id)),
   ]);
@@ -214,6 +215,7 @@ export async function readFeedHotBoard(
       slice.map((s) => ({ id: s.row.id, platformId: s.row.platformId, kind: s.row.kind, externalId: s.row.externalId })),
       2,
       publicVisibility,
+      actor.allowedSourceIds,
     ),
     loadViewerBookmarkState(pool, actor, slice.map((s) => s.row.id)),
     loadFeedObservationHistory(pool, actor, slice.map((s) => s.row.id), new Date(nowMs), publicVisibility),

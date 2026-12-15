@@ -122,6 +122,7 @@ export function ExploreInsightsWorkspace({
   const modelAvailable = useReportModulesQuery().data?.llm.configured === true;
   const [useModelTerms, setUseModelTerms] = useState(initialRequest?.useModelTerms ?? false);
   const [retrievalPlan, setRetrievalPlan] = useState<ResearchRetrievalPlan | undefined>(initialRequest?.retrievalPlan);
+  const catalogButton = useRef<HTMLButtonElement>(null);
   const trialRef=useRef<TrialAction|undefined>(undefined);
   const [preview, setPreview] = useState<{ signature: string; value: ResourceDiscoveryResponse }>();
   const prepareReport = useMutation({
@@ -144,7 +145,8 @@ export function ExploreInsightsWorkspace({
       const value = await reportsApi.discoverResources({ topic: request.query, question: request.purpose,
         retrievalPlan: request.retrievalPlan, retrievalWidth: request.retrievalWidth, useModelTerms: request.useModelTerms,
         sourceIds: request.sourceIds, batchIds: request.batchIds, projectId: request.projectId, archiveRefId: request.archiveRefId,
-        platforms: request.platforms, from: request.from, to: request.to, subreddits: request.subreddits, includeSamples: true });
+        platforms: request.platforms, from: request.from, to: request.to, subreddits: request.subreddits,
+        verifyArchivePhrase: request.retrievalWidth === 'exact', includeSamples: false, includeCommentsCount: false });
       return { signature: JSON.stringify(request), value };
     },
     retry: false,
@@ -186,7 +188,7 @@ export function ExploreInsightsWorkspace({
     initialStudyId && initialEvidenceId ? { studyId: initialStudyId, evidenceId: initialEvidenceId, title: t('Saved research evidence', '收藏的研究证据') } : null);
 
   // Live progress run tracking
-  const [activeRun, setActiveRun] = useState<{ runId: string; query: string; sourceLabel: string } | null>(null);
+  const [activeRun, setActiveRun] = useState<{ runId: string; query: string; sourceLabel: string; platforms?: ExploreResearchPlatform[] } | null>(null);
 
   const [displayedResult, setDisplayedResult] = useState<ExploreAnalyzeResponse | null>(null);
 
@@ -256,7 +258,7 @@ export function ExploreInsightsWorkspace({
   const {review,exposures}=history ?? {review:{votes:[]},exposures:[]};
   const setReview=(value:ReviewState)=>queryClient.setQueryData<History>(reviewKey,
     old=>({review:value,exposures:old?.exposures ?? []}));
-  const trackExposure=useCallback((study:string,ref:string,page:ExploreEvidenceResponse,filtered:boolean)=>{
+  const trackExposure=useCallback((study:string,ref:string,page:ExploreEvidenceResponse,filtered:readonly string[])=>{
     queryClient.setQueryData<History>(reviewKey,old=>{
       const next=recordExposure(old?.exposures ?? [],study,ref,page,filtered);
       return next===old?.exposures ? old : {review:old?.review ?? {votes:[]},exposures:next};
@@ -360,10 +362,19 @@ export function ExploreInsightsWorkspace({
     };
     return payload;
   };
+  const openReport = research && onNavigate ? () => {
+    const sp = new URLSearchParams({
+      from: 'explore',
+      studyId: research.studyId,
+      topic: research.query || archiveScope?.query || (resultProjectId === initialProjectId ? originProject?.name : undefined) || '',
+    });
+    if (resultProjectId) sp.set('projectId', resultProjectId);
+    onNavigate(`/reports/new?${sp.toString()}`);
+  } : undefined;
   const runExplore = (overridesReq?: Partial<ExploreAnalyzeRequest>) => {
     const payload = { ...buildResearchRequest(overridesReq), runId: createRunId() };
     const meta = EXPLORE_SOURCE_OPTIONS.find((source) => source.mode === payload.sourceMode);
-    setActiveRun({ runId: payload.runId, query: payload.query, sourceLabel: meta ? t(meta.titleEn, meta.titleZh) : payload.sourceMode });
+    setActiveRun({ runId: payload.runId, query: payload.query, platforms: payload.sourceMode === "platforms" ? platforms : undefined, sourceLabel: meta ? t(meta.titleEn, meta.titleZh) : payload.sourceMode });
     analyzeMut.mutate(payload);
   };
 
@@ -670,20 +681,8 @@ export function ExploreInsightsWorkspace({
                 <span>{saveProject.isPending ? t('Saving…', '正在保存…') : t('Save as project', '保存为项目')}</span>
               </Button>
             )}
-            {research && onNavigate && (
-              <Button
-                type="button"
-                size="xs"
-                onClick={() => {
-                  const sp = new URLSearchParams({
-                    from: 'explore',
-                    studyId: research.studyId,
-                    topic: research.query || archiveScope?.query || (resultProjectId === initialProjectId ? originProject?.name : undefined) || '',
-                  });
-                  if (resultProjectId) sp.set('projectId', resultProjectId);
-                  onNavigate(`/reports/new?${sp.toString()}`);
-                }}
-              >
+            {openReport && (
+              <Button type="button" size="xs" onClick={openReport}>
                 <FileText size={12} />
                 <span>{t('Generate Report', '生成研究报告')}</span>
               </Button>
@@ -792,17 +791,20 @@ export function ExploreInsightsWorkspace({
                           {' · '}{coverage.onlineMatches == null ? t('Online count unknown', '站内数量待核实')
                             : t(`${coverage.onlineMatches.toLocaleString()} stored`, `站内命中 ${coverage.onlineMatches.toLocaleString()} 条`)}
                         </div>
-                        {coverage.archiveThreads != null && <div>{t(`${coverage.archiveThreads.toLocaleString()} archive threads`, `归档命中 ${coverage.archiveThreads.toLocaleString()} 个讨论串`)}</div>}
+                        {coverage.archiveThreads != null && <div>
+                          {preview.value.archiveChannel.status === 'candidate' ? t('Archive candidates', '归档候选') : t('Archive matches', '归档命中')}
+                          {' '}<b className="tabular-nums">{coverage.archiveThreads.toLocaleString()}</b> {t('threads','个讨论串')}
+                        </div>}
                         {coverage.latest && <div>{t('Latest match', '最新匹配')} {coverage.latest.slice(0, 10)} UTC</div>}
-                        {coverage.state !== 'ready' && <p className="m-0 text-text-secondary">{coverage.note}</p>}
+                        {coverage.state !== 'ready' && !(coverage.platform === 'reddit' && preview.value.archiveChannel.status === 'candidate') && <p className="m-0 text-text-secondary">{coverage.note}</p>}
                       </div>
                     ))}
                   </div>
                 ) : <div>{t('Stored matches', '站内匹配')} {preview.value.pgChannel.status === 'exact' ? preview.value.pgChannel.matchedContentCount
                   : preview.value.pgChannel.status === 'empty' ? '0' : t('Unknown', '待核实')}</div>}
-                {platforms.includes('reddit') && preview.value.archiveChannel.status !== 'exact' && preview.value.archiveChannel.message &&
-                  <p className="m-0 text-text-secondary">{preview.value.archiveChannel.message}</p>}
-                <p className="m-0 text-text-secondary">{preview.value.recommendation.rationale}</p>
+                {!preview.value.platforms?.length && <p className="m-0 text-text-secondary">{preview.value.recommendation.rationale}</p>}
+                {platforms.includes('reddit') && preview.value.archiveChannel.status === 'candidate' &&
+                  <p className="m-0 text-text-secondary">{t('Archive phrases are verified during analysis.', '分析时会逐条核对归档短语，实际命中可能更少。')}</p>}
                 {preview.value.parsedQuery.ambiguityWarnings.map((warning) => <p key={warning} className="m-0">{warning}</p>)}
                 {onNavigate && (
                   <div>
@@ -829,7 +831,9 @@ export function ExploreInsightsWorkspace({
       {/* Real-time Stage & Panel Progress Panel while running */}
       {analyzeMut.isPending && activeRun && (
         <ExploreProgressPanel
+          key={activeRun.runId}
           runId={activeRun.runId}
+          platforms={activeRun.platforms}
           query={activeRun.query}
           sourceLabel={activeRun.sourceLabel}
         />
@@ -850,6 +854,7 @@ export function ExploreInsightsWorkspace({
     
           <ExploreReading key={research.studyId} sources={sources} selected={activePlatform} onSelect={selectSource} exposures={exposures}
             review={review} setReview={setReview}
+            onReport={openReport} onCatalog={result.panels.length ? ()=>catalogButton.current?.click() : undefined}
             trialRef={trialRef} onApplyPlan={canReviewTerms(resolvedSourceMode) && lastScope ? reviewTrialPlan : undefined}
             onEvidence={(studyId,evidenceId,title)=>setEvidenceState({studyId,evidenceId,title})}
             onPanel={inspectPanel} onGuide={handleGuidedAction} onRefine={handleRefineWithTerm}/>
@@ -1022,7 +1027,7 @@ export function ExploreInsightsWorkspace({
           </Card>
 
           <div className="explore-tool-directory">
-            <ExploreDirectory key={result.studyId} source={result.sourceProfile.sourceLabel}
+            <ExploreDirectory triggerRef={catalogButton} key={result.studyId} source={result.sourceProfile.sourceLabel}
               active={activeScenario} focus={selectedPanel} suggested={recommended}
               available={result.panels.map(p=>p.panel_id).filter(id=>result.sourceProfile.sampleUnit!=='article_event'||id<='P08')}
               limited={result.panels.filter(p=>!p.metrics.some(m=>['ready','exploratory'].includes(m.state)) ||

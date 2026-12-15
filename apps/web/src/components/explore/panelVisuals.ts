@@ -1,4 +1,5 @@
 import type { ExplorePanelId } from '../../../../../packages/contracts/src/explore.js';
+import { timeline } from '../../../../../packages/contracts/src/explore-intent.js';
 
 type Row = Record<string, unknown>;
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -28,6 +29,21 @@ export function clickedEvidence(event:unknown):string|undefined {
   return typeof point.data.evidenceId==='string'?point.data.evidenceId:undefined;
 }
 export { topicContributions, rankedTerms, observedAlerts } from '../../../../../packages/contracts/src/panel-comparisons.js';
+
+// Natural weeks can start before the requested interval. Only full periods
+// compete for a peak when available. The moving 7 + 7 comparison uses days.
+export function volumePeriods<T extends {period:string; documents:number|null; collection?:string}>(
+  rows:T[], grain:'days'|'weeks'|'months',
+){
+  const daily=grain==='days'?timeline(new Map([['SL01',{days:rows}]])):undefined;
+  const windows=daily?.latestWeeks();
+  const measured=rows.filter(r=>count(r.documents));
+  const complete=measured.filter(r=>daily?daily.calendar.has(r.period):r.collection==='complete');
+  const comparable=complete.length?complete:measured;
+  const peak=comparable.reduce<T|undefined>((best,row)=>!best||row.documents!>best.documents!?row:best,undefined);
+  const tied=peak?comparable.filter(r=>r.documents===peak.documents).length:0;
+  return {peak,tied,measured,complete,windows:windows && (windows.before || windows.after)?windows:undefined};
+}
 
 // Columns in each group have the same unit and share a scale. Never compare prices across cohorts.
 const measures: Record<ExplorePanelId,string[][]> = {

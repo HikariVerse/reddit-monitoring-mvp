@@ -169,6 +169,7 @@ export const ResourceDiscoverRequest = Type.Object(
     sourceIds: Type.Optional(Type.Array(Id, { maxItems: 100 })),
     batchIds: Type.Optional(Type.Array(Id, { maxItems: 100 })),
     verifyArchivePhrase: Type.Optional(Type.Boolean()),
+    includeCommentsCount: Type.Optional(Type.Boolean()),
     includeSamples: Type.Optional(Type.Boolean()),
   },
   strict,

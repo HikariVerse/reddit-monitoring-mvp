@@ -83,6 +83,30 @@ test("same condition family is not a shared requirement without exact same-sente
   assert.deepEqual(compareRedditCommunities([views[0],views[0]],q,verified),[]);
 });
 
+test("a named request reaches the bounded overlap check ahead of more frequent topics",async()=>{
+  const inputs=[source("reddit"),source("x")];
+  const question="选购时应该先问多点连接吗？";
+  const direct_topics=["无线连接","蓝牙","有线连接","多点连接"].map((label,i)=>({
+    label,documents:5-i,threads:5-i,evidence_ref:{id:"topic-"+i,member_count:5-i},
+  }));
+  for(const {study} of inputs)study.panels[1].metrics[0].data={
+    selection_conditions:{method:"selection_conditions_v1",total:8,
+      rows:[{attribute:"连接与蓝牙",direct:6,direct_threads:6,direct_ref:{id:"all",member_count:6},direct_topics}]}};
+  const audit=await verifySourceOverlap(inputs,question,async body=>{
+    const {groups}=body as {groups:{evidenceId:string;total:number}[][]};
+    assert.equal(groups.length,3);
+    assert.ok(groups[0].every(r=>r.evidenceId==="topic-3"));
+    return {method:"cross_source_v1",groups:groups.map(group=>({
+      checked:group.map(r=>r.total),threads:group.map(r=>r.total),complete:true,exact:0,near:0,linked:0}))};
+  });
+  const check=synthesizeSources(inputs,question,audit)[0];
+  assert.equal(check.status,"agreement");
+  assert.ok(check.signals.every(s=>s.topic==="多点连接"&&s.support===2));
+  assert.ok(audit);
+  audit[0].members[1].threads=1;
+  assert.equal(synthesizeSources(inputs,question,audit)[0].status,"context");
+});
+
 test("only the same explicit model pair in both scopes supports repeated direct comparison",()=>{
   const a=source("reddit"),b=source("x");
   const model=(ma:string,mb:string,state="reported")=>({model_pairs:[{brand_a:"Nike",brand_b:"Nike",

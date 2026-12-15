@@ -68,6 +68,28 @@ try{
      test.rawMembers=true
    }
    if(await menu.isDisabled()){console.log('empty');results.push({...test,empty:true});return}
+   if(panel==='P01' && tab.endsWith('按日')){
+     const output=await p.evaluate(()=>{
+       const rows=window.bound.rows
+       const group=label=>rows.filter(r=>r.window===label)
+       const first=group('前 7 天'),last=group('后 7 天')
+       if(!first.length && !last.length)return null
+       if(first.length!==7 || last.length!==7)throw Error('unexpected window size')
+       const sum=a=>a.reduce((s,r)=>s+r.documents,0)
+       return sum(last)-sum(first)
+     })
+     if(tab==='归档全量命中按日'||!await p.getByText('归档全量命中',{exact:true}).count())assert.equal(output,target.weekly)
+     if(name==='synthetic'){
+       assert.equal(output,tab.startsWith('归档')?98:49)
+       const note=await p.locator('.analysis-view-note').innerText()
+       assert.ok(note.includes('完整时段峰值 2026-09-15'))
+       assert.ok(note.includes('+'+output+' 条'))
+       if(tab.startsWith('归档')){
+         assert.equal(await p.evaluate(()=>window.built.option.series[0].data.at(-1).symbol),'diamond')
+       }
+     }
+     test.weekly=output
+   }
    if(await chartButton.count()){
     await chartButton.click()
     await tick()
@@ -96,6 +118,9 @@ try{
    for(const format of ['csv','txt']){
     await save(format)
     Object.assign(test,await p.evaluate(checkRows,format))
+    if(name==='synthetic' && tab==='归档全量命中按日'){
+      assert.ok(await p.evaluate(async()=>(await window.file).includes('2026-09-16 UTC')))
+    }
    }
    console.log(JSON.stringify(test))
    results.push(test)
@@ -124,14 +149,40 @@ try{
     }
     if(tabs.includes('归档检索命中率')){await pick('归档检索命中率').click();await verify(name,id,'归档检索命中率')}
    }else{
+    const distributions=id==='P12' ? (study.panels.find(p=>p.panel_id===id).metrics.find(m=>m.metric_id==='MI24')?.data.cohorts||[])
+      .filter(c=>c.buckets?.length>1) : []
     for (const tab of tabs.length?tabs:['default']){
      if(tab!=='default')await pick(tab).click()
      await tick()
+     if(id==='P12' && tab==='组内金额分布'){
+       const next=p.getByRole('button',{name:'下一金额组'})
+       assert.equal(!!await next.count(),distributions.length>1)
+       for(const [j,group] of distributions.entries()){
+         if(j)await next.click()
+         await tick()
+         const rows=await p.evaluate(()=>window.bound.rows.map(r=>r.mentions))
+         assert.deepEqual(rows,group.buckets.map(b=>b.mentions))
+         await verify(name,id,tab,j)
+       }
+       continue
+     }
      const select=p.locator('select')
      const n=await select.locator('option').count()
      for(let i=0;i<Math.max(1,n);i++){
        if(n)await select.selectOption({index:i})
        await verify(name,id,tab,i)
+     }
+     if(id==='P12' && tab==='价格分组'){
+       assert.equal(n,0)
+       const drill=p.locator('[data-open-distribution]')
+       assert.equal(await drill.count(),distributions.length)
+       for(let j=distributions.length-1;j>=0;j--){
+         await drill.nth(j).click()
+         await tick()
+         assert.deepEqual(await p.evaluate(()=>window.bound.rows.map(r=>r.mentions)),distributions[j].buckets.map(b=>b.mentions))
+         await pick('价格分组').click()
+         await tick()
+       }
      }
     }
     if(id==='P07' && await p.locator('input[type=checkbox]').count()){

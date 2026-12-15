@@ -3,10 +3,12 @@ import {
   ArrowUpRight,
   Bookmark,
   BookOpen,
+  CalendarDays,
   ChevronLeft,
   ChevronRight,
   Copy,
   FileText,
+  ListFilter,
   RefreshCw,
   X,
 } from 'lucide-react';
@@ -29,6 +31,7 @@ import { StoryMicrocharts } from '../components/stories/StoryMicrocharts';
 import type { ReportFeedSelection } from '../../../../packages/contracts/src/reports';
 import { bulletinPath } from '../../../../packages/contracts/src/feed-scope';
 import { FeedOverview } from '../components/feed/FeedOverview';
+import { FeedExcerpt } from '../components/feed/FeedExcerpt';
 import '../components/feed/feed.css';
 import { FeedV2View } from '../components/feed/FeedV2View';
 import type {
@@ -175,6 +178,15 @@ export function StoriesPage({
     () => publicSourcesQuery.data?.sources ?? [],
     [publicSourcesQuery.data?.sources],
   );
+  // Empty results alone do not establish a restriction. Only the scoped source
+  // directory can tell us that an entire domain is unavailable to this viewer.
+  const restricted = publicSourcesQuery.isSuccess && publicSourcesQuery.data.sourceRestricted === true;
+  const noNews = restricted && !publicSources.some(s => s.platform === 'web');
+  const noSocial = restricted && !publicSources.some(s => ['reddit','x','bluesky'].includes(s.platform));
+  const scopeUnavailable = !sourceId && (scope === 'info' ? noNews : noSocial);
+  const unavailableMessage = !scopeUnavailable ? undefined : scope === 'info'
+    ? t('This account has no active news sources.', '当前账号没有可用的资讯来源。')
+    : t('This account has no active social sources.', '当前账号没有可用的社媒来源。');
   const infoGroupCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const s of publicSources) {
@@ -509,7 +521,7 @@ export function StoriesPage({
     : scope === 'social' ? (view === 'hot' ? t('Social coverage','社媒事件热榜') : t('Latest discussions','社媒精选'))
     : t(VIEW_META[view].titleEn, VIEW_META[view].titleZh);
   const subHeading = overview ? t('The overview covers all channels. Filters below apply only to the seven-day story list.',
-      '顶部展示全频道动态。下方频道与图表只筛选近 7 天的事件列表。')
+      '全频道动态 · 筛选仅影响下方近 7 天的事件。')
     : v2Mode === 'hot-v2' ? t('Ranked by engagement, recency and source coverage across up to 300 eligible posts.',
       '从最多 300 条候选中，结合互动、发布时间和来源覆盖排序。')
     : v2Mode === 'stream' ? (actor ? t('Suggestions reflect your preferences and reading history.','按偏好和阅读记录推荐，自动跳过已读内容。')
@@ -520,7 +532,7 @@ export function StoriesPage({
   ] as const : [
     ['latest',t('Latest','精选')],['hot-v2',t('Engagement','互动热榜')],['hot',t('Coverage','事件热榜')],['stream',t('For you','推荐')],
   ] as const;
-  const countsLabel = t('New public items by source · 48h','近 48 小时各来源新增收录次数');
+  const countsLabel = t('New items by source · 48h before deduplication','近 48 小时新增收录 · 按来源计次，未去重');
 
   return (
     <div className="ds-page story-page">
@@ -528,6 +540,7 @@ export function StoriesPage({
         <div>
           <div className="page-title-row">
             <h1 className="page-title">{heading}</h1>
+            {restricted && <span className="tag tag--line">{t('Authorized sources only','仅显示已授权来源')}</span>}
             {!v2Mode && !overview && pages[0] && (
               <span className="tag tag--line tabular-nums">
                 {totalCount.toLocaleString()} {t('events', '个事件')}
@@ -560,6 +573,7 @@ export function StoriesPage({
             <button
               type="button"
               className={density === 'comfortable' ? 'on' : ''}
+              aria-pressed={density === 'comfortable'}
               onClick={() => setDensityMode('comfortable')}
             >
               {t('Comfortable', '舒适')}
@@ -567,6 +581,7 @@ export function StoriesPage({
             <button
               type="button"
               className={density === 'compact' ? 'on' : ''}
+              aria-pressed={density === 'compact'}
               onClick={() => setDensityMode('compact')}
             >
               {t('Compact', '紧凑')}
@@ -592,114 +607,187 @@ export function StoriesPage({
         </div>}
       </div>
 
-      {overview && <FeedOverview navigate={onNavigate} />}
-      <div className="story-toolbar">
-        <div className={`seg feed-domains ${overview ? 'show' : ''}`} role="group" aria-label={t('Content domain', '内容板块')}>
-          {!overview && <button type="button" onClick={() => onNavigate(basePath+'?view=overview')}>
-            {t('Overview','总览')}
-          </button>}
-          <button type="button" aria-pressed={scope === 'info'} className={scope === 'info' ? 'on' : ''} onClick={() => setScope('info')}>
-            {t('News','资讯')}
-          </button>
-          <button type="button" aria-pressed={scope === 'social'} className={scope === 'social' ? 'on' : ''} onClick={() => setScope('social')}>
-            {t('Social','社媒')}
-          </button>
-          {!overview && <button type="button" onClick={() => onNavigate('/ai')}>{t('AI releases','AI 发布')}</button>}
-        </div>
-        {!overview && <nav className="seg ink feed-views" aria-label={t('Feed view','信息流视图')}>
-          {viewOptions.map(([key,label]) => (
-            <button key={key} type="button" aria-pressed={(v2Mode || view) === key}
-              className={(v2Mode || view) === key ? 'on' : ''} onClick={() => setView(key)}>{label}</button>
-          ))}
-        </nav>}
-
-        {!v2Mode && view === 'digest' && (
-          <div className="feed-edition">
-            <button
-              type="button"
-              className="ds-btn ds-btn--ghost"
-              style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
-              onClick={() => setView('digest', shiftUtcDate(activeDate, -1))}
-            >
-              <ChevronLeft size={13} />
-              <span>{t('Prev Day', '前一日')}</span>
+      {overview && <FeedOverview navigate={onNavigate} noNews={noNews} noSocial={noSocial} />}
+      <section className="feed-filters" aria-label={t('Feed filters', '信息流筛选')}>
+        <div className="story-toolbar">
+          <div className={`seg feed-domains ${overview ? 'show' : ''}`} role="group" aria-label={t('Content domain', '内容板块')}>
+            {!overview && <button type="button" onClick={() => onNavigate(basePath+'?view=overview')}>
+              {t('Overview','总览')}
+            </button>}
+            <button type="button" aria-pressed={scope === 'info'} className={scope === 'info' ? 'on' : ''} onClick={() => setScope('info')}>
+              {t('News','资讯')}
             </button>
-            <input className="wb-input tabular-nums" type="date" aria-label={t('Edition date (Shanghai)','日报日期（上海时间）')}
-              style={{width:'auto',minWidth:0,height:30}} max={latestEdition} value={activeDate}
-              onChange={e => { if (e.target.value && e.target.value <= latestEdition) setView('digest',e.target.value); }} />
-            <button
-              type="button"
-              className="ds-btn ds-btn--ghost"
-              style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
-              disabled={activeDate >= latestEdition}
-              onClick={() => setView('digest', shiftUtcDate(activeDate, 1))}
-            >
-              <span>{t('Next Day', '后一日')}</span>
-              <ChevronRight size={13} />
+            <button type="button" aria-pressed={scope === 'social'} className={scope === 'social' ? 'on' : ''} onClick={() => setScope('social')}>
+              {t('Social','社媒')}
             </button>
-            <button
-              type="button"
-              className="ds-btn ds-btn--ghost"
-              style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
-              disabled={stories.length === 0}
-              onClick={() => void copyDigest()}
-            >
-              <Copy size={12} />
-              <span>{t('Copy visible items', '复制已显示条目')}</span>
-            </button>
+            {!overview && <button type="button" onClick={() => onNavigate('/ai')}>{t('AI releases','AI 发布')}</button>}
           </div>
-        )}
+          {!overview && <nav className="seg ink feed-views" aria-label={t('Feed view','信息流视图')}>
+            {viewOptions.map(([key,label]) => (
+              <button key={key} type="button" aria-pressed={(v2Mode || view) === key}
+                className={(v2Mode || view) === key ? 'on' : ''} onClick={() => setView(key)}>{label}</button>
+            ))}
+          </nav>}
 
-        {scope === 'info' && (
-          <select
-            className="wb-input"
-            style={{ height: 30, fontSize: 12, padding: '0 8px', width: 'auto' }}
-            aria-label={t('Authority tier', '来源等级')}
-            value={tier}
-            onChange={(e) => setFilterParam('tier', e.target.value)}
-          >
-            <option value="">{t('All Tiers', '全部等级')}</option>
-            <option value="T1">T1</option>
-            <option value="T1_5">T1.5</option>
-            <option value="T2">T2</option>
-          </select>
-        )}
+          {!v2Mode && view === 'digest' && (
+            <div className="feed-edition">
+              <button
+                type="button"
+                className="ds-btn ds-btn--ghost"
+                style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
+                onClick={() => setView('digest', shiftUtcDate(activeDate, -1))}
+              >
+                <ChevronLeft size={13} />
+                <span>{t('Prev Day', '前一日')}</span>
+              </button>
+              <input className="wb-input tabular-nums" type="date" aria-label={t('Edition date (Shanghai)','日报日期（上海时间）')}
+                style={{width:'auto',minWidth:0,height:30}} max={latestEdition} value={activeDate}
+                onChange={e => { if (e.target.value && e.target.value <= latestEdition) setView('digest',e.target.value); }} />
+              <button
+                type="button"
+                className="ds-btn ds-btn--ghost"
+                style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
+                disabled={activeDate >= latestEdition}
+                onClick={() => setView('digest', shiftUtcDate(activeDate, 1))}
+              >
+                <span>{t('Next Day', '后一日')}</span>
+                <ChevronRight size={13} />
+              </button>
+              <button
+                type="button"
+                className="ds-btn ds-btn--ghost"
+                style={{ height: 28, fontSize: 11.5, padding: '0 9px' }}
+                disabled={stories.length === 0}
+                onClick={() => void copyDigest()}
+              >
+                <Copy size={12} />
+                <span>{t('Copy visible items', '复制已显示条目')}</span>
+              </button>
+            </div>
+          )}
 
-        <select
-          className="wb-input"
-          style={{ height: 30, fontSize: 12, padding: '0 8px', width: 'auto' }}
-          aria-label={t('Language', '内容语言')}
-          value={language}
-          onChange={(e) => setFilterParam('language', e.target.value)}
-        >
-          <option value="">{t('All Lang', '全部语言')}</option>
-          <option value="zh">中文</option>
-          <option value="en">EN</option>
-        </select>
+          <div className="feed-facets">
+            <ListFilter size={16} aria-hidden="true" />
+            {scope === 'info' && (
+              <select
+                className="wb-input"
+                style={{ height: 30, fontSize: 12, padding: '0 8px', width: 'auto' }}
+                aria-label={t('Authority tier', '来源等级')}
+                value={tier}
+                onChange={(e) => setFilterParam('tier', e.target.value)}
+              >
+                <option value="">{t('All Tiers', '全部等级')}</option>
+                <option value="T1">T1</option>
+                <option value="T1_5">T1.5</option>
+                <option value="T2">T2</option>
+              </select>
+            )}
 
-        {(sourceGroup || tier || language || sourceId || socialPlatform || hasDrilldown) && (
-          <button
-            type="button"
-            className="auth-link"
-            onClick={() =>
-              pushSearch((next) => {
-                next.delete('sourceGroup');
-                next.delete('tier');
-                next.delete('language');
-                next.delete('sourceId');
-                next.delete('platform');
-                for (const key of ['includeNews', 'offset', 'includeTrends', 'diverse']) next.delete(key);
-                stripDrilldownParams(next);
-              })
-            }
-          >
-            {t('Reset filters', '重置筛选')}
-          </button>
-        )}
-      </div>
+            <select
+              className="wb-input"
+              style={{ height: 30, fontSize: 12, padding: '0 8px', width: 'auto' }}
+              aria-label={t('Language', '内容语言')}
+              value={language}
+              onChange={(e) => setFilterParam('language', e.target.value)}
+            >
+              <option value="">{t('All Lang', '全部语言')}</option>
+              <option value="zh">中文</option>
+              <option value="en">EN</option>
+            </select>
+
+            {(sourceGroup || tier || language || sourceId || socialPlatform || hasDrilldown) && (
+              <button
+                type="button"
+                className="auth-link"
+                onClick={() =>
+                  pushSearch((next) => {
+                    next.delete('sourceGroup');
+                    next.delete('tier');
+                    next.delete('language');
+                    next.delete('sourceId');
+                    next.delete('platform');
+                    for (const key of ['includeNews', 'offset', 'includeTrends', 'diverse']) next.delete(key);
+                    stripDrilldownParams(next);
+                  })
+                }
+              >
+                {t('Reset filters', '重置筛选')}
+              </button>
+            )}
+          </div>
+        </div>
+        {!v2Mode && !scopeUnavailable && <div className="feed-channel-filters">
+          {publicSourcesQuery.isError ? <div className="feed-counts">
+            {t('Source counts unavailable.','暂时无法核对来源收录数。')}
+            <button type="button" className="auth-link" onClick={() => void publicSourcesQuery.refetch()}>{t('Retry','重试')}</button>
+          </div> : publicSources.length > 0 && <div className="feed-counts">{countsLabel}</div>}
+          {scope === 'info' ? (
+            <div className="feed-groups-wrap">
+            <select className="wb-input feed-group-select" aria-label={t('Choose news channel','选择资讯频道')}
+              value={sourceGroup} onChange={e => setFilterParam('sourceGroup', e.target.value)}>
+              <option value="">{t('All channels', '全部频道')}</option>
+              {sourceGroup && !Object.hasOwn(SOURCE_GROUPS, sourceGroup) && <option>{sourceGroup}</option>}
+              {Object.entries(SOURCE_GROUPS).map(([key, labels]) => <option key={key} value={key}>
+                {labels[lang]}{infoGroupCounts[key] ? ' · '+infoGroupCounts[key] : ''}
+              </option>)}
+            </select>
+            <nav className="story-channels feed-groups" aria-label={t('News channels','主题频道')}>
+              <button
+                type="button"
+                aria-pressed={!sourceGroup}
+                className={`story-ch-pill ${!sourceGroup ? 'on' : ''}`}
+                onClick={() => setFilterParam('sourceGroup', '')}
+              >
+                <span>{t('All Channels', '全部频道')}</span>
+              </button>
+              {(Object.keys(SOURCE_GROUPS) as SourceGroupKey[]).map((key) => {
+                const count = infoGroupCounts[key] ?? 0;
+                const active = sourceGroup === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`story-ch-pill ${active ? 'on' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => setFilterParam('sourceGroup', active ? '' : key)}
+                  >
+                    <span>{SOURCE_GROUPS[key][lang]}</span>
+                    {count > 0 && <em className="tabular-nums">{count}</em>}
+                  </button>
+                );
+              })}
+            </nav>
+            </div>
+          ) : (
+            <nav className="story-channels" aria-label={t('Social platforms', '社媒平台')}>
+              {([
+                ['', t('All Social', '全部社媒'), socialPlatformCounts.reddit + socialPlatformCounts.x + socialPlatformCounts.bluesky],
+                ['reddit', 'Reddit', socialPlatformCounts.reddit],
+                ['x', 'X', socialPlatformCounts.x],
+                ['bluesky', 'Bluesky', socialPlatformCounts.bluesky],
+              ] as const).map(([plat, label, count]) => {
+                const active = socialPlatform === plat;
+                return (
+                  <button
+                    key={plat || 'all'}
+                    type="button"
+                    aria-pressed={active}
+                    className={`story-ch-pill ${active ? 'on' : ''}`}
+                    onClick={() => setFilterParam('platform', plat && active ? '' : plat)}
+                  >
+                    <span>{label}</span>
+                    {count > 0 && <em className="tabular-nums">{count}</em>}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
+        </div>}
+      </section>
 
       {v2Mode ? (
         <FeedV2View
+          unavailableMessage={unavailableMessage}
           key={`${scope}-${v2Mode}-${socialPlatform}-${sourceGroup}-${tier}-${sourceId}-${language}`}
           params={sp}
           filters={baseFilters}
@@ -726,72 +814,6 @@ export function StoriesPage({
         />
       ) : (
         <>
-      {publicSourcesQuery.isError ? <div className="feed-counts">
-        {t('Source counts unavailable.','暂时无法核对来源收录数。')}
-        <button type="button" className="auth-link" onClick={() => void publicSourcesQuery.refetch()}>{t('Retry','重试')}</button>
-      </div> : publicSources.length > 0 && <div className="feed-counts">{countsLabel}</div>}
-      {scope === 'info' ? (
-        <div>
-        <select className="wb-input feed-group-select" aria-label={t('Choose news channel','选择资讯频道')}
-          value={sourceGroup} onChange={e => setFilterParam('sourceGroup', e.target.value)}>
-          <option value="">{t('All channels', '全部频道')}</option>
-          {sourceGroup && !Object.hasOwn(SOURCE_GROUPS, sourceGroup) && <option>{sourceGroup}</option>}
-          {Object.entries(SOURCE_GROUPS).map(([key, labels]) => <option key={key} value={key}>
-            {labels[lang]}{infoGroupCounts[key] ? ' · '+infoGroupCounts[key] : ''}
-          </option>)}
-        </select>
-        <nav className="story-channels feed-groups" aria-label={t('News channels','主题频道')}>
-          <button
-            type="button"
-            aria-pressed={!sourceGroup}
-            className={`story-ch-pill ${!sourceGroup ? 'on' : ''}`}
-            onClick={() => setFilterParam('sourceGroup', '')}
-          >
-            <span>{t('All Channels', '全部频道')}</span>
-          </button>
-          {(Object.keys(SOURCE_GROUPS) as SourceGroupKey[]).map((key) => {
-            const count = infoGroupCounts[key] ?? 0;
-            const active = sourceGroup === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                className={`story-ch-pill ${active ? 'on' : ''}`}
-                aria-pressed={active}
-                onClick={() => setFilterParam('sourceGroup', active ? '' : key)}
-              >
-                <span>{SOURCE_GROUPS[key][lang]}</span>
-                {count > 0 && <em className="tabular-nums">{count}</em>}
-              </button>
-            );
-          })}
-        </nav>
-        </div>
-      ) : (
-        <nav className="story-channels" aria-label={t('Social platforms', '社媒平台')}>
-          {([
-            ['', t('All Social', '全部社媒'), socialPlatformCounts.reddit + socialPlatformCounts.x + socialPlatformCounts.bluesky],
-            ['reddit', 'Reddit', socialPlatformCounts.reddit],
-            ['x', 'X', socialPlatformCounts.x],
-            ['bluesky', 'Bluesky', socialPlatformCounts.bluesky],
-          ] as const).map(([plat, label, count]) => {
-            const active = socialPlatform === plat;
-            return (
-              <button
-                key={plat || 'all'}
-                type="button"
-                aria-pressed={active}
-                className={`story-ch-pill ${active ? 'on' : ''}`}
-                onClick={() => setFilterParam('platform', plat && active ? '' : plat)}
-              >
-                <span>{label}</span>
-                {count > 0 && <em className="tabular-nums">{count}</em>}
-              </button>
-            );
-          })}
-        </nav>
-      )}
-
       <ChannelInsightsPanel
         insights={insightsQuery.data}
         isLoading={insightsQuery.isPending}
@@ -815,19 +837,29 @@ export function StoriesPage({
         onRetry={() => void insightsQuery.refetch()}
       />
 
-      <div className="feed-event-head">
+      <header className="feed-event-head">
         <div>
           <h2>{t('Stories', '事件列表')} · {channelScope === 'all' ? t('All platforms','跨平台') :
-            scope === 'social' ? socialPlatform.toUpperCase() || t('Social','社媒') : activeGroupLabel || t('News','资讯')}</h2>
-          {pages[0] && <span>{t('Shanghai time', '上海时间')} {formatExactTime(pages[0].from)} – {formatExactTime(pages[0].to)}
-            {' · '}{t(`Showing ${stories.length} of ${totalCount}`, `已加载 ${stories.length} / ${totalCount} 个事件`)}</span>}
+            scope === 'social' ? socialPlatform.toUpperCase() || t('Social','社媒') : activeGroupLabel || t('News','资讯')}
+            {pages[0] && totalCount > 0 && <span className="feed-progress">
+              {totalCount > 0 && <progress aria-label={t('Loaded events', '已加载事件')} value={stories.length} max={totalCount} />}
+              {t(`Showing ${stories.length} of ${totalCount}`, `已加载 ${stories.length} / ${totalCount} 个事件`)}
+            </span>}
+          </h2>
+          {pages[0] && <div className="feed-range"><CalendarDays size={14} aria-hidden="true" />
+            <span>{t('Shanghai time', '上海时间')}</span>
+            <span className="feed-dates">
+              <time dateTime={pages[0].from}>{formatExactTime(pages[0].from)}</time>
+              <time dateTime={pages[0].to}>– {formatExactTime(pages[0].to)}</time>
+            </span>
+          </div>}
         </div>
         {actor && <button type="button" className="ds-btn ds-btn--brand"
           disabled={storiesQuery.isFetching || !briefingPath}
           onClick={() => briefingPath && onNavigate(briefingPath)}>
           <FileText size={13} />{t('Generate Briefing', '按当前条件生成简报')}
         </button>}
-      </div>
+      </header>
       {hasDrilldown && (
         <div className="ci-drilldown-bar" role="status">
           <div style={{ display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
@@ -885,21 +917,23 @@ export function StoriesPage({
         </div>
       ) : stories.length === 0 ? (
         <div className="ds-card" style={{ padding: 36, textAlign: 'center', fontSize: 13, color: 'var(--muted)' }}>
-          <p>{view === 'digest' ? t('No stories met these filters by 08:00 Shanghai time. Later arrivals are in Latest.',
+          <p>{unavailableMessage ?? (view === 'digest' ? t('No stories met these filters by 08:00 Shanghai time. Later arrivals are in Latest.',
             '上海时间 08:00 结算时没有符合筛选的事件。之后收录的内容可在精选中查看。') :
-            t('No stories match the current filter.', '当前筛选条件下暂无事件报道。')}</p>
-          {view !== 'latest' && <button type="button" className="ds-btn ds-btn--ghost"
+            t('No stories match the current filter.', '当前筛选条件下暂无事件报道。'))}</p>
+          {scopeUnavailable && (scope === 'info' ? !noSocial : !noNews) && <button type="button" className="auth-link"
+            onClick={() => setScope(scope === 'info' ? 'social' : 'info')}>
+            {scope === 'info' ? t('Show social posts','查看社媒') : t('Show news','查看资讯')}
+          </button>}
+          {!scopeUnavailable && view !== 'latest' && <button type="button" className="ds-btn ds-btn--ghost"
             onClick={() => setView('latest')}>{t('Show latest','查看精选')}</button>}
           {hasDrilldown && <button type="button" className="auth-link"
             onClick={() => pushSearch(stripDrilldownParams)}>{t('Clear chart filters','清除图表筛选')}</button>}
         </div>
       ) : (
-        <div className="story-stream" ref={listRef}>
-          {stories.map((story, index) => {
+        <div className={`story-stream is-${density}`} ref={listRef}>
+          {stories.map((story) => {
             const item = story.representative;
             const title = decodeHtmlEntities(item.title);
-            const excerpt = decodeHtmlEntities(story.excerpt);
-            const summary = excerpt.startsWith(title) ? excerpt.slice(title.length).trim() : excerpt;
             const href = safeHttpUrl(item.url);
             const thumb = safeHttpUrl(item.thumbnail);
             const timestamp = item.publishedAt ?? item.discoveredAt;
@@ -908,18 +942,13 @@ export function StoriesPage({
 
             const openDrawer = () => setReader(eventPreview(story, item.id, briefingPath));
 
-            // 首条作为头条：大标题 + 完整摘要，给页面一个明确的视觉重心。
-            // 其余条目保持紧凑，让一屏能读到更多资讯。
-            const isLead = index === 0 && density === 'comfortable';
-
             return (
               <article
                 key={story.storyKey}
-                className={`story-card ${density === 'compact' ? 'is-compact' : ''}${isLead ? ' is-lead' : ''}`}
+                className={`story-card${density === 'compact' ? ' is-compact' : ''}`}
                 tabIndex={-1}
                 data-content-id={item.id}
               >
-                {/* 元数据合并为一行：等级 · 来源 · 作者 · 时间，用分隔符代替并列徽章 */}
                 <div className="story-meta">
                   <span className={`story-tier-pill tier-${item.tier.toLowerCase()}`}>
                     {TIER_SHORT[item.tier]}
@@ -939,11 +968,6 @@ export function StoriesPage({
                       <span className="story-author">{item.author}</span>
                     </>
                   )}
-                  <span aria-hidden="true" className="story-dot">·</span>
-                  <time dateTime={timestamp} title={formatExactTime(timestamp)}>
-                    {item.publishedAt ? '' : t('Found ', '发现于 ')}
-                    {formatRelativeTime(timestamp)}
-                  </time>
                   {story.sourceCount >= 2 && (
                     <span className="story-flag story-flag--mint tabular-nums">
                       {story.sourceCount} {t('sources', '个来源跟进')}
@@ -959,16 +983,20 @@ export function StoriesPage({
                       {BADGE_LABELS[b][lang]}
                     </span>
                   ))}
+                  <time dateTime={timestamp} title={formatExactTime(timestamp)}>
+                    {item.publishedAt ? '' : t('Found ', '发现于 ')}
+                    {formatRelativeTime(timestamp)}
+                  </time>
                 </div>
 
                 <div className="story-body">
                   <div className="story-copy">
-                    <h2 className="story-title">
+                    <h3 className="story-title">
                       <button type="button" className="story-title-btn" onClick={openDrawer}>
                         {title}
                       </button>
-                    </h2>
-                    {density === 'comfortable' && summary && <p className="story-excerpt">{summary}</p>}
+                    </h3>
+                    {density === 'comfortable' && <FeedExcerpt className="story-excerpt" title={item.title} text={story.excerpt} />}
                   </div>
                   {thumb && (
                     <button
@@ -994,9 +1022,7 @@ export function StoriesPage({
 
                 {showMicrocharts && <StoryMicrocharts story={story} />}
 
-                {/* 操作不占用固定的一行：常规条目在 hover/focus 时浮现，
-                    头条始终可见。键盘用户通过 focus-within 同样可达。 */}
-                <div className="story-actions">
+                <footer className="story-actions">
                   <button type="button" className="story-act-btn" onClick={openDrawer}>
                     <BookOpen size={13} />
                     <span>{t('Read', '阅读详情')}</span>
@@ -1016,7 +1042,7 @@ export function StoriesPage({
                       <ArrowUpRight size={13} />
                     </a>
                   )}
-                </div>
+                </footer>
 
                 {story.related.length > 0 && (
                   <details className="story-related-fold">

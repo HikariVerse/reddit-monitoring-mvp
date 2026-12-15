@@ -9,9 +9,21 @@ import {
   formatStoryTimeInfo,
   formatTrendSummary,
   hasMeaningfulSparkline,
+  parseStoryExcerpt,
   selectHomeFeaturedStory,
   storiesOverlap,
 } from "../../apps/web/src/lib/homeFeedPresentation.js";
+
+it("presents structured HN link metadata without rewriting ordinary excerpts or accepting foreign links", () => {
+  const url = "https://news.ycombinator.com/item?id=123";
+  const wire = `Article URL: https://example.org/post Comments URL: ${url} Points: 0 # Comments: 4`;
+  assert.deepEqual(parseStoryExcerpt("Post", "Post\n" + wire), {
+    summary: "", discussion: { domain: "example.org", points: "0", comments: "4", url },
+  });
+  for (const raw of [wire + " An actual sentence.", wire.replace("com/item", "com.invalid/item"), wire.replace("https://example.org", "file:///local"), wire.slice(0,-2)]) {
+    assert.deepEqual(parseStoryExcerpt("Post", raw), {summary:raw});
+  }
+});
 
 function makeStory(overrides: Partial<StoryItem> & { id: string; key?: string }): StoryItem {
   const now = "2026-11-22T02:00:00.000Z";

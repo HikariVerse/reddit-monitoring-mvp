@@ -1,0 +1,20 @@
+.feed-discussion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-block-start: 6px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ds-text-secondary);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.feed-discussion > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  color: var(--ds-signal-strong);
+}
+.feed-discussion > a:hover { text-decoration: underline; }

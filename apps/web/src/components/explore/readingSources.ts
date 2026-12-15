@@ -4,6 +4,17 @@ import { researchReadings } from '../../../../../packages/contracts/src/research
 import { studyQuestion } from '../../../../../packages/contracts/src/explore-intent.js';
 import { readingSequence } from '../../../../../packages/contracts/src/reading-sequence.js';
 import type { SourceCheck } from '../../../../../packages/contracts/src/source-synthesis.js';
+import { topicExpressions } from '../../../../../packages/contracts/src/panel-comparisons.js';
+
+export function observedExpressions(study?: ExploreAnalyzeResponse | null) {
+  const metrics=study?.panels.flatMap(p=>p.metrics) ?? [];
+  const topics=metrics.find(m=>m.metric_id==='SR08')?.data.topics;
+  const phrases=metrics.find(m=>m.metric_id==='SR06')?.data;
+  const terms=[metrics.find(m=>m.metric_id==='SR04')?.data.terms, phrases?.bigrams, phrases?.noun_phrases]
+    .flatMap(items=>Array.isArray(items)?items:[]) as {term:string;documents?:number;evidence_ref?:{id:string;member_count:number}}[];
+  // A cluster name only cites documents matching the phrase, never the whole cluster.
+  return [...topicExpressions(Array.isArray(topics)?topics:[]).map(row=>({...row,term:row.phrase})),...terms];
+}
 
 // Rank evidence within each study. Never sum events, posts and short messages.
 export function readingSources(research: ExploreAnalyzeResponse) {

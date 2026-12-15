@@ -191,6 +191,7 @@ export const PublicSourceSummary = Type.Object({
 }, { additionalProperties: false });
 
 export const PublicSourceDirectory = Type.Object({
+  sourceRestricted: Type.Optional(Type.Boolean()),
   sources: Type.Array(PublicSourceSummary),
   groupCounts: Type.Record(Type.String(), Type.Integer({ minimum: 0 })),
 }, { additionalProperties: false });

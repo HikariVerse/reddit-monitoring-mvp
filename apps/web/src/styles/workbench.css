@@ -427,8 +427,7 @@
   margin-top: 20px;
 }
 
-/* 探索域二级栏只有一个入口，其余是留白：用一张使用流程图示承担「说明这一页怎么用」
-   的职责，不新增可点击控件，也不与主内容争夺注意力。 */
+/* 二级栏的流程图示。探索结果导览由当前研究提供。 */
 .app-shell .usage-guide {
   margin: 16px 2px 0;
   padding: 12px 10px 10px;
@@ -2890,36 +2889,19 @@
 
 
 /* ============================================================
-   Editorial Stories Feed & Reader Drawer (SIFTLINE Mineral & Ink)
+   Stories and channel insights
    ============================================================ */
 .story-page {
-  max-width: 1020px;
+  container: stories / inline-size;
+  max-width: 1380px;
 }
-
-/* 工具栏单行：板块与视图在左，等级/语言筛选靠右。原先这些控件会折成两行。 */
-.story-toolbar {
+.story-toolbar, .story-channels {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px 12px;
-  margin-bottom: 10px;
 }
-.story-toolbar > select,
-.story-toolbar > .auth-link {
-  margin-left: auto;
-}
-.story-toolbar > select + select,
-.story-toolbar > select + .auth-link {
-  margin-left: 0;
-}
-
-/* 频道导航：紧凑矩形标签。频道是筛选组而非品牌 CTA，不使用胶囊几何。 */
-.story-channels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-bottom: 12px;
-}
+.story-channels { gap: 6px; }
 
 .ci-shell {
   margin-bottom: 14px;
@@ -3040,7 +3022,8 @@
 }
 
 .ci-card {
-  border-radius: 8px;
+  border: 1px solid var(--ds-border);
+  border-radius: 9px;
   background: var(--white);
   box-shadow: none;
   gap: 6px;
@@ -3266,62 +3249,65 @@
   color: var(--faint);
 }
 
-/* 资讯流：连续阅读列表。
-   不为每条文章套独立面板——同构信息使用行间分隔线，标题/摘要/元数据按层级排列。 */
+/* Cards share a reading order and stable controls across both densities. */
 .story-stream {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+@container stories (min-width: 1040px) {
+  .story-stream.is-comfortable { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.story-card {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 0;
-  border-top: 1px solid var(--ds-border);
+  gap: 9px;
+  padding: 16px 18px 12px;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: 12px;
+  transition: border-color var(--motion-fast) var(--ds-ease-standard);
 }
-
-.story-card {
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--ds-border);
-  border-radius: 0;
-  padding: 16px 6px;
-  transition: background-color var(--motion-fast) var(--ds-ease-standard);
-  outline: none;
+.story-card:hover, .story-card:focus-within {
+  border-color: color-mix(in srgb, var(--ds-signal) 60%, var(--ds-border));
 }
-
-.story-card:hover {
-  background: var(--ds-surface-hover);
-}
-
 .story-card:focus-visible {
-  background: var(--ds-surface-hover);
-  box-shadow: inset 2px 0 0 0 var(--ds-focus);
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+.story-body { flex: 1; }
+.story-meta time { margin-inline-start: auto; }
+.story-card .story-meta .story-tier-pill {
+  border: 1px solid var(--ds-border);
+  background: var(--ds-surface-subtle);
+  color: var(--ds-text-secondary);
+  font-size: 11px;
+}
+.story-card .story-meta .story-tier-pill.tier-t1 {
+  color: var(--ds-signal-strong);
+  background: var(--ds-selected);
+  border-color: transparent;
+}
+.story-card.is-compact { gap: 5px; padding: 12px 16px; }
+.story-card.is-compact .story-thumb-btn img { width: 68px; height: 44px; }
+@container stories (min-width: 780px) {
+  .story-card.is-compact {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 18px;
+  }
+  .story-card.is-compact .story-actions {
+    align-self: center;
+    grid-area: 1 / 2 / 3 / 3;
+    padding: 0;
+    border: 0;
+  }
+  .story-card.is-compact .story-meta time { margin-inline-start: 4px; }
+  .story-card.is-compact .story-meta, .story-card.is-compact .story-body { grid-column: 1; }
+  .story-card.is-compact :is(.story-microcharts, .story-related-fold) { grid-column: 1 / -1; }
 }
 
-.story-card.is-compact {
-  padding: 10px 6px;
-}
-
-/* 头条：首条内容放大标题与摘要，给页面一个明确的视觉重心。
-   其余条目保持紧凑，让一屏能读到更多资讯。 */
-.story-card.is-lead {
-  padding: 20px 6px 22px;
-  border-bottom-color: var(--ds-border);
-}
-.story-card.is-lead .story-title {
-  font-size: 24px;
-  line-height: 1.32;
-  letter-spacing: -0.015em;
-}
-.story-card.is-lead .story-excerpt {
-  font-size: 15px;
-  line-height: 1.65;
-  -webkit-line-clamp: 4;
-  margin-top: 6px;
-}
-.story-card.is-lead .story-thumb-btn img {
-  width: 200px;
-  height: 128px;
-}
-
-/* 元数据合并为一行：等级 · 来源 · 作者 · 时间。
-   用分隔符代替并列徽章，减少同层级元素的视觉噪音。 */
 .story-meta {
   display: flex;
   align-items: center;
@@ -3329,14 +3315,13 @@
   gap: 5px;
   font-size: var(--ds-text-meta);
   line-height: var(--leading-small);
-  color: var(--ds-text-muted);
-  margin-bottom: 5px;
+  color: var(--ds-text-secondary);
+  margin: 0;
 }
 .story-dot {
   opacity: 0.45;
 }
 
-/* 印证数 / 热度 / 标签：轻量文字标记，不是胶囊徽章 */
 .story-flag {
   display: inline-flex;
   align-items: center;
@@ -3387,6 +3372,9 @@
 }
 
 .story-source-btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
   border: 0;
   background: none;
   padding: 0;
@@ -3418,10 +3406,10 @@
 }
 
 .story-title {
-  font-family: var(--font-display);
-  font-size: var(--ds-text-section-title);
-  font-weight: var(--weight-section-title);
-  line-height: var(--leading-section-title);
+  margin: 0;
+  font-size: clamp(16px, 1.65cqi, 18px);
+  font-weight: 650;
+  line-height: 1.42;
   color: var(--ds-text);
 }
 
@@ -3430,6 +3418,8 @@
 }
 
 .story-title-btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   border: 0;
   background: none;
   padding: 0;
@@ -3444,12 +3434,12 @@
 }
 
 .story-excerpt {
-  font-size: 13px;
-  color: var(--muted);
-  line-height: 1.58;
-  margin-top: 5px;
+  font-size: 14px;
+  color: var(--ds-text-secondary);
+  line-height: 1.6;
+  margin: 6px 0 0;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -3475,8 +3465,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 14px;
-  margin-top: 9px;
+  gap: 6px 14px;
 }
 
 .story-mc-group {
@@ -3491,50 +3480,48 @@
 .story-tier-bar-t1_5 { fill: var(--sem-blue); }
 .story-tier-bar-t2 { fill: #9ba599; }
 
-/* 操作不占用固定的一行：常规条目在 hover / focus 时浮现，
-   键盘用户通过 focus-within 同样可达；头条与触屏设备始终可见。 */
 .story-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 10px;
-  opacity: 0;
-  transition: opacity var(--motion-fast) var(--ds-ease-standard);
+  gap: 4px 8px;
+  padding-top: 9px;
+  border-top: 1px solid var(--ds-border);
 }
-.story-card:hover .story-actions,
-.story-card:focus-within .story-actions,
-.story-card.is-lead .story-actions {
-  opacity: 1;
-}
-@media (hover: none) {
-  .story-actions {
-    opacity: 1;
-  }
-}
-
 .story-act-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  border: 0;
-  background: none;
-  padding: 2px 0;
-  font-size: 12px;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: var(--ds-radius-control);
+  background: transparent;
+  min-height: 32px;
+  padding: 4px 7px;
+  font-size: 12.5px;
   font-weight: 500;
-  color: var(--muted);
+  color: var(--ds-text-secondary);
   cursor: pointer;
 }
-
-.story-act-btn:hover,
-.story-act-btn.is-saved {
-  color: var(--wb-purple);
+.story-act-btn:first-child {
+  margin-inline-end: auto;
+  padding-inline: 10px;
+  background: var(--ds-selected);
+  color: var(--ds-signal-strong);
+  font-weight: 600;
 }
+.story-act-btn:hover:not(:disabled), .story-act-btn.is-saved {
+  color: var(--ds-signal-strong);
+  border-color: var(--ds-border);
+  background: var(--ds-surface-hover);
+}
+.story-act-btn:disabled { cursor: default; }
 
 .story-related-fold {
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px dashed var(--line);
+  background: var(--ds-surface-subtle);
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--ds-border);
   font-size: 12px;
 }
 
@@ -3554,6 +3541,8 @@
 }
 
 .story-related-fold li {
+  border-top: 1px solid var(--ds-border);
+  padding-block: 6px;
   display: flex;
   align-items: center;
   gap: 7px;

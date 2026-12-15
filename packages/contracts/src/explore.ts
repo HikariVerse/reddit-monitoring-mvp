@@ -1,6 +1,7 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { Id, Platform } from "./common";
 import { ResearchRetrievalPlan, ResearchSupplementalMaterial } from './retrieval';
+import { ExploreTrialTerm } from './explore-trial';
 
 const strict = { additionalProperties: false };
 
@@ -205,6 +206,7 @@ export const ExploreStudyResult = Type.Object({
     onlineTerms: Type.Array(Type.String()),
     coreTerms: Type.Array(Type.String()),
     relatedTerms: Type.Optional(Type.Array(Type.String())),
+    trialTerms: Type.Optional(Type.Array(ExploreTrialTerm)),
     warnings: Type.Array(Type.String()),
     method: Type.String(),
     model: Type.Optional(Type.String()),
@@ -362,8 +364,12 @@ export const ExploreProgressParams = Type.Object({
   runId: Type.String({ minLength: 4, maxLength: 80, pattern: "^[a-zA-Z0-9_-]+$" }),
 });
 
-export const ExploreProgressResponse = Type.Object({
-  runId: Type.String(),
+const progressFields = {
+  activity: Type.Optional(Type.String()),
+  archiveCandidates: Type.Optional(Type.Integer({ minimum: 0 })),
+  archiveMatches: Type.Optional(Type.Integer({ minimum: 0 })),
+  selectedPosts: Type.Optional(Type.Integer({ minimum: 0 })),
+  cached: Type.Optional(Type.Boolean()),
   stage: Type.String(),
   stageLabel: Type.String(),
   percent: Type.Integer({ minimum: 0, maximum: 100 }),
@@ -373,6 +379,16 @@ export const ExploreProgressResponse = Type.Object({
   rawDocuments: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
   analyzedDocuments: Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
   elapsedMs: Type.Integer({ minimum: 0 }),
+};
+const SourceProgress = Type.Object({
+  platform: Type.Union([Type.Literal("web"), Type.Literal("reddit"), Type.Literal("x")]),
+  ...progressFields,
+});
+export type ExploreSourceProgress = Static<typeof SourceProgress>;
+export const ExploreProgressResponse = Type.Object({
+  runId: Type.String(),
+  ...progressFields,
+  sources: Type.Optional(Type.Array(SourceProgress, { maxItems: 3 })),
 });
 
 export const SavedResearchQuery = Type.Object({

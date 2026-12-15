@@ -61,6 +61,29 @@ def test_sparse_checks_and_ranked_replies_preserve_every_row(tmp_path, monkeypat
         comment_lookup.build(bad,tmp_path)
 
 
+def test_trial_uses_exact_selection_or_requested_model_evidence():
+    class Study:
+        core = [0, 1, 2, 3]
+        _evidence = {"ask": ([0, 1],), "width": ([2],), "wear": ([3],)}
+
+        def run(self, metric):
+            if metric == "PR02":
+                return {"state": "ready", "data": {"selection_conditions": {
+                    "method": "selection_conditions_v1", "total": 2, "evidence_ref": {"id": "ask", "member_count": 2}}}}
+            assert metric == "MI19"
+            return {"state": "ready", "data": {"feedback": [
+                dict(attribute=name, brand="A", model=model, polarity="negative",
+                     evidence_ref={"id": ref, "member_count": 1})
+                for name, model, ref in (("鞋楦与宽度", "2", "width"), ("鞋楦与宽度", None, "missing"), ("耐用与磨损", "2", "wear"))
+            ]}}
+
+    study = Study()
+    assert analytics._trial_target_indices(study, "selection") == {0, 1}
+    assert analytics._trial_target_indices(study, "feedback", ["鞋楦与宽度"]) == {2}
+    assert analytics._trial_target_indices(study, "feedback", ["音质表现"]) == set()
+    assert analytics._trial_target_indices(study, "feedback") == {2, 3}
+
+
 def test_trial_admission_does_not_run_panels_or_change_snapshot(monkeypatch):
     data = {"documents":[dict(source_id="local",source_type="web",dataset_id="db",document_id=str(i),
                                text=text,thread_id=str(i//2)) for i,text in enumerate([

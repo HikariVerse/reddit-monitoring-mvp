@@ -1,6 +1,7 @@
 import { explorePlan } from "../../../packages/contracts/src/explore-plan";
 import { exploreEvidenceUrl } from "../../connectors/reddit/evidence-link";
 import { isSelectionQuestion } from "../../../packages/contracts/src/research-readings";
+import { studyQuestion } from "../../../packages/contracts/src/explore-intent";
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -30,10 +31,11 @@ import {
 } from "../../../packages/contracts/src/explore";
 import { fail, AppError } from "../../shared/errors";
 import { ExploreTrialRequest, ExploreTrialResponse } from "../../../packages/contracts/src/explore-trial";
-import { compareTrial, pairedPlans, trialSample, trialTarget, type TrialFrame, type TrialSample } from "./term-trial";
+import { compareTrial, pairedPlans, trialSample, trialTarget, trialAttributes, trialTerms, type TrialFrame, type TrialSample } from "./term-trial";
+import { readExploreProgress, startExploreProgress, type ExploreProgress } from "./explore-progress";
 import { verifySourceOverlap } from "./source-overlap";
 import { diverseEvidence, evidenceReferences, summaryMetrics } from "./explore-summary";
-import { appendArchiveAliases, candidateConcepts, parseResearchQuery, validateArchiveExclusions, type ResearchQueryExpansion } from "../../shared/text/research-query";
+import { appendArchiveAliases, candidateConcepts, exactArchiveExpression, parseResearchQuery, validateArchiveExclusions, type ResearchQueryExpansion } from "../../shared/text/research-query";
 import { contentVisibility } from "../collection/index";
 import {
   type BatchMembership,
@@ -60,7 +62,7 @@ export type ExploreStoredRequest = ExploreAnalyzeRequest & {
   conditionPlan?: "selection_conditions_v1";
   researchAccess?: ResearchAccess;
   modelExpansion?: ResearchQueryExpansion | null;
-  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6" | "v3.7" | "v3.8" | "v3.9" | "v3.10";
+  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6" | "v3.7" | "v3.8" | "v3.9" | "v3.10" | "v3.11" | "v3.12";
 };
 
 export interface ExploreOnlineInput {
@@ -259,68 +261,6 @@ async function authorizeStudyEvidence(pool: Pool, bridge: ExploreArchiveBridge, 
 
 const DEFAULT_EXPLORE_LIMIT = 2000;
 const RESEARCH_PLATFORM_MODES = { web: "info_stream", reddit: "reddit_pool", x: "x_api" } as const;
-
-interface LocalRunProgress {
-  runId: string;
-  actorId: string;
-  delegatedToPython: boolean;
-  stage: string;
-  stageLabel: string;
-  percent: number;
-  completedPanels: string[];
-  totalPanels: number;
-  currentPanel: string | null;
-  rawDocuments: number | null;
-  analyzedDocuments: number | null;
-  startedAt: number;
-}
-
-const localProgressMap = new Map<string, LocalRunProgress>();
-
-function setLocalProgress(runId: string | undefined, actorId: string, patch: Partial<LocalRunProgress>) {
-  if (!runId) return;
-  const key = workerProgressId(actorId, runId);
-  const existing: LocalRunProgress = localProgressMap.get(key) ?? {
-    runId,
-    actorId,
-    delegatedToPython: false,
-    stage: "retrieving",
-    stageLabel: "正在初始化分析任务",
-    percent: 5,
-    completedPanels: [],
-    totalPanels: 12,
-    currentPanel: null,
-    rawDocuments: null,
-    analyzedDocuments: null,
-    startedAt: Date.now(),
-  };
-  localProgressMap.set(key, { ...existing, ...patch });
-  if (localProgressMap.size > 32) {
-    const oldest = localProgressMap.keys().next().value;
-    if (oldest) localProgressMap.delete(oldest);
-  }
-}
-
-function workerProgressId(actorId: string, runId: string) {
-  return createHash("sha256").update(JSON.stringify([actorId, runId])).digest("hex");
-}
-
-async function fetchPythonProgress(bridge: ExploreArchiveBridge, runId: string): Promise<ExploreProgressResponse | null> {
-  if (!bridge.enabled || !bridge.url || !bridge.token) return null;
-  const signal = AbortSignal.timeout(2000);
-  try {
-    const res = await fetch(new URL(`analyze/progress?runId=${encodeURIComponent(runId)}`, bridge.url), {
-      method: "GET",
-      redirect: "error",
-      signal,
-      headers: { authorization: "Bearer " + bridge.token },
-    });
-    if (!res.ok) return null;
-    return (await res.json()) as ExploreProgressResponse;
-  } catch {
-    return null;
-  }
-}
 
 async function checkPythonWorkerHealth(
   bridge: ExploreArchiveBridge,
@@ -732,6 +672,7 @@ export function intersectArchiveRefScope(
 }
 
 type AnalysisOptions = {
+  progress?: ExploreProgress;
   replay?: { studyId: string; scopeHash: string; request: ExploreStoredRequest; response: ExploreAnalyzeResponse };
   modelExpansion?: ResearchQueryExpansion | null;
 };
@@ -743,9 +684,16 @@ export async function executeExploreAnalysis(
   body: ExploreAnalyzeRequest,
   options?: AnalysisOptions,
 ): Promise<ExploreAnalyzeResponse> {
-  const result = await runAnalysis(pool, bridge, actor, body, options);
-  if ("sample" in result) fail(503,"unexpected_trial_result");
-  return result;
+  const progress = options?.progress ?? startExploreProgress(actor.userId, body.runId);
+  try {
+    const result = await runAnalysis(pool, bridge, actor, body, { ...options, progress });
+    if ("sample" in result) fail(503,"unexpected_trial_result");
+    progress?.finish(result);
+    return result;
+  } catch (error) {
+    progress?.finish();
+    throw error;
+  }
 }
 
 async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, body:ExploreAnalyzeRequest,
@@ -753,16 +701,18 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   const trialTerm = options?.trialTerm;
   if (trialTerm && (!body.cutoff || !body.retrievalPlan || body.sourceMode === "platforms" || options?.modelExpansion !== null))
     fail(422,"trial_scope_unsupported");
-  const runId = body.runId;
-  const workerRunId = runId && workerProgressId(actor.userId, runId);
+  const progress = options?.progress;
+  const workerRunId = progress?.workerId;
   const t0 = Date.now();
   const groupBy = body.groupBy ?? "group";
   const profile = body.profile ?? "fast";
   const limit = body.limit ?? DEFAULT_EXPLORE_LIMIT;
   const redditPool = body.sourceMode === "reddit_pool";
   if (redditPool || body.sourceMode === 'archive') validateArchiveExclusions(body.retrievalPlan);
-  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.10";
-  const reviewedSelection = selectionVersion === "v3.10";
+  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.12";
+  const alignedExact = selectionVersion === "v3.12";
+  const alignedTopic = alignedExact || selectionVersion === "v3.11";
+  const reviewedSelection = alignedTopic || selectionVersion === "v3.10";
   const coveredSelection = reviewedSelection || selectionVersion === "v3.9";
   const directExpansion = body.sourceMode === "archive" && !body.archiveRefId &&
     (body.useModelTerms === true || (reviewedSelection && !!body.retrievalPlan)) && coveredSelection;
@@ -801,8 +751,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     if (linkedArchive.version !== linkedStatus.version) fail(409, "archive_version_changed");
     intersectArchiveRefScope(linkedArchive.scope, body);
   }
-  setLocalProgress(runId, actor.userId, { stage: "retrieving", stageLabel: "正在准备检索条件", percent: 5 });
-  const parsed = useResearchPlan || body.retrievalPlan || body.sourceMode === "platforms"
+  progress?.update({ stage: "retrieving", activity:"planning", stageLabel: "正在准备检索条件", percent: 2 });
+  const exactArchive = alignedExact && retrievalWidth === "exact" && !body.retrievalPlan && !body.archiveRefId &&
+    (redditPool || body.sourceMode === "archive") && !booleanQuery;
+  const parsed = useResearchPlan || body.retrievalPlan || exactArchive || body.sourceMode === "platforms"
     ? parseResearchQuery({ topic: originalQuery, retrievalPlan: body.retrievalPlan })
     : null;
   const needsChineseAutoExpand = Boolean(parsed?.hasChinese && parsed.translationSource === "fallback" && !/[a-z0-9]{2,}/i.test(parsed.englishQuery));
@@ -824,7 +776,9 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   const indexedTerms = coreTerms.length ? coreTerms
     : originalQuery && !booleanQuery ? [originalQuery, ...translatedAliases] : [];
   const allowSecondary = currentSelection && useResearchPlan && (retrievalWidth === "broad" || alignedSelection && retrievalWidth === "balanced") && !booleanQuery && !!originalQuery && limit >= 50;
-  const admissionTerms = alignedSelection && useResearchPlan
+  // A plain standalone archive query must keep the same product phrase as its reviewed form.
+  const standaloneTopic = alignedTopic && body.sourceMode === "archive" && !body.archiveRefId && !booleanQuery;
+  const admissionTerms = alignedSelection && (useResearchPlan || standaloneTopic)
     ? [...new Set([...indexedTerms, ...(retrievalWidth !== "exact" ? modelExpansion?.aliases ?? [] : [])])].slice(0, 12)
     : coreTerms;
   const modelRelated = modelExpansion?.related ?? [];
@@ -853,11 +807,13 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   if (modernSelection && (redditPool || directExpansion) && parsed && !booleanQuery && retrievalWidth !== "exact") {
     plannedArchiveQuery = appendArchiveAliases(parsed.englishQuery, proposedTerms);
   }
+  if (exactArchive && parsed) plannedArchiveQuery = exactArchiveExpression(parsed);
   if (body.retrievalPlan && parsed) plannedArchiveQuery = parsed.englishQuery || originalQuery;
   const canSearchArchive = !currentSelection || !originalQuery || /[a-z0-9]{2,}/i.test(plannedArchiveQuery);
+  const question = alignedTopic ? studyQuestion(body.purpose,originalQuery) : body.purpose ?? "";
   const conditionPlan = options?.replay ? options.replay.request.conditionPlan :
-    targetAdmission && originalQuery && isSelectionQuestion(body.purpose ?? "") ? "selection_conditions_v1" : undefined;
-  const retrieval = useResearchPlan || conditionPlan || (coveredSelection && body.purpose?.trim()) ? {
+    targetAdmission && originalQuery && isSelectionQuestion(question) ? "selection_conditions_v1" : undefined;
+  const retrieval: ExploreAnalyzeResponse["retrieval"] = useResearchPlan || exactArchive || conditionPlan || (coveredSelection && body.purpose?.trim()) ? {
     relatedTerms: secondaryTerms,
     purpose: body.purpose?.trim(), archiveQuery: redditPool ? plannedArchiveQuery : undefined,
     onlineTerms: onlineTerms.length ? onlineTerms : originalQuery ? [originalQuery] : [],
@@ -868,9 +824,13 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     method: modelExpansion ? "model_candidates_and_index_v1" : onlineTerms.length ? "indexed_bilingual_terms_v1" : "indexed_user_query_v1",
     model: modelExpansion?.model,
   } : undefined;
+  if (retrieval && alignedTopic && !trialTerm) {
+    const candidates = trialTerms(body, retrieval, modelExpansion);
+    if (candidates.length) retrieval.trialTerms = candidates;
+  }
   // Exact mode forbids recall expansion, but admission still needs the user's purpose.
   const researchContext = (targetAdmission || useResearchPlan && retrievalWidth !== "exact") && originalQuery
-    ? { query: originalQuery, purpose: body.purpose,
+    ? { query: originalQuery, purpose: alignedTopic ? question || undefined : body.purpose,
       ...(conditionPlan ? {conditionPlan} : {}),
       ...(currentSelection ? { anchors: indexedTerms, candidateTerms: secondaryTerms } : {}),
       ...(body.retrievalPlan ? { reviewedPlan: true, exclusions: body.retrievalPlan.exclusions } : {}),
@@ -883,9 +843,9 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     .update(selectionVersion ?? "v3.1").update(conditionPlan ?? "").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '')
     .update(body.supplementalMaterial?.length ? JSON.stringify(body.supplementalMaterial) : '').digest("hex");
 
-  setLocalProgress(runId, actor.userId, {
+  progress?.update({
     stage: "retrieving",
-    stageLabel: "正在校验数据权限与分析缓存",
+    activity: "access", stageLabel: "正在校验数据权限与分析缓存",
     percent: 5,
   });
 
@@ -895,10 +855,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     if (cachedStudy) {
       const authorized = await loadAuthorizedStudy(pool, bridge, actor, cachedStudy.studyId).catch(() => null);
       if (authorized) {
-        setLocalProgress(runId, actor.userId, {
-          stage: "completed",
-          stageLabel: "命中近期分析快照，已直接返回结果",
-          percent: 100,
+        progress?.update({
+          cached: true, activity: "cached", stage: "finalizing",
+          stageLabel: "已核对近期快照，正在读取结果",
+          percent: 98,
           analyzedDocuments: authorized.response.sourceProfile.analyzedDocuments,
         });
         return { ...authorized.response, elapsedMs: Date.now() - t0 };
@@ -912,6 +872,8 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   const finalizeAndPersist = async (response: ExploreAnalyzeResponse) => {
     if (options?.replay && options.replay.studyId !== response.studyId) fail(409, "study_evidence_snapshot_changed");
     if (trialTerm) fail(503,"trial_worker_unavailable");
+    progress?.update({ delegatedToPython:false, stage:"finalizing", activity:"saving", stageLabel:"正在保存分析与证据",
+      percent:99, currentPanel:null, completedPanels:response.panels.map(panel=>panel.panel_id) });
     if (bridge.studyStore) {
       return bridge.studyStore.saveStudy({
         studyId: response.studyId,
@@ -939,7 +901,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       sourceMode: RESEARCH_PLATFORM_MODES[platform],
       archiveRefId: platform === "reddit" ? body.archiveRefId : undefined,
       subreddits: platform === "reddit" ? body.subreddits : undefined,
-    }, { modelExpansion: modelExpansion ?? null })));
+    }, { modelExpansion: modelExpansion ?? null, progress:progress?.source(platform) })));
     const platformStudies: NonNullable<ExploreAnalyzeResponse["platformStudies"]> = [];
     for (const [index, result] of results.entries()) {
       const platform = platforms[index];
@@ -971,7 +933,8 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         sharePct: analyzedDocuments ? Math.round(study.sourceProfile.analyzedDocuments * 1000 / analyzedDocuments) / 10 : 0 })),
       impactNotes: ["各平台独立计算。打开对应平台查看实际选样、时间、指标和证据。"],
     };
-    setLocalProgress(runId, actor.userId, { stage: "completed", stageLabel: "已完成各平台分析", percent: 100 });
+    progress?.update({stage:"finalizing", activity:"synthesizing", stageLabel: usable.length > 1
+      ? "正在核对跨来源证据与重叠原文" : "正在整理本次发现", percent:96});
     return finalizeAndPersist({
       studyId: createHash("sha256").update(JSON.stringify([scopeHash, platformStudies.map(({ platform, study }) => [platform, study?.studyId])])).digest("hex").slice(0, 32),
       dataVersion, query: body.query.trim(), generatedAt: new Date().toISOString(), elapsedMs: Date.now() - t0,
@@ -1023,6 +986,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     if (freezeInputs) onlineInput = result;
     return result;
   };
+  progress?.update({stage:"retrieving",activity:"scope",stageLabel:"正在核对归档范围与站内资料",percent:7});
   const [archiveStatus, pooledPg] = await Promise.all([
     linkedStatus ?? bridge.checkArchiveStatus(pool, actor),
     redditPool ? readOnline({ ...body, cutoff, limit: onlineLimit }) : null,
@@ -1057,10 +1021,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     }
 
     if (!months.length) fail(400, "archive_out_of_window");
-    setLocalProgress(runId, actor.userId, {
+    progress?.update({
       delegatedToPython: true,
       stage: "retrieving",
-      stageLabel: `正在通过 DuckDB + FTS5 检索 ${months.length} 个月归档数据`,
+      activity:"queued", stageLabel: `正在通过 DuckDB + FTS5 检索 ${months.length} 个月归档数据`,
       percent: 10,
     });
 
@@ -1068,7 +1032,8 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       runId: workerRunId,
       trialTerm,
       trialTarget:trialTerm ? trialTarget(body) : undefined,
-      fullReviewedSeeds: reviewedSelection && !!body.retrievalPlan,
+      trialAttributes:trialTerm ? trialAttributes(body) : undefined,
+      fullReviewedSeeds: alignedTopic || (reviewedSelection && !!body.retrievalPlan),
       months,
       query,
       subreddits,
@@ -1153,7 +1118,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         dataVersion: workerResult.dataVersion,
         // Reviewed expressions may contain synthetic parentheses, aliases and exclusions.
         // Keep those in retrieval.archiveQuery so the workbench can edit the original topic.
-        query: redditPool || (reviewedSelection && directExpansion) ? originalQuery : query,
+        query: redditPool || exactArchive || (reviewedSelection && directExpansion) ? originalQuery : query,
         generatedAt: new Date().toISOString(),
         elapsedMs: Date.now() - t0,
         sourceProfile,
@@ -1169,9 +1134,9 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   }
 
   // Live / API / Project PG16 content sources
-  setLocalProgress(runId, actor.userId, {
+  progress?.update({
     stage: "retrieving",
-    stageLabel: "正在从 PG16 检索当前账号已授权内容",
+    activity:"online", stageLabel: "正在检索已授权内容",
     percent: 15,
   });
   const loaded = pooledPg ?? await readOnline(body);
@@ -1190,12 +1155,12 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   // choose a different algorithm for one platform in a concurrent study.
   if (bridge.enabled && bridge.url && bridge.token && pg.docs.length > 0 && options?.replay?.response.sourceProfile.engine !== "pg_builtin_fast") {
     try {
-      setLocalProgress(runId, actor.userId, {
+      progress?.update({
         delegatedToPython: true,
         stage: "ingesting",
-        stageLabel: `已载入 ${pg.docs.length} 条站内记录，移交 Potion 分析引擎`,
-        percent: 22,
-        rawDocuments: pg.rawCount,
+        activity:"normalizing", stageLabel: `正在整理 ${pg.docs.length} 条站内记录`,
+        percent: 20,
+        rawDocuments: pg.docs.length,
       });
       const literalSeeds = body.query
         .trim()
@@ -1206,6 +1171,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         runId: workerRunId,
         trialTerm,
         trialTarget:trialTerm ? trialTarget(body) : undefined,
+        trialAttributes:trialTerm ? trialAttributes(body) : undefined,
         documents: pg.docs,
         coverageDays: pg.coverageDays,
         dataVersion: `${pg.dataVersion}:${scopeHash.slice(0, 24)}`,
@@ -1387,10 +1353,10 @@ export async function executeTermTrial(pool:Pool,bridge:ExploreArchiveBridge,act
   const start = Date.now();
   try {
     const saved = await loadAuthorizedStudy(pool,bridge,actor,trial.studyId);
-    const {researchAccess,modelExpansion:_modelExpansion,selectionVersion:_version,conditionPlan:_conditions,
+    const {researchAccess,modelExpansion,selectionVersion:_version,conditionPlan:_conditions,
       ...scope} = saved.request;
     if (!scope.cutoff || !researchAccess) fail(422,"trial_scope_unsupported");
-    const {base,plan,term} = pairedPlans(scope,saved.response,trial);
+    const {base,plan,term,isolated} = pairedPlans(scope,saved.response,trial,modelExpansion);
     const measure = async (retrievalPlan:typeof plan) => {
       const frame = await runAnalysis(pool,bridge,actor,
         {...scope, runId:undefined, retrievalPlan, useModelTerms:false}, {trialTerm:term, modelExpansion:null});
@@ -1406,10 +1372,10 @@ export async function executeTermTrial(pool:Pool,bridge:ExploreArchiveBridge,act
     await loadAuthorizedStudy(pool,bridge,current,trial.studyId);
     await assertResearchAccess(pool,bridge,current,{archiveSourceId:after.archiveSourceId,
       onlineDocumentIds:[...new Set([...before.onlineDocumentIds,...after.onlineDocumentIds])]});
-    return {term, role:trial.role, ...compareTrial(before,after,{...trial,term},trialTarget(scope)),
+    return {term, role:trial.role, ...compareTrial(before,after,{...trial,term},trialTarget(scope),trialAttributes(scope)),
       cutoff:scope.cutoff, limit:scope.limit ?? DEFAULT_EXPLORE_LIMIT,
       unit:scope.sourceMode==="info_stream"?"story_representative":"document",
-      elapsedMs:Date.now()-start, plan, locked:!!scope.retrievalPlan};
+      elapsedMs:Date.now()-start, ...(isolated ? {isolated} : {}), plan:isolated ? base : plan, locked:!!scope.retrievalPlan};
   } finally {
     activeTrials.delete(actor.userId);
   }
@@ -1463,42 +1429,7 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
   api.get(
     "/v1/explore/progress/:runId",
     { config: read, schema: { params: ExploreProgressParams, response: { 200: ExploreProgressResponse } } },
-    async (request) => {
-      const actor = request.actor!;
-      const { runId } = request.params;
-      const progressId = workerProgressId(actor.userId, runId);
-      const local = localProgressMap.get(progressId);
-      if (local?.delegatedToPython) {
-        const remote = await fetchPythonProgress(bridge, progressId);
-        if (remote) return { ...remote, runId };
-      }
-      if (!local) {
-        return {
-          runId,
-          stage: "retrieving",
-          stageLabel: "正在连接分析引擎并准备数据范围",
-          percent: 5,
-          completedPanels: [],
-          totalPanels: 12,
-          currentPanel: null,
-          rawDocuments: null,
-          analyzedDocuments: null,
-          elapsedMs: 0,
-        };
-      }
-      return {
-        runId: local.runId,
-        stage: local.stage,
-        stageLabel: local.stageLabel,
-        percent: local.percent,
-        completedPanels: local.completedPanels,
-        totalPanels: local.totalPanels,
-        currentPanel: local.currentPanel,
-        rawDocuments: local.rawDocuments,
-        analyzedDocuments: local.analyzedDocuments,
-        elapsedMs: Date.now() - local.startedAt,
-      };
-    },
+    request => readExploreProgress(bridge, request.actor!.userId, request.params.runId),
   );
 
   api.post(

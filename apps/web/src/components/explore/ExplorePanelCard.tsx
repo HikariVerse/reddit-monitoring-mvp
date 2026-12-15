@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { AnalysisBlock } from '@/contracts/research';
 import type {
   ExploreMetricResult,
@@ -7,7 +8,7 @@ import type {
 } from '../../../../../packages/contracts/src/explore';
 import { useI18n } from '@/i18n/translations';
 import { priceCohortLabel } from '../../../../../packages/contracts/src/price-presentation';
-import { topicExpressions } from '../../../../../packages/contracts/src/panel-comparisons';
+import { topicExpressions, demandZh as DEMAND_LABELS } from '../../../../../packages/contracts/src/panel-comparisons';
 import { directSignals, intent } from '../../../../../packages/contracts/src/explore-intent';
 import type { ExportTableColumn } from '@/lib/researchExport';
 import { useChartColors } from '../charts/chartUtils';
@@ -16,8 +17,9 @@ import { AnalysisChartCard } from '../research/AnalysisChartCard';
 import { ResearchAssetButton } from './ResearchAssetButton';
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 import { Select } from '../ui/select';
+import { Button } from '../ui/button';
 import { EXPLORE_PANEL_META } from './explorePanelMeta';
-import { panelMeters, panelView, topicContributions, rankedTerms, observedAlerts, panelEvidence as extractEvidenceId, boundPoint, clickedEvidence } from './panelVisuals';
+import { panelMeters, panelView, volumePeriods, topicContributions, rankedTerms, observedAlerts, panelEvidence as extractEvidenceId, boundPoint, clickedEvidence } from './panelVisuals';
 import { FeedbackMatrix } from './FeedbackMatrix';
 import './panelVisuals.css';
 
@@ -55,6 +57,10 @@ function buildAdapterBlock(
   population?: number,
 ): AnalysisBlock<unknown> {
   const primary = metricId ? findMetric(panel, metricId) : panel.metrics[0];
+  // Archive count windows can extend beyond the first and last admitted item.
+  const series = metricId==='SL01' && population!==undefined ? record(primary?.data.archive) : primary?.data;
+  const dates = panel.panel_id==='P01' || panel.panel_id==='P07' ? asList(series?.days)
+    .map(row=>String(row.period??row.date??'')).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d)).sort() : [];
   return {
     analysisId: panel.panel_id,
     status: primary?.state === 'failed' ? 'error' : primary ? 'ok' : 'empty',
@@ -68,8 +74,8 @@ function buildAdapterBlock(
       projectId: 'explore',
       selectedBatchIds: [],
       selectedTargetKeys: [],
-      from: sourceProfile.timeRange.from,
-      to: sourceProfile.timeRange.to,
+      from: dates.at(0) ?? sourceProfile.timeRange.from,
+      to: dates.at(-1) ?? sourceProfile.timeRange.to,
       timeBasis: 'published',
       emptySelection: false,
     },
@@ -86,18 +92,6 @@ function buildAdapterBlock(
     data: null,
   } as unknown as AnalysisBlock<unknown>;
 }
-
-const DEMAND_LABELS: Record<string, string> = {
-  purchase_inquiry: '咨询购买渠道',
-  partial_solution: '仍有缺口',
-  recommendation_request: '求推荐',
-  alternative_search: '寻找替代品',
-  feature_request: '显式功能请求',
-  unmet_need: '明确未满足需求',
-  solution_search: '寻找解决方案',
-  bundled_need: '组合需求',
-  explicit_need: '明确需求',
-};
 
 const STAGE_LABELS: Record<string, string> = {
   need: '需求萌生',
@@ -180,6 +174,8 @@ export function ExplorePanelCard({
     return directSignals(metrics,question);
   },[calendar,panel,question]);
   const symptomRows=!!signals && (!signals.legacy || signals.setup) && signals.groups.length>0;
+  const hasStages=asList(findMetric(panel,'MI28')?.data.stages).some(row=>asNum(row.documents)>0);
+  const distributionTab=useRef<HTMLButtonElement>(null);
 
 
   // Local sub-controls for multi-metric panels
@@ -189,13 +185,13 @@ export function ExplorePanelCard({
   const [p05Tab, setP05Tab] = useState<'topics' | 'phrases' | 'reps'>(hasRows('SR08', 'topics') ? 'topics' : 'reps');
   const [p06Tab, setP06Tab] = useState<'weekhour' | 'calendar' | 'contribution'>(hasRows('SR25','cells') || hasRows('SR25','hour_totals') ? 'weekhour' : 'calendar');
   const [p11Tab, setP11Tab] = useState<'symptoms' | 'pain' | 'semantic' | 'need' | 'context'>(() =>
-    symptomRows && (intent(question)==='pain' || signals?.issue) ? 'symptoms' :
+    symptomRows && (intent(question)==='pain' || signals?.setup || signals?.issue) ? 'symptoms' :
     hasRows('OD06','issue_groups') ? 'pain' : hasRows('OD06','clusters') ? 'semantic'
-      : hasRows('OD05','clusters') ? 'need' : hasRows('OD30','contexts') ? 'context' : 'pain');
+      : hasRows('OD05','clusters') ? 'need' : hasRows('OD30','contexts') ? 'context' : symptomRows ? 'symptoms' : 'pain');
   const [p12Tab, setP12Tab] = useState<'offers' | 'stages' | 'prices' | 'quotes' | 'distribution'>(() =>
     signals?.anchor && intent(question)==='promotion'?'offers':
     asList(findMetric(panel, 'MI24')?.data?.cohorts).length ? 'prices'
-      : asList(findMetric(panel, 'MI24')?.data?.omitted_examples).length ? 'quotes' : 'stages');
+      : asList(findMetric(panel, 'MI24')?.data?.omitted_examples).length ? 'quotes' : signals?.anchor && !hasStages?'offers':'stages');
   const [priceCohortIndex, setPriceCohortIndex] = useState(0);
   const [p13Tab, setP13Tab] = useState<'sov' | 'compare' | 'cooccur' | 'models'>(hasRows('MI14','model_pairs') ? 'models' : hasRows('MI06','brands') || hasRows('MI05','brands') ? 'sov' : hasRows('MI14','pairs') ? 'compare' : 'cooccur');
   const [p14Tab, setP14Tab] = useState<'matrix' | 'attr' | 'scenario' | 'workaround' | 'feedback'>(() =>
@@ -230,6 +226,7 @@ export function ExplorePanelCard({
     primaryEvidenceId?: string;
     rowEvidenceIds: Array<string | undefined>;
     rowTerms?: string[];
+    distributions?: boolean[];
     secondaryRefs?: Array<string | undefined>;
     secondaryLabel?: string;
     trace?: string;
@@ -293,16 +290,28 @@ export function ExplorePanelCard({
       }
 
       const full = hasArchive && useArchive;
-      const seriesRows = asList<{ period: string; documents: number | null; delta?: number | null; growth?: number | null; collection?: string; complete_days?: number; expected_days?: number; evidence_ref?: { id?: string } }>(
+      const seriesRows = asList<{ period: string; date?:string; documents: number | null; delta?: number | null; growth?: number | null; collection?: string; complete_days?: number; expected_days?: number; evidence_ref?: { id?: string } }>(
         (full ? archive : sl01?.data)?.[p01Grain],
-      );
-      const measured = seriesRows.filter(r => typeof r.documents === 'number');
-      const peak = measured.reduce<typeof measured[number] | undefined>((best, row) =>
-        !best || row.documents! > best.documents! ? row : best, undefined);
+      ).map(row=>({...row,period:row.period??row.date??''}));
+      const {measured,complete,peak,tied,windows}=volumePeriods(seriesRows,p01Grain);
+      const change=windows ? windows.after-windows.before : 0;
+      const comparison=windows ? [
+        windows.from+' – '+windows.through+' · '+windows.before.toLocaleString(),
+        windows.since+' – '+windows.end+' · '+windows.after.toLocaleString()+
+          ' ('+(change>0?'+':'')+change.toLocaleString()+t(' items',' 条')+')'
+      ].join(' → ') : '';
       const missing = seriesRows.length - measured.length;
       const partial = measured.filter(r => r.collection === 'partial').length;
       const unit = full ? t('Matched archive posts', '归档命中主帖') : t('Core items', '核心样本文档');
+      const peakLabel=complete.length?t('Peak in complete periods','完整时段峰值'):t('Highest observed','有记录时段最高值');
+      const peakText=peak && peak.documents ? [peakLabel,peak.period,
+        tied>1?t('and '+(tied-1)+' other periods','等 '+tied+' 个时段并列'):'',
+        peak.documents.toLocaleString()+t(' items',' 条')].filter(Boolean).join(' ') : '';
+      const periodNote=p01Grain==='weeks'?t('Weeks start Monday (UTC).','自然周从周一算起（UTC）。'):'';
       const isSparse = measured.length < 4 || missing >= measured.length;
+      const markPartial=!isSparse && partial>0 && partial<measured.length;
+      const coverageNote=partial ? t(partial+' periods with partial coverage',partial+' 个时段部分覆盖')+
+        (markPartial?t(' (diamonds on line)','（折线上以菱形标示）'):'') : '';
       const option: EChartOption | null = seriesRows.length > 0 ? {
         tooltip: { trigger: 'axis' },
         grid: { left: 48, right: 24, top: 28, bottom: 32 },
@@ -311,10 +320,15 @@ export function ExplorePanelCard({
         series: [{
           name: unit,
           type: isSparse ? 'bar' : 'line',
+          ...(markPartial?{showAllSymbol:true,symbolSize:3}:{}),
           ...(isSparse
             ? { barMaxWidth: 38, label: { show: measured.length <= 6, position: 'top', fontSize: 11, color: colors.muted }, itemStyle: { color: colors.primary, borderRadius: [4, 4, 0, 0] } }
             : { smooth: false, areaStyle: { opacity: 0.14 }, itemStyle: { color: colors.primary }, lineStyle: { width: 2, color: colors.primary } }),
-          data: seriesRows.map(r=>boundPoint(r.documents ?? null,full ? undefined : r)),
+          data: seriesRows.map(r=>{
+            const point=boundPoint(r.documents ?? null,full ? undefined : r);
+            return markPartial && r.collection==='partial'
+              ? {...point,symbol:'diamond',symbolSize:10,itemStyle:{color:colors.warning}} : point;
+          }),
         }],
       } : null;
 
@@ -328,15 +342,18 @@ export function ExplorePanelCard({
         full ? `归档检索命中主帖，按发布日期统计，包含未进入核心分析的命中；不混入站内或样本原文。`
           : `核心样本 ${sourceProfile.analyzedDocuments.toLocaleString()} 条，${sourceProfile.isSampled ? '抽样结果，' : ''}达到文本长度要求的占比 ${meaningfulRate}${threads ? `，已知讨论串 ${Number(threads).toLocaleString()}` : ''}${authors ? `，已知作者 ${Number(authors).toLocaleString()}` : ''}${sl02Note}。`,
         `UTC · ${seriesRows.length} 个时间段中 ${measured.length} 个有记录，${partial} 个标记为部分覆盖，${missing} 个缺测。`,
-        peak && peak.documents! > 0 ? `观测最高点 ${peak.period}，${peak.documents} 条。` : '',
+        periodNote,
+        comparison ? '连续两个完整七日窗口 '+comparison+'。' : '',
+        peakText ? peakText+'。' : '',
         measured.length <= 1 || sourceProfile.analyzedDocuments === 1 && !full ? '可比较资料不足，暂不判断趋势。' : '',
         !hasArchive && archive?.reason ? String(archive.reason) : '',
       ].join('');
       return {
         option,
         columns: [
-          { key: 'period', label: t('Period (UTC)', '时间周期 (UTC)') },
+          { key: 'period', label: p01Grain==='weeks'?t('Week starting (UTC)','自然周起始日 (UTC)'):t('Period (UTC)', '时间周期 (UTC)') },
           { key: 'documents', label: unit },
+          ...(windows ? [{key:'window',label:t('Comparison period','对照窗口')}] : []),
           { key: 'delta', label: t('Delta', '环比变化') },
           { key: 'growth', label: t('Growth', '环比增速') },
           { key: 'collection', label: t('Coverage', '覆盖状态') },
@@ -344,13 +361,18 @@ export function ExplorePanelCard({
         rows: seriesRows.map((r) => ({
           period: r.period,
           documents: r.documents ?? '—',
+          ...(windows ? {window:r.period>=windows.from && r.period<=windows.end ?
+            r.period<windows.since?t('First 7 days','前 7 天'):t('Last 7 days','后 7 天') : '—'} : {}),
           delta: r.delta ?? '—',
           growth: typeof r.growth === 'number' ? `${(r.growth * 100).toFixed(1)}%` : '—',
-          collection: [r.collection ?? '—', r.expected_days ? `完整 ${r.complete_days ?? '—'}/${r.expected_days} 天` : ''].join(' '),
+          collection: [r.collection==='complete'?t('Complete','完整'):r.collection==='partial'?t('Partial','部分覆盖'):
+            r.collection==='missing'?t('Missing','缺测'):t('Unknown','未标注'),
+            r.expected_days && r.expected_days>1 ? t(`${r.complete_days??'—'}/${r.expected_days} days complete`,
+              `完整 ${r.complete_days ?? '—'}/${r.expected_days} 天`) : ''].filter(Boolean).join(' '),
         })),
         summary,
         population: full ? (typeof archive?.total === 'number' ? archive.total : undefined) : undefined,
-        note: peak && peak.documents ? unit+' · 最高 '+peak.period+' · '+peak.documents.toLocaleString()+' 条'+(missing ? ' · 缺测 '+missing+' 个时间段' : '') : undefined,
+        note:[unit,periodNote,comparison,peakText,coverageNote,missing?t(missing+' missing periods','缺测 '+missing+' 个时间段'):''].filter(Boolean).join(' · '),
         trace: peak ? `回查原文证据 · ${peak.period}` : undefined,
         primaryEvidenceId: full ? undefined : extractEvidenceId(peak),
         rowEvidenceIds: seriesRows.map((r) => !full && r.documents ? extractEvidenceId(r) : undefined),
@@ -1018,6 +1040,8 @@ export function ExplorePanelCard({
       if(p11Tab==='symptoms' && signals){
         const rows=signals.groups;
         return {option:null,
+          note:signals.repeated?undefined:t('No confirmed recurrence across independent threads.',
+            '同一症状尚未在多个独立讨论串中得到确认，先按个案核查。'),
           columns:[{key:'name',label:t('Symptom','症状')},{key:'documents',label:t('Items','相关篇数')},
             {key:'threads',label:t('Known threads','已知独立讨论串')},{key:'unknown',label:t('Missing thread ID','缺讨论串标识的原文')}],
           rows:rows.map(row=>({name:String(row.name),documents:row.documents,threads:asNum(row.threads),
@@ -1100,9 +1124,13 @@ export function ExplorePanelCard({
       const mi28 = findMetric(panel, 'MI28');
       const omitted = asNum(mi24?.data?.omitted_mentions);
       if(p12Tab==='offers' && signals?.anchor){
-        const {anchor,offers}=signals;
+        const {anchor,offers,around}=signals;
         const rows=[anchor,...offers.filter(row=>row!==anchor)];
         return {option:null,
+          note:around?[anchor.date,calendar?.basis==='archive_matches'?t('Archive matches','归档主帖命中'):t('Selected items','入选样本'),
+            t('Prior 7 days','前 7 天')+' '+around.before.toLocaleString(),t('That day','当日')+' '+around.anchor.toLocaleString(),
+            t('Next 7 days','后 7 天')+' '+around.after.toLocaleString()].join(' · '):
+            t('No mention date has full coverage for both adjacent weeks.','没有前后各 7 天均完整观测的提及日，暂不能对照前后变化。'),
           columns:[{key:'date',label:t('Publication date (UTC)','发布日期（UTC）')},
             {key:'documents',label:t('Items mentioning promotional prices','提及促销价的原文')}],
           rows:rows.map(row=>({date:String(row.date),documents:row.documents})),
@@ -1164,9 +1192,9 @@ export function ExplorePanelCard({
             { key: 'median', label: t('Median', '中位数') },
             { key: 'max', label: t('Max', '最高') },
           ],
-          selectedRow: priceCohortIndex,
-          pointCount:buckets.length,
-          note:selected && (selected.observations ?? selected.mentions ?? 0)<3 ? '当前组不足 3 次金额提及，不能据中位数估算典型价格。' : undefined,
+          distributions:cohorts.map(row=>(row.buckets?.length??0)>1),
+          note:cohorts.some(c=>(c.observations ?? c.mentions ?? 0)<3) ?
+            t('Groups with fewer than three amounts do not establish a typical price.','不足 3 次金额提及的分组，不能据中位数估算典型价格。'):undefined,
           rows: cohorts.map((c) => ({
             cohort: cohortLabel(c), documents:c.documents ?? '—', known:c.known_threads ?? '—',
             mentions: c.observations ?? c.mentions ?? '—',
@@ -1175,9 +1203,9 @@ export function ExplorePanelCard({
             max: c.max ?? '—',
           })),
           summary: cohorts.length > 0
-            ? `当前组为${cohortLabel(selected)}，共 ${selected.observations ?? selected.mentions ?? '—'} 次提及。${selected.kind === '预算' ? '预算只表示期望支出，无法推断成交价。' : '金额来自原文，不代表市场成交价。'} 数据表列出全部 ${cohorts.length} 个组；另有 ${omitted} 次金额未计入。月份为发布日期。`
+            ? `共 ${cohorts.length} 个独立金额组，另有 ${omitted} 次金额未计入。按发布月份、币种和用途分组。预算只表示期望支出，不能与实付金额合并估算成交价。`
             : `有 ${asNum(pr24?.data?.documents)} 条价格讨论，暂未形成可比较的金额组。`,
-          primaryEvidenceId: extractEvidenceId(selected),
+          primaryEvidenceId: cohorts.length===1?extractEvidenceId(selected):undefined,
           rowEvidenceIds: cohorts.map((c) => extractEvidenceId(c)),
         };
       }
@@ -1528,7 +1556,7 @@ export function ExplorePanelCard({
       summary: '暂无可用面板数据。',
       rowEvidenceIds: [],
     };
-  }, [panel, signals, archive, hasArchive, useArchive, engagementChannel, topicFilter, showAllDates, needMetric, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, colors, rawColors.ink, rawColors.series, sourceProfile, t, lang, onOpenEvidence]);
+  }, [panel, signals, archive, calendar, hasArchive, useArchive, engagementChannel, topicFilter, showAllDates, needMetric, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, colors, rawColors.ink, rawColors.series, sourceProfile, t, lang, onOpenEvidence]);
   const view = built.customBody ? 'plot' : panelView(panel.panel_id,built.rows,!!built.option,built.pointCount);
   const meters = useMemo(()=>panelMeters(panel.panel_id,built.rows),[panel.panel_id,built.rows]);
   const detailLabel = ({
@@ -1640,22 +1668,30 @@ export function ExplorePanelCard({
     }
     if (panel.panel_id === 'P12') {
       const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; target_label?: string; kind?: string; amount_role?: string; buckets?:unknown[] }>(findMetric(panel, 'MI24')?.data?.cohorts);
-      const firstDistribution=cohorts.findIndex(c=>(c.buckets?.length ?? 0)>1);
+      const distributions=cohorts.flatMap((c,i)=>(c.buckets?.length??0)>1?[i]:[]);
+      const current=distributions.indexOf(priceCohortIndex);
       return (
         <div className="flex flex-wrap items-center gap-2">
         <ToggleGroup value={[p12Tab]} onValueChange={(v) => {
           const next = v[v.length - 1];
-          if(next==='distribution' && firstDistribution>=0 && (cohorts[priceCohortIndex]?.buckets?.length ?? 0)<2) setPriceCohortIndex(firstDistribution);
+          if(next==='distribution' && distributions.length && current<0) setPriceCohortIndex(distributions[0]);
           if (next === 'offers' || next === 'stages' || next === 'prices' || next === 'quotes' || next==='distribution') setP12Tab(next); }}>
           {signals?.anchor && <ToggleGroupItem value="offers">{t('Promotions','促销记录')}</ToggleGroupItem>}
-          <ToggleGroupItem value="stages">{t('Purchase Stages', '购买决策阶段')}</ToggleGroupItem>
+          {(hasStages || p12Tab==='stages') && <ToggleGroupItem value="stages">{t('Purchase Stages', '购买决策阶段')}</ToggleGroupItem>}
           {cohorts.length > 0 && <ToggleGroupItem value="prices">{t('Price groups', '价格分组')}</ToggleGroupItem>}
-          {firstDistribution>=0 && <ToggleGroupItem value="distribution">{t('Amount distribution','组内金额分布')}</ToggleGroupItem>}
+          {distributions.length>0 && <ToggleGroupItem value="distribution" ref={distributionTab}>{t('Amount distribution','组内金额分布')}</ToggleGroupItem>}
           {asList(findMetric(panel, 'MI24')?.data?.omitted_examples).length > 0 && <ToggleGroupItem value="quotes">{t('Unverified prices', '待核实金额')}</ToggleGroupItem>}
         </ToggleGroup>
-        {(p12Tab === 'prices' || p12Tab==='distribution') && cohorts.length > 1 && <Select controlSize="sm" aria-label={t('Independent price cohort', '独立价格分组')} className="max-w-full" value={Math.min(priceCohortIndex, cohorts.length - 1)} onChange={(event) => setPriceCohortIndex(Number(event.target.value))}>
-          {cohorts.map((cohort, index) => p12Tab==='distribution' && (cohort.buckets?.length ?? 0)<2 ? null : <option key={index} value={index}>{priceCohortLabel(cohort, lang)}</option>)}
-        </Select>}
+        {p12Tab==='distribution' && <div className="flex max-w-full items-center gap-2 text-xs" aria-live="polite">
+          {distributions.length>1 && <>
+            <Button type="button" size="icon-sm" variant="ghost" aria-label={t('Previous price group','上一金额组')}
+              disabled={current<=0} onClick={()=>setPriceCohortIndex(distributions[current-1])}><ChevronLeft/></Button>
+            <span className="whitespace-nowrap">{current+1} / {distributions.length}</span>
+            <Button type="button" size="icon-sm" variant="ghost" aria-label={t('Next price group','下一金额组')}
+              disabled={current>=distributions.length-1} onClick={()=>setPriceCohortIndex(distributions[current+1])}><ChevronRight/></Button>
+          </>}
+          <span className="wrap-anywhere">{priceCohortLabel(cohorts[priceCohortIndex],lang)}</span>
+        </div>}
         </div>
       );
     }
@@ -1681,7 +1717,7 @@ export function ExplorePanelCard({
       );
     }
     return null;
-  }, [panel, signals, symptomRows, topic, hasArchive, useArchive, engagementChannel, topicFilter, showAllDates, needMetric, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, t, lang]);
+  }, [panel, signals, symptomRows, hasStages, topic, hasArchive, useArchive, engagementChannel, topicFilter, showAllDates, needMetric, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, t, lang]);
 
   const onChartEvents = useMemo(
     () => ({
@@ -1719,7 +1755,14 @@ export function ExplorePanelCard({
         sourceProfile.sampleUnit==='article_event' ? t('Event representatives','每个资讯事件取代表材料') :
         t('Core items. See quality details for duplicate handling.','按进入研究的核心材料统计，重复文本处理见语料去重与质量。')}
       selectedRow={built.selectedRow}
-      additionalRowActions={(built.secondaryRefs?.some(Boolean) || built.rowTerms && onRefineQuery) ? idx => <>
+      additionalRowActions={(built.secondaryRefs?.some(Boolean) || built.rowTerms && onRefineQuery || built.distributions?.some(Boolean)) ? idx => <>
+        {built.distributions?.[idx] && <button type="button" data-open-distribution className="explore-finding-link"
+          aria-label={t('View distribution','查看组内分布')+' · '+built.rows[idx].cohort}
+          onClick={()=>{
+            setPriceCohortIndex(idx);
+            setP12Tab('distribution');
+            requestAnimationFrame(()=>{distributionTab.current?.focus({preventScroll:true});distributionTab.current?.scrollIntoView({block:'nearest'});});
+          }}>{t('Distribution','看分布')} →</button>}
         {built.secondaryRefs?.[idx] && <button type="button" className="explore-finding-link" onClick={() => onOpenEvidence(built.secondaryRefs![idx]!, [built.secondaryLabel, Object.values(built.rows[idx])[0]].join(' · '))}>{built.secondaryLabel}</button>}
         {built.rowTerms?.[idx] && onRefineQuery && <button type="button" className="explore-finding-link" onClick={()=>onRefineQuery(built.rowTerms![idx])}>{t('Add to search','加入检索')}</button>}
       </> : undefined}

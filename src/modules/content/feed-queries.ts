@@ -394,14 +394,22 @@ export async function loadTopCommentsForPosts(
   posts: ReadonlyArray<{ id: string; platformId: string; kind: string; externalId: string }>,
   maxPerPost = 2,
   visibility?: BatchMembership,
+  allowedSourceIds?: readonly string[] | null,
 ): Promise<Map<string, TopCommentPreview[]>> {
   const result = new Map<string, TopCommentPreview[]>();
-  if (!posts.length) return result;
+  if (!posts.length || allowedSourceIds?.length === 0) return result;
   const payload = posts.map((p) => JSON.stringify(p));
   const values: unknown[] = [payload, maxPerPost];
-  const visSql = visibility
-    ? ` AND ${visibility.contains((v) => `$${values.push(v)}`, "c.id")}`
-    : "";
+  const bind = (v: unknown) => `$${values.push(v)}`;
+  const visSql = visibility ? ` AND ${visibility.contains(bind, "c.id")}` : "";
+  // The post and each comment may have different discovery sources. Recheck
+  // the allowed discovery itself, including batch visibility for that source.
+  const scopeSql = allowedSourceIds ? ` AND EXISTS (
+    SELECT 1 FROM content_discovery d JOIN collection_source cs ON cs.id=d.collection_source_id
+    WHERE d.content_id=c.id AND d.collection_source_id=ANY(${bind(allowedSourceIds)}::uuid[])
+      AND cs.state='active' AND cs.feed_lane<>'monitor_only'
+      ${visibility ? `AND ${visibility.contains(bind, "d.content_id")}` : ""}
+  )` : "";
   const { rows } = await pool.query<{
     post_id: string;
     author: string | null;
@@ -427,7 +435,7 @@ export async function loadTopCommentsForPosts(
          AND (
            c.content_references @> jsonb_build_array(jsonb_build_object('relation', 'thread_root', 'kind', t.kind, 'externalId', t.external_id))
            OR c.content_references @> jsonb_build_array(jsonb_build_object('relation', 'reply_to', 'kind', t.kind, 'externalId', t.external_id))
-         )${visSql}
+         )${visSql}${scopeSql}
        ORDER BY c.engagement_score DESC, COALESCE(c.metric_score, c.metric_likes, 0) DESC, c.id
        LIMIT $2
      ) cm ON TRUE`,

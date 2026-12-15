@@ -248,6 +248,14 @@ def _signals(study):
 _INCIDENT = re.compile(r"\b(?:i|my|mine|we|our|me|crash(?:es|ed|ing)?|disconnect\w*|freez\w*|broke|stopped working)\b|我|遇到|断连|死机|无法开机", re.I)
 _HYPOTHETICAL = re.compile(r"\b(?:would|should|might|if|tutorial|guide|how to|worried about)\b|教程|如果|假如|担心", re.I)
 _AFTER_SETUP = re.compile(r"\b(?:after|since)\b.{0,35}\b(?:set[ -]?up|installation|installing)\b|(?:安装|配置|设置)(?:完成)?后", re.I)
+# "After using the same charging setup" describes use of equipment, not
+# completing an installation. Require the setup event as the time anchor.
+_SETUP_EVENT = re.compile(
+    r"\b(?:after|since)\s+(?:(?:i|we)(?:['’]ve)?\s+)?(?:(?:first|just|initially|recently)\s+)?"
+    r"(?:(?:finished|finishing|completed|completing)\s+)?"
+    r"(?:(?:(?:its|the|my|our)\s+)?(?:(?:initial|first|new)\s+)?(?:set[ -]?up|installation)|"
+    r"install(?:ing|ed)|configur(?:ing|ed)|setting (?:it |them |this |the device )?up)\b"
+    r"|(?:安装|配置|设置)(?:完成|完毕|好)?(?:以|之)?后", re.I)
 _NON_CURRENT_OFFER = re.compile(
     r"\b(?:last (?:week|month|year)|ago|used to|previous(?:ly)?|expired|wish|hope|historical|back in|"
     r"was on sale|may|sell|selling|resale|for sale|trade|wts|wtb|waiting for|worth it)\b|"
@@ -316,6 +324,10 @@ _NEW_OBJECT = re.compile(r"\b(?:instead of|unlike|replaced|switched (?:from|to)|
                          r"|换成|另一|上一台|对比|相比|以前那|旧款|换掉", re.I)
 _CHARGE_FAILURE = re.compile(r"\b(?:won't|wouldn't|can't|doesn't|stopped|not|unable to|unable to get .{1,24} to) "
                              r"(?:charg(?:e|ing)|hold a charge)\b|无法充电|充不上电|充不进电", re.I)
+_CHARGE_ATTEMPT = re.compile(
+    r"\b(?:i|we)(?:['’]m|['’]re|['’]ve| am| are| was| were| have)?\s+"
+    r"(?:(?:been )?trying to charge|tried (?:to charge|charging)|(?:been )?charging)\s+(?:it|them)\b"
+    r"|我(?:正在|试着|尝试)?给它(?:们)?充电", re.I)
 _HARD_FAILURE = re.compile(
     r"\b(?:stopped (?:working|heating|charging|responding|turning on)|won['’]t (?:start|turn on|power on|charge)|"
     r"(?:doesn['’]t|can['’]t) (?:turn on|power on|charge)|keeps? (?:shutting (?:off|down)|restarting)|"
@@ -342,7 +354,7 @@ def _specific_symptom(hit):
     return None if label == "充电故障" else label
 
 
-def _inspection_spans(study, index, signals):
+def _inspection_spans(study, index, signals, *, previous_hits=None):
     """At most one adjacent reference. No inferred ownership across missing text."""
     from research import relevance
     from . import target_facts as targets
@@ -366,7 +378,9 @@ def _inspection_spans(study, index, signals):
               if row.get("norm", "")[a["normalized"][1]:b["normalized"][0]].strip()}
     output = []
     previous = None
-    for a, b, _, _, sentence in targets.segments(text, mentions):
+    previous_owned = False
+    attempt_sentence = None
+    for a, b, sentence_start, _, sentence in targets.segments(text, mentions):
         clause = text[a:b].strip()
         if not clause:
             continue
@@ -376,6 +390,14 @@ def _inspection_spans(study, index, signals):
         direct = anchor.search(clause)
         inherited = (previous is not None and not local and not direct and _FOLLOWING.search(clause)
                      and not any(previous <= cut <= left for cut in breaks))
+        inherited_owned = inherited and previous_owned
+        # In an unscoped discussion, a first-hand charging attempt can
+        # establish a symptom, never a model. Require the immediate pronoun
+        # in the same sentence; do not let it bypass a named query's scope.
+        attempt = (attempt_sentence == sentence_start and not local and not inherited and not _OWN_USE.search(clause)
+                   and not any(sentence_start < cut <= left for cut in breaks)
+                   and _FOLLOWING.search(clause) and not _SEPARATE_COMPONENT.search(clause))
+        attempt_sentence = None
         previous = None
         if (len(names) > 1 or len({m["model"] for m in local if m.get("model")}) > 1
                 or _NEW_OBJECT.search(clause) or targets.SWITCH.search(clause)
@@ -383,20 +405,23 @@ def _inspection_spans(study, index, signals):
                 or SKIP_SENTENCE.search(sentence) or PAIN_EXCLUDE_RE.search(sentence)
                 or PAIN_RESOLVED_RE.search(sentence)):
             continue
-        if not inherited and (not _OWN_USE.search(clause) or (seeds and not direct)):
+        if not inherited and not attempt and (not _OWN_USE.search(clause) or (seeds and not direct)):
             continue
         if direct:
             prefix = clause[:direct.start()]
             if _OBJECT_OF_USE.search(prefix) or not (_OWNED.search(prefix[-50:]) or targets.USED.search(prefix[-50:])):
                 continue
-        if not inherited and (direct or names or _DEVICE.search(clause)):
+        if not seeds and not local and _CHARGE_ATTEMPT.search(clause) and not _SEPARATE_COMPONENT.search(clause):
+            attempt_sentence = sentence_start
+        if not inherited and not attempt and (direct or names or _DEVICE.search(clause)):
             previous = left
+            previous_owned = bool(direct or _OWNED.search(clause) or targets.USED.search(clause))
         hits = [h for h in signals["pain_spans"] if left <= h["start"] and h["end"] <= b]
         for match in _HARD_FAILURE.finditer(clause):
             pos = left + match.start()
             if any(h["start"] <= pos < h["end"] for h in hits):
                 continue
-            if not (direct or inherited or _DEVICE.search(clause[:match.start()]) or names):
+            if not (direct or inherited or attempt or _DEVICE.search(clause[:match.start()]) or names):
                 continue
             hits.append({"start": pos, "end": left + match.end(), "raw": match.group(), "sentence": sentence,
                          "label": "续航与充电" if _CHARGE_FAILURE.search(match.group().replace("’", "'")) else "故障与稳定性",
@@ -411,7 +436,16 @@ def _inspection_spans(study, index, signals):
                         or _SEPARATE_COMPONENT.search(between + hit["raw"])
                         or any(left + direct.end() <= m["start"] < hit["start"] for m in local)):
                     continue
-            output.append({**hit, "symptom": symptom, "post_setup": bool(_AFTER_SETUP.search(sentence))})
+            if attempt and symptom != "充电故障":
+                continue
+            if previous_hits is not None and not attempt:
+                previous_hits.append({**hit, "symptom": symptom, "post_setup": bool(_AFTER_SETUP.search(sentence))})
+            subject = text[left:hit["start"]]
+            if inherited and (not inherited_owned or _SEPARATE_COMPONENT.search(subject + hit["raw"])):
+                continue
+            if not inherited and not direct and not attempt and not (_OWNED.search(subject) or targets.USED.search(subject)):
+                continue
+            output.append({**hit, "symptom": symptom, "post_setup": bool(_SETUP_EVENT.search(sentence))})
     return output
 
 
@@ -426,6 +460,10 @@ def replay_claim(study, index, predicate):
     signals = _signals(study)[index]
     if "selection_condition" in predicate:
         from .selection_conditions import condition_facts
+        if predicate.get("topic_version") == 2:
+            details = {}
+            condition_facts(focus, signals, study.target_domain, ACTIVE, direct_topics=details)
+            return {"matches": [details[predicate["selection_condition"], predicate["direct_topic"]]]}
         facts = condition_facts(focus, signals, study.target_domain, ACTIVE)
         return {"matches": [facts[predicate["selection_condition"]]]}
     if "price_role" in predicate:
@@ -436,9 +474,11 @@ def replay_claim(study, index, predicate):
         from .target_facts import target_claim
         return target_claim(signals, predicate)
     if "pain_theme" in predicate:
-        if predicate.get("incident_version") == 2:
+        if predicate.get("incident_version") in (2, 3):
+            previous = [] if predicate["incident_version"] == 2 else None
+            current = _inspection_spans(study, index, signals, previous_hits=previous)
             return {"pain_theme": predicate["pain_theme"], "matches": [
-                hit for hit in _inspection_spans(study, index, signals)
+                hit for hit in (previous if previous is not None else current)
                 if hit["label"] == predicate["pain_theme"] and hit["symptom"] == predicate["symptom"]
                 and (predicate["inspection"] != "post_setup" or hit["post_setup"])]}
         return {"pain_theme": predicate["pain_theme"], "matches": [hit.copy() for hit in signals["pain_spans"]
@@ -690,6 +730,7 @@ def _inspection_groups(study, ids):
     """Keep inspection subsets separate from all descriptive pain themes."""
     signals = _signals(study)
     legacy = {"inspection": defaultdict(set), "post_setup": defaultdict(set)}
+    previous = {"inspection": defaultdict(set), "post_setup": defaultdict(set)}
     groups = {"inspection": defaultdict(set), "post_setup": defaultdict(set)}
     historical = study.config.admission_version < 5 or getattr(study, "legacy_targets", False)
     for i in ids:
@@ -704,20 +745,24 @@ def _inspection_groups(study, ids):
                     legacy["post_setup"][key].add(i)
         if historical:
             continue
-        for hit in _inspection_spans(study, i, signals[i]):
-            key = (hit["label"], hit["symptom"])
-            groups["inspection"][key].add(i)
-            if hit["post_setup"]:
-                groups["post_setup"][key].add(i)
+        old_hits = []
+        current_hits = _inspection_spans(study, i, signals[i], previous_hits=old_hits)
+        for target, hits in ((previous, old_hits), (groups, current_hits)):
+            for hit in hits:
+                key = (hit["label"], hit["symptom"])
+                target["inspection"][key].add(i)
+                if hit["post_setup"]:
+                    target["post_setup"][key].add(i)
     # The historical IDs depend on the exact member sets. Register them for
     # snapshot replay only, never expose the broad sets as verified incidents.
     if historical:
         groups = legacy
     else:
-        for mode, themes in legacy.items():
-            for (label, symptom), members in themes.items():
-                study.evidence(members, pain_theme=label, inspection=mode, symptom=symptom)
-    version = {} if historical else {"incident_version": 2}
+        for archive, old_version in ((legacy, {}), (previous, {"incident_version": 2})):
+            for mode, themes in archive.items():
+                for (label, symptom), members in themes.items():
+                    study.evidence(members, pain_theme=label, inspection=mode, symptom=symptom, **old_version)
+    version = {} if historical else {"incident_version": 3}
     return {mode + "_groups": [
         {"name": symptom, "theme": label, **support(study, members),
          "evidence_ref": study.evidence(members, pain_theme=label, inspection=mode, symptom=symptom, **version)}

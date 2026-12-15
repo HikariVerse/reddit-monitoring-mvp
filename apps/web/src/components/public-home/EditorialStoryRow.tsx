@@ -1,3 +1,4 @@
+import { FeedExcerpt } from '../feed/FeedExcerpt';
 import { useState } from 'react';
 import { ArrowUpRight, Bookmark, Layers } from 'lucide-react';
 import type { StoryItem } from '../../contracts/api';
@@ -51,6 +52,21 @@ export function EditorialStoryRow({
       )}
 
       <div className="sh-story-row-main">
+        <div className="sh-story-row-meta">
+          <span className="sh-tier-chip">{TIER_SHORT[rep.tier]}</span>
+          <span className="sh-source-name">{rep.sourceLabel}</span>
+          {story.sourceCount >= 2 && (
+            <span className="sh-meta-sources">
+              <Layers size={11} aria-hidden="true" />
+              <span>{t(`${story.sourceCount} sources`, `${story.sourceCount} 源`)}</span>
+            </span>
+          )}
+          <time dateTime={timeInfo.iso} title={formatExactTime(timeInfo.iso)}>
+            {timeInfo.isFallback
+              ? t(`Indexed ${formatRelativeTime(timeInfo.iso)}`, `收录于 ${formatRelativeTime(timeInfo.iso)}`)
+              : formatRelativeTime(timeInfo.iso)}
+          </time>
+        </div>
         <h3 className="sh-story-row-title">
           <button
             type="button"
@@ -60,26 +76,10 @@ export function EditorialStoryRow({
             {title}
           </button>
         </h3>
-        {excerpt && <p className="sh-story-row-excerpt">{excerpt}</p>}
+        <FeedExcerpt title={title} text={excerpt} className="sh-story-row-excerpt" />
       </div>
 
       <div className="sh-story-row-aside">
-        <div className="sh-story-row-meta">
-          <span className="sh-tier-chip">{TIER_SHORT[rep.tier]}</span>
-          <span className="sh-source-name">{rep.sourceLabel}</span>
-          {story.sourceCount >= 2 && (
-            <span className="sh-meta-sources">
-              <Layers size={11} aria-hidden="true" />
-              <span>{story.sourceCount}</span>
-            </span>
-          )}
-          <time dateTime={timeInfo.iso} title={formatExactTime(timeInfo.iso)}>
-            {timeInfo.isFallback
-              ? t(`Indexed ${formatRelativeTime(timeInfo.iso)}`, `收录于 ${formatRelativeTime(timeInfo.iso)}`)
-              : formatRelativeTime(timeInfo.iso)}
-          </time>
-        </div>
-
         <div className="sh-row-actions">
           {href && (
             <a

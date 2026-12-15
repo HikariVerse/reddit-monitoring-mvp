@@ -30,6 +30,14 @@ def group(monkeypatch, left, right):
     return {"groups": [refs]}
 
 
+def test_reposts_in_other_threads_do_not_inflate_independent_support(monkeypatch):
+    body = group(monkeypatch, [SENTENCE, "RT @alias: " + SENTENCE],
+                 ["I liked the running shoes on trails.", "This model was very reliable in the rain."])
+    result = analytics.compare_study_sources(body)["groups"][0]
+    assert result["checked"] == [2, 2] and result["complete"]
+    assert result["threads"] == [1, 2] and result["exact"] == 0
+
+
 def test_overlap_link_exact_and_quote(monkeypatch):
     body = group(monkeypatch, [SENTENCE, "Broken link https://twitter.com/user/status/123"],
                  ["> "+SENTENCE, "Another text https://x.com/other/status/123?x=1", SENTENCE+" I agree entirely."])

@@ -1,5 +1,7 @@
+import { Drawer, DrawerContent, DrawerTitle } from '../ui/drawer';
+import { aiLabel, displayEventDate, eventStatuses, eventTypes, sourceTiers } from './aiReading';
 import { useEffect, useState } from 'react';
-import { BookOpen, Check, Copy, ExternalLink, ShieldCheck, X } from 'lucide-react';
+import { BookOpen, Check, Copy, ExternalLink, ShieldCheck } from 'lucide-react';
 import { useAiEventDetailQuery } from '../../api/ai-client';
 import { useI18n } from '../../i18n/translations';
 import { safeHttpUrl } from '../../lib/sourceLabels';
@@ -14,74 +16,62 @@ interface AiEventDrawerProps {
 export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }: AiEventDrawerProps) {
   const { t, lang } = useI18n();
   const detailQ = useAiEventDetailQuery(eventId);
-  const [copied, setCopied] = useState(false);
-
+  const [share, setShare] = useState<'copied' | 'failed'>();
   useEffect(() => {
-    if (!eventId) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [eventId, onClose]);
-
-  if (!eventId) return null;
-
+    if (!share) return;
+    const timer = window.setTimeout(() => setShare(undefined), 2400);
+    return () => window.clearTimeout(timer);
+  }, [share]);
   const ev = detailQ.data;
-
-  const copyShareUrl = () => {
-    const shareUrl = `${window.location.origin}/ai?event=${encodeURIComponent(eventId)}`;
-    void navigator.clipboard?.writeText(shareUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const copyShareUrl = async () => {
+    if (!eventId) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/ai?event=${encodeURIComponent(eventId)}`);
+      setShare('copied');
+    } catch {
+      setShare('failed');
+    }
   };
 
   return (
-    <div
-      className="ai-drawer-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={ev?.title || t('AI Release Detail', 'AI 发布详情')}
-      onClick={onClose}
-    >
-      <div className="ai-drawer" onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: 'var(--teal, #009f81)' }}>
-            <ShieldCheck size={15} />
-            {t('Official Evidence Verified', '官方证据已核验')}
-          </span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="ai-pill-btn" onClick={copyShareUrl}>
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-              {copied ? t('Copied', '已复制链接') : t('Share', '分享链接')}
-            </button>
-            <button type="button" className="ai-pill-btn" aria-label={t('Close drawer', '关闭详情抽屉')} onClick={onClose}>
-              <X size={14} />
-            </button>
-          </div>
-        </div>
+    <Drawer open={!!eventId} onOpenChange={open => { if (!open) onClose(); }}>
+      <DrawerContent className="ai-drawer" closeLabel={t('Close drawer', '关闭详情抽屉')} aria-describedby={undefined}>
+        <header className="ai-drawer__head">
+          <DrawerTitle className="ai-drawer__title"><ShieldCheck size={16} />
+            {t('Release details', '发布详情')}
+          </DrawerTitle>
+          <button type="button" className="ai-pill-btn" onClick={copyShareUrl} aria-live="polite">
+            {share === 'copied' ? <Check size={13} /> : <Copy size={13} />}
+            {share === 'copied' ? t('Copied', '已复制链接') : share === 'failed' ? t('Retry copy', '复制失败，重试') : t('Copy link', '复制链接')}
+          </button>
+        </header>
 
+        <div key={eventId} className="ai-drawer__body">
         {detailQ.isLoading ? (
-          <p style={{ color: 'var(--muted)', fontSize: 13.5 }}>{t('Loading event details...', '正在加载详情...')}</p>
+          <p style={{ color: 'var(--ds-text-secondary)', fontSize: 13.5 }}>{t('Loading event details...', '正在加载详情...')}</p>
+        ) : detailQ.isError ? (
+          <div role="alert">{t('Unable to load event. ', '未能加载事件。')}
+            <button type="button" className="ai-pill-btn" onClick={() => void detailQ.refetch()}>{t('Retry', '重试')}</button>
+          </div>
         ) : !ev ? (
-          <p style={{ color: 'var(--muted)', fontSize: 13.5 }}>{t('Event not found or unpublished.', '事件不存在或已撤回。')}</p>
+          <p style={{ color: 'var(--ds-text-secondary)', fontSize: 13.5 }}>{t('Event not found or unpublished.', '事件不存在或已撤回。')}</p>
         ) : (
           <>
             <div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: 'var(--opal-soft, #e8f1ee)' }}>
+                <span style={{ fontSize: 12, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: 'var(--ds-selected)' }}>
                   {ev.vendorName}
                 </span>
-                <span style={{ fontSize: 12, padding: '3px 9px', borderRadius: 999, border: '1px solid var(--line)' }}>
-                  {ev.eventType}
+                <span style={{ fontSize: 12, padding: '3px 9px', borderRadius: 999, border: '1px solid var(--ds-border)' }}>
+                  {aiLabel(eventTypes, ev.eventType, t)}
                 </span>
-                <span style={{ fontSize: 12, padding: '3px 9px', borderRadius: 999, border: '1px solid var(--line)' }}>
-                  {ev.eventStatus}
+                <span style={{ fontSize: 12, padding: '3px 9px', borderRadius: 999, border: '1px solid var(--ds-border)' }}>
+                  {aiLabel(eventStatuses, ev.eventStatus, t)}
                 </span>
               </div>
               <h2 style={{ margin: '0 0 8px', fontSize: 21, lineHeight: 1.3 }}>{ev.title}</h2>
               {(lang === 'zh' ? ev.summaryZh || ev.summaryEn : ev.summaryEn || ev.summaryZh) && (
-                <p style={{ margin: 0, fontSize: 14, lineHeight: 1.65, color: 'var(--muted)' }}>
+                <p style={{ margin: 0, fontSize: 14, lineHeight: 1.65, color: 'var(--ds-text-secondary)' }}>
                   {lang === 'zh' ? ev.summaryZh || ev.summaryEn : ev.summaryEn || ev.summaryZh}
                 </p>
               )}
@@ -89,24 +79,24 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
 
             <div className="ai-drawer__meta-grid">
               <div className="ai-drawer__meta-card">
-                <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 2 }}>{t('Event Date', '事件日期')}</div>
+                <div style={{ fontSize: 11, color: 'var(--ds-text-secondary)', marginBottom: 2 }}>{t('Event Date', '事件日期')}</div>
                 <div style={{ fontSize: 14, fontWeight: 700 }}>
-                  {ev.datePrecision === 'month' ? `${ev.eventDate.slice(0, 7)} (${t('month', '月精度')})` : ev.eventDate}
+                  {displayEventDate(ev, t)}
                 </div>
               </div>
               <div className="ai-drawer__meta-card">
-                <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 2 }}>{t('Source Tier', '来源级别')}</div>
-                <div style={{ fontSize: 14, fontWeight: 700 }}>{ev.sourceTier}</div>
+                <div style={{ fontSize: 11, color: 'var(--ds-text-secondary)', marginBottom: 2 }}>{t('Source Tier', '来源级别')}</div>
+                <div style={{ fontSize: 14, fontWeight: 700 }}>{aiLabel(sourceTiers, ev.sourceTier, t)}</div>
               </div>
               {ev.officialAnnouncedOn && (
                 <div className="ai-drawer__meta-card">
-                  <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 2 }}>{t('Announced On', '官宣日期')}</div>
+                  <div style={{ fontSize: 11, color: 'var(--ds-text-secondary)', marginBottom: 2 }}>{t('Announced On', '官宣日期')}</div>
                   <div style={{ fontSize: 13.5, fontWeight: 600 }}>{ev.officialAnnouncedOn}</div>
                 </div>
               )}
               {ev.availableFrom && (
                 <div className="ai-drawer__meta-card">
-                  <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 2 }}>{t('Available From', '开放日期')}</div>
+                  <div style={{ fontSize: 11, color: 'var(--ds-text-secondary)', marginBottom: 2 }}>{t('Available From', '开放日期')}</div>
                   <div style={{ fontSize: 13.5, fontWeight: 600 }}>{ev.availableFrom}</div>
                 </div>
               )}
@@ -122,36 +112,29 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
             )}
 
             <div>
-              <h3 style={{ margin: '0 0 8px', fontSize: 14, fontWeight: 700 }}>{t('Official & Primary Evidence', '官方与主证据链')}</h3>
+              <h3 style={{ margin: '0 0 8px', fontSize: 14, fontWeight: 700 }}>{t('Evidence', '原始证据')} · {ev.references.length}</h3>
               {ev.references.length === 0 ? (
-                <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>{t('No linked references.', '暂无关联链接。')}</p>
+                <p style={{ fontSize: 13, color: 'var(--ds-text-secondary)', margin: 0 }}>{t('No linked references.', '暂无关联链接。')}</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {ev.references.map((ref) => (
                     <div
                       key={ref.id}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 10,
-                        border: '1px solid var(--line)',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: 10,
-                      }}
+                      className="ai-drawer__reference"
                     >
                       <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, color: ref.role === 'primary' ? 'var(--teal)' : 'var(--muted)' }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: ref.role === 'primary' ? 'var(--ds-signal)' : 'var(--ds-text-secondary)' }}>
                           {ref.role === 'primary' ? t('Primary Official Source', '官方主证据') : ref.sourceTier}
                         </div>
-                        <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {ref.title || ref.url}
+                        <div className="ai-drawer__source">
+                          {ref.title?.trim() && ref.title.trim() !== ref.url ? ref.title :
+                            safeHttpUrl(ref.url) ? new URL(ref.url).hostname : t('Untitled reference', '未命名来源')}
                         </div>
                       </div>
-                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                      <div className="ai-inline-actions">
                         {ref.contentId && onOpenContent && (
                           <button type="button" className="ai-pill-btn" onClick={() => onOpenContent(ref.contentId!)}>
-                            <BookOpen size={13} /> {t('Read', '正文')}
+                            <BookOpen size={13} /> {t('Read', '阅读正文')}
                           </button>
                         )}
                         {safeHttpUrl(ref.url) && (
@@ -162,7 +145,7 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
                             className="ai-pill-btn"
                             style={{ textDecoration: 'none' }}
                           >
-                            <ExternalLink size={13} /> {t('Source', '原文')}
+                            <ExternalLink size={13} /> {t('Source', '来源网站')}
                           </a>
                         )}
                       </div>
@@ -181,13 +164,18 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
                       <div style={{ fontWeight: 700, marginBottom: 4 }}>
                         {sp.sourceNamespace} · {sp.observedAt.slice(0, 10)}
                       </div>
-                      <div style={{ color: 'var(--muted)' }}>
-                        {sp.contextLength ? `Context: ${sp.contextLength.toLocaleString()} · ` : ''}
-                        {sp.inputPrice ? `In: ${sp.inputPrice} ` : ''}
-                        {sp.outputPrice ? `Out: ${sp.outputPrice} ` : ''}
-                        ({sp.currency} / {sp.priceUnit})
-                      </div>
-                      {sp.rawUnitNote && <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>{sp.rawUnitNote}</div>}
+                      <dl className="ai-specs">
+                        {sp.contextLength != null && <div><dt>{t('Context', '上下文')}</dt><dd>{sp.contextLength.toLocaleString()} tokens</dd></div>}
+                        {sp.maxOutputTokens != null && <div><dt>{t('Max output', '最大输出')}</dt><dd>{sp.maxOutputTokens.toLocaleString()} tokens</dd></div>}
+                        {[
+                          [t('Input', '输入价格'), sp.inputPrice],
+                          [t('Output', '输出价格'), sp.outputPrice],
+                          [t('Cache read', '缓存读取'), sp.cacheReadPrice],
+                        ].map(([label, price]) => price && <div key={label}>
+                          <dt>{label}</dt><dd>{price} {sp.currency} / {sp.priceUnit}</dd>
+                        </div>)}
+                      </dl>
+                      {sp.rawUnitNote && <div style={{ fontSize: 11.5, color: 'var(--ds-text-secondary)', marginTop: 2 }}>{sp.rawUnitNote}</div>}
                     </div>
                   ))}
                 </div>
@@ -207,7 +195,7 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
                       onClick={() => onSelectEvent(node.id)}
                     >
                       <span>{node.title}</span>
-                      <span style={{ fontSize: 11.5, opacity: 0.8 }}>{node.eventDate}</span>
+                      <span style={{ fontSize: 11.5, opacity: 0.8 }}>{displayEventDate(node, t)}</span>
                     </button>
                   ))}
                 </div>
@@ -215,7 +203,8 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
             )}
           </>
         )}
-      </div>
-    </div>
+        </div>
+      </DrawerContent>
+    </Drawer>
   );
 }

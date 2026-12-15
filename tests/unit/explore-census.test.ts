@@ -18,10 +18,12 @@ test("authorized local observation requires whole days, timestamps and no trunca
 });
 
 test("question, report and charts use census peaks without borrowing sample evidence",async()=>{
-  const study={query:"test",retrieval:{purpose:"趋势与异常"},sourceProfile:{sourceMode:"archive",sourceLabel:"归档",
+  const study={studyId:"daily",query:"test",retrieval:{purpose:"趋势与异常"},sourceProfile:{sourceMode:"archive",sourceLabel:"归档",
     rawDocuments:3,analyzedDocuments:2,isSampled:true,sampleCap:3,impactNotes:[],timeRange:{activeDays:1}},
     panels:[{panel_id:"P01",metrics:[{metric_id:"SL01",state:"ready",data:{basis:"archive_matches",
-      days:[{period:"Oct 1",documents:2,evidence_ref:{id:"wrong",member_count:2}}],
+      days:[{period:"Oct 1",documents:2,evidence_ref:{id:"sample-only",member_count:2}},
+        {period:"Oct 2",documents:0,evidence_ref:{id:"wrong",member_count:2}},
+        {period:"Oct 3",documents:null,evidence_ref:{id:"missing",member_count:2}}],
       archive:{total:47,days:[{period:"Oct 1",documents:7},{period:"Oct 2",documents:40},{period:"Oct 3",documents:null}]}}}]},
       {panel_id:"P07",metrics:[{metric_id:"SL04",state:"insufficient_data",data:{basis:"archive_matches",eligible_days:0,anomalies:[]}}]}],
   } as unknown as ExploreAnalyzeResponse;
@@ -30,7 +32,10 @@ test("question, report and charts use census peaks without borrowing sample evid
   const trend=bundle.sectionsById.get("discussion_trend")!;
   assert.equal(trend.sampleCount,47);
   assert.deepEqual(trend.charts[0].series[0].data,[7,40,null]);
-  assert.deepEqual(trend.charts[1].series[0].data,[2]);
+  assert.deepEqual(trend.charts[1].series[0].data,[2,0,null]);
+  assert.deepEqual(trend.charts[1].pointEvidence,[
+    {studyId:"daily",evidenceId:"sample-only",label:"Oct 1",total:2,savedEvidenceIds:[]},null,null,
+  ]);
   assert.equal(trend.charts[0].pointEvidence,undefined);
   trend.narrative=buildPureDataNarrative(trend,"zh");
   const findings=selectExecutiveFindings("commerce",[trend],bundle.scopes,"趋势与异常").map(x=>x.finding);

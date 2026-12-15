@@ -1,10 +1,12 @@
 import { useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
+import { ExploreFindingBody } from './ExploreFindingBody';
+import { ExploreResultGuide } from './ExploreResultGuide';
 import { ExploreTermTrial } from './ExploreTermTrial';
 import type { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
 import { ChevronDown } from 'lucide-react';
 import type { ExplorePanelId, ExploreGuidedStep } from '../../../../../packages/contracts/src/explore';
 import { synthesizeSources } from '../../../../../packages/contracts/src/source-synthesis';
-import { composeReading, type Source } from './readingSources';
+import { composeReading, observedExpressions, type Source } from './readingSources';
 import type { Exposure, ReviewState } from './recommendations';
 import { ExploreFollowUp } from './ExploreFollowUp';
 import { ExploreSynthesis } from './ExploreSynthesis';
@@ -16,8 +18,10 @@ import { Button } from '../ui/button';
 
 export type TrialAction = (term:string,studyId?:string)=>void;
 
-export function ExploreReading({sources,selected,onSelect,onEvidence,onPanel,onGuide,onRefine,exposures,onApplyPlan,trialRef,review,setReview}:{
+export function ExploreReading({onCatalog,onReport,sources,selected,onSelect,onEvidence,onPanel,onGuide,onRefine,exposures,onApplyPlan,trialRef,review,setReview}:{
   sources: Source[];
+  onReport?:()=>void;
+  onCatalog?:()=>void;
   exposures:Exposure[];
   review:ReviewState;
   setReview:(value:ReviewState)=>void;
@@ -38,15 +42,19 @@ export function ExploreReading({sources,selected,onSelect,onEvidence,onPanel,onG
   const testable=visible.filter(s=>s.study?.query.trim() &&
     ['reddit_pool','x_api','info_stream','archive'].includes(s.study.sourceProfile.sourceMode) &&
     !/\b(AND|OR|NOT)\b|["()]/i.test(s.study.query));
+  const reading=useRef<HTMLDivElement>(null);
   const details=useRef<HTMLDetailsElement>(null);
   const [target,setTarget]=useState({term:'',studyId:'',sequence:0});
-  const preview:TrialAction|undefined=testable.length ? (term,studyId)=>{
-    setTarget(old=>({term,studyId:studyId ?? '',sequence:old.sequence+1}));
+  const openTrial=()=>{
     if(details.current) details.current.open=true;
     requestAnimationFrame(()=>{
       details.current?.scrollIntoView({block:'center'});
-      details.current?.querySelector('input')?.focus({preventScroll:true});
+      details.current?.querySelector<HTMLInputElement>('input[type=text],input:not([type])')?.focus({preventScroll:true});
     });
+  };
+  const preview:TrialAction|undefined=testable.length ? (term,studyId)=>{
+    setTarget(old=>({term,studyId:studyId ?? '',sequence:old.sequence+1}));
+    openTrial();
   }:undefined;
   useImperativeHandle(trialRef,()=>preview);
   const question=sources.find(s=>s.plan)?.plan?.question || '';
@@ -64,17 +72,15 @@ export function ExploreReading({sources,selected,onSelect,onEvidence,onPanel,onG
   };
   const checks=visible.flatMap(s=>(s.study?.guidedNextSteps ?? []).filter(step=>step.suggestedQuery || step.suggestedSourceMode).map(step=>({s,step})));
   const terms=[...new Set(visible.flatMap(s=>s.plan?.terms ?? []))];
-  const termRows=visible.flatMap(s=>{
-    const metrics=s.study?.panels.flatMap(p=>p.metrics);
-    const terms=metrics?.find(m=>m.metric_id==='SR04')?.data?.terms;
-    const phrases=metrics?.find(m=>m.metric_id==='SR06')?.data;
-    return [terms,phrases?.bigrams,phrases?.noun_phrases].flatMap(items=>Array.isArray(items) ? items : [])
-      .map(r=>({s,row:r as {term:string; documents?:number; evidence_ref?:{id:string;member_count:number}}}));
-  });
-  return <div className="explore-reading">
+  const termRows=visible.flatMap(s=>observedExpressions(s.study).map(row=>({s,row})));
+  return <div className="explore-reading" ref={reading} tabIndex={-1}>
+    <ExploreResultGuide findings={()=>{
+      reading.current?.scrollIntoView({block:'start'});
+      reading.current?.focus({preventScroll:true});
+    }} catalog={onCatalog} trial={canPreview?openTrial:undefined} report={onReport}/>
     <div className="explore-reading-title">
       <h2>{question || t('What stands out in this material?', '这批资料中有哪些值得追查的线索？')}</h2>
-      {multi && <small>{t('Separate populations. Reports use the original scope.', '各来源独立统计，报告沿用完整研究范围。')}</small>}
+      {multi && <small>{t('Each source is counted separately.', '各来源分别统计')}</small>}
     </div>
     {multi && <div className="explore-read-sources" role="group" aria-label={t('Platform results','分平台查看结果')}>
       <Button type="button" variant={!selected?'default':'outline'} size="xs" aria-pressed={!selected} onClick={()=>onSelect(null)}>{t('All sources','全部来源')}</Button>
@@ -118,7 +124,7 @@ export function ExploreReading({sources,selected,onSelect,onEvidence,onPanel,onG
       const rows=findings.filter(x=>x.f.panel===id);
       const meta=EXPLORE_PANEL_META[id];
       const heading=rows.every(x=>x.f.counts) && countHeadings[id];
-      return <section key={id} className="explore-answer-section">
+      return <section key={id} className="explore-answer-section" data-panel={id}>
         <h3>{heading || t(meta.titleEn,meta.titleZh)}
           {rows.length===1 && <span className="explore-answer-source">{label(rows[0].s)}</span>}
         </h3>
@@ -126,41 +132,22 @@ export function ExploreReading({sources,selected,onSelect,onEvidence,onPanel,onG
           const study=s.study!;
           const ref=f.evidenceId;
           const rich=s.decision && id===s.decisionPanel ? s.decision : undefined;
-          const week=f.weeks;
           return <div className="explore-answer-row" key={study.studyId}>
             {rows.length>1 && <span className="explore-answer-source">{label(s)}</span>}
             {rich ? <ExploreDecision reading={rich} question={rich.label}
               onEvidence={(evidenceId,title)=>onEvidence(study.studyId,evidenceId,title)}/> :
-              week ? <div className="explore-weeks">
-                <strong>{f.title}</strong>
-                {[[week.from,week.through,week.before],[week.since,week.end,week.after]].map(([from,to,value])=>
-                  <div key={from}><span>{String(from).slice(5)} – {String(to).slice(5)}</span>
-                    <span aria-hidden="true"><i style={{width:100*Number(value)/Math.max(1,week.before,week.after)+'%'}}/></span>
-                    <b>{value.toLocaleString()}</b></div>)}
-                <p>{f.detail}</p>
-              </div> : f.counts ? <>
-              {id==='P06' && <strong>{f.title}</strong>}
-              <dl className="explore-answer-counts">
-                {f.counts.map(({label:name,value,evidenceId},i)=><div key={i}>
-                  <dt>{evidenceId ? <button type="button" title={t('Check sources','核对原文')}
-                    onClick={()=>onEvidence(study.studyId,evidenceId,name)}>{name}</button> : name}</dt>
-                  <dd>{value.toLocaleString()} {t('items','条')}</dd>
-                </div>)}
-              </dl>
-              {id==='P06' && <small>{t('Adjacent sample days only. This does not explain changes in archive hits.','仅比较样本量变动最大的相邻两天，不能解释全量波动。')}</small>}
-              </> :
-              <div><strong>{f.title}</strong><p>{f.detail}</p></div>}
-            {f.counts && id==='P13' && <small>{t('Mentions do not indicate preference.','提及不代表偏好。')}</small>}
+              <ExploreFindingBody finding={f} events={study.sourceProfile.sampleUnit==='article_event'}
+                inspect={(evidenceId,title)=>onEvidence(study.studyId,evidenceId,title)}/>}
             <div className="explore-answer-links">
-              {ref && !rich && !f.counts && <button className="explore-finding-link" onClick={()=>onEvidence(study.studyId,ref,f.title)}>{t('Check sources','核对原文')} →</button>}
+              {ref && !rich && (!f.counts||id==='P10') && <button className="explore-finding-link" onClick={()=>onEvidence(study.studyId,ref,f.title)}>{t('Check sources','核对原文')} →</button>}
               <button className="explore-finding-link" onClick={()=>onPanel(id,s.platform)}>{ref ? t('See breakdown','查看明细') : f.action} →</button>
             </div>
           </div>;
         })}
       </section>;
     })}</div>}
-    <ExploreFollowUp sources={visible} display={display} exposures={exposures} label={label} onEvidence={onEvidence}
-      review={review} setReview={setReview}
+    <ExploreFollowUp sources={visible} display={display} checks={comparisons} exposures={exposures} label={label} onEvidence={onEvidence}
+      review={review} setReview={setReview} onPanel={onPanel}
       onRefine={onRefine} onPreviewTerm={preview}/>
     {(canPreview || checks.length>0 || terms.length>0 || ids.length>display.length || expanded) && <div className="explore-reading-actions">
       {(expanded || ids.length>display.length) && <Button size="xs" variant="outline" onClick={()=>setExpanded(!expanded)}>

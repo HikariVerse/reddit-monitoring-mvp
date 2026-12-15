@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { panelMeters, panelView, topicContributions, panelEvidence, boundPoint, clickedEvidence } from '../../apps/web/src/components/explore/panelVisuals';
+import { panelMeters, panelView, volumePeriods, topicContributions, panelEvidence, boundPoint, clickedEvidence } from '../../apps/web/src/components/explore/panelVisuals';
 
 const topics=[{name:'A',topic_id:1},{name:'B',topic_id:2}];
 const totals=[{date:'2026-09-01',documents:6},{date:'2026-09-02',documents:8}];
@@ -32,6 +32,25 @@ test('Visual density uses measured points and comparable units only',()=>{
   const meters=panelMeters('P12',[{median:10,mentions:2},{median:30,mentions:6}]);
   assert.deepEqual(meters,{mentions:6});
   assert.deepEqual(panelMeters('P06',[{before:2,after:6,delta:4},{before:8,after:0,delta:-8}]),{before:8,after:8,delta:8});
+});
+
+test('Volume peaks compare complete periods and the rolling windows use actual days',()=>{
+  const days=Array.from({length:15},(_,i)=>({
+    period:'2026-09-'+String(i+1).padStart(2,'0'),documents:i+1,collection:'complete',
+  }));
+  const partial={period:'2026-09-16',documents:900,collection:'partial'};
+  const {peak,windows,measured}=volumePeriods([...days,partial],'days');
+  assert.equal(peak,days[14]);
+  assert.equal(measured.length,16);
+  assert.deepEqual([windows?.from,windows?.end,windows?.before,windows?.after],['2026-09-02','2026-09-15',35,84]);
+  for(const gap of [days.filter((_,i)=>i!==5),[...days,days[5]],[...days,{...partial,documents:null,collection:'missing'}]]){
+    assert.equal(volumePeriods(gap,'days').windows,undefined);
+  }
+  const weeks=volumePeriods([days[0],{...days[1],documents:1},partial],'weeks');
+  assert.equal(weeks.tied,2);
+  assert.equal(weeks.peak,days[0]);
+  assert.equal(weeks.windows,undefined);
+  assert.equal(volumePeriods([partial],'months').peak,partial);
 });
 
 test('Sample composition requires observed adjacent days, same coverage and reconciling totals',()=>{

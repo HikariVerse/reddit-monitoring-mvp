@@ -45,6 +45,12 @@ _CUES = {
 }
 _DIRECT_LABELS = {(attr, alias): label for attr, values in _CUES.items()
                   for label, aliases in values.items() for alias in aliases.split("|")}
+_DIRECT_TERMS = {
+    attr: re.compile("|".join(
+        r"(?<![a-z0-9])" + re.escape(alias) + r"(?![a-z0-9])" if alias.isascii() else re.escape(alias)
+        for alias in sorted((v for category, v in _DIRECT_LABELS if category == attr), key=len, reverse=True)
+    ), re.I) for attr in _CUES
+}
 
 
 def _direct_label(fact, signals, domain):
@@ -57,7 +63,34 @@ def _direct_label(fact, signals, domain):
     return _DIRECT_LABELS.get((name, fact["raw"].casefold()))
 
 
-def condition_facts(text, signals, domain, active):
+def _direct_matches(text, sentence, span, attrs, signals, domain, matches):
+    # A category is admitted by the existing attribute/price operator. Within
+    # that request, a person can ask for both carpet handling and mopping.
+    # Keep one exact, replayable span per document and facet, not just the
+    # first token of the broad category or every occurrence of that token.
+    a, b = span
+    def keep(name, label, left, right):
+        if (name, label) not in matches:
+            matches[name, label] = dict(start=left, end=right, raw=text[left:right], coordinate_space="focus",
+                direct=True, request_start=a, request_end=b, attribute=name, direct_topic=label)
+    for name in dict.fromkeys(name for name, left, _ in attrs if not UNRELATED.match(sentence, left)):
+        if name not in _DIRECT_TERMS or (name == "清洁与避障" and domain != "home"):
+            continue
+        for term in _DIRECT_TERMS[name].finditer(sentence):
+            if UNRELATED.match(sentence, term.start()):
+                continue
+            label = _DIRECT_LABELS.get((name, term.group().casefold()))
+            # 'arch support' is the specific arch cue, not evidence for any
+            # other kind of support, e.g. ankle rather than arch.
+            if not label or (label == "支撑" and re.search(r"\barch\s+$|足弓$", sentence[:term.start()], re.I)):
+                continue
+            keep(name, label, a+term.start(), a+term.end())
+    for price in signals["prices"]:
+        if price["kind"] == "预算" and a <= price["start"] < price["end"] <= b:
+            keep("价格与性价比", "预算", price["start"], price["end"])
+
+
+def condition_facts(text, signals, domain, active, *, direct_topics=None):
     # The legacy state list keeps only one hit per state. Recover repeat requests
     # before measuring same-sentence support, preserving original Unicode offsets.
     selection = active & {"explicit_need", "recommendation_request", "purchase_inquiry",
@@ -76,6 +109,8 @@ def condition_facts(text, signals, domain, active):
         attrs = attribute_hits(sentence, domain)
         attrs.extend(("价格与性价比", f["start"] - a, f["end"] - a)
                      for f in signals["prices"] if f["kind"] == "预算" and a <= f["start"] < b)
+        if direct and direct_topics is not None:
+            _direct_matches(text, sentence, request, attrs, signals, domain, direct_topics)
         for name, left, right in attrs:
             if UNRELATED.match(sentence, left) or (name in facts and (facts[name]["direct"] or not direct)):
                 continue
@@ -89,14 +124,25 @@ def condition_facts(text, signals, domain, active):
 def summarize_conditions(study, ids, sig, active):
     grouped = defaultdict(dict)
     cues = defaultdict(lambda: defaultdict(list))
+    first_cues = defaultdict(list)
     detailed = getattr(study, "target_facts_version", 1) == 2
     for i in ids:
-        for name, fact in condition_facts(study.rows[i]["focus"], sig[i], study.target_domain, active).items():
+        details = {} if detailed else None
+        facts = condition_facts(study.rows[i]["focus"], sig[i], study.target_domain, active, direct_topics=details)
+        for name, fact in facts.items():
             grouped[name][i] = fact["direct"]
             if detailed and fact["direct"] and name != "__request__":
                 cue = _direct_label(fact, sig[i], study.target_domain)
                 if cue:
-                    cues[name][cue].append(i)
+                    first_cues[name, cue].append(i)
+        for name, cue in details or ():
+            if name in facts and facts[name]["direct"]:
+                cues[name][cue].append(i)
+    # Register the original first-hit references for stored studies, without
+    # publishing their narrower population as the current result.
+    for (name, cue), selected in first_cues.items():
+        if len({study.rows[i]["thread_id"] for i in selected if study.rows[i]["thread_id"]}) >= 2:
+            study.evidence(selected, selection_condition=name, same_sentence=True, direct_topic=cue)
     population = grouped.pop("__request__", {})
     rows = []
     for name, members in grouped.items():
@@ -114,7 +160,7 @@ def summarize_conditions(study, ids, sig, active):
                 if count >= 2:
                     details.append(dict(label=cue, documents=len(selected), threads=count,
                                         evidence_ref=study.evidence(selected, selection_condition=name,
-                                                                    same_sentence=True, direct_topic=cue)))
+                                                                    same_sentence=True, direct_topic=cue, topic_version=2)))
             rows[-1]["direct_topics"] = details
     rows.sort(key=lambda row: (-row["direct_threads"], -row["direct"], -row["documents"], row["attribute"]))
     return dict(method=study.condition_plan, total=len(population), rows=rows,

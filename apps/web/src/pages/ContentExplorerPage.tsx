@@ -6,7 +6,11 @@ import {
   BookmarkPlus,
   Download,
   ExternalLink,
-  Heart,
+  ChartNoAxesCombined,
+  Clock3,
+  FileText,
+  MessagesSquare,
+  UserRound,
   RefreshCw,
   Search,
   Sliders,
@@ -33,6 +37,8 @@ import {
 } from '../api/hooks';
 import { ObservationChart } from '../components/charts/ObservationChart';
 import { ThreadTreeView } from '../components/charts/ThreadTreeView';
+import { ArticleBody } from '../components/stories/EvidenceText';
+import '../components/stories/reading.css';
 import { Alert } from '../components/ui/alert';
 import { Badge } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -55,7 +61,7 @@ import {
   validateFilterInput,
 } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
-import { safeHttpUrl, toSafeUtcIso, toUtcDatetimeLocal } from '../lib/sourceLabels';
+import { decodeHtmlEntities, formatExactTime, safeHttpUrl, toSafeUtcIso, toUtcDatetimeLocal } from '../lib/sourceLabels';
 
 function ExportResultsButton({ actor, onClick, disabled }: { actor: Actor | null; onClick: () => void; disabled: boolean }) {
   const { t } = useI18n();
@@ -1575,8 +1581,15 @@ function ContentDetailDrawer({
       item.kind === 'post' &&
       item.externalId.startsWith('t3_'),
   );
-  const commentsIncomplete = Boolean(item && item.kind === 'post' && comments !== null && comments > Math.max(0, threadNodesCount - 1));
-
+  const original = safeHttpUrl(item?.url);
+  const community = item?.platformDetails?.community;
+  const sourceLabel = item?.platform === 'web' && original ? new URL(original).hostname.replace(/^www\./, '')
+    : item?.platform === 'reddit' && typeof community === 'string' && community
+      ? 'r/' + community.replace(/^r\//, '') : item?.platform;
+  // Nodes exclude the root. A filtered, capped or pending view cannot establish missing replies.
+  const commentsIncomplete = !!(item?.kind === 'post' && comments !== null &&
+    threadView === 'top' && threadQuery.data?.root.id === item.id && !threadQuery.data.capped &&
+    !threadQuery.data.contextMissing && comments > threadNodesCount);
   const handleHydrateSingle = async () => {
     if (!projectId || !item) return;
     setHydrateMsg(null);
@@ -1597,186 +1610,152 @@ function ContentDetailDrawer({
 
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent className="drawer-panel" showCloseButton={false}>
+      <DialogContent placement="right" className="drawer-panel reading-drawer" showCloseButton={false}>
         <DialogTitle className="sr-only">{t('Content detail', '内容详情')}</DialogTitle>
-        <header className="dw-hd">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-            <span className="tag tag--lilac" style={{ textTransform: 'uppercase' }}>
-              {item ? `${item.platform} · ${kindLabel(item.kind, t)} · ${item.externalId}` : t('Loading...', '加载中...')}
-            </span>
-            <button type="button" className="icon-square" aria-label={t('Close content detail', '关闭内容详情')} style={{ width: 36, height: 36, borderRadius: '50%' }} onClick={onClose}>
-              <X size={14} />
+        <header className="dw-hd reading-head">
+          <div className="reading-toolbar">
+            <div className="reading-source">
+              <strong title={sourceLabel}>{sourceLabel || t('Content detail', '内容详情')}</strong>
+              {item && <span className="reading-state">{kindLabel(item.kind, t)}</span>}
+            </div>
+            {original && (
+              <a href={original} target="_blank" rel="noreferrer" className="reading-action">
+                {t('Open Original', item?.kind === 'article' ? '打开原文' : '打开原帖')} <ExternalLink size={14} aria-hidden />
+              </a>
+            )}
+            <button type="button" className="reading-close" aria-label={t('Close content detail', '关闭内容详情')} onClick={onClose}>
+              <X size={17} aria-hidden />
             </button>
           </div>
-          <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 17, fontWeight: 650, lineHeight: 1.38, marginTop: 9 }}>
-            {item?.title || item?.text?.slice(0, 90) || contentId}
-          </h3>
-          {item && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)', marginTop: 6 }}>
-              <span>{formatContentAuthor(item.author, t('Unknown author', '作者未知'))}</span>
-              <span>·</span>
-              <span>{item.availability === 'available' ? t('Available', '内容可用') : item.availability}</span>
-              {commentsIncomplete && (
-                <>
-                  <span>·</span>
-                  <span className="tag res-tag res-tag--warn">
-                    {t('Comments partially collected', '部分评论尚未采集')}
-                  </span>
-                </>
-              )}
-            </div>
-          )}
-
-          <div className="tabs" style={{ marginTop: 12, borderBottom: 0 }}>
-            <button type="button" aria-selected={tab === 'overview'} onClick={() => setTab('overview')}>
-              {t('Overview & Snapshots', '正文与观测曲线')}
+          <div className="reading-views" role="group" aria-label={t('Detail view', '详情视图')}>
+            <button type="button" aria-pressed={tab === 'overview'} onClick={() => setTab('overview')}>
+              <FileText size={15} aria-hidden /> {t('Overview & Snapshots', '正文与观测曲线')}
             </button>
-            <button type="button" aria-selected={tab === 'thread'} onClick={() => setTab('thread')}>
-              {t('Thread Tree', '讨论树')} ({threadNodesCount})
+            <button type="button" aria-pressed={tab === 'thread'} onClick={() => setTab('thread')}>
+              <MessagesSquare size={15} aria-hidden /> {t('Thread Tree', '讨论树')}
+              {threadQuery.data && <span>{threadNodesCount}</span>}
             </button>
-            <button type="button" aria-selected={tab === 'note'} onClick={() => setTab('note')}>
-              {t('Annotation', '研究批注')}
+            <button type="button" aria-pressed={tab === 'note'} onClick={() => setTab('note')}>
+              <Bookmark size={15} fill={favorite ? 'currentColor' : 'none'} aria-hidden /> {t('Annotation', '研究批注')}
             </button>
           </div>
         </header>
 
-        <div className="dw-body">
+        <div className="dw-body reading-body" key={tab} tabIndex={0} role="region" aria-label={t('Detail area', '详情区')}>
+          {detailQuery.isPending && <p role="status">{t('Loading...', '正在读取内容…')}</p>}
+          {detailQuery.error && <div role="alert" className="reading-surface reading-row">
+            {formatApiError(detailQuery.error)}
+            <button type="button" className="reading-action" onClick={() => void detailQuery.refetch()}>{t('Retry', '重试')}</button>
+          </div>}
           {tab === 'overview' && item && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {item.text && (
-                <div>
-                  <div style={{ fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--faint)', fontWeight: 650, marginBottom: 6 }}>
-                    {t('Body Text', '内容正文')}
+            <>
+              <article className="reading-surface reading-article">
+                <header className="reading-intro">
+                  {item.title && <h2>{decodeHtmlEntities(item.title)}</h2>}
+                  <div className="reading-row">
+                    <span><UserRound size={14} aria-hidden /> {formatContentAuthor(item.author, t('Unknown author', '作者未知'))}</span>
+                    <time dateTime={item.publishedAt ?? item.firstFetchedAt}>
+                      <Clock3 size={14} aria-hidden />
+                      {!item.publishedAt && t('Collected ', '采集于 ')}
+                      {formatExactTime(item.publishedAt ?? item.firstFetchedAt)}
+                    </time>
+                    {item.availability !== 'available' && <span className="reading-state">{item.availability}</span>}
+                    {item.textState === 'summary' && <span className="reading-state">{t('Excerpt', '摘要')}</span>}
+                    {item.textState === 'truncated' && <span className="reading-state">{t('Partial text', '正文节选')}</span>}
                   </div>
-                  <div style={{ background: '#fbfcf7', border: '1px solid var(--line)', borderRadius: 6, padding: 12, fontSize: 12.5, lineHeight: 1.65, color: 'var(--ink-2)' }}>
-                    {item.text}
-                  </div>
-                </div>
-              )}
+                </header>
+                {item.text ? <ArticleBody text={item.text} title={item.title ?? ''} />
+                  : <p className="reading-hint">{t('No body text is stored.', '当前记录没有正文。')}</p>}
+              </article>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                <div style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '8px 10px' }}>
-                  <span style={{ fontSize: 9, textTransform: 'uppercase', color: 'var(--faint)' }}>
-                    {item.platform === 'reddit' ? t('Score', '得分') : t('Likes', '点赞')}
-                  </span>
-                  <b style={{ display: 'block', fontSize: 18, fontFamily: 'var(--font-display)', marginTop: 2 }}>
-                    {score?.toLocaleString() ?? '—'}
-                  </b>
-                </div>
-                <div style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '8px 10px' }}>
-                  <span style={{ fontSize: 9, textTransform: 'uppercase', color: 'var(--faint)' }}>
-                    {t('Reported Replies', '平台记录评论')}
-                  </span>
-                  <b style={{ display: 'block', fontSize: 18, fontFamily: 'var(--font-display)', marginTop: 2 }}>{comments ?? '—'}</b>
-                </div>
-                <div style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '8px 10px' }}>
-                  <span style={{ fontSize: 9, textTransform: 'uppercase', color: 'var(--faint)' }}>
-                    {t('Snapshots', '观测快照')}
-                  </span>
-                  <b style={{ display: 'block', fontSize: 18, fontFamily: 'var(--font-display)', marginTop: 2 }}>
-                    {item.observations.length}
-                  </b>
-                </div>
-              </div>
-
-              {canHydrateThisPost && (
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: 6,
-                    border: '1px solid var(--line)',
-                    background: 'var(--wb-teal-tint, #eef6f3)',
-                    display: 'grid',
-                    gap: 8,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                    <span style={{ fontSize: 12, fontWeight: 600 }}>
-                      {t('Supplemental Comment Collection', '补充采集此帖评论')}
-                    </span>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      disabled={hydrateMut.isPending}
-                      onClick={handleHydrateSingle}
-                    >
-                      {hydrateMut.isPending ? t('Dispatching...', '派发中...') : t('Collect Comments', '补充采集评论')}
-                    </Button>
+              <section className="reading-surface reading-stack">
+                <h3 className="reading-heading"><ChartNoAxesCombined size={16} aria-hidden />{t('Observation Trajectory', '互动指标变化')}</h3>
+                <dl className="reading-stats">
+                  <div>
+                    <dt>{item.platform === 'reddit' ? t('Score', '得分') : t('Likes', '点赞')}</dt>
+                    <dd>{score?.toLocaleString() ?? '—'}</dd>
                   </div>
-                  {hydrateMsg && <div style={{ fontSize: 11.5 }}>{hydrateMsg}</div>}
-                  {batchJobsQuery.data?.jobs && batchJobsQuery.data.jobs.length > 0 && (
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {batchJobsQuery.data.jobs.map((j) => (
-                        <span key={j.id} className="tag tag--lilac">
-                          {j.id.slice(0, 8)} · {j.status}
-                        </span>
+                  <div>
+                    <dt>{t('Reported Replies', '平台记录评论')}</dt>
+                    <dd>{comments?.toLocaleString() ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('Snapshots', '观测快照')}</dt>
+                    <dd>{item.observations.length}</dd>
+                  </div>
+                </dl>
+                {item.observations.length > 1 && <ObservationChart observations={item.observations} />}
+                {item.observations.length < 2 && <p className="reading-hint">
+                  {item.observations.length ? t('One snapshot. A trend needs two or more.', '仅一次观测，暂无变化曲线。') :
+                    t('No observations yet.', '暂无观测记录。')}
+                </p>}
+              </section>
+
+              {!!item.observations.length && (
+                <section className="reading-surface">
+                  <h3 className="reading-heading">{t('Observation log · UTC', '渠道观测记录 · UTC')}</h3>
+                  <table className="reading-log">
+                    <thead><tr>
+                      <th>{t('Provider', '渠道')}</th>
+                      <th>{t('Observed / Fetched', '观测或采集时间')}</th>
+                      <th>{t('Stage', '快照阶段')}</th>
+                    </tr></thead>
+                    <tbody>
+                      {item.observations.map((obs, idx) => (
+                        <tr key={idx}>
+                          <td>{obs.provider}</td>
+                          <td><time dateTime={obs.sourceObservedAt ?? obs.fetchedAt}>
+                            {(obs.sourceObservedAt || obs.fetchedAt).slice(0, 16).replace('T', ' ')}
+                          </time></td>
+                          <td>{obs.maturity === 'initial' ? t('Initial', '初次') : obs.maturity === 'refreshed' ? t('Refreshed', '已刷新') : t('Unknown', '未知')}</td>
+                        </tr>
                       ))}
-                    </div>
-                  )}
+                    </tbody>
+                  </table>
+                </section>
+              )}
+              <div className="reading-row">
+                <span>{t('Record ID', '记录编号')} · {item.externalId}</span>
+                {commentsIncomplete && <span className="reading-state">{t('Fewer stored replies', '已存回复少于平台记录')}</span>}
+              </div>
+            </>
+          )}
+          {(tab === 'thread' || tab === 'overview') && canHydrateThisPost && (
+            <section className="reading-surface reading-stack">
+              <div className="reading-split">
+                <div>
+                  <h3 className="reading-heading">{t('Supplemental Comment Collection', '补充采集此帖评论')}</h3>
+                  <p className="reading-hint">{t('Fetch up to 25 replies. Charges may apply.', '最多补充 25 条评论，可能产生费用。')}</p>
+                </div>
+                <Button type="button" size="xs" variant="outline" disabled={hydrateMut.isPending} onClick={handleHydrateSingle}>
+                  {hydrateMut.isPending ? t('Dispatching...', '派发中…') : t('Collect Comments', '补充采集评论')}
+                </Button>
+              </div>
+              {hydrateMsg && <p role="status" className="reading-hint">{hydrateMsg}</p>}
+              {batchJobsQuery.data?.jobs && batchJobsQuery.data.jobs.length > 0 && (
+                <div className="reading-row">
+                  {batchJobsQuery.data.jobs.map(j => <span key={j.id} className="reading-state">{j.id.slice(0, 8)} · {j.status}</span>)}
                 </div>
               )}
-
-              <div>
-                <div style={{ fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--faint)', fontWeight: 650, marginBottom: 6 }}>
-                  {t('Observation Trajectory', '互动指标变化')}
-                </div>
-                <ObservationChart observations={item.observations} />
-              </div>
-
-              <div>
-                <div style={{ fontSize: 10, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--faint)', fontWeight: 650, marginBottom: 6 }}>
-                  {t('Provider Observations Log', '各渠道观测记录 · UTC')}
-                </div>
-                <div style={{ border: '1px solid var(--line)', borderRadius: 6, overflow: 'hidden', fontSize: 11 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.4fr .8fr', padding: '7px 10px', background: 'var(--ds-surface-subtle)', borderBottom: '1px solid var(--ds-border)', fontWeight: 600, color: 'var(--ds-text-muted)', fontSize: 'var(--ds-text-meta)' }}>
-                    <span>{t('Provider', '渠道')}</span>
-                    <span>{t('Observed / Fetched (UTC)', '观测时间')}</span>
-                    <span style={{ textAlign: 'right' }}>{t('Snapshot stage', '快照阶段')}</span>
-                  </div>
-                  {item.observations.map((obs, idx) => (
-                    <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.4fr .8fr', padding: '7px 10px', borderBottom: idx === item.observations.length - 1 ? 0 : '1px solid #f3f5ee' }}>
-                      <b>{obs.provider}</b>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--muted)' }}>
-                        {(obs.sourceObservedAt || obs.fetchedAt).slice(0, 16).replace('T', ' ')}
-                      </span>
-                      <span style={{ textAlign: 'right', color: 'var(--ink-3)' }}>{obs.maturity === 'initial' ? t('Initial', '初次') : obs.maturity === 'refreshed' ? t('Refreshed', '已刷新') : t('Unknown', '未知')}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+            </section>
           )}
-
           {tab === 'thread' && (
-            <div className="space-y-3">
-              {commentsIncomplete && (
-                <div className="wb-alert wb-alert--info" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span>
-                    {t(
-                      'Some comments for this post have not been collected yet.',
-                      '当前主帖的部分评论数据尚未完整采集入库。',
-                    )}
-                  </span>
-                  {canHydrateThisPost && (
-                    <Button type="button" size="xs" variant="outline" onClick={handleHydrateSingle} disabled={hydrateMut.isPending}>
-                      {t('Collect Comments', '补充采集')}
-                    </Button>
-                  )}
-                </div>
-              )}
-              <ThreadTreeView
-                thread={threadQuery.data}
-                view={threadView}
-                onChangeView={setThreadView}
-                loading={threadQuery.isLoading}
-              />
-            </div>
+            <>
+              {commentsIncomplete && <p className="reading-hint">
+                {t(`Stored replies · ${threadNodesCount} of ${comments} reported by the platform`,
+                  `已存 ${threadNodesCount} 条回复，平台记录 ${comments} 条。`)}
+              </p>}
+              {threadQuery.error && <div role="alert" className="reading-surface reading-row">
+                {formatApiError(threadQuery.error)}
+                <button type="button" className="reading-action" onClick={() => void threadQuery.refetch()}>{t('Retry', '重试')}</button>
+              </div>}
+              <ThreadTreeView thread={threadQuery.data} view={threadView} onChangeView={setThreadView} loading={threadQuery.isLoading} />
+            </>
           )}
-
           {tab === 'note' &&
             (actor ? (
-              <form onSubmit={handleSaveAnn} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <form className="reading-surface reading-stack" onSubmit={handleSaveAnn}>
+                {item?.title && <strong>{decodeHtmlEntities(item.title)}</strong>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ fontSize: 12, fontWeight: 650 }}>
                     {t('Personal Annotation', '个人研究批注')}
@@ -1817,7 +1796,7 @@ function ContentDetailDrawer({
                 </div>
               </form>
             ) : (
-              <div className="story-guest-note">
+              <div className="story-guest-note reading-surface">
                 <p style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 10 }}>
                   {t(
                     'Sign in to bookmark items and save personal research annotations.',
@@ -1835,23 +1814,6 @@ function ContentDetailDrawer({
               </div>
             ))}
         </div>
-
-        <footer className="dw-ft">
-          <button type="button" className="ds-btn ds-btn--quiet" onClick={() => setTab('note')}>
-            <Heart size={13} color={favorite ? '#c99b1d' : undefined} />
-            <span>{favorite ? t('Bookmarked', '已收藏') : t('Bookmark', '收藏与批注')}</span>
-          </button>
-          <span style={{ flex: 1 }} />
-          {(() => {
-            const safeUrl = safeHttpUrl(item?.url);
-            return safeUrl ? (
-              <a href={safeUrl} target="_blank" rel="noreferrer" className="ds-btn ds-btn--ghost">
-                <ExternalLink size={13} />
-                <span>{t('Open Original', '打开原帖')}</span>
-              </a>
-            ) : null;
-          })()}
-        </footer>
       </DialogContent>
     </Dialog>
   );

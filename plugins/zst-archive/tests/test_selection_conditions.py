@@ -74,3 +74,33 @@ def test_direct_condition_splits_distinct_facets_and_preserves_old_request_shape
         fact, = doc["claim"]["matches"]
         assert fact["request_start"] <= fact["start"] < fact["end"] <= fact["request_end"]
         assert doc["focus"][fact["start"]:fact["end"]] in {"stable", "stability"}
+
+
+def test_each_requested_facet_has_its_own_span_and_distinct_membership():
+    texts = ["Suggest running shoes with stability and arch support, especially arch support.",
+             "Which running shoes should I buy for stability? A previous pair lacked arch support.",
+             "👟 Help me choose running shoes for my arches and extra stability.",
+             "Running shoes suggestions? A previous pair was stable.",
+             "Please suggest running shoes with arch support and a stable heel."]
+    s, result = analyze(texts, detailed=True)
+    category = next(r for r in result["selection_conditions"]["rows"] if r["attribute"] == "支撑与稳定")
+    assert (category["documents"], category["direct"], category["direct_threads"]) == (5, 4, 3)
+    items = {r["label"]: r for r in category["direct_topics"]}
+    assert set(items) == {"足弓", "稳定性"}
+    for label, expected, terms in [("足弓", {"0","2","4"}, {"arch", "arches"}),
+                                   ("稳定性", {"0","1","2","4"}, {"stable", "stability"})]:
+        ref = items[label]["evidence_ref"]
+        assert ref["member_count"] == len(expected)
+        docs = s.resolve_evidence(ref)["items"]
+        assert {item["source_document_id"] for item in docs} == expected
+        for item in docs:
+            fact, = item["claim"]["matches"]
+            assert fact["direct_topic"] == label
+            assert fact["request_start"] <= fact["start"] < fact["end"] <= fact["request_end"]
+            assert item["focus"][fact["start"]:fact["end"]] in terms
+    # The old first-hit group did not include the first item's second facet.
+    from analysis_core.study import stable_id
+    old = dict(selection_condition="支撑与稳定", same_sentence=True, direct_topic="足弓")
+    ids = tuple(i for i in s.core if s.rows[i]["source_document_id"] in {"2", "4"})
+    lookup = "ev:" + stable_id([s.id, (ids, stable_id(old))])
+    assert s.resolve_evidence(lookup)["total"] == 2

@@ -44,9 +44,11 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  placement = "center",
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  placement?: "center" | "right"
 }) {
   return (
     <DialogPortal>
@@ -54,8 +56,11 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          // 弹窗：淡入 + 轻微缩放（96% → 100%），退出使用 exit 曲线；专用关键帧保留居中位移
-          "fixed top-1/2 left-1/2 z-[calc(var(--z-dialog)+1)] grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--ds-radius-panel)] bg-popover p-4 text-sm text-popover-foreground ring-1 ring-border outline-none sm:max-w-sm data-open:dialog-animate-in data-closed:dialog-animate-out",
+          "fixed z-[calc(var(--z-dialog)+1)] bg-popover text-sm text-popover-foreground ring-1 ring-border outline-none",
+          // Keep centering utilities off side panels, including after production CSS optimization.
+          placement === "right"
+            ? "inset-y-0 right-0 flex flex-col max-w-full data-open:drawer-in-right data-closed:drawer-out-right"
+            : "top-1/2 left-1/2 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-[var(--ds-radius-panel)] p-4 sm:max-w-sm data-open:dialog-animate-in data-closed:dialog-animate-out",
           className
         )}
         {...props}

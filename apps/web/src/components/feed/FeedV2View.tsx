@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { FeedExcerpt } from './FeedExcerpt';
 import { useUpsertReportDraftMutation } from '../../api/reports';
 import type { ReportFeedSelection } from '../../../../../packages/contracts/src/reports';
 import {
@@ -34,6 +35,7 @@ import { useI18n } from '../../i18n/translations';
 import { formatRelativeTime, safeHttpUrl } from '../../lib/sourceLabels';
 
 interface FeedV2ViewProps {
+  unavailableMessage?: string;
   actor: Actor | null;
   modeView: 'stream' | 'hot-v2';
   channelScope: ChannelScope;
@@ -115,7 +117,6 @@ function FeedCardItem({
   const firstImage = card.media.find((m) => m.type === 'image' && safeHttpUrl(m.previewUrl || m.url));
   const firstImgUrl = firstImage ? safeHttpUrl(firstImage.previewUrl || firstImage.url) : null;
   const firstLinkDomain = card.media.find((m) => m.type === 'link' && m.domain)?.domain;
-  const summary = card.tldr?.startsWith(card.headline) ? card.tldr.slice(card.headline.length).trim() : card.tldr;
 
   return (
     <article
@@ -123,7 +124,6 @@ function FeedCardItem({
       className={`wb-card feed-v2-card feed-v2-card--${card.cardLayout}`}
       data-card-id={card.id}
       data-layout={card.cardLayout}
-      style={{ padding: 14, display: 'grid', gap: 10 }}
     >
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -189,22 +189,12 @@ function FeedCardItem({
                 if (authenticated) onFeedback(card, 'open');
                 onOpenDetail(card);
               }}
-              style={{
-                border: 0,
-                background: 'none',
-                padding: 0,
-                textAlign: 'left',
-                fontSize: 15,
-                fontWeight: 700,
-                lineHeight: 1.4,
-                color: 'var(--ink)',
-                cursor: 'pointer',
-              }}
+              className="story-title-btn"
             >
               {card.headline}
             </button>
           ) : (
-            <strong style={{ fontSize: 15, lineHeight: 1.4 }}>{card.headline}</strong>
+            <strong className="story-title">{card.headline}</strong>
           )}
           {safeUrl && (
             <a
@@ -220,9 +210,7 @@ function FeedCardItem({
           )}
         </div>
 
-        {summary && (
-          <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'var(--ink-2)' }}>{summary}</p>
-        )}
+        <FeedExcerpt title={card.headline} text={card.tldr} className="story-excerpt" />
 
         {card.cardLayout === 'link_preview' && firstLinkDomain && (
           <div className="tag tag--line" style={{ width: 'fit-content' }}>
@@ -232,16 +220,7 @@ function FeedCardItem({
       </div>
 
       {card.topCommentsPreview.length > 0 && (
-        <div
-          style={{
-            display: 'grid',
-            gap: 6,
-            padding: '8px 10px',
-            borderRadius: 6,
-            background: 'var(--paper)',
-            borderLeft: '2px solid var(--line)',
-          }}
-        >
+        <div className="feed-comments">
           {card.topCommentsPreview.map((c, idx) => (
             <div key={idx} style={{ fontSize: 12, lineHeight: 1.45, color: 'var(--ink-2)' }}>
               <strong style={{ color: 'var(--ink)' }}>{c.author}</strong>
@@ -256,7 +235,7 @@ function FeedCardItem({
         </div>
       )}
 
-      <footer style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', paddingTop: 2 }}>
+      <footer style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', gap: 12, fontSize: 11.5, color: 'var(--muted)' }} className="tabular-nums">
           <span>{card.source.label}</span>
           {card.discussion.score != null && <span>{t('Score', '赞')}: {card.discussion.score}</span>}
@@ -330,7 +309,7 @@ function FeedCardItem({
   );
 }
 
-export function FeedV2View({ actor, modeView, channelScope, params, filters, sourceGroup, onUpdate, onNavigate, onOpenAuth, onOpenDetail }: FeedV2ViewProps) {
+export function FeedV2View({ actor, modeView, channelScope, params, filters, sourceGroup, onUpdate, onNavigate, onOpenAuth, onOpenDetail, unavailableMessage }: FeedV2ViewProps) {
   const { t } = useI18n();
   const authenticated = Boolean(actor && actor.clientKind === 'browser');
 
@@ -496,7 +475,7 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
   };
 
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
+    <div className="feed-v2-view">
       <div className="wb-card" style={{ padding: 14, display: 'grid', gap: 10 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           {modeView === 'stream' ? (
@@ -731,12 +710,12 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
           {streamQ.isPending && <div className="wb-card" style={{ padding: 20 }}>{t('Loading multi-pool feed stream…', '正在加载推荐…')}</div>}
           {streamQ.isSuccess && items.length === 0 && (
             <div className="wb-card" style={{ padding: 28, textAlign: 'center', color: 'var(--muted)' }}>
-              {t('No matching cards remain in the active stream pool.', '当前筛选下没有更多未读推荐。可查看精选列表，或更换平台。')}
-              <button type="button" className="auth-link" onClick={() => change('view','latest')}>{t('See latest', '查看精选')}</button>
-              {!effectiveIncludeNews && <button type="button" className="auth-link" onClick={() => change('includeNews','true')}>{t('Include news', '包含新闻稿')}</button>}
+              {unavailableMessage ?? t('No matching cards remain in the active stream pool.', '当前筛选下没有更多未读推荐。可查看精选列表，或更换平台。')}
+              {!unavailableMessage && <button type="button" className="auth-link" onClick={() => change('view','latest')}>{t('See latest', '查看精选')}</button>}
+              {!unavailableMessage && !effectiveIncludeNews && <button type="button" className="auth-link" onClick={() => change('includeNews','true')}>{t('Include news', '包含新闻稿')}</button>}
             </div>
           )}
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div className="feed-v2-list">
             {items.map((card) => (
               <FeedCardItem
                 key={card.id}
@@ -769,10 +748,10 @@ export function FeedV2View({ actor, modeView, channelScope, params, filters, sou
           {hotQ.isPending && <div className="wb-card" style={{ padding: 20 }}>{t('Loading cross-platform hot board…', '正在加载跨平台热榜…')}</div>}
           {hotQ.isSuccess && hotItems.length === 0 && (
             <div className="wb-card" style={{ padding: 28, textAlign: 'center', color: 'var(--muted)' }}>
-              {t('No items observed in the selected hot window.', '所选时间窗内尚无满足条件的热榜条目。')}
+              {unavailableMessage ?? t('No items observed in the selected hot window.', '所选时间窗内尚无满足条件的热榜条目。')}
             </div>
           )}
-          <div style={{ display: 'grid', gap: 12 }}>
+          <div className="feed-v2-list">
             {hotItems.map((entry) => (
               <FeedCardItem
                 key={entry.card.id}

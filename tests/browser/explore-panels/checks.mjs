@@ -87,7 +87,7 @@ export async function checkRows(format){
     if(!cell || cell.textContent.replace(/^([\s\S]{90})…/,'$1')!==String(row[col.key]??'—'))throw Error('display mismatch '+i+' '+col.key)
     values++
    }
-   const buttons=[...actual.querySelectorAll('td[data-field=actions] button')]
+   const buttons=[...actual.querySelectorAll('td[data-field=actions] button:not([data-open-distribution])')]
    if(format==='csv'){
     window.opened=[]
     buttons.forEach(b=>b.click())

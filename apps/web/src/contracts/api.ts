@@ -163,6 +163,7 @@ export interface PublicSourceSummary {
 }
 
 export interface PublicSourceDirectory {
+  sourceRestricted?: boolean;
   sources: PublicSourceSummary[];
   groupCounts: Record<string, number>;
 }

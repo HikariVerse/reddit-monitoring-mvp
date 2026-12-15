@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
-import { Calendar, RotateCcw, Search } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, ChevronLeft, ChevronRight, RotateCcw, Search } from 'lucide-react';
 import type { AiReleaseEventItem, AiVendorItem } from '../../api/ai-client';
 import { useI18n } from '../../i18n/translations';
 import { AiVendorLogo } from './AiVendorLogo';
-
-export type TimelineZoom = '6m' | '12m' | 'year' | 'month' | 'week';
+import { aiLabel, displayEventDate, eventLimit, eventStatuses, eventTypes, type useTimelineWindow } from './aiReading';
 
 interface AiTimelineGridProps {
+  timeline: ReturnType<typeof useTimelineWindow>;
+  onRetry?: () => void;
   vendors: AiVendorItem[];
   events: AiReleaseEventItem[];
   loading: boolean;
@@ -21,68 +22,6 @@ interface AiTimelineGridProps {
   onSelectEvent: (eventId: string) => void;
 }
 
-interface TimeBucket {
-  key: string;
-  label: string;
-  subLabel?: string;
-  startIso: string;
-  endIso: string;
-  isCurrent: boolean;
-}
-
-const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-function toIsoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
-function buildTimeBuckets(zoom: TimelineZoom, anchor: Date, todayIso: string): TimeBucket[] {
-  const y = anchor.getUTCFullYear();
-  const m = anchor.getUTCMonth();
-  const buckets: TimeBucket[] = [];
-
-  if (zoom === 'week') {
-    for (let w = -3; w <= 0; w++) {
-      const start = new Date(Date.UTC(y, m, anchor.getUTCDate() + w * 7 - 6));
-      const end = new Date(Date.UTC(y, m, anchor.getUTCDate() + w * 7));
-      const startIso = toIsoDate(start);
-      const endIso = toIsoDate(end);
-      buckets.push({
-        key: `${startIso}_${endIso}`,
-        label: `${startIso.slice(5)} ~ ${endIso.slice(5)}`,
-        startIso,
-        endIso,
-        isCurrent: todayIso >= startIso && todayIso <= endIso,
-      });
-    }
-    return buckets;
-  }
-
-  const monthOffsets =
-    zoom === 'month' ? [-2, -1, 0] :
-    zoom === '6m' ? [-5, -4, -3, -2, -1, 0] :
-    zoom === '12m' ? Array.from({ length: 12 }, (_, i) => i - 11) :
-    Array.from({ length: 12 }, (_, i) => i - m);
-
-  for (const offset of monthOffsets) {
-    const start = new Date(Date.UTC(y, m + offset, 1));
-    const end = new Date(Date.UTC(y, m + offset + 1, 0));
-    const startIso = toIsoDate(start);
-    const endIso = toIsoDate(end);
-    const yr = start.getUTCFullYear();
-    const mo = start.getUTCMonth();
-    buckets.push({
-      key: `${yr}-${String(mo + 1).padStart(2, '0')}`,
-      label: MONTH_SHORT[mo],
-      subLabel: mo === 0 || offset === monthOffsets[0] ? String(yr) : undefined,
-      startIso,
-      endIso,
-      isCurrent: todayIso >= startIso && todayIso <= endIso,
-    });
-  }
-  return buckets;
-}
-
 function compactEventLabel(ev: AiReleaseEventItem): string {
   if (ev.modelName && ev.modelName.trim().length > 0) {
     if (ev.eventType === 'retirement') return `${ev.modelName} (Retired)`;
@@ -93,6 +32,8 @@ function compactEventLabel(ev: AiReleaseEventItem): string {
 }
 
 export function AiTimelineGrid({
+  timeline,
+  onRetry,
   vendors,
   events,
   loading,
@@ -106,26 +47,37 @@ export function AiTimelineGrid({
   onSearchQueryChange,
   onSelectEvent,
 }: AiTimelineGridProps) {
-  const { t } = useI18n();
-  const [zoom, setZoom] = useState<TimelineZoom>('12m');
-  const [anchor, setAnchor] = useState<Date>(() => new Date());
-  const [todayIso] = useState<string>(() => toIsoDate(new Date()));
-  const [hovered, setHovered] = useState<{ ev: AiReleaseEventItem; x: number; y: number } | null>(null);
+  const { t, lang } = useI18n();
+  const { zoom, setZoom, buckets, from, to, shift } = timeline;
+  const scroll = useRef<HTMLDivElement>(null);
+  const [showEmptyPeriods, setShowEmptyPeriods] = useState(false);
+  const [preview, setPreview] = useState<{
+    ev: AiReleaseEventItem; x: number; y: number; window: typeof buckets; expanded: boolean;
+  } | null>(null);
+  const showPreview = (ev: AiReleaseEventItem, x: number, y: number) =>
+    setPreview({ev, x, y, window:buckets, expanded:showEmptyPeriods});
 
-  const buckets = useMemo(() => buildTimeBuckets(zoom, anchor, todayIso), [zoom, anchor, todayIso]);
+  useLayoutEffect(() => {
+    const element = scroll.current;
+    if (element) element.scrollLeft = element.scrollWidth;
+  }, [buckets, loading, showEmptyPeriods]);
 
   const visibleVendors = useMemo(() => {
     if (!selectedVendor) return vendors;
     return vendors.filter((v) => v.slug === selectedVendor);
   }, [vendors, selectedVendor]);
 
-  const windowStartIso = buckets[0]?.startIso ?? '1970-01-01';
-  const windowEndIso = buckets[buckets.length - 1]?.endIso ?? '2999-12-31';
+  // A month-only date cannot support a comparison by week.
+  const visibleEvents = useMemo(() => events.filter(ev =>
+    ev.eventDate >= from && ev.eventDate <= to && ev.datePrecision !== 'unknown' &&
+    (zoom !== 'week' || ev.datePrecision === 'day') &&
+    visibleVendors.some(v => v.slug === ev.vendorSlug)), [events, from, to, zoom, visibleVendors]);
+  const hovered = !loading && preview?.window === buckets && preview.expanded === showEmptyPeriods &&
+    visibleEvents.includes(preview.ev) ? preview : null;
 
   const eventsByVendorAndBucket = useMemo(() => {
     const map = new Map<string, AiReleaseEventItem[]>();
-    for (const ev of events) {
-      if (ev.eventDate < windowStartIso || ev.eventDate > windowEndIso) continue;
+    for (const ev of visibleEvents) {
       const bucket = buckets.find((b) => ev.eventDate >= b.startIso && ev.eventDate <= b.endIso);
       if (!bucket) continue;
       const key = `${ev.vendorSlug}::${bucket.key}`;
@@ -137,7 +89,7 @@ export function AiTimelineGrid({
       list.sort((a, b) => a.eventDate.localeCompare(b.eventDate) || a.title.localeCompare(b.title));
     }
     return map;
-  }, [events, buckets, windowStartIso, windowEndIso]);
+  }, [visibleEvents, buckets]);
 
   const vendorCountsInWindow = useMemo(() => {
     const counts = new Map<string, number>();
@@ -148,25 +100,26 @@ export function AiTimelineGrid({
     return counts;
   }, [eventsByVendorAndBucket]);
 
-  const totalVisibleInWindow = useMemo(
-    () => Array.from(vendorCountsInWindow.values()).reduce((sum, n) => sum + n, 0),
-    [vendorCountsInWindow],
-  );
-
+  const bucketCounts = buckets.map(b => visibleVendors.reduce((sum, v) =>
+    sum + (eventsByVendorAndBucket.get(`${v.slug}::${b.key}`)?.length ?? 0), 0));
+  const maximum = Math.max(1, ...bucketCounts);
+  const sparse = bucketCounts.filter(count => count === 0).length >= buckets.length / 2;
+  const columns = buckets.map((bucket, i) => ({...bucket, count: bucketCounts[i]}))
+    .filter(b => !sparse || showEmptyPeriods || b.count > 0);
   const colMinWidth = zoom === 'week' ? 180 : zoom === 'month' ? 210 : 148;
-  const gridTrackColumns = `184px repeat(${buckets.length}, minmax(${colMinWidth}px, 1fr))`;
+  const gridTrackColumns = `184px repeat(${columns.length}, minmax(${colMinWidth}px, 1fr))`;
 
   return (
     <section className="ai-section" id="timeline" aria-label={t('AI Release Timeline', 'AI 产品发布时间轴')}>
       <div className="ai-section__head">
         <div>
           <h2 className="ai-section__title">{t('Vendor × Time Release Matrix', '厂商 × 时间发布矩阵')}</h2>
-          <p className="ai-section__sub">
-            {t(
-              'Every node is backed by an official announcement, changelog, or verified historical record.',
-              '每个时间轴节点均来自官方公告、更新日志或可核验历史档案，绝不虚构发布日期。',
-            )}
-          </p>
+          <p className="ai-section__sub">{t('Open an event for sources, changes and pricing.', '点击事件查看原始公告、规格和价格。')}</p>
+        </div>
+        <div className="ai-window" role="group" aria-label={t('Visible dates', '查看日期范围')}>
+          <button type="button" className="ai-pill-btn" onClick={() => shift(-1)} aria-label={t('Earlier dates', '上一时段')}><ChevronLeft size={16} /></button>
+          <span>{from} – {to}</span>
+          <button type="button" className="ai-pill-btn" onClick={() => shift(1)} aria-label={t('Later dates', '下一时段')}><ChevronRight size={16} /></button>
         </div>
       </div>
 
@@ -174,21 +127,22 @@ export function AiTimelineGrid({
         <div className="ai-timeline-toolbar">
           <div className="ai-timeline-toolbar__group">
             <div className="ai-zoom-segmented" role="group" aria-label={t('Time range', '时间缩放')}>
-              {(['week', 'month', '6m', '12m', 'year'] as TimelineZoom[]).map((z) => (
+              {(['week', 'month', '6m', '12m', 'year'] as const).map((z) => (
                 <button
                   key={z}
                   type="button"
                   className={`ai-dark-btn ${zoom === z ? 'is-active' : ''}`}
+                  aria-pressed={zoom === z}
                   onClick={() => setZoom(z)}
                 >
-                  {z === 'week' ? t('Week', '周') : z === 'month' ? t('Month', '月') : z === '6m' ? '6M' : z === '12m' ? '12M' : t('Year', '全年')}
+                  {{week:t('4 weeks', '4 周'), month:t('3 mo', '3 个月'), '6m':t('6 mo', '6 个月'), '12m':t('12 mo', '12 个月'), year:t('Year', '全年')}[z]}
                 </button>
               ))}
             </div>
             <button
               type="button"
               className="ai-dark-btn ai-today-reset-btn"
-              onClick={() => setAnchor(new Date())}
+              onClick={() => shift(0)}
               title={t('Reset to today', '回到今天')}
             >
               <RotateCcw size={12} /> {t('Today', '回到今天')}
@@ -215,11 +169,7 @@ export function AiTimelineGrid({
               onChange={(e) => onSelectEventType(e.target.value)}
             >
               <option value="">{t('All Types', '全部类型')}</option>
-              <option value="model_release">{t('Model Release', '新模型发布')}</option>
-              <option value="model_update">{t('Model Update', '模型更新')}</option>
-              <option value="api_release">{t('API / GA', 'API / 开放')}</option>
-              <option value="pricing_change">{t('Pricing Change', '价格调整')}</option>
-              <option value="deprecation">{t('Deprecation', '弃用/下线')}</option>
+              {Object.entries(eventTypes).map(([id, labels]) => <option key={id} value={id}>{t(labels[0],labels[1])}</option>)}
             </select>
 
             <select
@@ -229,15 +179,15 @@ export function AiTimelineGrid({
               onChange={(e) => onSelectStatus(e.target.value)}
             >
               <option value="">{t('All Statuses', '全部状态')}</option>
-              <option value="released">{t('Released', '已发布')}</option>
-              <option value="announced_future">{t('Announced (Upcoming)', '已官宣待发布')}</option>
-              <option value="deprecated">{t('Deprecated', '已弃用')}</option>
+              {Object.entries(eventStatuses).map(([id, labels]) => <option key={id} value={id}>{t(labels[0],labels[1])}</option>)}
             </select>
 
             <div className="ai-search-wrap">
               <Search size={13} className="ai-search-icon" />
               <input
                 type="search"
+                maxLength={120}
+                aria-label={t('Search models or events', '搜索模型或事件')}
                 className="ai-dark-input"
                 placeholder={t('Search model/event...', '搜索模型或事件...')}
                 value={searchQuery}
@@ -261,41 +211,46 @@ export function AiTimelineGrid({
               <i className="ai-legend-dot is-today" />
               {t('Current Period', '当前周期')}
             </span>
-            <span>{t('~ = Month precision (exact day unconfirmed)', '~ = 仅精确到月（日期待官宣）')}</span>
+            {visibleEvents.some(e => e.datePrecision === 'month') && <span>{t('~ Month only', '~ 仅精确到月')}</span>}
+            {sparse && visibleEvents.length > 0 && <label>
+              <input type="checkbox" checked={showEmptyPeriods} onChange={e => setShowEmptyPeriods(e.target.checked)} />
+              {t('Include empty periods', '显示没有事件的时段')}
+            </label>}
           </div>
-          <span className="ai-timeline-count">
-            {t(`${totalVisibleInWindow} events in window`, `当前时间窗共 ${totalVisibleInWindow} 条已核验事件`)}
+          <span className="ai-timeline-count" aria-live="polite">
+            {!loading && !onRetry && t(`${visibleEvents.length} events across ${vendorCountsInWindow.size} vendors`, `${vendorCountsInWindow.size} 家厂商 · ${visibleEvents.length} 条事件`)}
           </span>
         </div>
-
+        {events.length >= eventLimit && <p className="ai-window-note">{t('Showing the most recent 150 matches. Narrow the filters for a smaller set.', '已达到 150 条显示上限，请缩小时间或厂商范围。')}</p>}
+        {visibleEvents.length < events.length && <p className="ai-window-note">
+          {t(`${events.length-visibleEvents.length} events could not be placed in this window. Try a monthly view.`, `${events.length-visibleEvents.length} 条事件未能定位到当前时间窗，可切换至按月查看。`)}
+        </p>}
         {loading ? (
-          <div className="ai-timeline-empty">
-            {t('Loading verified AI release timeline...', '正在加载官方已核验 AI 发布时间轴...')}
+          <div className="ai-timeline-empty" role="status">{t('Loading releases…', '正在加载发布日历…')}</div>
+        ) : onRetry ? (
+          <div className="ai-timeline-empty" role="alert">
+            {t('The timeline is unavailable.', '发布日历加载失败。')}
+            <button type="button" className="ai-pill-btn" onClick={onRetry}>{t('Retry', '重试')}</button>
           </div>
-        ) : events.length === 0 ? (
+        ) : !visibleEvents.length ? (
           <div className="ai-timeline-empty">
-            <Calendar size={26} style={{ marginBottom: 10, opacity: 0.6, color: '#009f81' }} />
-            <div className="ai-timeline-empty__title">
-              {t('No verified release events match the current filter', '当前筛选条件下暂无已核验发布事件')}
-            </div>
-            <p className="ai-timeline-empty__desc">
-              {t(
-                'SIFTLINE only displays release events verified against official announcements or primary changelogs. Try widening the filter or check the official updates stream below.',
-                'SIFTLINE 仅展示经官方一手来源核验的发布事件，不展示未经核实的传闻或占位数据。可尝试放宽筛选或查看下方官方动态。',
-              )}
-            </p>
+            <Calendar size={24} aria-hidden="true" />
+            <div className="ai-timeline-empty__title">{t('No releases match these dates and filters', '所选日期和筛选条件下暂无发布事件')}</div>
+            <p className="ai-timeline-empty__desc">{t('Try another period or check official updates below.', '可切换时段，或查看下方官方动态。')}</p>
           </div>
         ) : (
           <>
-            {/* Desktop Horizontal Vendor x Time-Bucket Matrix */}
-            <div className="ai-timeline-scroll">
-              <div className="ai-timeline-grid" style={{ minWidth: `${184 + buckets.length * colMinWidth}px` }}>
+            <div className="ai-timeline-scroll" ref={scroll} role="region" aria-label={t('Timeline by vendor', '按厂商查看发布时间轴')} tabIndex={0}>
+              <div className="ai-timeline-grid" style={{ minWidth: `${184 + columns.length * colMinWidth}px` }}>
                 <div className="ai-timeline-header-row" style={{ gridTemplateColumns: gridTrackColumns }}>
                   <div className="ai-timeline-vendor-col">{t('Vendor', '厂商')}</div>
-                  {buckets.map((b) => (
+                  {columns.map((b, i) => (
                     <div key={b.key} className={`ai-timeline-month-cell ${b.isCurrent ? 'is-current' : ''}`}>
-                      <span>{b.label}</span>
-                      {b.subLabel && <span className="ai-month-year">{b.subLabel}</span>}
+                      <span>{lang === 'zh' && zoom !== 'week' ? Number(b.startIso.slice(5,7))+'月' : b.label}</span>
+                      {zoom !== 'week' && (i === 0 || columns[i-1].startIso.slice(0,4) !== b.startIso.slice(0,4)) &&
+                        <span className="ai-month-year">{b.startIso.slice(0,4)}</span>}
+                      {b.count>0 && <span className="ai-period-count">{b.count}</span>}
+                      <span aria-hidden="true" className="ai-period-bar" style={{width: (100 * b.count / maximum) + '%'}} />
                       {b.isCurrent && <span className="ai-current-pill">{t('Now', '当前')}</span>}
                     </div>
                   ))}
@@ -303,7 +258,8 @@ export function AiTimelineGrid({
 
                 {visibleVendors.map((v) => {
                   const rowCount = vendorCountsInWindow.get(v.slug) ?? 0;
-                  const brandColor = v.brandColor || '#009f81';
+                  if (!rowCount) return null;
+                  const brandColor = v.brandColor || 'var(--ds-signal)';
                   return (
                     <div key={v.id} className="ai-timeline-row" style={{ gridTemplateColumns: gridTrackColumns }}>
                       <div className="ai-timeline-vendor-col">
@@ -315,7 +271,7 @@ export function AiTimelineGrid({
                         </span>
                         <span className="ai-vendor-count">{rowCount}</span>
                       </div>
-                      {buckets.map((b) => {
+                      {columns.map((b) => {
                         const cellEvents = eventsByVendorAndBucket.get(`${v.slug}::${b.key}`) ?? [];
                         return (
                           <div key={b.key} className={`ai-timeline-cell ${b.isCurrent ? 'is-current' : ''}`}>
@@ -325,17 +281,17 @@ export function AiTimelineGrid({
                                 type="button"
                                 className={`ai-event-chip ${ev.eventStatus === 'announced_future' ? 'is-future' : ''} ${ev.datePrecision === 'month' ? 'is-month-precision' : ''}`}
                                 onClick={() => onSelectEvent(ev.id)}
-                                onMouseEnter={(e) => setHovered({ ev, x: e.clientX, y: e.clientY })}
-                                onMouseMove={(e) => setHovered({ ev, x: e.clientX, y: e.clientY })}
-                                onMouseLeave={() => setHovered(null)}
+                                onMouseEnter={(e) => showPreview(ev, e.clientX, e.clientY)}
+                                onMouseMove={(e) => showPreview(ev, e.clientX, e.clientY)}
+                                onMouseLeave={() => setPreview(null)}
                                 onFocus={(e) => {
                                   const r = e.currentTarget.getBoundingClientRect();
-                                  setHovered({ ev, x: r.left, y: r.bottom });
+                                  showPreview(ev, r.left, r.bottom);
                                 }}
-                                onBlur={() => setHovered(null)}
-                                title={ev.title}
+                                onBlur={() => setPreview(null)}
+                                aria-label={`${ev.title} · ${displayEventDate(ev,t)} · ${aiLabel(eventStatuses,ev.eventStatus,t)}`}
                               >
-                                <AiVendorLogo slug={v.slug} size={13} color={brandColor} />
+                                {ev.datePrecision === 'day' && <time dateTime={ev.eventDate}>{ev.eventDate.slice(8)}</time>}
                                 <span className="ai-event-chip__text">{compactEventLabel(ev)}</span>
                               </button>
                             ))}
@@ -350,7 +306,7 @@ export function AiTimelineGrid({
 
             {/* Mobile Stacked Timeline List */}
             <div className="ai-timeline-mobile">
-              {events.map((ev) => (
+              {visibleEvents.map((ev) => (
                 <button
                   key={ev.id}
                   type="button"
@@ -360,9 +316,9 @@ export function AiTimelineGrid({
                   <div className="ai-mobile-event-card__meta">
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       <AiVendorLogo slug={ev.vendorSlug} size={14} />
-                      <span>{ev.vendorName} · {ev.eventType}</span>
+                      <span>{ev.vendorName} · {aiLabel(eventTypes, ev.eventType, t)}</span>
                     </span>
-                    <span>{ev.datePrecision === 'month' ? `${ev.eventDate.slice(0, 7)} (~)` : ev.eventDate}</span>
+                    <span>{displayEventDate(ev, t)} · {aiLabel(eventStatuses, ev.eventStatus, t)}</span>
                   </div>
                   <div className="ai-mobile-event-card__title">{ev.title}</div>
                 </button>
@@ -377,20 +333,20 @@ export function AiTimelineGrid({
           className="ai-hover-popover"
           role="tooltip"
           style={{
-            left: Math.min(window.innerWidth - 320, Math.max(12, hovered.x + 14)),
-            top: Math.min(window.innerHeight - 160, Math.max(12, hovered.y + 14)),
+            left: Math.max(8, Math.min(window.innerWidth - 320, hovered.x + 14)),
+            top: Math.max(8, Math.min(window.innerHeight - 160, hovered.y + 14)),
           }}
         >
           <div className="ai-hover-popover__meta">
             <AiVendorLogo slug={hovered.ev.vendorSlug} size={13} />
             <span>
-              {hovered.ev.vendorName} · {hovered.ev.datePrecision === 'month' ? `${hovered.ev.eventDate.slice(0, 7)} (~)` : hovered.ev.eventDate}
+              {hovered.ev.vendorName} · {displayEventDate(hovered.ev, t)}
             </span>
           </div>
           <div className="ai-hover-popover__title">{hovered.ev.title}</div>
           {(hovered.ev.summaryZh || hovered.ev.summaryEn) && (
             <div className="ai-hover-popover__summary">
-              {(hovered.ev.summaryZh || hovered.ev.summaryEn || '').slice(0, 140)}
+              {((lang === 'zh' ? hovered.ev.summaryZh : hovered.ev.summaryEn) || hovered.ev.summaryZh || hovered.ev.summaryEn || '').slice(0, 140)}
             </div>
           )}
           <div className="ai-hover-popover__cta">

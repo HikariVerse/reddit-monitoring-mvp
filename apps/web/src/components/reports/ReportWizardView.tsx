@@ -1264,20 +1264,20 @@ export function ReportWizardView({
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                         <b style={{ fontSize: 13 }}>历史消费者与社媒讨论</b>
                         <span className="tag">
-                          {discovery.archiveChannel.available
+                          {['exact','candidate','empty'].includes(discovery.archiveChannel.status)
                             ? `${discovery.archiveChannel.matchedThreads.toLocaleString()} 讨论串`
                             : discovery.archiveChannel.status === 'forbidden'
                               ? '未授权'
-                              : '未连接'}
+                              : '待核实'}
                         </span>
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--muted)', lineHeight: 1.5 }}>
-                        {discovery.archiveChannel.available ? (
+                        {['exact','candidate','empty'].includes(discovery.archiveChannel.status) ? (
                           <>
                             <div>
-                              计数口径：{discovery.archiveChannel.status === 'exact' ? '精确匹配' : discovery.archiveChannel.status === 'candidate' ? '候选规模（待短语复核）' : discovery.archiveChannel.status}
+                              计数口径：{discovery.archiveChannel.status === 'exact' ? '精确匹配' : discovery.archiveChannel.status === 'candidate' ? '候选规模（待短语复核）' : discovery.archiveChannel.status === 'empty' ? '未命中' : discovery.archiveChannel.status}
                             </div>
-                            <div>关联归档评论：{discovery.archiveChannel.associatedComments.toLocaleString()} 条</div>
+                            {discovery.archiveChannel.associatedComments != null && <div>关联归档评论：{discovery.archiveChannel.associatedComments.toLocaleString()} 条</div>}
                             <div>
                               实际时间：{discovery.archiveChannel.dateRange.earliest?.slice(0, 10) || '—'} ~ {discovery.archiveChannel.dateRange.latest?.slice(0, 10) || '—'}（{discovery.archiveChannel.dateRange.activeDays} 天）
                             </div>

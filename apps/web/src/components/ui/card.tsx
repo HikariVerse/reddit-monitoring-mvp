@@ -1,13 +1,7 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-/**
- * Card — 仅用于独立功能模块或可交互对象。
- * 同构数据用 Table / 连续列表，连续阅读内容用标题 + 段落 + 分隔线，不要套卡片。
- *
- * interactive=true 时提供边框/背景/阴影的轻微过渡，暗示可点击；
- * 静态信息卡片保持稳定，避免造成可点击的错误暗示。
- */
+/** interactive=true adds hover feedback to an actionable card. */
 function Card({
   className,
   size = "default",

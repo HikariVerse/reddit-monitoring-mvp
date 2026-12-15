@@ -7,6 +7,7 @@ interface AiOfficialUpdatesProps {
   vendors: AiVendorItem[];
   updates: AiOfficialUpdateItem[];
   loading: boolean;
+  onRetry?: () => void;
   selectedVendor: string;
   onSelectVendor: (slug: string) => void;
   onOpenEvent: (eventId: string) => void;
@@ -17,6 +18,7 @@ export function AiOfficialUpdates({
   vendors,
   updates,
   loading,
+  onRetry,
   selectedVendor,
   onSelectVendor,
   onOpenEvent,
@@ -29,52 +31,34 @@ export function AiOfficialUpdates({
       <div className="ai-section__head">
         <div>
           <h2 className="ai-section__title">{t('Official First-Hand Updates', '官方一手动态与公告')}</h2>
-          <p className="ai-section__sub">
-            {t(
-              'Directly sourced from official AI vendor blogs, changelogs, and research feeds inside SIFTLINE.',
-              '直接汇总自 SIFTLINE 内置的 AI 厂商官方博客、更新日志与研究频道，可直达正文或关联发布事件。',
-            )}
-          </p>
+          <p className="ai-section__sub">{t('Recent posts from vendor blogs, changelogs and research feeds.', '厂商博客、更新日志与研究频道的最新公告。')}</p>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={`ai-pill-btn ${selectedVendor === '' ? 'is-active' : ''}`}
-            onClick={() => onSelectVendor('')}
-          >
-            {t('All', '全部')}
-          </button>
-          {vendors.slice(0, 6).map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              className={`ai-pill-btn ${selectedVendor === v.slug ? 'is-active' : ''}`}
-              onClick={() => onSelectVendor(v.slug)}
-            >
-              {v.name}
-            </button>
-          ))}
-        </div>
+        <label className="ai-updates-filter">{t('Vendor', '公告厂商')}
+          <select className="ai-dark-select" value={selectedVendor} onChange={e => onSelectVendor(e.target.value)}>
+            <option value="">{t('All', '全部厂商')}</option>
+            {vendors.map(v => <option key={v.id} value={v.slug}>{v.name}</option>)}
+          </select>
+        </label>
       </div>
 
       {loading ? (
         <div className="ai-card-surface">
-          <p style={{ color: 'var(--muted)', fontSize: 13.5, margin: 0 }}>{t('Loading official updates...', '正在加载官方动态...')}</p>
+          <p style={{ color: 'var(--ds-text-secondary)', fontSize: 13.5, margin: 0 }}>{t('Loading official updates...', '正在加载官方动态...')}</p>
+        </div>
+      ) : onRetry ? (
+        <div className="ai-card-surface" role="alert">
+          {t('Updates unavailable. ', '公告加载失败。')}
+          <button type="button" className="ai-pill-btn" onClick={onRetry}>{t('Retry', '重试')}</button>
         </div>
       ) : updates.length === 0 ? (
         <div className="ai-card-surface">
           <div className="ai-empty-box">
-            <Newspaper size={24} style={{ marginBottom: 8, color: 'var(--teal)' }} />
-            <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--ink)', marginBottom: 6 }}>
+            <Newspaper size={24} style={{ marginBottom: 8, color: 'var(--ds-signal)' }} />
+            <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--ds-text)', marginBottom: 6 }}>
               {t('No official vendor updates collected yet', '暂无已采集的官方一手动态')}
             </div>
-            <p style={{ margin: 0 }}>
-              {t(
-                'Run collection on ai-firsthand sources to populate official announcements here.',
-                '当 ai-firsthand 官方来源完成采集后，最新官方公告将自动在此展示。',
-              )}
-            </p>
+            {selectedVendor && <button type="button" className="ai-pill-btn" onClick={() => onSelectVendor('')}>{t('Show all vendors', '查看全部厂商')}</button>}
           </div>
         </div>
       ) : (
@@ -82,20 +66,13 @@ export function AiOfficialUpdates({
           {updates.map((u) => (
             <article key={u.contentId} className="ai-update-card">
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <span style={{ fontSize: 11.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: 'var(--opal-soft, #e8f1ee)', color: 'var(--ink)' }}>
-                    {u.vendorName || u.sourceName}
-                  </span>
-                  <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                    {u.publishedAt ? u.publishedAt.slice(0, 10) : ''}
-                  </span>
+                <div className="ai-update-byline">
+                  <strong>{u.vendorName || u.sourceName}</strong>
+                  {u.publishedAt && <time dateTime={u.publishedAt}>{u.publishedAt.slice(0, 10)}</time>}
                 </div>
-                <h3 style={{ margin: '0 0 8px', fontSize: 15.5, lineHeight: 1.4, fontWeight: 700 }}>{u.title}</h3>
+                <h3><button type="button" className="ai-update-title" onClick={() => onOpenContent(u.contentId)}>{u.title}</button></h3>
                 {u.summary && (
-                  <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'var(--muted)' }}>
-                    {u.summary}
-                    {u.summary.length >= 255 ? '…' : ''}
-                  </p>
+                  <p className="ai-update-summary">{u.summary}{u.summary.length >= 255 ? '…' : ''}</p>
                 )}
               </div>
 
@@ -116,7 +93,7 @@ export function AiOfficialUpdates({
                   </div>
                 )}
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div className="ai-update-actions">
                   <button
                     type="button"
                     className="ai-pill-btn"
@@ -130,7 +107,7 @@ export function AiOfficialUpdates({
                       href={safeHttpUrl(u.url)!}
                       target="_blank"
                       rel="noopener noreferrer"
-                      style={{ fontSize: 12, color: 'var(--teal)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}
+                      style={{ fontSize: 12, color: 'var(--ds-signal)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none' }}
                     >
                       {t('Official Post', '官方原文')} <ExternalLink size={12} />
                     </a>

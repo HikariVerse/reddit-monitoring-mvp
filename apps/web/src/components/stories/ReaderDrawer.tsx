@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Bookmark, MessageSquare, X } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Clock3, FileText, MessageSquare, UserRound, X } from 'lucide-react';
 import {
   formatApiError,
   useAnnotationQuery,
@@ -20,6 +20,8 @@ import {
   safeHttpUrl,
 } from '../../lib/sourceLabels';
 import type { ReaderPreview } from './readerTypes';
+import { ArticleBody } from './EvidenceText';
+import './reading.css';
 
 export function ReaderDrawer({
   preview,
@@ -91,7 +93,7 @@ export function ReaderDrawer({
       }
 
       const stops = Array.from(drawer.querySelectorAll<HTMLElement>(
-        'a[href], button, input, select, textarea, [tabindex]',
+        'a[href], button, input, select, textarea, summary, [tabindex]',
       )).filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') &&
         el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible');
       const activeIndex = stops.findIndex((el) => el === document.activeElement);
@@ -141,13 +143,12 @@ export function ReaderDrawer({
     return null;
   }, [preview.thumbnail, full]);
 
-  const rawText = decodeHtmlEntities(full?.text?.trim() || preview.excerpt?.trim() || '');
-  const paragraphs = rawText
-    ? rawText
-        .split(/\n{2,}/)
-        .map((block) => block.trim())
-        .filter(Boolean)
-    : [];
+  const storedText = full?.text?.trim() ? full.text : null;
+  const rawText = storedText ?? preview.excerpt ?? '';
+  const exactTime = formatExactTime(publishedAt);
+  const relativeTime = formatRelativeTime(publishedAt);
+  const source = preview.sourceLabel || full?.platform || preview.platform;
+  const summary = !storedText || full?.textState === 'summary';
 
   const handleSaveAnn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,123 +174,87 @@ export function ReaderDrawer({
     >
       <aside
         ref={drawerRef}
-        className="drawer-panel"
+        className="drawer-panel reading-drawer"
         role="dialog"
         aria-modal="true"
         aria-label={t('Content reader', '内容阅读详情')}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
-        <header className="dw-hd">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <header className="dw-hd reading-head">
+          <div className="reading-toolbar">
+            <div className="reading-source">
               {preview.tier && (
                 <span className={`story-tier-pill tier-${preview.tier.toLowerCase()}`}>
                   {TIER_SHORT[preview.tier]}
                 </span>
               )}
-              <span className="tag tag--line" style={{ height: 21, fontSize: 10.5 }}>
-                {preview.sourceLabel || full?.platform || preview.platform}
-              </span>
+              <strong title={source}>{source}</strong>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {sourceUrl && (
-                <a
-                  href={sourceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="ds-btn ds-btn--ghost"
-                  style={{ height: 28, fontSize: 11.5, padding: '0 10px' }}
-                >
-                  <span>{t('Open Original', '打开原文')}</span>
-                  <ArrowUpRight size={13} />
-                </a>
-              )}
-              <button
-                type="button"
-                data-drawer-close
-                className="icon-square"
-                style={{ width: 28, height: 28, borderRadius: '50%' }}
-                aria-label={t('Close reader', '关闭阅读抽屉')}
-                onClick={onClose}
-              >
-                <X size={14} />
-              </button>
-            </div>
-          </div>
-
-          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 700, lineHeight: 1.38, marginTop: 10 }}>
-            {title}
-          </h2>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 11.5, color: 'var(--faint)', marginTop: 6 }}>
-            {author && author !== preview.sourceLabel && <span>{author}</span>}
-            <time dateTime={publishedAt ?? undefined} title={formatExactTime(publishedAt)}>
-              {formatExactTime(publishedAt)} · {formatRelativeTime(publishedAt)}
-            </time>
-          </div>
-          {onOpenFullDetail && (
-            <button
-              type="button"
-              className="ds-btn ds-btn--ghost"
-              style={{ marginTop: 10 }}
-              onClick={() => {
-                onClose();
-                onOpenFullDetail(preview.id);
-              }}
-            >
-              <MessageSquare size={13} aria-hidden="true" />
-              <span>{t('Full Detail & Thread', '完整详情与讨论树')}</span>
+            {sourceUrl && (
+              <a href={sourceUrl} target="_blank" rel="noreferrer" className="reading-action">
+                {t('Open Original', '打开原文')} <ArrowUpRight size={14} aria-hidden />
+              </a>
+            )}
+            <button type="button" data-drawer-close className="reading-close"
+              aria-label={t('Close reader', '关闭阅读抽屉')} onClick={onClose}>
+              <X size={17} aria-hidden />
             </button>
-          )}
+          </div>
         </header>
 
-        <div ref={bodyRef} className="dw-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {heroImage && (
-            <figure style={{ margin: 0, borderRadius: 6, overflow: 'hidden', border: '1px solid var(--line)' }}>
-              <img
-                src={heroImage}
-                alt=""
-                loading="lazy"
-                style={{ width: '100%', maxHeight: 260, objectFit: 'cover', display: 'block' }}
-                onError={(event) => {
-                  event.currentTarget.style.display = 'none';
-                }}
-              />
-            </figure>
-          )}
-
-          <div className="story-reader-prose">
-            {detailQuery.isPending && paragraphs.length === 0 && (
-              <p style={{ color: 'var(--faint)', fontSize: 13 }}>{t('Loading full text...', '正在读取正文…')}</p>
+        <div ref={bodyRef} className="dw-body reading-body" tabIndex={0} role="region" aria-label={t('Reading area', '阅读区')}>
+          <article className="reading-surface reading-article">
+            <header className="reading-intro">
+              <h2>{title}</h2>
+              <div className="reading-row">
+                {author && author !== source && <span><UserRound size={14} aria-hidden /> {author}</span>}
+                <time dateTime={publishedAt ?? undefined}>
+                  <Clock3 size={14} aria-hidden />
+                  {exactTime}{relativeTime !== exactTime && ' · ' + relativeTime}
+                </time>
+                {rawText && summary && <span className="reading-state">{t('Excerpt', '摘要')}</span>}
+                {!summary && full?.textState === 'truncated' &&
+                  <span className="reading-state">{t('Partial text', '正文节选')}</span>}
+              </div>
+            </header>
+            {heroImage && (
+              <figure className="reading-figure">
+                <img src={heroImage} alt="" loading="lazy"
+                  onError={(event) => {event.currentTarget.hidden = true;}} />
+              </figure>
             )}
-            {detailQuery.error && paragraphs.length === 0 && (
-              <p role="alert" style={{ color: '#8f3f2a', fontSize: 12.5 }}>
-                {formatApiError(detailQuery.error)}
-              </p>
+            <div className="story-reader-prose">
+              {detailQuery.isPending && !rawText && (
+                <p role="status">{t('Loading full text...', '正在读取正文…')}</p>
+              )}
+              {detailQuery.error && (
+                <div className="reading-row" role="alert">
+                  {formatApiError(detailQuery.error)}
+                  <button type="button" className="reading-action" onClick={() => void detailQuery.refetch()}>
+                    {t('Retry', '重试')}
+                  </button>
+                </div>
+              )}
+              {rawText ? <ArticleBody title={title} text={rawText} /> : linkOnly ? (
+                <p>{t('No post text. The headline comes from the shared link.', '原帖没有正文，标题来自分享的链接。')}</p>
+              ) : !detailQuery.isPending && !detailQuery.error ? (
+                <p>{sourceUrl
+                  ? t('Only a headline is stored. Open the original to read more.', '该条记录仅保存了标题，可打开原文继续阅读。')
+                  : t('Only a headline is stored.', '该条记录仅保存了标题。')}</p>
+              ) : null}
+            </div>
+            {shared && sharedUrl && sharedUrl !== sourceUrl && (
+              <a href={sharedUrl} target="_blank" rel="noopener noreferrer" className="reading-action reading-share">
+                {t('Open shared link', '打开分享链接')} · {linkOnly ? new URL(sharedUrl).hostname : decodeHtmlEntities(shared.altText)}
+                <ArrowUpRight size={14} aria-hidden />
+              </a>
             )}
-            {paragraphs.length > 0 ? (
-              paragraphs.map((para, idx) => <p key={idx}>{para}</p>)
-            ) : linkOnly ? (
-              <p>{t('No post text. The headline comes from the shared link.', '原帖没有正文，标题来自分享的链接。')}</p>
-            ) : !detailQuery.isPending && !detailQuery.error ? (
-              <p style={{ color: 'var(--muted)' }}>
-                {t(
-                  'Only title/excerpt is stored for this record. Open the original link above for full coverage.',
-                  '该条记录仅包含标题或摘要，请点击上方“打开原文”查看完整报道。',
-                )}
-              </p>
-            ) : null}
-          </div>
-
-          {shared && sharedUrl && sharedUrl !== sourceUrl && (
-            <a href={sharedUrl} target="_blank" rel="noopener noreferrer" className="story-source-btn" style={{overflowWrap:'anywhere'}}>
-              {t('Open shared link', '打开分享链接')} · {linkOnly ? new URL(sharedUrl).hostname : decodeHtmlEntities(shared.altText)}
-            </a>
-          )}
+          </article>
 
           {preview.related && preview.related.length > 0 && (
-            <section style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-              <h3 style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8 }}>
+            <section className="reading-surface">
+              <h3 className="reading-heading">
                 {t(`Related Coverage (${preview.related.length})`, `同一事件的其他报道（${preview.related.length}）`)}
               </h3>
               <ul className="story-related-list">
@@ -298,7 +263,7 @@ export function ReaderDrawer({
                   const relTitle = decodeHtmlEntities(rel.title);
                   return (
                     <li key={rel.id}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--faint)' }}>
+                      <div className="reading-row">
                         <span className={`story-tier-pill tier-${rel.tier.toLowerCase()}`}>
                           {TIER_SHORT[rel.tier]}
                         </span>
@@ -316,7 +281,8 @@ export function ReaderDrawer({
                           {relTitle}
                         </button>
                         {href && (
-                          <a href={href} target="_blank" rel="noreferrer" aria-label={`打开原文：${relTitle}`} style={{ color: 'var(--faint)', flexShrink: 0 }}>
+                          <a href={href} target="_blank" rel="noreferrer" className="reading-action"
+                            aria-label={t(`Open original · ${relTitle}`, `打开原文 · ${relTitle}`)}>
                             <ArrowUpRight size={13} />
                           </a>
                         )}
@@ -328,15 +294,8 @@ export function ReaderDrawer({
             </section>
           )}
 
-          {briefing && <section className="feed-reader-brief">
-            <span>{t(`Continue with all ${briefing.totalCount} matching events. Check the final selection in the wizard.`,
-              `沿用事件列表的筛选条件，共匹配 ${briefing.totalCount} 个事件。进入向导后可核对实际纳入范围。`)}</span>
-            <button type="button" className="ds-btn ds-btn--brand" disabled={!!pendingEdit || saveAnnMut.isPending}
-              onClick={briefing.open}>{t('Research filtered stories', '转研究 · 编制简报')}</button>
-            {pendingEdit && <span>{t('Save your pending edit before continuing.', '请先回到编辑中的报道保存批注。')}</span>}
-          </section>}
-          <section style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
-            <h3 style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <section className="reading-surface reading-stack">
+            <h3 className="reading-heading">
               <MessageSquare size={13} />
               <span>{t('Bookmark & Research Notes', '收藏与研究批注')}</span>
             </h3>
@@ -403,6 +362,30 @@ export function ReaderDrawer({
             )}
           </section>
         </div>
+        {(briefing || onOpenFullDetail) && (
+          <footer className="dw-ft reading-footer">
+            {briefing && <p>
+              {t(`Research scope · ${briefing.totalCount} matching events`, `研究范围 · 当前筛选的 ${briefing.totalCount} 个事件`)}
+              {pendingEdit && ' ' + t('Save pending notes first.', '请先保存编辑中的批注。')}
+            </p>}
+            <div className="reading-actions">
+              {onOpenFullDetail && (
+                <button type="button" className="reading-action"
+                  onClick={() => { onClose(); onOpenFullDetail(preview.id); }}>
+                  <MessageSquare size={15} aria-hidden />
+                  <span>{t('Full Detail & Thread', '完整详情与讨论树')}</span>
+                </button>
+              )}
+              {briefing && (
+                <button type="button" className="reading-action reading-primary"
+                  disabled={!!pendingEdit || saveAnnMut.isPending} onClick={briefing.open}>
+                  <FileText size={15} aria-hidden />
+                  {t('Research filtered stories', '转研究 · 编制简报')}
+                </button>
+              )}
+            </div>
+          </footer>
+        )}
       </aside>
     </div>
   );

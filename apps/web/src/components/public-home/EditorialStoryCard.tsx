@@ -1,3 +1,4 @@
+import { FeedExcerpt } from '../feed/FeedExcerpt';
 import { useState } from 'react';
 import { ArrowUpRight, Bookmark, Layers } from 'lucide-react';
 import type { StoryItem } from '../../contracts/api';
@@ -13,7 +14,6 @@ import {
 
 interface EditorialStoryCardProps {
   story: StoryItem;
-  variantIndex: number;
   isSaved: boolean;
   savingBookmark: boolean;
   onOpenReader: (story: StoryItem) => void;
@@ -22,7 +22,6 @@ interface EditorialStoryCardProps {
 
 export function EditorialStoryCard({
   story,
-  variantIndex,
   isSaved,
   savingBookmark,
   onOpenReader,
@@ -37,51 +36,19 @@ export function EditorialStoryCard({
   const thumbUrl = safeHttpUrl(rep.thumbnail);
   const href = safeHttpUrl(rep.url);
   const timeInfo = formatStoryTimeInfo(rep);
-  const motifIdx = variantIndex % 3;
 
   return (
     <article className="sh-lead-card">
-      <div className={`sh-lead-visual sh-lead-visual--${motifIdx}`}>
-        {thumbUrl && !imgFailed ? (
-          <img
-            src={thumbUrl}
-            alt=""
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onError={() => setImgFailed(true)}
-          />
-        ) : (
-          <div className="sh-lead-motif" aria-hidden="true">
-            {motifIdx === 0 && (
-              <svg viewBox="0 0 320 120" fill="none" preserveAspectRatio="xMidYMid slice">
-                <path d="M-20 96 C 60 28, 160 116, 340 24" stroke="currentColor" strokeOpacity="0.22" strokeWidth="2" />
-                <path d="M-20 112 C 80 48, 190 126, 340 44" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1.5" />
-                <circle cx="252" cy="44" r="34" fill="var(--wisteria, #dbf477)" fillOpacity="0.28" />
-              </svg>
-            )}
-            {motifIdx === 1 && (
-              <svg viewBox="0 0 320 120" fill="none" preserveAspectRatio="xMidYMid slice">
-                <rect x="28" y="18" width="94" height="58" rx="10" fill="currentColor" fillOpacity="0.08" />
-                <rect x="86" y="42" width="128" height="62" rx="10" fill="var(--wisteria, #dbf477)" fillOpacity="0.22" />
-                <line x1="228" y1="22" x2="292" y2="22" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
-                <line x1="228" y1="36" x2="274" y2="36" stroke="currentColor" strokeOpacity="0.14" strokeWidth="2" />
-              </svg>
-            )}
-            {motifIdx === 2 && (
-              <svg viewBox="0 0 320 120" fill="none" preserveAspectRatio="xMidYMid slice">
-                <circle cx="72" cy="68" r="56" stroke="currentColor" strokeOpacity="0.14" strokeWidth="1.5" />
-                <circle cx="72" cy="68" r="32" fill="var(--teal, #258c89)" fillOpacity="0.14" />
-                <path d="M148 86 L204 42 L252 64 L306 24" stroke="currentColor" strokeOpacity="0.22" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            )}
-          </div>
-        )}
-        <span className="sh-lead-badge">
-          {TIER_SHORT[rep.tier]} · {rep.sourceLabel}
-        </span>
-      </div>
-
+      {thumbUrl && !imgFailed && (
+        <div className="sh-lead-visual">
+          <img src={thumbUrl} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setImgFailed(true)} />
+        </div>
+      )}
       <div className="sh-lead-body">
+        <div className="sh-lead-byline">
+          <span className="sh-tier-chip">{TIER_SHORT[rep.tier]}</span>
+          <span>{rep.sourceLabel}</span>
+        </div>
         <h3 className="sh-lead-title">
           <button
             type="button"
@@ -92,7 +59,7 @@ export function EditorialStoryCard({
           </button>
         </h3>
 
-        {excerpt && <p className="sh-lead-excerpt">{excerpt}</p>}
+        <FeedExcerpt title={title} text={excerpt} className="sh-lead-excerpt" />
 
         <div className="sh-lead-foot">
           <div className="sh-lead-meta">

@@ -28,22 +28,10 @@ export function HomeIntro({
 
   return (
     <section className="sh-hero" aria-labelledby="sh-hero-heading">
-      <svg className="sh-hero-rings" viewBox="0 0 1200 320" fill="none" aria-hidden="true">
-        <circle cx="1050" cy="40" r="240" stroke="currentColor" strokeOpacity="0.09" strokeWidth="1" />
-        <circle cx="1050" cy="40" r="340" stroke="currentColor" strokeOpacity="0.06" strokeWidth="1" />
-        <circle cx="140" cy="260" r="210" stroke="currentColor" strokeOpacity="0.08" strokeWidth="1" />
-      </svg>
-
       <div className="sh-hero-inner">
         <h1 id="sh-hero-heading" className="sh-hero-title">
           {t('Spot what matters, one step ahead.', '重要变化，先一步发现。')}
         </h1>
-        <p className="sh-hero-sub">
-          {t(
-            'Trusted multi-source discovery · Deduplicated stories · Direct path to research',
-            '可信信源发现 · 多源报道聚合 · 从今日阅读直达深度研究',
-          )}
-        </p>
 
         <form className="sh-search-bar" onSubmit={onSearchSubmit} role="search">
           <div className="sh-search-input-wrap">
@@ -53,8 +41,8 @@ export function HomeIntro({
               value={searchTerm}
               onChange={(e) => onSearchTermChange(e.target.value)}
               placeholder={t(
-                'Search stored stories & discussions (e.g. OpenAI, PostgreSQL, pricing)...',
-                '搜索已收录报道、产品动态与社区讨论（例如：多语言、OpenAI、数据库）…',
+                'Search saved articles and discussions',
+                '搜索已收录的报道与讨论',
               )}
               aria-label={t('Search public content', '检索公开内容')}
             />
@@ -104,12 +92,9 @@ export function HomeIntro({
           >
             <Database size={13} aria-hidden="true" />
             <span>
-              {activeSourceCount !== null && activeSourceCount > 0
-                ? t(
-                    `${activeSourceCount} configured public sources · stored_sample`,
-                    `${activeSourceCount} 个公开已配置信源 · 已存样本口径`,
-                  )
-                : t('Coverage: stored_sample', '样本口径：stored_sample')}
+              {activeSourceCount !== null
+                ? t(`${activeSourceCount} configured sources`, `已配置 ${activeSourceCount} 个公开来源`)
+                : t('Source coverage', '查看收录范围')}
             </span>
           </button>
 

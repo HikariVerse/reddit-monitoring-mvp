@@ -50,6 +50,7 @@ import {
 } from '../api/hooks';
 import { useReportRunsQuery } from '../api/reports';
 import { AssistantBubbleIcon, SiftlineLogo } from '../components/BrandMark';
+import { ExploreGuideContext } from '../components/workbench/exploreGuideContext';
 import { ExploreUsageGuide } from '../components/workbench/ExploreUsageGuide';
 import { ReportUsageGuide } from '../components/workbench/ReportUsageGuide';
 import { ResearchWorkflowGuide } from '../components/workbench/ResearchWorkflowGuide';
@@ -245,6 +246,7 @@ export function WorkbenchShell({
   const [recentOpen, setRecentOpen] = useState(true);
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [mobileSideOpen, setMobileSideOpen] = useState(false);
+  const [exploreGuideHost, setExploreGuideHost] = useState<HTMLDivElement | null>(null);
 
   const [openPop, setOpenPop] = useState<'create' | 'notif' | 'avatar' | 'side-avatar' | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -784,6 +786,7 @@ export function WorkbenchShell({
                   <span>{t('Insights Explore', '智能洞察探索')}</span>
                 </button>
               </div>
+              <div className="explore-guide-slot" ref={setExploreGuideHost} onClickCapture={()=>setMobileSideOpen(false)}/>
               <ExploreUsageGuide />
             </>
           )}
@@ -1341,7 +1344,11 @@ export function WorkbenchShell({
         </header>
 
         {/* Scrollable View */}
-        <main ref={viewRef} className="ds-view">{children}</main>
+        <main ref={viewRef} className="ds-view">
+          <ExploreGuideContext.Provider value={activeDomain === 'explore' ? exploreGuideHost : null}>
+            {children}
+          </ExploreGuideContext.Provider>
+        </main>
       </div>
 
       {/* ================= 4. Ctrl+K Command Palette ================= */}

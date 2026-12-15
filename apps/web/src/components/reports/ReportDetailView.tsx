@@ -787,7 +787,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
         onClose={() => setPointEvidence(null)} />}
       {drawerState && (
         <Dialog open onOpenChange={open => { if (!open) setDrawerState(null); }}>
-          <DialogContent finalFocus={drawerTrigger} data-reading-dark={dark || undefined} className="rw-evidence-panel" showCloseButton={false}>
+          <DialogContent placement="right" finalFocus={drawerTrigger} data-reading-dark={dark || undefined} className="rw-evidence-panel" showCloseButton={false}>
             <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--wb-purple-deep)' }}>EVIDENCE SNAPSHOT · 原文证据快照</div>

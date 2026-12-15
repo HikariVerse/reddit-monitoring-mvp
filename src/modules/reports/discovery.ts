@@ -13,7 +13,7 @@ import {
 import { selectBulletin, selectCardPage } from "./bulletin-selection";
 import { listMonitors } from "../intelligence/index";
 import { listProjects } from "../projects/index";
-import { appendArchiveAliases, parseResearchQuery, validateArchiveExclusions, type ParsedResearchQuery } from "../../shared/text/research-query";
+import { appendArchiveAliases, exactArchiveExpression, parseResearchQuery, validateArchiveExclusions, type ParsedResearchQuery } from "../../shared/text/research-query";
 
 export interface DiscoveredBatchCandidate {
   batchId: string;
@@ -98,7 +98,7 @@ export interface ResourceDiscoveryResponse {
     months: string[];
     queryUsed: string;
     matchedThreads: number;
-    associatedComments: number;
+    associatedComments: number | null;
     reportedCommentsSum: number;
     needsExactVerify: boolean;
     dateRange: { earliest: string | null; latest: string | null; activeDays: number };
@@ -135,7 +135,7 @@ export interface ResourceDiscoveryResponse {
     elapsedMs: number;
   };
   recommendation: {
-    readiness: "strong" | "preliminary" | "needs_collection";
+    readiness: "strong" | "preliminary" | "needs_collection" | "unverified";
     readinessLabel: string;
     primarySource: "stories" | "archive" | "pg_content" | "project" | "monitor";
     primaryLabel: string;
@@ -548,7 +548,7 @@ async function discoverArchiveChannel(
         verifyExact: Boolean(req.verifyArchivePhrase),
         includeSamples: req.includeSamples !== false,
         sampleLimit: 5,
-        includeCommentsCount: true,
+        includeCommentsCount: req.includeCommentsCount !== false,
       },
       Boolean(req.verifyArchivePhrase),
       req.projectId && req.archiveRefId ? { projectId: req.projectId, archiveRefId: req.archiveRefId } : undefined,
@@ -560,7 +560,7 @@ async function discoverArchiveChannel(
       months: disc.months,
       queryUsed: disc.query,
       matchedThreads: disc.matchedThreads,
-      associatedComments: disc.associatedComments,
+      associatedComments: req.includeCommentsCount === false ? null : disc.associatedComments,
       reportedCommentsSum: disc.reportedCommentsSum,
       needsExactVerify: disc.needsExactVerify,
       dateRange: disc.dateRange,
@@ -708,7 +708,9 @@ export async function discoverResearchResources(
   if (req.retrievalWidth === "exact" && !req.retrievalPlan) {
     parsed.aliases = [];
     parsed.coreTerms = req.topic.trim() ? [req.topic.trim()] : [];
-    parsed.englishQuery = parsed.englishExactQuery || parsed.englishQuery;
+    parsed.expandedTerms = [];
+    parsed.englishQuery = exactArchiveExpression(parsed);
+    parsed.englishExactQuery = parsed.englishQuery;
   } else if (shouldExpandWithModel) {
     const expansion = await archiveRuntime?.expandTerms(actor, { keywords: req.topic, purpose: req.question }).catch(() => null);
     if (expansion) {
@@ -770,7 +772,8 @@ export async function discoverResearchResources(
       ? archiveChannel.matchedThreads : null;
     const latest = [online?.latest, platform === "reddit" ? archiveChannel.dateRange.latest : null]
       .filter((value): value is string => Boolean(value)).sort().at(-1) ?? null;
-    const totalSignal = Math.max(online?.count ?? 0, archiveThreads ?? 0);
+    // An unverified phrase count is an upper bound, never evidence of a ready study.
+    const totalSignal = Math.max(online?.count ?? 0, archiveKnown ? archiveThreads ?? 0 : 0);
     const enough = totalSignal >= (platform === "web" ? 8 : 20);
     const recentArchiveMonths = platform === "reddit" && archiveChannel.status === "exact"
       ? archiveChannel.byMonth.filter(({ month }) => {
@@ -808,7 +811,7 @@ export async function discoverResearchResources(
 
   let primarySource: ResourceDiscoveryResponse["recommendation"]["primarySource"] = "archive";
   let primaryLabel = "历史消费者与社媒讨论（Reddit 归档）";
-  let readiness: "strong" | "preliminary" | "needs_collection" = "needs_collection";
+  let readiness: ResourceDiscoveryResponse["recommendation"]["readiness"] = "needs_collection";
   let rationale = "";
   let suggestCollection = false;
 
@@ -839,6 +842,20 @@ export async function discoverResearchResources(
     primaryLabel = `当前研究项目：${p.name}`;
     readiness = p.totalItems >= 30 ? "strong" : "preliminary";
     rationale = `将直接复用研究项目“${p.name}”中的 ${p.totalItems.toLocaleString()} 条有效样本。`;
+  } else if (!skipArchive && !["exact", "empty"].includes(archiveChannel.status)) {
+    if (pgChannel.matchedContentCount) {
+      primarySource = "pg_content";
+      primaryLabel = "站内已收集资料";
+      readiness = "preliminary";
+      rationale = "可先核对站内匹配的 " + pgChannel.matchedContentCount.toLocaleString() + " 条资料。归档范围尚未核实。";
+    } else {
+      readiness = "unverified";
+      primaryLabel = "历史讨论待核验";
+      rationale = archiveChannel.status === "candidate"
+        ? "当前仅有候选规模。核实完整短语后再判断有多少讨论可用。"
+        : "当前未能确认归档数量，暂时无法判断是否需要补充资料。";
+    }
+    gaps.push(archiveChannel.message || rationale);
   } else if (mode === "recent") {
     if (pgChannel.matchedContentCount >= 20) {
       primarySource = "pg_content";
@@ -867,7 +884,7 @@ export async function discoverResearchResources(
       primarySource = "archive";
       primaryLabel = "历史消费者与社媒讨论（Reddit 归档）";
       readiness = archiveChannel.matchedThreads >= 100 ? "strong" : "preliminary";
-      rationale = `历史讨论归档匹配到 ${archiveChannel.matchedThreads.toLocaleString()} 个讨论串（关联 ${archiveChannel.associatedComments.toLocaleString()} 条归档评论），覆盖 ${archiveChannel.dateRange.activeDays} 个活跃日，适合开展需求、痛点与口碑研究。`;
+      rationale = `历史讨论归档匹配到 ${archiveChannel.matchedThreads.toLocaleString()} 个讨论串${archiveChannel.associatedComments == null ? "" : '（关联 ' + archiveChannel.associatedComments.toLocaleString() + ' 条归档评论）'}，覆盖 ${archiveChannel.dateRange.activeDays} 个活跃日，适合开展需求、痛点与口碑研究。`;
       if (pgChannel.matchedContentCount > 0) {
         supplementalSources.push(`平台近期已存讨论 ${pgChannel.matchedContentCount} 条`);
       } else {
@@ -901,7 +918,8 @@ export async function discoverResearchResources(
   }
 
   const readinessLabel =
-    readiness === "strong"
+    readiness === "unverified" ? "可用范围待核验"
+      : readiness === "strong"
       ? "条件较好 · 可直接开始研究"
       : readiness === "preliminary"
         ? "适合初步研究 · 可按需补充资料"

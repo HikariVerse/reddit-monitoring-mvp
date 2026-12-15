@@ -1849,7 +1849,7 @@
 }
 
 /* 问题与证据放在同一阅读流。来源和工具只改变明细的范围。 */
-.app-shell:has(.explore-reading) .usage-guide { display:none; }
+.explore-guide-slot:empty, .explore-guide-slot:not(:empty) + .usage-guide { display:none; }
 .explore-reading, .explore-support, .explore-tool-directory {
   min-width:0;
   display:grid;
@@ -1909,6 +1909,19 @@
   background:var(--ds-surface-subtle);
 }
 .explore-answer-section:has(.explore-decision) { grid-column:1/-1; }
+@container (min-width:612px) and (max-width:939px) {
+  .explore-answer-grid > :first-child:nth-last-child(3) { grid-column:1/-1; }
+}
+@container (min-width:940px) {
+  .explore-answer-grid:has(> :first-child:nth-last-child(3)):has(.explore-decision) {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  .explore-answer-grid:has(> :first-child:nth-last-child(2)):has(> :first-child .explore-decision) {
+    grid-template-columns:minmax(0,1.85fr) minmax(290px,1fr);
+    align-items:start;
+  }
+  .explore-answer-grid > :first-child:nth-last-child(2):has(.explore-decision) { grid-column:auto; }
+}
 .explore-answer-section > h3 {
   display:flex;
   align-items:center;
@@ -1927,14 +1940,32 @@
 }
 .explore-answer-row:only-of-type { flex:1; }
 .explore-answer-row + .explore-answer-row { border-top:1px solid var(--ds-border); padding-top:10px; }
-.explore-answer-row > div > strong { display:block; font-size:16px; margin-bottom:4px; }
+.explore-answer-row > div > strong, .explore-answer-row > strong { display:block; font-size:16px; margin-bottom:4px; }
 .explore-answer-row .explore-decision { border:0; padding:0; box-shadow:none; }
 .explore-answer-source { font-size:12px; font-weight:600; color:var(--ds-signal); }
-.explore-answer-counts { display:grid; gap:4px; margin:0; color:var(--ds-text-secondary); }
-.explore-answer-counts > div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px; align-items:baseline; }
-.explore-answer-counts > div:first-child { font-size:16px; font-weight:650; color:var(--ds-text); }
-.explore-answer-counts dd { margin:0; font-variant-numeric:tabular-nums; }
+.explore-answer-counts {
+  display:grid;
+  grid-template-columns:fit-content(48%) minmax(20px,1fr) auto;
+  gap:7px 12px;
+  margin:0;
+  align-items:center;
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+}
+.explore-answer-counts > div, .explore-answer-counts dd {
+  display:grid;
+  grid-template-columns:subgrid;
+  grid-column:1/-1;
+  align-items:center;
+  min-width:0;
+  margin:0;
+}
+.explore-answer-counts dd { grid-column:2/-1; text-align:right; }
+.explore-answer-counts dd span { height:7px; background:var(--ds-border-soft); border-radius:3px; }
+.explore-answer-counts i { display:block; height:100%; background:var(--ds-signal); border-radius:3px; }
+.explore-answer-counts b { font-weight:600; }
 .explore-answer-counts dt { min-width:0; overflow-wrap:anywhere; }
+.explore-answer-counts > div + div i { opacity:.68; }
 .explore-answer-counts dt button {
   color:inherit; font:inherit; text-align:left; cursor:pointer;
   text-decoration:underline dotted color-mix(in srgb,var(--ds-signal) 54%,transparent);
@@ -1943,12 +1974,16 @@
 .explore-answer-counts dt button:hover,.explore-answer-counts dt button:focus-visible {
   color:var(--ds-signal); text-decoration-style:solid;
 }
-.explore-weeks { display:grid; gap:6px; font-variant-numeric:tabular-nums; }
-.explore-weeks > div { display:grid; grid-template-columns:auto minmax(18px,1fr) auto; align-items:center; gap:10px; font-size:12px; }
-.explore-weeks > div span + span { background:var(--ds-border-soft); border-radius:2px; }
-.explore-weeks i { display:block; height:7px; border-radius:2px; background:var(--ds-text-secondary); }
-.explore-weeks > div+div i { background:var(--ds-signal); }
-.explore-weeks b { min-width:5ch; text-align:right; font-size:13px; }
+.explore-period { display:grid; gap:6px; }
+.explore-period > strong > span {
+  display:inline-block;
+  margin-left:10px;
+  font-size:14px;
+  color:var(--ds-signal);
+  font-variant-numeric:tabular-nums;
+}
+.explore-period .explore-answer-counts > div:first-child i { background:var(--ds-text-secondary); opacity:.65; }
+.explore-period .explore-answer-counts > div+div i { opacity:1; }
 .explore-answer-links { margin-top:auto; padding-top:4px; }
 .explore-answer-row:only-of-type .explore-answer-links { border-top:1px solid var(--ds-border-soft); }
 .explore-answer-row .explore-finding-link, .explore-reading-actions .explore-finding-link { margin:0; }

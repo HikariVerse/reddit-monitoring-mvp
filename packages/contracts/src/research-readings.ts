@@ -45,20 +45,32 @@ function reference(row?: Row) {
 }
 
 const attributes: Record<string, [RegExp, string, string, string]> = {
-  "鞋楦与宽度": [/舒适|鞋楦|楦宽|宽度|尺码|挤脚|comfort|fit|width|siz(e|ing)|toe box/i, "width and toe room", "同尺码下的前掌空间和鞋楦宽度", "forefoot space and width in the same size"],
-  "尺码与贴合": [/尺码|大小|鞋码|合脚|comfort|fit|siz(e|ing)/i, "sizing and fit", "同一尺码的跟脚度与前掌余量", "heel fit and toe room in the same size"],
+  "鞋楦与宽度": [/舒适|鞋楦|楦宽|宽度|尺码|挤脚|宽脚|窄脚|宽楦|脚宽|comfort|\bfit\b|width|siz(e|ing)|toe box|\b(?:wide|narrow) (?:feet|foot|toe|forefoot)/i, "width and toe room", "同尺码下的前掌空间和鞋楦宽度", "forefoot space and width in the same size"],
+  "尺码与贴合": [/尺码|大小|鞋码|合脚|comfort|\bfit\b|siz(e|ing)/i, "sizing and fit", "同一尺码的跟脚度与前掌余量", "heel fit and toe room in the same size"],
   "支撑与稳定": [/支撑|稳定|舒适|stability|support|comfort/i, "support and stability", "路面、跑量与足弓支撑", "surface, mileage and arch support"],
   "缓震与脚感": [/缓震|脚感|舒适|cushion|comfort/i, "cushioning", "相同配速下的落地感与缓震衰减", "impact and cushioning at matched pace"],
   "耐用与磨损": [/耐用|磨损|寿命|durabil|wear|mileage/i, "wear and durability", "相近里程和路面条件下的鞋底磨损", "sole wear at similar mileage on the same surface"],
   "穿着舒适度": [/舒适|磨脚|透气|comfort|breathab/i, "comfort", "相同距离下的摩擦与压迫位置", "friction and pressure over the same distance"],
   "抓地与防滑": [/打滑|防滑|抓地|grip|traction/i, "grip", "相同路面和干湿条件下的抓地表现", "grip on comparable wet and dry surfaces"],
-  "佩戴与舒适度": [/佩戴|舒适|夹耳|comfort|fit/i, "wearing comfort", "相同时长下的佩戴压迫感", "pressure over the same wear time"],
-  "续航与电池": [/电池|续航|battery/i, "battery life", "相同负载和设置下的使用时长", "runtime under a matched load and settings"],
-  "研磨与调节": [/研磨|调节|grind/i, "grind consistency", "同一豆种与刻度下的出粉均匀度", "consistency with the same beans and grind setting"],
+  "佩戴与舒适度": [/佩戴|舒适|夹耳|comfort|\bfit\b/i, "wearing comfort", "相同时长下的佩戴压迫感", "pressure over the same wear time"],
+  "续航与电池": [/电池|续航|掉电|battery|runtime|playtime/i, "battery life", "相同负载和设置下的使用时长", "runtime under a matched load and settings"],
+  "充电与补能": [/充电|补电|快充|charging|recharge/i, "charging", "同一充电设备和初始电量下的充电时长", "charge time with the same adapter and initial charge"],
+  "降噪与通透": [/降噪|通透模式|耳压|\banc\b|noise cancel|transparency mode|ambient mode/i, "noise control", "同一噪声环境下的降噪或通透设置", "noise control modes in the same environment"],
+  "漏音与隔音": [/漏音|隔音|sound leakage|isolation/i, "sound isolation", "相同佩戴条件下的漏音和隔音表现", "leakage and isolation with the same fit"],
+  "连接与蓝牙": [/蓝牙|断连|配对|多点连接|bluetooth|wireless connection|pairing|disconnect|multipoint/i, "connectivity", "相同设备和版本下的连接稳定性", "reliability on the same device and version"],
+  "清洁与避障": [/清洁效果|避障|吸力|拖地|地毯|obstacle avoidance|suction|mopping|carpet/i, "cleaning and navigation", "同一地面材质、障碍和清洁模式", "flooring, obstacles and cleaning mode"],
+  "研磨与调节": [/研磨|研磨刻度|\bgrind(?:ing|s)?\b/i, "grind consistency", "同一豆种与刻度下的出粉均匀度", "consistency with the same beans and grind setting"],
   "音质表现": [/音质|sound|audio/i, "sound quality", "同音源和音量下的听感", "listening conditions with the same source and volume"],
   "软件与App": [/软件|\bapps?\b|software/i, "software", "相同版本下的复现步骤", "reproduction steps on the same version"],
   "价格与性价比": [/价格|价位|price|value/i, "value for money", "同一规格的实付记录", "receipts for the same specification"],
 };
+
+/** Use the same attribute set for picking an answer and measuring additional evidence. */
+export function requestedFeedbackAttributes(question:string) {
+  const entries=Object.entries(attributes).filter(([name])=>name!=="价格与性价比");
+  const exact=entries.filter(([name])=>question.includes(name));
+  return (exact.length?exact:entries.filter(([, [rx]])=>rx.test(question))).map(([name])=>name);
+}
 
 export function attributePhraseMatch(question:string, phrase:string):boolean | undefined {
   const requested=Object.values(attributes).filter(([rx])=>rx.test(question));
@@ -105,7 +117,8 @@ const directionNames = {positive: ["正面", "positive"], negative: ["负面", "
 /** Compare only named models on one attribute within this study. Row counts overlap. */
 function modelComparison(cells: Row, purpose: string): ModelComparison | undefined {
   const groups = new Map<string, ModelSignal[]>();
-  const feedback = list(cells.feedback);
+  const requested=requestedFeedbackAttributes(purpose);
+  const feedback = list(cells.feedback).filter(r=>!requested.length || requested.includes(String(r.attribute)));
   for (const row of feedback) {
     const ref = reference(row);
     const direction = row.polarity;
@@ -222,7 +235,8 @@ export function researchReadings(panels: readonly ExplorePanelResult[], purpose:
     });
   }
   if (cells?.feedback && sentiment?.target === "product_clauses") {
-    const feedback = list(cells.feedback);
+    const requested=requestedFeedbackAttributes(purpose);
+    const feedback = list(cells.feedback).filter(r=>!requested.length || requested.includes(String(r.attribute)));
     const comparison = modelComparison(cells, purpose);
     const relevance = (row: Row) =>
       (attributes[String(row.attribute)]?.[0].test(purpose) ? 8 : 0) +

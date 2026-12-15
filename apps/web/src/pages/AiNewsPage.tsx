@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calendar, ShieldCheck, Sparkles } from 'lucide-react';
+import { Calendar, ChartNoAxesColumn, Newspaper, ShieldCheck } from 'lucide-react';
+import { eventLimit, useTimelineWindow } from '../components/ai/aiReading';
 import {
   useAiEventsQuery,
   useAiUpdatesQuery,
@@ -43,12 +44,15 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
   const [readerPreview, setReaderPreview] = useState<ReaderPreview | null>(null);
 
   const vendorsQ = useAiVendorsQuery();
+  const timeline = useTimelineWindow();
   const eventsQ = useAiEventsQuery({
     vendor: selectedVendor || undefined,
     eventType: selectedEventType || undefined,
-    status: selectedStatus || undefined,
+    eventStatus: selectedStatus || undefined,
+    from: timeline.from,
+    to: timeline.to,
     q: searchQuery.trim() || undefined,
-    limit: 150,
+    limit: eventLimit,
   });
   const updatesQ = useAiUpdatesQuery({
     vendor: updatesVendor || undefined,
@@ -99,30 +103,21 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
       <div className="ai-container">
         <header className="ai-hero">
           <div>
-            <div className="ai-hero__eyebrow">
-              <Sparkles size={13} />
-              {t('AI Release Intelligence Center', 'AI 发布日历与模型情报中心')}
-            </div>
             <h1 className="ai-hero__title">
               {t('Verified AI Model Releases, Changelogs & Benchmarks', '官方可核验 AI 模型发布时间轴与情报中心')}
             </h1>
-            <p className="ai-hero__sub">
-              {t(
-                'Track official releases across OpenAI, Anthropic, Google DeepMind, DeepSeek, Qwen, Meta, Moonshot, Z.ai, Mistral, and xAI — backed by primary evidence, never rumors.',
-                '追踪 OpenAI、Anthropic、Google DeepMind、DeepSeek、Qwen、Meta、Moonshot、Z.ai、Mistral 与 xAI 的官方发布、规格变动与一手动态——全量附带官方证据链，不虚构任何日期或评分。',
-              )}
-            </p>
           </div>
 
-          <div className="ai-hero__nav">
-            <a href="#timeline" className="ai-pill-btn" style={{ textDecoration: 'none' }}>
+          <nav className="ai-hero__nav" aria-label={t('AI sections', 'AI 情报栏目')}>
+            <a href="#timeline" className="ai-pill-btn">
               <Calendar size={14} /> {t('Timeline', '发布日历')}
             </a>
-            <a href="#rankings" className="ai-pill-btn" style={{ textDecoration: 'none' }}>
-              {t('Rankings', '能力榜单')}
+            <a href="#rankings" className="ai-pill-btn">
+              <ChartNoAxesColumn size={14} /> {t('Rankings', '能力榜单')}
             </a>
-            <a href="#official-updates" className="ai-pill-btn" style={{ textDecoration: 'none' }}>
-              {t('Official Updates', '官方动态')}
+            <a href="#official-updates" className="ai-pill-btn">
+              <Newspaper size={14} /> {t('Official Updates', '官方动态')}
+              {updatesQ.isSuccess && <b>{updates.length}</b>}
             </a>
             {isAdmin && onNavigate && (
               <button
@@ -133,10 +128,15 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
                 <ShieldCheck size={14} /> {t('Review Queue', '进入审核队列')}
               </button>
             )}
-          </div>
+          </nav>
         </header>
 
         <AiTimelineGrid
+          timeline={timeline}
+          onRetry={eventsQ.isError || vendorsQ.isError ? () => {
+            if (eventsQ.isError) void eventsQ.refetch();
+            if (vendorsQ.isError) void vendorsQ.refetch();
+          } : undefined}
           vendors={vendors}
           events={events}
           loading={vendorsQ.isLoading || eventsQ.isLoading}
@@ -154,6 +154,7 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
         <AiRankingsSection />
 
         <AiOfficialUpdates
+          onRetry={updatesQ.isError ? () => void updatesQ.refetch() : undefined}
           vendors={vendors}
           updates={updates}
           loading={updatesQ.isLoading}
@@ -165,7 +166,7 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
       </div>
 
       <AiEventDrawer
-        eventId={activeEventId}
+        eventId={readerPreview ? null : activeEventId}
         onClose={() => openEvent(null)}
         onSelectEvent={(id) => openEvent(id)}
         onOpenContent={openContentById}

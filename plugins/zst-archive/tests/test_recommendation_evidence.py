@@ -162,3 +162,44 @@ def test_appliance_outages_do_not_promote_cooking_questions_or_similes():
         "My countertop oven broke down. Use my code for a discount.",
     ], "countertop oven")
     assert groups == {"无法加热": {0}, "无法启动": {1}}
+
+
+def test_setup_timing_is_separate_from_accessories_and_v2_snapshots_still_replay():
+    study, groups = incidents([
+        "After using that same charging setup my tablet stopped charging.",
+        "After initial setup my tablet stopped charging.",
+        "Since I installed the update my tablet stopped charging.",
+        "I bought this tablet. Its separate charger stopped working.",
+        "I bought this tablet. It stopped working after setting it up.",
+    ], "tablet")
+    assert groups == {"充电故障": {0,1,2}, "停止工作": {4}}
+    post = study.run("OD06")["data"]["post_setup_groups"]
+    current = {r["name"]:{int(x["source_document_id"]) for x in
+                          study.resolve_evidence(r["evidence_ref"])["items"]} for r in post}
+    assert current == {"充电故障": {1,2}, "停止工作": {4}}
+    previous = dict(pain_theme="续航与充电", inspection="post_setup", symptom="充电故障", incident_version=2)
+    ids = tuple(i for i in study.core if study.rows[i]["source_document_id"] in {"0","1"})
+    legacy = "ev:" + stable_id([study.id, (ids, stable_id(previous))])
+    old = study.resolve_evidence(legacy)
+    assert {d["source_document_id"] for d in old["items"]} == {"0","1"}
+    assert all(d["claim"]["matches"][0]["post_setup"] for d in old["items"])
+
+
+def test_watching_an_unrelated_failure_is_not_direct_ownership():
+    _, groups = incidents(["I saw a tablet that stopped charging.", "My tablet stopped charging.",
+                           "I saw a tablet on the shelf. It stopped charging.",
+                           "I bought this tablet. It stopped charging."])
+    assert groups == {"充电故障": {1,3}}
+
+
+def test_attempt_then_immediate_failure_is_unscoped_evidence_only():
+    cases = ["Now I'm trying to charge it like usual, but it won't charge.",
+             "I tried charging it, but it won't charge.",
+             "I tried charging it. It won't charge.",
+             "I tried charging it but my friend's watch won't charge.",
+             "I tried charging it but its separate charger won't charge.",
+             "I tried charging it but it stopped working.",
+             "I tried charging it twice today."]
+    _, groups = incidents(cases)
+    assert groups == {"充电故障": {0, 1}}
+    assert incidents(cases, "headset")[1] == {}

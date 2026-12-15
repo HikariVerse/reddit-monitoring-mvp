@@ -6,6 +6,24 @@ export const HOME_FEED_PAGE_SIZE = 18;
 export const MAX_STORY_OFFSET_LIMIT = MAX_STORY_OFFSET;
 export const HOME_HOT_DISPLAY_LIMIT = 5;
 
+/** Only split a complete HN link record. Keep prose and partial records intact. */
+export function parseStoryExcerpt(title: string, text?: string | null): {
+  summary: string;
+  discussion?: { domain: string; points: string; comments: string; url: string };
+} {
+  const excerpt = decodeHtmlEntities(text).trim();
+  const headline = decodeHtmlEntities(title).trim();
+  const summary = excerpt.startsWith(headline) ? excerpt.slice(headline.length).trim() : excerpt;
+  const match = /^Article URL:\s*(\S+)\s+Comments URL:\s*(https:\/\/news\.ycombinator\.com\/item\?id=\d+)\s+Points:\s*(\d+)\s+#\s*Comments:\s*(\d+)$/i.exec(summary);
+  if (!match) return { summary };
+  const article = safeHttpUrl(match[1]);
+  if (!article) return { summary };
+  return {
+    summary: '',
+    discussion: { domain: new URL(article).hostname, url: match[2], points: match[3], comments: match[4] },
+  };
+}
+
 export type FeaturedReasonKey = 'multi_source_momentum' | 'recent_firsthand' | 'recent_focus';
 export type FeaturedTemplate = 'media' | 'data' | 'editorial';
 

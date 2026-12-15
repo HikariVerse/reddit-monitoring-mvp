@@ -77,11 +77,40 @@ def _update_progress(run_id: str | None, **fields: Any) -> None:
             "startedAt": time.time(),
         }
         entry.update(fields)
+        entry["activity"] = fields.get("activity", entry["stage"])
         entry["elapsedMs"] = int((time.time() - entry["startedAt"]) * 1000)
         _PROGRESS_CACHE[run_id] = entry
         _PROGRESS_CACHE.move_to_end(run_id)
         while len(_PROGRESS_CACHE) > MAX_PROGRESS_CACHE:
             _PROGRESS_CACHE.popitem(last=False)
+
+
+# Milestones correspond to completed work, not wall time. Keep FTS candidates,
+# matched primary posts and sampled documents separate all the way to the UI.
+_ARCHIVE_MILESTONES = {
+    "recall": (11, "正在检索归档索引"),
+    "recalled": (14, "已取得归档候选"),
+    "verify": (16, "正在核对原文中的短语和排除条件"),
+    "daily": (22, "正在统计每日命中"),
+    "sample": (25, "正在按日期分配样本"),
+    "posts": (27, "正在载入抽样原文"),
+    "comments": (30, "正在载入关联评论"),
+    "selected": (32, "主检索样本已载入"),
+}
+
+
+def _archive_progress(run_id, activity, count):
+    percent, label = _ARCHIVE_MILESTONES[activity]
+    key = {"recalled": "archiveCandidates", "sample": "archiveMatches", "posts": "selectedPosts",
+           "selected": "selectedPosts"}.get(activity)
+    counts = {key: count} if key and count is not None else {}
+    _update_progress(run_id, stage="retrieving", activity=activity, percent=percent, stageLabel=label, **counts)
+
+
+def _ingest_progress(run_id, activity):
+    percent, label = {"admission": (40, "正在核对研究对象与语境"),
+                      "dedupe": (46, "正在识别重复原文")}[activity]
+    _update_progress(run_id, stage="ingesting", activity=activity, percent=percent, stageLabel=label)
 
 
 def get_analysis_progress(run_id: str) -> dict[str, Any] | None:
@@ -205,7 +234,7 @@ def _run_panels(study: Any, panel_ids: tuple[str, ...] = PANEL_IDS, run_id: str 
     completed: list[str] = []
     total = max(1, len(panel_ids))
     for idx, pid in enumerate(panel_ids):
-        pct = 30 + int((idx / total) * 65)
+        pct = 50 + int((idx / total) * 45)
         _update_progress(
             run_id,
             stage="computing_panels",
@@ -220,8 +249,8 @@ def _run_panels(study: Any, panel_ids: tuple[str, ...] = PANEL_IDS, run_id: str 
     _update_progress(
         run_id,
         stage="finalizing",
-        stageLabel="正在整理分析结果与动态引导",
-        percent=98,
+        stageLabel="正在核对分析结果与原文索引",
+        percent=96,
         currentPanel=None,
         completedPanels=list(completed),
         totalPanels=total,
@@ -529,7 +558,7 @@ def _research_context(study, request):
     return result
 
 
-def _trial_target_indices(study, target):
+def _trial_target_indices(study, target, attributes=None):
     """Resolve at most one question-specific operator. No panels, embedding or saved evidence."""
     if not target:
         return None
@@ -541,7 +570,8 @@ def _trial_target_indices(study, target):
         data = _inspection_groups(study, study.core)
         groups = data["post_setup_groups" if target == "post_setup" else "inspection_groups"]
     else:
-        metric = {"need":"PR02", "price":"MI24", "offer":"PR24", "model":"MI14"}.get(target)
+        metric = {"need":"PR02", "selection":"PR02", "price":"MI24", "offer":"PR24",
+                  "model":"MI14", "feedback":"MI19"}.get(target)
         if not metric:
             return None
         result = study.run(metric)
@@ -550,6 +580,17 @@ def _trial_target_indices(study, target):
         data = result["data"]
         if target == "need":
             groups = [data]
+        elif target == "selection":
+            requests = data.get("selection_conditions")
+            if not requests or requests.get("method") != "selection_conditions_v1":
+                return None
+            groups = [requests] if requests.get("total") else []
+        elif target == "feedback":
+            if "feedback" not in data or data.get("feedback_truncated"):
+                return None
+            groups = [row for row in data["feedback"] if row.get("brand") and row.get("model")
+                      and row.get("polarity") in ("positive", "negative", "mixed")
+                      and (not attributes or row.get("attribute") in attributes)]
         elif target == "model":
             if "model_pairs" not in data:
                 return None
@@ -568,7 +609,8 @@ def _trial_target_indices(study, target):
     return ids
 
 
-def _admission_trial(study, term: str, *, sampled=False, matched_posts=None, secondary=None, target=None):
+def _admission_trial(study, term: str, *, sampled=False, matched_posts=None, secondary=None, target=None,
+                     attributes=None):
     """Compare selection after the actual admission pass. Internal keys never reach the browser."""
     def digest(value):
         return sha256(value.encode("utf-8")).hexdigest()[:24]
@@ -581,7 +623,7 @@ def _admission_trial(study, term: str, *, sampled=False, matched_posts=None, sec
     pattern = re.compile((r"(?<![a-z0-9])" if needle[:1].isascii() else "")
                          + re.escape(needle) + (r"(?![a-z0-9])" if needle[-1:].isascii() else ""))
     core = set(study.core)
-    target_indices = _trial_target_indices(study, target)
+    target_indices = _trial_target_indices(study, target, attributes)
     keys = [digest(row.get("canonical_id") or row["document_id"]) for row in study.rows]
     members = []
     for i, row in enumerate(study.rows):
@@ -656,10 +698,10 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
         cached_doc = _RESULT_CACHE.get(doc_cache_key)
         if not payload.get("trialTerm") and cached_doc is not None and _load_cached_study(cached_doc["studyId"]) is not None:
             _RESULT_CACHE.move_to_end(doc_cache_key)
-            _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, analyzedDocuments=cached_doc["analyzedDocuments"])
+            _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, cached=True, analyzedDocuments=cached_doc["analyzedDocuments"])
             return {**cached_doc, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
 
-    _update_progress(run_id, stage="ingesting", stageLabel=f"已载入 {len(raw_docs)} 条授权文档，正在清洗与去重", percent=20, rawDocuments=len(raw_docs))
+    _update_progress(run_id, stage="ingesting", stageLabel=f"已载入 {len(raw_docs)} 条授权文档，正在清洗与去重", activity="normalizing", percent=35, rawDocuments=len(raw_docs))
     docs = _parse_input_documents(raw_docs, reddit_only=reddit_pool)
     candidate_count = len(docs)
     if reddit_pool:
@@ -670,10 +712,12 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
                     identity_only=identity_only)
     study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days,
                          encoder=None if payload.get("trialTerm") else _get_encoder(),
-                         admission_context=payload.get('researchContext'))
+                         admission_context=payload.get('researchContext'),
+                         progress=(lambda activity: _ingest_progress(run_id, activity)) if run_id else None)
     if payload.get("trialTerm"):
-        return _admission_trial(study, str(payload["trialTerm"])[:80], target=payload.get("trialTarget"))
-    _update_progress(run_id, stage="computing_panels", stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始计算分析面板", percent=30, rawDocuments=len(docs), analyzedDocuments=len(study.core))
+        return _admission_trial(study, str(payload["trialTerm"])[:80], target=payload.get("trialTarget"),
+                                attributes=payload.get("trialAttributes"))
+    _update_progress(run_id, stage="computing_panels", stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始计算分析面板", percent=50, rawDocuments=len(docs), analyzedDocuments=len(study.core))
     panels = _run_panels(study, panel_ids, run_id=run_id)
     _rank_observed_terms(study, panels, payload.get("researchContext"))
     semantic_context = _research_context(study, payload.get("researchContext"))
@@ -843,6 +887,7 @@ def analyze_archive_scope(
     admission_version: int = 1,
     trial_term: str | None = None,
     trial_target: str | None = None,
+    trial_attributes: list[str] | None = None,
 ) -> dict[str, Any]:
     """Query open-corpus-v1 via DuckDB + FTS5 and run V2 analytics over matched documents."""
     t0 = time.perf_counter()
@@ -882,7 +927,7 @@ def analyze_archive_scope(
         cached = _RESULT_CACHE.get(cache_key)
         if not trial_term and cached is not None and _load_cached_study(cached["studyId"]) is not None:
             _RESULT_CACHE.move_to_end(cache_key)
-            _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, analyzedDocuments=cached["analyzedDocuments"])
+            _update_progress(run_id, stage="completed", stageLabel="命中分析缓存，立即返回", percent=100, cached=True, analyzedDocuments=cached["analyzedDocuments"])
             return {**cached, "elapsedMs": round((time.perf_counter() - t0) * 1000)}
 
     _update_progress(run_id, stage="retrieving", stageLabel=f"正在检索 {len(packages)} 个月历史讨论归档并执行按日分层抽样", percent=10)
@@ -900,7 +945,10 @@ def analyze_archive_scope(
             max_comments_per_post=2 if fast_mode else 5,
             allow_unscoped=True,
     )
-    selection = select_archive_for_analysis(packages, spec, config=duckdb_config)
+    selection = select_archive_for_analysis(
+        packages, spec, config=duckdb_config,
+        progress=(lambda activity, count: _archive_progress(run_id, activity, count)) if run_id else None,
+    )
     total_matched = int(selection.stats.get("totalMatched") or len(selection.posts))
     retrieval_by_day = selection.stats.get("retrievalByDay") or []
     is_sampled = total_matched > len(selection.posts)
@@ -908,8 +956,8 @@ def analyze_archive_scope(
         run_id,
         stage="retrieving",
         stageLabel=f"主检索完成（全库命中 {total_matched:,} 篇，抽取 {len(selection.posts)} 篇），正在检查关联召回",
-        percent=18,
-        rawDocuments=total_matched,
+        activity="related", percent=33,
+        archiveMatches=total_matched, selectedPosts=len(selection.posts),
     )
     secondary_pass = None
     reviewed_secondary = (research_context or {}).get("reviewedSecondary") is True
@@ -934,17 +982,8 @@ def analyze_archive_scope(
                                       if (row["month"], row["post_doc_id"]) in added_keys)
             secondary_pass = {"terms": terms, "read": len(secondary.posts), "added": len(added)}
             is_sampled = is_sampled or int(secondary.stats.get("totalMatched") or 0) > len(secondary.posts)
-    _update_progress(
-        run_id,
-        stage="ingesting",
-        stageLabel=(
-            f"全库命中 {total_matched:,} 篇（按日均匀抽样 {len(selection.posts)} 篇），正在构建日账本与去重"
-            if is_sampled
-            else f"归档召回 {len(selection.posts)} 篇帖子，正在构建全库日账本与执行去重"
-        ),
-        percent=22,
-        rawDocuments=total_matched,
-    )
+    _update_progress(run_id, stage="ingesting", activity="normalizing", percent=35,
+                     stageLabel="正在整理样本与日期覆盖")
 
     docs: list[InputDocument] = []
     post_threads: dict[tuple[str, int], str] = {}
@@ -1042,8 +1081,11 @@ def analyze_archive_scope(
         admission_version=admission_version,
     )
     data_version = ":".join(part for part in ("archive", version[:16], scope_namespace, online_version) if part)
+    _update_progress(run_id, stage="ingesting", activity="normalizing", percent=37,
+                     stageLabel="正在整理待核对的样本", rawDocuments=len(docs))
     study = Study.ingest(
         docs,
+        progress=(lambda activity: _ingest_progress(run_id, activity)) if run_id else None,
         data_version=data_version,
         config=config,
         coverage_days=merged_coverage or None,
@@ -1052,16 +1094,16 @@ def analyze_archive_scope(
     )
     if trial_term:
         return _admission_trial(study, trial_term, sampled=is_sampled, matched_posts=total_matched,
-                                secondary=secondary_pass, target=trial_target)
+                                secondary=secondary_pass, target=trial_target, attributes=trial_attributes)
     if archive_meta is not None:
         study.archive_meta = archive_meta
     study.archive_trend = trend
     _update_progress(
         run_id,
         stage="computing_panels",
-        stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始运行 12 项业务分析",
-        percent=30,
-        rawDocuments=total_matched,
+        stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始运行 {len(PANEL_IDS)} 项分析",
+        percent=50,
+        rawDocuments=len(docs),
         analyzedDocuments=len(study.core),
     )
     panels = _run_panels(study, PANEL_IDS, run_id=run_id)

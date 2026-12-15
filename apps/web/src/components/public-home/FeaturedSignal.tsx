@@ -1,3 +1,4 @@
+import { FeedExcerpt } from '../feed/FeedExcerpt';
 import { useState } from 'react';
 import { ArrowRight, ArrowUpRight, Bookmark, Layers, Sparkles } from 'lucide-react';
 import type { StoryItem } from '../../contracts/api';
@@ -134,7 +135,7 @@ export function FeaturedSignal({
           </button>
         </h2>
 
-        {excerpt && <p className="sh-featured-excerpt">{excerpt}</p>}
+        <FeedExcerpt title={title} text={excerpt} className="sh-featured-excerpt" />
 
         <div className="sh-featured-meta">
           <span className="sh-featured-source">{rep.sourceLabel}</span>
@@ -194,7 +195,7 @@ export function FeaturedSignal({
         </div>
       </div>
 
-      <div className="sh-featured-visual">
+      {effectiveTemplate !== 'editorial' && <div className="sh-featured-visual">
         {effectiveTemplate === 'media' && thumbUrl ? (
           <figure className="sh-featured-media">
             <img
@@ -218,12 +219,12 @@ export function FeaturedSignal({
               aria-label={`已采样热度，从早到晚每 6 小时：${story.sparkline48h.map((v) => v.toFixed(2)).join('，')}`}
             >
               <title>{t('48h sampled momentum (6h buckets)', '48 小时每 6 小时采样热度')}</title>
-              <line x1="8" y1="68" x2="204" y2="68" stroke="rgba(255,255,255,0.16)" strokeWidth="1" />
-              <line x1="8" y1="40" x2="204" y2="40" stroke="rgba(255,255,255,0.08)" strokeDasharray="3 3" strokeWidth="1" />
+              <line x1="8" y1="68" x2="204" y2="68" stroke="var(--ds-border)" strokeWidth="1" />
+              <line x1="8" y1="40" x2="204" y2="40" stroke="var(--ds-border)" strokeDasharray="3 3" strokeWidth="1" />
               <polyline
                 points={sparkPoints}
                 fill="none"
-                stroke="var(--wisteria, #dbf477)"
+                stroke="var(--ds-signal)"
                 strokeWidth="2.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -251,7 +252,7 @@ export function FeaturedSignal({
                         width={(72 * story.tierBreakdown[tier]) / tierTotal}
                         height="6"
                         rx="1.5"
-                        fill={idx === 0 ? 'var(--wisteria, #dbf477)' : idx === 1 ? 'var(--teal, #258c89)' : 'rgba(255,255,255,0.42)'}
+                        fill={['var(--ds-signal)', 'var(--ds-info)', 'var(--ds-warning)'][idx]}
                       />
                     ))}
                   </svg>
@@ -260,27 +261,8 @@ export function FeaturedSignal({
               );
             })()}
           </div>
-        ) : (
-          <div className="sh-featured-motif" aria-hidden="true">
-            <svg viewBox="0 0 220 190" fill="none">
-              <defs>
-                <linearGradient id="shPlaneA" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="var(--wisteria, #dbf477)" stopOpacity="0.48" />
-                  <stop offset="100%" stopColor="var(--teal, #258c89)" stopOpacity="0.12" />
-                </linearGradient>
-                <linearGradient id="shPlaneB" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="var(--wisteria, #dbf477)" stopOpacity="0.06" />
-                </linearGradient>
-              </defs>
-              <rect x="26" y="24" width="128" height="92" rx="14" transform="rotate(-7 26 24)" fill="url(#shPlaneA)" stroke="rgba(255,255,255,0.22)" />
-              <rect x="64" y="66" width="124" height="88" rx="14" transform="rotate(-7 64 66)" fill="url(#shPlaneB)" stroke="rgba(255,255,255,0.18)" />
-              <circle cx="122" cy="108" r="18" fill="var(--wisteria, #dbf477)" fillOpacity="0.2" />
-              <circle cx="122" cy="108" r="4" fill="var(--wisteria, #dbf477)" />
-            </svg>
-          </div>
-        )}
-      </div>
+        ) : null}
+      </div>}
     </article>
   );
 }
