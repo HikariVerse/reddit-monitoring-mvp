@@ -1,0 +1,63 @@
+.qx, .qx-reader {
+  --accent-ink:var(--ex-primary,#16776d);
+  --paper:color-mix(in srgb, var(--accent-ink) 6%,transparent);
+  font-variant-numeric:tabular-nums;
+  overflow-wrap:anywhere;
+}
+:where(.qx .qx-tabs button,.qx .qx-terms button,.qx .qx-read,.qx .qx-save), .qx-reader .qx-action {
+  background:transparent; color:inherit; border:0;
+}
+.qx .qx-action, .qx-reader .qx-action { background:transparent; padding:0; border:0; color:var(--accent-ink); }
+.qx mark, .qx-reader mark { background:#edf7ac; color:#253833; border-radius:3px; }
+.qx .qx-note {display:block;margin-top:8px;}
+.qx .qx-read {padding:0;}
+.qx .qx-read:hover strong {color:var(--accent-ink)}
+.qx { container-type:inline-size; font-size:13px; min-width:0; }
+.qx small, .qx-reader small, .qx-line, .qx-terms > small { color:var(--ds-text-secondary);font-size:12px; }
+.qx-line, .qx-tabs, .qx h3, .qx-action, .qx-tabs button, .qx-terms button { display:flex; align-items:center; gap:8px; }
+.qx-line, .qx-tabs, .qx h3 { flex-wrap:wrap; }
+.qx h3 { justify-content:space-between; margin:0; font-size:13px; font-weight:600; min-height:34px; }
+.qx-line { padding:7px 0; }
+.qx-line > span:first-child {margin-right:auto}
+.qx button:not(:disabled), .qx-action { cursor:pointer }
+.qx-action { font-size:12px; width:fit-content; color:var(--accent-ink); }
+.qx-action:hover, .qx-read:hover strong { text-decoration:underline; text-underline-offset:3px; }
+.qx-tabs { border-bottom:1px solid var(--ds-border); padding:4px 0 11px; gap:6px; }
+.qx-tabs button { font-size:13px; font-weight:500; padding:7px 11px; border-radius:7px; }
+.qx-tabs button:last-child { margin-left:auto; }
+.qx-tabs button b { font-size:12px; opacity:.84; }
+.qx-tabs button:hover,.qx-terms button:hover { background:var(--paper); }
+.qx-tabs button[aria-pressed=true] { color:white; background:#146960; }
+.qx-body { display:grid; grid-template-columns:minmax(145px,24%) minmax(0,1fr); padding:12px 0 4px; gap:20px; border-bottom:1px solid var(--ds-border); }
+.qx-terms { min-width:0; border-right:1px solid var(--ds-border);padding-right:14px; }
+.qx-terms > div { display:grid; gap:5px; margin:4px 0 12px; }
+.qx-terms button { min-width:0; position:relative; text-align:left; padding:7px 6px; border-radius:4px; }
+.qx-terms button b { margin-left:auto; font-size:12px; }
+.qx-terms button i { position:absolute; bottom:0; left:0; height:3px; border-radius:2px; background:color-mix(in srgb,var(--accent-ink) 38%,transparent); }
+.qx-terms button[aria-pressed=true], .qx-save[aria-pressed=true] { color:var(--accent-ink); background:var(--paper); font-weight:600; }
+.qx-terms button[aria-pressed=true] i { background:var(--accent-ink); }
+.qx-evidence { min-width:0; }
+.qx-evidence h3 > span { display:flex; align-items:center; gap:5px; }
+.qx-evidence article { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:start; gap:10px; padding:10px 0; border-top:1px solid var(--ds-border-soft); }
+.qx-evidence input { accent-color:var(--accent-ink); margin-top:3px; }
+.qx-evidence .qx-line { justify-content:flex-end; }
+.qx-read { display:grid; text-align:left; gap:3px; }
+.qx-read small, .qx-read span { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.qx-read strong { font-size:14px; font-weight:600; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.qx-read span { color:var(--ds-text-secondary); }
+.qx-save { color:var(--ds-text-secondary); border-radius:6px; padding:6px; }
+.qx-reader { line-height:1.75; }
+@container (max-width:620px) {
+  .qx-tabs button {padding:6px; gap:5px; font-size:12px;}
+  .qx-tabs button:last-child {margin-left:0}
+  .qx-line > span:first-child + button {order:3;font-size:11px;}
+  .qx .qx-note {font-size:11px;}
+  .qx h3 {min-height:26px;}
+  .qx-body {grid-template-columns:minmax(0,1fr);gap:7px;padding-top:6px;}
+  .qx-terms {border:none;padding:0}
+  .qx-terms > div {display:flex;overflow-x:auto;margin:2px 0 4px;}
+  .qx-terms button {flex:none; max-width:80%;}
+  .qx-terms button svg {display:none}
+  .qx-read span {font-size:12px;}
+  .qx-line {gap:5px}
+}

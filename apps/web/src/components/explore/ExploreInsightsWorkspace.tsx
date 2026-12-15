@@ -47,6 +47,7 @@ import { ExplorePanelCard } from './ExplorePanelCard';
 import { ExploreProgressPanel } from './ExploreProgressPanel';
 import { ExploreMaterialCheck } from './ExploreMaterialCheck';
 import { ExplorePeriods } from "./ExplorePeriods";
+import { QuickExplore } from './QuickExplore';
 import { ExploreReading, type TrialAction } from './ExploreReading';
 import { readingSources, composeReading } from './readingSources';
 import { ExploreResearchSummary } from './ExploreResearchSummary';
@@ -813,6 +814,13 @@ export function ExploreInsightsWorkspace({
       {(!result || editResearch) && !analyzeMut.isPending && <ExploreControlPanel
         queryText={queryText}
         onQueryChange={updateTopic}
+        quick={!embedded && onNavigate && !hasOriginProject && !initialSavedQuery && !initialStudyId &&
+          !initialRequest?.batchIds?.length && !initialRequest?.sourceIds?.length && !initialRequest?.supplementalMaterial &&
+          resolvedSourceMode==='platforms' && platforms.length>0 && !subredditsText.trim() && !retrievalPlan &&
+          !useModelTerms && !!queryText.trim() && queryText.trim().length<=200 &&
+          !(fromDate && toDate && fromDate>toDate) && !preview && !previewMutation.isPending && !analyzeMut.isPending &&
+          <QuickExplore onNavigate={onNavigate} request={{query:queryText.trim(),platforms:[...platforms],
+            fromDate:fromDate||undefined,toDate:toDate||undefined}}/>}
         purpose={purpose}
         onPurposeChange={setPurpose}
         retrievalWidth={retrievalWidth}

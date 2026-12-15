@@ -64,6 +64,7 @@ export interface ExploreControlPanelProps {
   useModelTerms: boolean;
   modelAvailable: boolean;
   customRules: boolean;
+  quick?:React.ReactNode;
   onPreview?: () => void;
   previewBusy?: boolean;
   previewContent?: React.ReactNode;
@@ -115,6 +116,7 @@ export function ExploreControlPanel({
   useModelTerms,
   modelAvailable,
   customRules,
+  quick,
   onPreview,
   previewBusy,
   previewContent,
@@ -200,6 +202,7 @@ export function ExploreControlPanel({
             className="explore-scope-form"
             onSubmit={(e) => {
               e.preventDefault();
+              if (quick && document.activeElement===searchRef.current) return;
               if (canSubmit) onSubmit();
             }}
           >
@@ -251,6 +254,7 @@ export function ExploreControlPanel({
                 )}
               </div>
 
+              {quick}
               <div className="explore-inline-options">
                 <div className="explore-inline-left">
                   {supportsExpansion && !canExpand && (
