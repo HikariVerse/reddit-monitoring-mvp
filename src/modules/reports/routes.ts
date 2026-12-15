@@ -38,7 +38,7 @@ import {
   getReportForActor,
   getRunForActor,
   listDrafts,
-  listReports,
+  listReportPage,
   listRuns,
   listSchedules,
   updateSchedule,
@@ -151,7 +151,7 @@ export async function registerReportsRoutes(
   api.get(
     "/v1/reports",
     { config: read, schema: { querystring: ReportListQuery } },
-    async (request) => ({ reports: await listReports(pool, request.actor!, request.query, archiveRuntime) }),
+    async (request) => listReportPage(pool, request.actor!, request.query, archiveRuntime),
   );
 
   api.get(

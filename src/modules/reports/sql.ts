@@ -517,7 +517,7 @@ export async function getRunForActor(pool: Pool, actor: Actor, runId: string, ar
 
   // Only editable inputs. Never copy an authorization decision, charges, a schedule or an execution key.
   const plan = row.plan_json as unknown as ReportRunCreateInputType;
-  if (plan.reuseStudyId || plan.monitorId || !plan.primarySource || plan.primarySource === 'explore_study') return run;
+  if (plan.reuseStudyId || plan.monitorId || plan.aiFilters || !plan.primarySource || plan.primarySource === 'explore_study') return run;
   const date = (value?: string | null, exclusive = false) => {
     if (!value || !Number.isFinite(Date.parse(value))) return '';
     return new Date(Date.parse(value) - (exclusive ? 1 : 0)).toISOString().slice(0, 10);
@@ -533,6 +533,7 @@ export async function getRunForActor(pool: Pool, actor: Actor, runId: string, ar
       storyDate: plan.storyDate, storyView: plan.storyView, sourceGroup: plan.sourceGroup, feedSelection:plan.feedSelection,
       englishQuery: plan.englishQuery, retrievalPlan: plan.retrievalPlan, retrievalWidth: plan.retrievalWidth,
       sampleLimit: plan.sampleLimit, profile: plan.profile, groupBy: plan.groupBy, includeComments: plan.includeComments,
+      analysisFocus: plan.analysisFocus,
       useModelTerms: false, accelMode: plan.accelMode, useV2Sentiment: plan.useV2Sentiment,
     },
   };
@@ -625,7 +626,7 @@ export function formatRun(row: ReportRunRow) {
 export async function assertReportAccessReverified(
   pool: Pool,
   actor: Actor,
-  row: ReportDocumentRow,
+  row: Pick<ReportDocumentRow, 'owner_user_id'|'scope_json'>,
   archiveRuntime?: ArchiveRuntimeFacade,
   memo?: ScopeAccessMemo,
 ): Promise<void> {
@@ -705,30 +706,67 @@ async function assertScopeAccessReverified(
   }
 }
 
-export async function listReports(pool: Pool, actor: Actor, query: Static<typeof ReportListQuery>, archiveRuntime?: ArchiveRuntimeFacade) {
-  const searchPattern = query.search?.trim() ? `%${query.search.trim().toLowerCase()}%` : null;
-  const { rows } = await pool.query<ReportDocumentRow>(
-    `SELECT *, ${deletedProjectExpression} AS project_deleted FROM report_document
-     WHERE owner_user_id = $1
-       AND deleted_at IS NULL
-       AND ($2::text IS NULL OR template = $2)
-       AND ($3::uuid IS NULL OR project_id = $3)
-       AND ($4::text IS NULL OR LOWER(title) LIKE $4 OR LOWER(summary) LIKE $4)
-     ORDER BY created_at DESC
-     LIMIT $5`,
-    [actor.userId, query.template ?? null, query.projectId ?? null, searchPattern, query.limit ?? 50],
-  );
+type LibraryRow = Omit<ReportDocumentRow,'sections_json'|'evidence_json'|'provenance_json'|'deleted_at'> &
+  { section_count:number; evidence_count:number };
+
+// Seek with the database timestamp, including microseconds. The cursor is always an
+// already visible report ID. Private scan positions never become response metadata.
+export async function listReportPage(pool: Pool, actor: Actor, query: Static<typeof ReportListQuery>, archiveRuntime?: ArchiveRuntimeFacade) {
+  if (query.after && query.before) fail(400,'Use only one report cursor');
+  const newer = !!query.after;
+  const order = newer ? 'ASC' : 'DESC';
+  let cursor: string | null = query.after ?? query.before ?? null;
+  const limit = query.limit ?? 50;
+  let batch = Math.min(32, limit+1);
   const memo = createScopeAccessMemo();
-  const summaries = await Promise.all(rows.map(async (row) => {
-    try {
-      await assertReportAccessReverified(pool, actor, row, archiveRuntime, memo);
-      return formatReportSummary(row);
-    } catch (error) {
-      if (error instanceof AppError && error.statusCode === 403) return null;
-      throw error;
-    }
-  }));
-  return summaries.filter((summary) => summary !== null);
+  const reports: ReturnType<typeof formatReportSummary>[] = [];
+  while (reports.length <= limit) {
+    const result = await pool.query<LibraryRow>(
+      `SELECT id,owner_user_id,project_id,run_id,schedule_id,template,schema_version,report_version,
+         title,subtitle,summary,visibility,mode,scope_json,created_at,updated_at,
+         CASE WHEN jsonb_typeof(sections_json)='array' THEN jsonb_array_length(sections_json) ELSE 0 END AS section_count,
+         CASE WHEN jsonb_typeof(evidence_json)='array' THEN jsonb_array_length(evidence_json) ELSE 0 END AS evidence_count,
+         ${deletedProjectExpression} AS project_deleted
+       FROM report_document
+       WHERE owner_user_id = $1 AND deleted_at IS NULL
+         AND ($2::text IS NULL OR template = $2)
+         AND ($3::uuid IS NULL OR project_id = $3)
+         AND ($4::text IS NULL OR strpos(lower(title),lower($4))>0 OR strpos(lower(summary),lower($4))>0)
+         AND ($5::text IS NULL OR mode=$5)
+         AND ($6::boolean IS NULL OR (schedule_id IS NOT NULL)=$6)
+         AND ($7::uuid IS NULL OR (created_at,id) ${newer?'>':'<'}
+           (SELECT created_at,id FROM report_document WHERE owner_user_id=$1 AND id=$7))
+       ORDER BY created_at ${order}, id ${order}
+       LIMIT $8`,
+      [actor.userId, query.template ?? null, query.projectId ?? null, query.search?.trim() || null, query.mode ?? null,
+        query.origin ? query.origin==='scheduled' : null, cursor, batch],
+    );
+    const visible = await Promise.all(result.rows.map(async row=>{
+      try {
+        await assertReportAccessReverified(pool,actor,row,archiveRuntime,memo);
+        return formatReportSummary(row);
+      } catch (error) {
+        if (error instanceof AppError && error.statusCode===403) return null;
+        throw error;
+      }
+    }));
+    for (const report of visible) if (report) reports.push(report);
+    if (result.rows.length < batch) break;
+    cursor = result.rows[result.rows.length-1].id;
+    batch = Math.min(32, batch*2);
+  }
+  const hasMore = reports.length > limit;
+  const page = reports.slice(0,limit);
+  if (newer) page.reverse();
+  return {
+    reports: page,
+    nextCursor: (hasMore || newer) ? page.at(-1)?.id ?? null : null,
+    previousCursor: (newer ? hasMore : query.before) ? page[0]?.id ?? null : null,
+  };
+}
+
+export async function listReports(pool: Pool, actor: Actor, query: Static<typeof ReportListQuery>, archiveRuntime?: ArchiveRuntimeFacade) {
+  return (await listReportPage(pool,actor,query,archiveRuntime)).reports;
 }
 
 export async function getReportForActor(
@@ -761,7 +799,7 @@ const deletedProjectExpression = `(project_deleted OR (project_id IS NULL AND EX
     AND NOT EXISTS (SELECT 1 FROM monitor_project project WHERE project.id::text=scope->>'projectId')
 )))`;
 
-export function formatReportSummary(row: ReportDocumentRow) {
+export function formatReportSummary(row: ReportDocumentRow | LibraryRow) {
   const scopes = row.scope_json?.scopes ?? [];
   const coverage = summarizeReportScopes(scopes);
   return {
@@ -778,8 +816,8 @@ export function formatReportSummary(row: ReportDocumentRow) {
     summary: row.summary,
     visibility: row.visibility,
     mode: row.mode,
-    sectionCount: Array.isArray(row.sections_json) ? row.sections_json.length : 0,
-    evidenceCount: Array.isArray(row.evidence_json) ? row.evidence_json.length : 0,
+    sectionCount: 'section_count' in row ? row.section_count : Array.isArray(row.sections_json) ? row.sections_json.length : 0,
+    evidenceCount: 'evidence_count' in row ? row.evidence_count : Array.isArray(row.evidence_json) ? row.evidence_json.length : 0,
     primarySourceLabel: coverage.sourceLabel,
     analyzedCount: coverage.analyzedCount,
     scopeCount: coverage.scopeCount,

@@ -302,6 +302,10 @@ export const ReportListQuery = Type.Object(
   {
     template: Type.Optional(ReportTemplate),
     projectId: Type.Optional(Id),
+    mode: Type.Optional(Type.Union([Type.Literal('pure_data'),Type.Literal('partial_llm'),Type.Literal('llm_verified')])),
+    origin: Type.Optional(Type.Union([Type.Literal('scheduled'),Type.Literal('manual')])),
+    before: Type.Optional(Id),
+    after: Type.Optional(Id),
     search: Type.Optional(Type.String({ maxLength: 120 })),
     limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
   },
