@@ -176,6 +176,9 @@ test('research space handles real task states and preserves project context', as
   assert.equal(JSON.stringify(entries).includes(contentIds[0]),false);
   assert.equal(entries[1].samePlan,true);
   assert.deepEqual(entries[1].overlap,{added:1,retained:1,absent:1});
+  const items=(from:string)=>page.request.get(origin+'/api/v1/explore/projects/'+id+'/history/items?'+new URLSearchParams({from,to:studyId,group:'added',offset:'0'}));
+  assert.equal((await items('f'.repeat(32))).status(),403);
+  assert.equal((await items('x'.repeat(32))).status(),404);
   await db.pool.query(`UPDATE report_run SET state='ready',stage_label='已保存研究',step_progress_json=$1,finished_at=NOW(),updated_at=NOW()
     WHERE title='通话体验'`,[{studyId,analyzedDocuments:12}]);
   await page.setViewportSize({width:1440,height:900});
@@ -184,10 +187,14 @@ test('research space handles real task states and preserves project context', as
   await page.getByText(/快照保存后新增 3 份启用批次/).waitFor();
   await check('summary-snapshot');
   await page.getByRole('button',{name:'对比历史分析'}).click();
-  await page.getByText(/新增 1 · 重合 1 · 未再纳入 1/).waitFor();
+  const diff=page.getByRole('region',{name:'在线候选资料变化'});
+  for(const [label,title] of [['新增 1','通勤长时间佩戴反馈'],['重合 1','耳挂配件更换指南'],['未再纳入 1','上一期降噪实测']]){
+    await diff.getByRole('button',{name:label}).click();
+    await diff.getByRole('button',{name:new RegExp(title)}).waitFor();
+  }
   await check('history');
   await page.setViewportSize({width:390,height:844});
-  await page.getByText(/新增 1 · 重合 1 · 未再纳入 1/).scrollIntoViewIfNeeded();
+  await diff.scrollIntoViewIfNeeded();
   await check('history-mobile');
   await page.setViewportSize({width:1440,height:900});
   await page.getByRole('button',{name:'收起对比'}).click();

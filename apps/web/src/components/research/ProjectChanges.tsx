@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Clock3, RefreshCw } from 'lucide-react';
-import type { ProjectChangeQuery, ProjectChanges, ProjectHistoryItem } from '../../../../../packages/contracts/src/project-changes';
+import type { HistoryItems, HistoryItemsQuery, ProjectChangeQuery, ProjectChanges, ProjectHistoryItem } from '../../../../../packages/contracts/src/project-changes';
 import type { Project } from '../../contracts/api';
 import { liveFetch } from '../../api/client';
 import { useI18n } from '../../i18n/translations';
@@ -12,7 +12,46 @@ type Category=ProjectChangeQuery['category'];
 const day=86400000;
 const iso=(ms:number)=>new Date(ms).toISOString();
 
-export function ProjectHistory({project,actorId,go}:Props){
+type Group=HistoryItemsQuery['group'];
+type OpenItem={onOpen:(id:string)=>void};
+
+function HistorySamples({projectId,actorId,from,to,counts,onOpen}:OpenItem & {
+  projectId:string;actorId:string;from:string;to:string;counts:Record<Group,number>
+}){
+  const {t}=useI18n();
+  const [group,select]=useState<Group>();
+  const [offset,page]=useState(0);
+  const labels:Record<Group,string>={added:t('Added','新增'),retained:t('Shared','重合'),absent:t('Left out','未再纳入')};
+  const params=new URLSearchParams({from,to,group:group ?? 'added',offset:String(offset)});
+  const query=useQuery({
+    queryKey:['project-input-diff',actorId,projectId,params.toString()],
+    queryFn:({signal})=>liveFetch<HistoryItems>('/explore/projects/'+projectId+'/history/items?'+params,{signal}),
+    gcTime:0,retry:false,enabled:Boolean(group),refetchOnWindowFocus:'always',
+  });
+  const data=query.isError || query.isFetching?undefined:query.data;
+  return <section aria-label={t('Online candidate changes','在线候选资料变化')}>
+    <div className="ra-pills">
+      {t('Online candidates','在线候选资料')}
+      {(Object.keys(labels) as Group[]).map(k=><button type="button" key={k} disabled={!counts[k]} aria-pressed={group===k}
+        onClick={()=>{select(k===group?undefined:k);page(0);}}>{labels[k]} {counts[k]}</button>)}
+    </div>
+    {group && (query.isError?<p role="alert">{t('Items unavailable. Reopen comparison to check access.','原文暂不可用，请重新打开对比以核对权限。')}</p>:
+      !data?<p role="status">{t('Loading items…','正在读取原文…')}</p>:
+      <>
+        {data.items.map(item=><button key={item.id} type="button" className="ra-entry" onClick={()=>onOpen(item.id)}>
+          {item.label || t('Open item','查看原文')} ↗
+          <span>{item.platform.toUpperCase()} · {item.published?utcLabel(item.published)+' UTC':t('Date unknown','日期待核')}</span>
+        </button>)}
+        {data.count>5 && <div className="ra-pills">
+          <button type="button" disabled={!offset} onClick={()=>page(offset-5)}>{t('Prev','上一页')}</button>
+          {offset/5+1} / {Math.ceil(data.count/5)}
+          <button type="button" disabled={offset+5>=data.count || offset+5>100000} onClick={()=>page(offset+5)}>{t('Next','下一页')}</button>
+        </div>}
+      </>)}
+  </section>;
+}
+
+export function ProjectHistory({project,actorId,go,onOpen}:Props & OpenItem){
   const {t}=useI18n();
   const [open,setOpen]=useState(false);
   const [selected,select]=useState('');
@@ -43,7 +82,8 @@ export function ProjectHistory({project,actorId,go}:Props){
           <span>{sampleText(item) || t('No analyzed platforms','没有可用的平台样本')}</span>
         </button>)}
         {!old.samePlan && <p>{t('Analysis settings differ. Review the scope before comparing.','两次分析条件不同，请先核对范围。')}</p>}
-        {old.overlap && <p>{t('Online input changes','最新在线候选资料与对照相比')} · {t('New','新增')} {old.overlap.added} · {t('Shared','重合')} {old.overlap.retained} · {t('Absent','未再纳入')} {old.overlap.absent}</p>}
+        {old.overlap && <HistorySamples key={old.studyId+latest.studyId} from={old.studyId} to={latest.studyId}
+          projectId={project.id} actorId={actorId} counts={old.overlap} onOpen={onOpen}/>}
         <p>{t('Samples describe coverage only. Input changes exclude archive documents and do not indicate changes in demand.',
           '样本量反映分析覆盖范围，无法单凭数量判断需求变化。候选资料对照不含归档。')}</p>
         <button type="button" className="ra-link" onClick={()=>go('/reports/new?'+new URLSearchParams({studyId:old.studyId,projectId:project.id}))}>
@@ -61,7 +101,7 @@ function readCheckpoint(key:string){
   } catch {return 0;}
 }
 
-export function ProjectArrivals({project,actorId,go,onOpen}:Props & {onOpen:(id:string)=>void}){
+export function ProjectArrivals({project,actorId,go,onOpen}:Props & OpenItem){
   const {t}=useI18n();
   const key='siftline:review:'+actorId+':'+project.id+':'+project.revision;
   const [checkpoint,setCheckpoint]=useState(()=>readCheckpoint(key));

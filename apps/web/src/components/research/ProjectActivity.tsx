@@ -170,7 +170,7 @@ export function ProjectSummaryView({project,monitors,onNavigate:go,actorId,onOpe
         <div className="ra-buttons">
           <button className="ds-btn" type="button" onClick={()=>go(path(ready?'overview':'batches'))}>{snap?t('Open saved analysis','打开已保存分析'):ready?t('Explore this project','分析项目资料'):t('Review materials','查看研究资料')}<ArrowUpRight size={14}/></button>
           <button className="ds-btn ds-btn--ghost" type="button" onClick={()=>go(path('overview')+'&legacy=1')}>{t('Dashboard & export','数据看板与导出')}</button>
-          {snap && <ProjectHistory actorId={actorId} project={project} go={go}/>}
+          {snap && <ProjectHistory actorId={actorId} project={project} go={go} onOpen={onOpen}/>}
         </div>
       </div>
       {hasData && <ProjectArrivals key={actorId+project.revision} project={project} actorId={actorId} go={go} onOpen={onOpen}/>}

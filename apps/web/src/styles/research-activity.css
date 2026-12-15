@@ -13,6 +13,7 @@
 .ra-count .ra-link { margin-left:auto; }
 .ra-arrivals .ra-pills { --tone:var(--wb-teal); font-size:12px; }
 .ra-comparison { width:100%; min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-top:8px; }
+.ra-comparison .ra-pills { --tone:var(--wb-teal); padding:4px 0; font-size:12px; }
 .ra-comparison label { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:12px; }
 .ra-comparison .ra-entry { padding:10px 0 2px; }
 @media (max-width:620px) { .ra-count { padding-inline:12px; } }

@@ -23,6 +23,18 @@ export interface ProjectChanges {
   count: number;
 }
 
+export const HistoryItemsQuery=Type.Object({
+  from:Type.String({minLength:1,maxLength:128}),
+  to:Type.String({minLength:1,maxLength:128}),
+  group:Type.Union([Type.Literal('added'),Type.Literal('retained'),Type.Literal('absent')]),
+  offset:Type.Integer({minimum:0,maximum:100000}),
+},{additionalProperties:false});
+export type HistoryItemsQuery=Static<typeof HistoryItemsQuery>;
+export interface HistoryItems {
+  count:number;
+  items:{id:string;label:string;platform:string;published:string|null}[];
+}
+
 export interface ProjectHistoryItem {
   studyId: string;
   query: string;

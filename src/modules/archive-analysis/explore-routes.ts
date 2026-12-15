@@ -1,3 +1,4 @@
+import { HistoryItemsQuery, type HistoryItems } from '../../../packages/contracts/src/project-changes';
 import { historyComparison, type HistorySnapshot } from './project-history';
 import { PeriodComparisonQuery } from "../../../packages/contracts/src/period-comparison";
 import { comparePeriods } from "./period-comparison";
@@ -1701,6 +1702,40 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     if (!name) fail(400, "study_name_required");
     return bridge.studyStore.saveAsProject(request.actor!, request.params.studyId, name, request.body.projectId);
   });
+  api.get("/v1/explore/projects/:id/history/items", {
+    config:read,schema:{params:ParamsId,querystring:HistoryItemsQuery},
+  },async request=>{
+    const actor=request.actor!, projectId=request.params.id;
+    const {from,to,group,offset}=request.query;
+    await resolveProjectScope(pool,actor,projectId);
+    const load=async (studyId:string)=>{
+      const saved=await bridge.studyStore?.loadAuthorizationForOwner?.(studyId,actor.userId);
+      if(!saved || saved.projectId!==projectId || !saved.request.researchAccess) fail(404,'study_not_found');
+      return saved;
+    };
+    const [before,after]=await Promise.all([load(from),load(to)]);
+    const previous=new Set(before.request.researchAccess!.onlineDocumentIds);
+    const current=new Set(after.request.researchAccess!.onlineDocumentIds);
+    const visible=await filterAuthorizedOnlineDocIds(pool,actor,[...previous,...current]);
+    for(const saved of [before,after]) await authorizeLoadedStudy(pool,bridge,actor,saved,{projectId,visible});
+
+    const ids=group==='absent'?[...previous].filter(id=>!current.has(id)):
+      [...current].filter(id=>previous.has(id)===(group==='retained'));
+    if(!ids.length)return {count:0,items:[]};
+    // Reapply content access while reading the visible page. This also guards
+    // against a source losing visibility after the snapshot checks above.
+    const allowed=compileContentFilter(actor,{},undefined,{},false,contentVisibility(actor));
+    const values=[...allowed.values];
+    const {rows}=await pool.query<HistoryItems['items'][number]>(`
+      SELECT c.id,p.code AS platform,c.created_at_source AS published,
+        LEFT(COALESCE(NULLIF(btrim(c.title),''),c.body_text,''),150) AS label
+      FROM ${contentSourceTables}
+      WHERE ${allowed.text} AND c.availability NOT IN ('removed','deleted')
+        AND c.id=ANY($${values.push(ids)}::uuid[])
+      ORDER BY c.created_at_source DESC NULLS LAST,c.id LIMIT 5 OFFSET $${values.push(offset)}`,values);
+    return {count:ids.length,items:rows};
+  });
+
   api.get("/v1/explore/projects/:id/history", { config: read, schema: { params: ParamsId } }, async request => {
     const actor=request.actor!, id=request.params.id;
     await resolveProjectScope(pool,actor,id);
