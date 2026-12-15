@@ -129,7 +129,10 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
   api.get("/v1/research/brief/:kind/:id", {
     config: { auth: { access: "authenticated", browserOnly: true } },
     schema: { params: Type.Object({ kind: Type.Union([Type.Literal("report"), Type.Literal("study")]), id: Type.String() }) },
-  }, req => readBrief(pool, archive, req.actor!, origin, req.params.kind, req.params.id));
+  }, (req, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return readBrief(pool, archive, req.actor!, origin, req.params.kind, req.params.id);
+  });
   api.get("/v1/content/news-brief", { config: { auth: { access: "public_read", browserOnly: true } } },
     req => news(pool, req.actor!));
   api.get(keyPath, { config: browser }, async req => {
@@ -163,6 +166,7 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
   // Stateless Streamable HTTP. Credential submission bypasses session parsing. Authenticate every message below.
   api.post("/v1/mcp", { config: { auth: { access: "authenticated", credentialSubmission: true } }, bodyLimit: 32768 },
     async (req, reply) => {
+      reply.header("Cache-Control", "private, no-store");
       if (req.headers.origin && req.headers.origin !== origin) fail(403, "Invalid origin");
       const actor = await authenticate(pool, req.headers.authorization);
       const msg = req.body;
