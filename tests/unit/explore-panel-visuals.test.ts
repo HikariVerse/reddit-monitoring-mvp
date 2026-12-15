@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { panelMeters, panelView, volumePeriods, topicContributions, panelEvidence, boundPoint, clickedEvidence } from '../../apps/web/src/components/explore/panelVisuals';
+import { bucketDocuments, explicitOpinion, ledgerPerMillion, panelMeters, panelView, volumePeriods, topicContributions, panelEvidence, boundPoint, clickedEvidence } from '../../apps/web/src/components/explore/panelVisuals';
+
+test('price observations, rated opinions and ledger hits use distinct count bases',()=>{
+  assert.equal(bucketDocuments({mentions:4,evidence_ref:{member_count:2}}),2);
+  assert.equal(bucketDocuments({mentions:1,evidence_ref:{member_count:2}}),null);
+  assert.equal(bucketDocuments({mentions:2}),null);
+  assert.equal(bucketDocuments({mentions:0}),0);
+  assert.deepEqual(explicitOpinion(3,1,4),{negativePct:25,net:0.5});
+  assert.deepEqual(explicitOpinion(1,0,1),{negativePct:0,net:1});
+  assert.equal(explicitOpinion(0,0,0),null);
+  assert.equal(explicitOpinion(1,1,3),null);
+  assert.equal(ledgerPerMillion(0,0),null);
+  assert.equal(ledgerPerMillion(0,7),0);
+  assert.equal(ledgerPerMillion(2,1),null);
+  assert.equal(ledgerPerMillion(1,3),333333.33);
+});
 
 const topics=[{name:'A',topic_id:1},{name:'B',topic_id:2}];
 const totals=[{date:'2026-09-01',documents:6},{date:'2026-09-02',documents:8}];

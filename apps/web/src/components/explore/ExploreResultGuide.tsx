@@ -64,7 +64,7 @@ export function ExploreResultGuide(actions:GuideProps) {
     findings:[t('Read findings','读研究发现'),t('Check sources and passages','对照来源，核对原文')],
     catalog:[t('Browse analysis','查分析明细'),t('Find a chart or table','按问题找图表与数据')],
     trial:[t('Test a term','试算补查'),t('Compare added and lost items','看证据增减，再改条件')],
-    report:[t('Prepare report','准备报告'),t('Review scope and settings','确认范围与生成选项')],
+    report:[t('Prepare report','准备报告'),t('Confirm original scope','确认原研究范围与生成选项')],
   };
   return createPortal(<nav className="result-guide" aria-label={t('Result guide','结果导览')}>
     <h3>{t('Result guide','结果导览')}</h3>

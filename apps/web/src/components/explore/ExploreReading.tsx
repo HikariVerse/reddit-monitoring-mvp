@@ -18,7 +18,8 @@ import { Button } from '../ui/button';
 
 export type TrialAction = (term:string,studyId?:string)=>void;
 
-export function ExploreReading({onCatalog,onReport,sources,selected,onSelect,onEvidence,onPanel,onGuide,onRefine,exposures,onApplyPlan,trialRef,review,setReview}:{
+export function ExploreReading({onCatalog,onReport,sources,selected,onSelect,onEvidence,onPanel,onGuide,onRefine,exposures,onApplyPlan,trialRef,review,setReview,platformActions}:{
+  platformActions?:React.ReactNode;
   sources: Source[];
   onReport?:()=>void;
   onCatalog?:()=>void;
@@ -97,13 +98,15 @@ export function ExploreReading({onCatalog,onReport,sources,selected,onSelect,onE
         {t('Source details','来源详情')} <ChevronDown aria-hidden="true" className={showSources?'rotate-180':''}/>
       </Button>
     </div>}
+    {platformActions}
     {multi && (showSources || sources.some(s=>!s.study)) && <dl className="explore-source-windows">
       {sources.filter(s=>showSources || !s.study).map(s=>{
         const profile=s.study?.sourceProfile;
         const time=profile?.timeRange;
         return <div key={s.platform}>
           <dt>{label(s)}</dt>
-          <dd>{!profile ? s.reason || t('Unavailable','未完成') :
+          <dd>{!profile ? s.reason==='platform_forbidden' ? t('Access denied. Check source permissions.','当前账号无权读取，请核对来源授权。') :
+            t('This source did not finish. Check conditions and retry.','该来源未完成，请核对条件后重试。') :
             [time?.from ? `${time.from} – ${time.to ?? '…'} UTC` : t('Window unknown','窗口未知'), profile.engineLabel,
               !profile.analyzedDocuments ? t('No core items','核心为空') :
               profile.sampleUnit==='article_event' ? t('Event background only','仅作事件背景') :

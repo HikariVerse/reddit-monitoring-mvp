@@ -19,7 +19,7 @@ import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group';
 import { Select } from '../ui/select';
 import { Button } from '../ui/button';
 import { EXPLORE_PANEL_META } from './explorePanelMeta';
-import { panelMeters, panelView, volumePeriods, topicContributions, rankedTerms, observedAlerts, panelEvidence as extractEvidenceId, boundPoint, clickedEvidence } from './panelVisuals';
+import { ledgerPerMillion, bucketDocuments, explicitOpinion, panelMeters, panelView, volumePeriods, topicContributions, rankedTerms, observedAlerts, panelEvidence as extractEvidenceId, boundPoint, clickedEvidence } from './panelVisuals';
 import { FeedbackMatrix } from './FeedbackMatrix';
 import './panelVisuals.css';
 
@@ -63,7 +63,7 @@ function buildAdapterBlock(
     .map(row=>String(row.period??row.date??'')).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d)).sort() : [];
   return {
     analysisId: panel.panel_id,
-    status: primary?.state === 'failed' ? 'error' : primary ? 'ok' : 'empty',
+    status: primary?.state === 'failed' ? 'error' : 'ok',
     summaryText,
     summaryBullets: [...glossaryNotes],
     sampleCount: population ?? primary?.selected_documents ?? sourceProfile.analyzedDocuments,
@@ -179,6 +179,8 @@ export function ExplorePanelCard({
 
 
   // Local sub-controls for multi-metric panels
+  const [ledgerMeasure,setLedgerMeasure]=useState<'perMillion'|'matched'|'admitted'>('perMillion');
+  const [opinionMeasure,setOpinionMeasure]=useState<'net'|'negativePct'>('net');
   const [p01Grain, setP01Grain] = useState<'days' | 'weeks' | 'months' | 'sl02'>('days');
   const [p03Tab, setP03Tab] = useState<'groups' | 'engagement'>(hasRows('SR01', 'groups') ? 'groups' : 'engagement');
   const [p04Tab, setP04Tab] = useState<'terms' | 'diff' | 'phrases'>(hasRows('SR04', 'terms') ? 'terms' : hasRows('SR06', 'bigrams') ? 'phrases' : 'diff');
@@ -193,6 +195,7 @@ export function ExplorePanelCard({
     asList(findMetric(panel, 'MI24')?.data?.cohorts).length ? 'prices'
       : asList(findMetric(panel, 'MI24')?.data?.omitted_examples).length ? 'quotes' : signals?.anchor && !hasStages?'offers':'stages');
   const [priceCohortIndex, setPriceCohortIndex] = useState(0);
+  const [brandMeasure, setBrandMeasure] = useState<'documents'|'sov_share'|'coverage_rate'>('documents');
   const [p13Tab, setP13Tab] = useState<'sov' | 'compare' | 'cooccur' | 'models'>(hasRows('MI14','model_pairs') ? 'models' : hasRows('MI06','brands') || hasRows('MI05','brands') ? 'sov' : hasRows('MI14','pairs') ? 'compare' : 'cooccur');
   const [p14Tab, setP14Tab] = useState<'matrix' | 'attr' | 'scenario' | 'workaround' | 'feedback'>(() =>
     topic !== 'related' && hasRows('MI19','feedback') ? 'feedback' :
@@ -248,19 +251,23 @@ export function ExplorePanelCard({
         const days = asList<{ date: string; matched_threads: number; admitted_posts: number; relative_attention: number | null; evidence_ref?: { id?: string } }>(
           sl02?.data?.days,
         );
+        const unit=ledgerMeasure==='perMillion'?t('Hits per million','每百万命中数'):
+          ledgerMeasure==='matched'?t('Matched threads','命中线程'):t('All admitted threads','全库准入帖');
+        const points=days.map(day=>ledgerMeasure==='perMillion'?ledgerPerMillion(day.matched_threads,day.admitted_posts):
+          (ledgerMeasure==='matched'?day.matched_threads:day.admitted_posts)??null);
         const option: EChartOption | null = days.length > 0 ? {
           tooltip: { trigger: 'axis' },
           grid: { left: 52, right: 20, top: 24, bottom: 32 },
           xAxis: { type: 'category', data: days.map((d) => d.date), axisLabel: { fontSize: 10, color: colors.muted } },
-          yAxis: { type: 'value', name: '每百万线程', nameTextStyle: { fontSize: 10, color: colors.muted }, splitLine: { lineStyle: { color: colors.grid } }, axisLabel: { fontSize: 10, color: colors.muted } },
+          yAxis: { type: 'value', name: unit, nameTextStyle: { fontSize: 10, color: colors.muted }, splitLine: { lineStyle: { color: colors.grid } }, axisLabel: { fontSize: 10, color: colors.muted } },
           series: [{
-            name: t('Per Million Archive Threads', '每百万归档线程命中数'),
+            name: unit,
             type: 'line',
             smooth: false,
             areaStyle: { opacity: 0.14 },
             itemStyle: { color: colors.teal },
             lineStyle: { width: 2, color: colors.teal },
-            data: days.map((d) => (typeof d.relative_attention === 'number' ? Number((d.relative_attention * 1e6).toFixed(2)) : null)),
+            data: points,
           }],
         } : null;
         const num = asNum(sl02?.data?.numerator);
@@ -278,13 +285,14 @@ export function ExplorePanelCard({
             date: d.date,
             matched: d.matched_threads ?? '—',
             admitted: d.admitted_posts?.toLocaleString() ?? '—',
-            perMillion: typeof d.relative_attention === 'number' ? (d.relative_attention * 1e6).toFixed(2) : '—',
+            perMillion: ledgerPerMillion(d.matched_threads,d.admitted_posts)?.toFixed(2) ?? '—',
           })),
           summary: sl02?.state === 'ready'
             ? `归档检索命中率（SL02）：命中 ${num.toLocaleString()} / 同期全库 ${den.toLocaleString()} 条归档主帖，折合 ${perM} 条 / 百万归档线程；这是检索台账口径，尚未经过本研究逐篇语义核心准入，不等于核心有效样本占比。`
             : sl02?.reason || '归档检索命中率仅对具备全库准入分母账本的 R4 离线归档可用。',
           population: den,
-          pointCount:days.filter(d=>typeof d.relative_attention==="number").length,
+          pointCount:points.filter(value=>value!==null).length,
+          note:unit+' · '+t('Daily counts before semantic screening. A day with no denominator has no rate.','按日统计语义筛选前的检索台账。分母为零或缺测时不计算命中率。'),
           rowEvidenceIds: [],
         };
       }
@@ -1158,7 +1166,7 @@ export function ExplorePanelCard({
       if (p12Tab === 'prices' || p12Tab==='distribution') {
         const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; target_label?: string; kind?: string; amount_role?: string;
           documents?:number; known_threads?:number; mentions?: number; observations?: number; min?: number; median?: number; max?: number; evidence_ref?: { id?: string };
-          buckets?: Array<{ lower: number; upper: number; inclusive_upper: boolean; mentions: number; evidence_ref?: { id?: string } }> }>(
+          buckets?: Array<{ lower: number; upper: number; inclusive_upper: boolean; mentions: number; evidence_ref?: { id?: string; member_count?:number } }> }>(
           mi24?.data?.cohorts,
         );
         const selected = cohorts[Math.min(priceCohortIndex, cohorts.length - 1)];
@@ -1175,9 +1183,11 @@ export function ExplorePanelCard({
         } : null;
         if (p12Tab==='distribution') return {
           option, pointCount:buckets.filter(b=>b.mentions>0).length,
+          note:t('Amount mentions / distinct items','金额提及次数 / 独立原文篇数')+' · '+
+            [selected.observations??selected.mentions??'—',selected.documents??'—'].join(' / '),
           columns:[{key:'cohort',label:t('Price group','金额组')},{key:'range',label:t('Interval','金额区间')},
-            {key:'mentions',label:t('Mentions','提及次数')}],
-          rows:buckets.map((b,i)=>({cohort:cohortLabel(selected),range:intervals[i],mentions:b.mentions})),
+            {key:'mentions',label:t('Mentions','提及次数')},{key:'documents',label:t('Distinct items','原文篇数')}],
+          rows:buckets.map((b,i)=>({cohort:cohortLabel(selected),range:intervals[i],mentions:b.mentions,documents:bucketDocuments(b)??'—'})),
           summary:cohortLabel(selected)+' · 每一行按金额提及次数计数，同一篇原文可以在多个区间出现。单组金额不能代表成交水平。',
           rowEvidenceIds:buckets.map(extractEvidenceId), primaryEvidenceId:extractEvidenceId(selected),
         };
@@ -1321,12 +1331,22 @@ export function ExplorePanelCard({
         aliases_matched?: string[];
         evidence_ref?: { id?: string };
       }>(asList(mi06?.data?.brands).length ? mi06?.data?.brands : mi05?.data?.brands);
-      const option: EChartOption | null = brands.length > 0 ? {
-        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
-        grid: { left: 120, right: 48, top: 12, bottom: 24 },
-        xAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: colors.grid } } },
+      const brandMetric=asList(mi06?.data?.brands).length ? mi06 : mi05;
+      const isShare=brandMeasure==='sov_share';
+      const percent=brandMeasure!=='documents';
+      const unit=isShare ? t('Share of voice','声量份额') : percent ? t('Item coverage','文档覆盖率') : t('Items mentioning brand','提及篇数');
+      const base=isShare ? brandMetric?.data.total_brand_mentions : brandMetric?.data.denominator ?? brandMetric?.selected_documents;
+      const caption=typeof base==='number' ? base.toLocaleString() : t('unknown','未记录');
+      const top=brands.slice(0,12);
+      const option: EChartOption | null = brands.length > 0 && top.every(b=>Number.isFinite(b[brandMeasure])) ? {
+        tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (value:number)=>value+(percent?'%':'') },
+        grid: { left: 120, right: 64, top: 12, bottom: 24 },
+        xAxis: { type: 'value', ...(percent?{axisLabel:{formatter:'{value}%'}}:{minInterval:1}), splitLine: { lineStyle: { color: colors.grid } } },
         yAxis: { type: 'category', inverse: true, data: brands.slice(0,12).map((b) => b.brand), axisLabel: { fontSize: 11, color: colors.muted, width: 108, overflow: 'truncate' } },
-        series: [{ name: t('Brand Mentions', '品牌提及篇数'), type: 'bar', barMaxWidth: 20, label: { show: true, position: 'right', fontSize: 11, color: colors.muted }, itemStyle: { color: colors.teal, borderRadius: [0, 4, 4, 0] }, data: brands.slice(0,12).map(row=>boundPoint(row.documents,row)) }],
+        series: [{ name: unit, type: 'bar', barMaxWidth: 20,
+          label: { show: true, position: 'right', formatter:percent?'{c}%':'{c}', fontSize: 11, color: colors.muted },
+          itemStyle: { color: colors.teal, borderRadius: [0, 4, 4, 0] },
+          data: top.map(row=>boundPoint(percent?Number((row[brandMeasure]*100).toFixed(1)):row.documents,row)) }],
       } : null;
       return {
         option,
@@ -1337,6 +1357,9 @@ export function ExplorePanelCard({
           { key: 'sov', label: t('SOV (MI06)', '声量份额') },
           { key: 'cov', label: t('Doc Coverage', '文档覆盖率') },
         ],
+        note:unit+' · '+(isShare
+          ? t('Base: all recognized brand–item pairs','分母为全部品牌与原文的去重组合')
+          : t('Sample items. Each brand counts once per item.','样本原文，每篇按品牌各计一次'))+' · '+caption,
         rows: brands.map((b) => ({ brand: b.brand, documents: b.documents, sov: pctStr(b.sov_share), cov: pctStr(b.coverage_rate) })),
         summary: brands.length > 0
           ? `图示提及篇数前 ${Math.min(12, brands.length)} 个品牌，声量份额按品牌提及统计。共识别 ${asNum(mi07?.data?.distinct_brands) || brands.length} 个品牌，品牌提及覆盖率 ${pctStr(mi07?.data?.coverage_rate)}（未匹配品牌占 ${pctStr(mi07?.data?.unmatched_rate)}）；声量份额 Top 1 为「${brands[0].brand}」（${pctStr(brands[0].sov_share)}）。`
@@ -1506,43 +1529,56 @@ export function ExplorePanelCard({
         low_support?: boolean;
         evidence_ref?: { id?: string };
       }>(mi19?.data?.cells);
-      const ratedCells = cells.filter(c=>Number.isFinite(c.net_sentiment) && c.opinion_denominator>0 && attrs.includes(c.attribute) && brands.includes(c.brand));
-      const hmData = ratedCells.map((c) => ({ value: [attrs.indexOf(c.attribute), brands.indexOf(c.brand), Number(c.net_sentiment!.toFixed(2))], evidenceId: extractEvidenceId(c), itemStyle:{opacity:c.low_support ? 0.28 : 1} }));
+      const negative=opinionMeasure==='negativePct';
+      const unit=negative?t('Negative rate (%)','负面率 (%)'):t('Net sentiment','净情感指数');
+      const annotated=cells.map(c=>({...c,opinion:explicitOpinion(c.positive,c.negative,c.opinion_denominator)}));
+      const ratedCells=annotated.filter(c=>c.opinion && attrs.includes(c.attribute) && brands.includes(c.brand));
+      const hmData=ratedCells.map(c=>({
+        value:[attrs.indexOf(c.attribute),brands.indexOf(c.brand),c.opinion![opinionMeasure]],
+        evidenceId:extractEvidenceId(c),itemStyle:{opacity:c.low_support ? 0.28 : 1},
+      }));
       const option: EChartOption | null = brands.length > 0 && attrs.length > 0 && hmData.length > 0 ? {
         tooltip: { position: 'top' },
         grid: { left: 108, right: 20, top: 14, bottom: 52 },
         xAxis: { type: 'category', data: attrs, splitArea: { show: true }, axisLabel: { fontSize: 10.5, color: colors.muted, rotate: attrs.length > 5 ? 20 : 0 } },
         yAxis: { type: 'category', data: brands, splitArea: { show: true }, axisLabel: { fontSize: 11, color: colors.muted } },
         visualMap: {
-          min: -1,
-          max: 1,
+          min: negative ? 0 : -1,
+          max: negative ? 100 : 1,
           orient: 'horizontal',
           left: 'center',
           bottom: 0,
           itemHeight: 80,
           itemWidth: 10,
-          inRange: { color: ['#a43837', '#e79e9d', '#f8f9f7', '#7bc4b4', '#176b50'] },
+          inRange: { color: negative?['#f8f9f7','#e79e9d','#a43837'] : ['#a43837', '#e79e9d', '#f8f9f7', '#7bc4b4', '#176b50'] },
         },
-        series: [{ name: t('Net Sentiment', '净情感指数'), type: 'heatmap', data: hmData, label: { show: true, fontSize: 10.5, color: '#20271f' } }],
+        series: [{ name:unit, type: 'heatmap', data: hmData, label: { show: true, fontSize: 10.5, color: '#20271f' } }],
       } : null;
       return {
         option,
         height: Math.max(240, Math.min(440, brands.length * 38 + 90)),
         pointCount:ratedCells.length,
+        note:unit+' · '+t('Only explicit positive and negative items count in the denominator. Evidence covers all mentions.',
+          '分母只计明确正评与负评。回查原文包含该单元格的全部提及。'),
         columns: [
           { key: 'brand', label: t('Brand', '品牌') },
           { key: 'attribute', label: t('Attribute', '属性') },
           { key: 'posNeg', label: t('Pos / Neg', '正 / 负') },
+          { key: 'documents', label:t('All items','全部提及篇数') },
+          { key: 'denominator', label:t('Rated items','明确正负评价分母') },
+          { key: 'negative', label:t('Negative rate','负面率') },
           { key: 'nsi', label: t('Net Sentiment', '净情感 [-1,+1]') },
         ],
-        rows: cells.map((c) => ({
+        rows: annotated.map((c) => ({
           brand: c.brand,
           attribute: `${c.attribute}${c.low_support ? ' (低样本)' : ''}`,
           posNeg: `${c.positive} / ${c.negative}`,
-          nsi: typeof c.net_sentiment === 'number' && c.opinion_denominator>0 ? (c.net_sentiment >= 0 ? `+${c.net_sentiment.toFixed(2)}` : c.net_sentiment.toFixed(2)) : '无明确极性',
+          documents:c.documents,denominator:c.opinion_denominator,
+          negative:c.opinion?c.opinion.negativePct+'%':'—',
+          nsi:c.opinion?c.opinion.net.toFixed(2):'—',
         })),
         summary: cells.length > 0
-          ? `品牌×属性情感矩阵（MI19，分句目标归属）共覆盖 ${brands.length} 个品牌 × ${attrs.length} 项属性（${cells.length} 个有效单元格），颜色由红（-1）至青（+1）表示净情感指数，低支持单元以淡色显示。`
+          ? `共 ${cells.length} 个品牌与属性组合中，${ratedCells.length} 个有明确正负评价。低支持单元以淡色显示，无法计算时留空。`
           : mi19?.reason || '当前样本的品牌×属性共现评价不足。',
         primaryEvidenceId: extractEvidenceId(ratedCells[0]) ?? extractEvidenceId(cells[0]),
         rowEvidenceIds: cells.map((c) => extractEvidenceId(c)),
@@ -1556,11 +1592,11 @@ export function ExplorePanelCard({
       summary: '暂无可用面板数据。',
       rowEvidenceIds: [],
     };
-  }, [panel, signals, archive, calendar, hasArchive, useArchive, engagementChannel, topicFilter, showAllDates, needMetric, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, colors, rawColors.ink, rawColors.series, sourceProfile, t, lang, onOpenEvidence]);
+  }, [panel, signals, archive, calendar, hasArchive, useArchive, engagementChannel, topicFilter, showAllDates, needMetric, p01Grain, ledgerMeasure, opinionMeasure, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, brandMeasure, p14Tab, colors, rawColors.ink, rawColors.series, sourceProfile, t, lang, onOpenEvidence]);
   const view = built.customBody ? 'plot' : panelView(panel.panel_id,built.rows,!!built.option,built.pointCount);
   const meters = useMemo(()=>panelMeters(panel.panel_id,built.rows),[panel.panel_id,built.rows]);
   const detailLabel = ({
-    P01: p01Grain==='sl02' ? '每百万归档线程' :
+    P01: p01Grain==='sl02' ? ({perMillion:'每百万归档线程',matched:'命中线程',admitted:'全库准入帖'})[ledgerMeasure] :
       (hasArchive && useArchive ? '归档全量命中' : '核心样本')+' · '+({days:'按日',weeks:'按周',months:'按月'})[p01Grain],
     P02:'重复诊断',P03:p03Tab==='groups'?'分组份额':engagementChannel || '全部互动通道',
     P04:({terms:'核心特征词',diff:'组间差异词',phrases:'多词搭配'})[p04Tab],
@@ -1572,14 +1608,26 @@ export function ExplorePanelCard({
     P10:({PR02:'主动需求',OD03:'显式功能请求',OD04:'未满足需求'} as Record<string,string>)[needMetric],
     P11:({symptoms:signals?.setup?'配置后症状':'具体症状',pain:'体验线索',semantic:'语义聚类',need:'需求主题',context:'使用与价格语境'})[p11Tab],
     P12:p12Tab==='distribution'?String(built.rows[0]?.cohort ?? '金额分布') : ({offers:'促销记录',prices:'价格分组',quotes:'待核实金额',stages:'购买决策阶段'})[p12Tab],
-    P13:({models:'型号对照',compare:'直接比较',cooccur:'共提网络',sov:'品牌提及'})[p13Tab],
-    P14:({matrix:'品牌×属性',attr:'属性机会矩阵',feedback:'型号与同句条件',scenario:'使用场景',workaround:'用户变通'})[p14Tab],
+    P13:({models:'型号对照',compare:'直接比较',cooccur:'共提网络',sov:({documents:'品牌提及篇数',sov_share:'声量份额',coverage_rate:'文档覆盖率'})[brandMeasure]})[p13Tab],
+    P14:({matrix:opinionMeasure==='net'?'品牌×属性净情感':'品牌×属性负面率',attr:'属性机会矩阵',feedback:'型号与同句条件',scenario:'使用场景',workaround:'用户变通'})[p14Tab],
   })[panel.panel_id];
 
   const block = useMemo(
     () => buildAdapterBlock(panel, sourceProfile, built.summary, glossaryNotes, generatedAt, metricId, built.population),
     [panel, sourceProfile, built.summary, glossaryNotes, generatedAt, metricId, built.population],
   );
+
+  const current = findMetric(panel,metricId);
+  const emptyHint = !current ? t('This metric was not included. Check the analysis settings and run an updated analysis.',
+    '本次未计算该指标。请核对分析设置后更新研究。') : ({
+    missing_fields:t('Check source fields or select another source.','原文缺少所需字段。请检查资料字段或选择其他来源。'),
+    unsupported_source:t('Choose a source that supports this metric.','当前来源不支持该指标，请更换来源。'),
+    unavailable_dependency:t('Check the analysis service before retrying.','所需模型或分析服务暂不可用，请核对服务状态后重试。'),
+    failed:t('Calculation failed. Review your settings before retrying.','指标计算失败，请核对条件后重试。'),
+    running:t('Still calculating. Check the task progress.','指标仍在计算，请查看任务进度。'),
+    insufficient_data:t('Too little data. Broaden the time window or query.','样本不足，可扩大时间范围或减少检索限制。'),
+    ready:'', exploratory:'',
+  })[current.state];
 
   const controls = useMemo(() => {
     if (panel.panel_id === 'P01') {
@@ -1599,6 +1647,13 @@ export function ExplorePanelCard({
           <ToggleGroupItem value="months">{t('Monthly', '按月')}</ToggleGroupItem>
           {hasSl02 && <ToggleGroupItem value="sl02">{t('Archive Query Hit Rate (SL02)', '归档检索命中率')}</ToggleGroupItem>}
         </ToggleGroup>
+        {p01Grain==='sl02' && <Select controlSize="sm" aria-label={t('Ledger measure','检索台账口径')} value={ledgerMeasure}
+          onChange={e=>{const m=e.target.value;if(m==='perMillion'||m==='matched'||m==='admitted')setLedgerMeasure(m);}}>
+          <option value="perMillion">{t('Hits per million','每百万命中数')}</option>
+          <option value="matched">{t('Matched threads','命中线程（分子）')}</option>
+          <option value="admitted">{t('All admitted threads','全库准入帖（分母）')}</option>
+        </Select>}
+
         </>
       );
     }
@@ -1697,16 +1752,28 @@ export function ExplorePanelCard({
     }
     if (panel.panel_id === 'P13') {
       return (
+        <>
         <ToggleGroup value={[p13Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'sov' || next === 'compare' || next === 'cooccur' || next === 'models') setP13Tab(next); }}>
           {asList(findMetric(panel,'MI14')?.data?.model_pairs).length>0 && <ToggleGroupItem value="models">{t('Model comparisons','型号对照')}</ToggleGroupItem>}
           <ToggleGroupItem value="sov">{t('Brand SOV', '品牌份额')}</ToggleGroupItem>
           <ToggleGroupItem value="compare">{t('Direct Compare', '直接竞品对比')}</ToggleGroupItem>
           <ToggleGroupItem value="cooccur">{t('Co-occurrence', '共提网络')}</ToggleGroupItem>
         </ToggleGroup>
+        {p13Tab==='sov' && <Select controlSize="sm" aria-label={t('Brand measure','品牌统计口径')}
+          value={brandMeasure} onChange={event=>{
+            const next=event.target.value;
+            if(next==='documents'||next==='sov_share'||next==='coverage_rate') setBrandMeasure(next);
+          }}>
+          <option value="documents">{t('Items','提及篇数')}</option>
+          <option value="sov_share">{t('Share of voice','声量份额')}</option>
+          <option value="coverage_rate">{t('Item coverage','文档覆盖率')}</option>
+        </Select>}
+        </>
       );
     }
     if (panel.panel_id === 'P14') {
       return (
+        <>
         <ToggleGroup value={[p14Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'matrix' || next === 'attr' || next === 'scenario' || next === 'workaround' || next === 'feedback') setP14Tab(next); }}>
           {topic !== 'related' && asList(findMetric(panel,'MI19')?.data?.feedback).length>0 && <ToggleGroupItem value="feedback">{t('Model feedback','型号与同句条件')}</ToggleGroupItem>}
           {topic !== 'related' && <ToggleGroupItem value="matrix">{t('Brand × Attr', '品牌×属性热力')}</ToggleGroupItem>}
@@ -1714,10 +1781,16 @@ export function ExplorePanelCard({
           <ToggleGroupItem value="scenario">{t('Scenarios', '使用场景需求')}</ToggleGroupItem>
           <ToggleGroupItem value="workaround">{t('Workarounds', '用户变通方案')}</ToggleGroupItem>
         </ToggleGroup>
+        {p14Tab==='matrix' && <Select controlSize="sm" aria-label={t('Opinion measure','目标评价口径')} value={opinionMeasure}
+          onChange={e=>setOpinionMeasure(e.target.value==='negativePct'?'negativePct':'net')}>
+          <option value="net">{t('Net sentiment','净情感指数')}</option>
+          <option value="negativePct">{t('Negative rate (%)','负面率 (%)')}</option>
+        </Select>}
+        </>
       );
     }
     return null;
-  }, [panel, signals, symptomRows, hasStages, topic, hasArchive, useArchive, engagementChannel, topicFilter, showAllDates, needMetric, p01Grain, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, p14Tab, t, lang]);
+  }, [panel, signals, symptomRows, hasStages, topic, hasArchive, useArchive, engagementChannel, topicFilter, showAllDates, needMetric, p01Grain, ledgerMeasure, opinionMeasure, p03Tab, p04Tab, p05Tab, p06Tab, p11Tab, p12Tab, priceCohortIndex, p13Tab, brandMeasure, p14Tab, t, lang]);
 
   const onChartEvents = useMemo(
     () => ({
@@ -1749,9 +1822,11 @@ export function ExplorePanelCard({
 
   return (
     <AnalysisChartCard
-      key={[metricId,view,panel.panel_id==='P01'?p01Grain+useArchive:'',panel.panel_id==='P06'?p06Tab+topicFilter:'',panel.panel_id==='P12'?p12Tab+priceCohortIndex:''].join('-')}
+      key={JSON.stringify([studyId,topic,panel.panel_id,metricId,detailLabel,view,topicFilter,priceCohortIndex])}
+      summaryOverride={!built.rows.length && !built.customBody && emptyHint ? [emptyHint,current?.reason].filter(Boolean).join(' ') : undefined}
       className="explore-analysis"
-      scopeNote={built.population !== undefined ? t('Archive match ledger','归档主帖命中台账') :
+      scopeNote={metricId==='SL02'?t('All admitted archive threads','全库准入主帖（检索命中率分母）'):built.population !== undefined ? t('Archive match ledger','归档主帖命中台账') :
+        topic==='related' ? t('Related sample, counted separately','仅计算独立关联样本') :
         sourceProfile.sampleUnit==='article_event' ? t('Event representatives','每个资讯事件取代表材料') :
         t('Core items. See quality details for duplicate handling.','按进入研究的核心材料统计，重复文本处理见语料去重与质量。')}
       selectedRow={built.selectedRow}

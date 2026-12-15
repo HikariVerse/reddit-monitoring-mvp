@@ -24,7 +24,8 @@ export function ExploreResearchSummary({
   stats?: readonly FindingStat[];
 }) {
   const { t, lang } = useI18n();
-  const configured = useReportModulesQuery().data?.llm.configured === true;
+  const modules = useReportModulesQuery();
+  const configured = modules.data?.llm.configured === true;
   const [source, setSource] = useState<number | null>(null);
   const summary = useMutation({
     mutationKey: ['research-summary', studyId, panelIds, lang],
@@ -33,12 +34,18 @@ export function ExploreResearchSummary({
     }),
     retry: false,
   });
-  if (!configured && !stats) return null;
+  if (!configured && !stats && modules.isPending) return null;
   const quote = summary.data?.sources?.find(({ number }) => number === source)?.item;
   const url = safeHttpUrl(quote?.url);
   return <section className="explore-findings-card" aria-label={title}>
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="m-0 inline-flex items-center gap-2 text-sm font-semibold text-foreground"><Sparkles size={14} className="text-signal" />{title}</h3>
+      {!configured && !modules.isPending && <span className="text-xs text-text-muted">
+        {modules.isError ? t('Cannot check AI availability.','无法核对模型状态。') :
+          t('AI summary unavailable. Ask your administrator to configure a model.','暂无法生成 AI 归纳，请联系管理员配置模型。')}
+        {modules.isError && <Button size="xs" variant="outline" disabled={modules.isFetching}
+          onClick={()=>void modules.refetch()}>{t('Check again','重新检查')}</Button>}
+      </span>}
       {configured && <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-text-muted">{t('Sends excerpts to the configured model. Usage may be billed.', '将摘录发送至已配置的模型，可能产生费用。')}</span>
         <Button type="button" size="sm" variant="outline" loading={summary.isPending} disabled={summary.isPending}

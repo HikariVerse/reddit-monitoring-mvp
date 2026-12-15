@@ -1,3 +1,5 @@
+import { BriefExport } from '../BriefExport';
+import { useAssistantSelection } from '../../lib/assistantContext';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { recordExposure, type Exposure, type ReviewState } from './recommendations';
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -51,6 +53,20 @@ function createRunId(): string {
     return crypto.randomUUID().replace(/-/g, '');
   }
   return `run_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// Preserve the root snapshot on refresh. A platform tab is only a reading
+// preference and never replaces the stored request or grants source access.
+function rememberScope(studyId:string, platform:ExploreResearchPlatform|null, embedded:boolean) {
+  const url=new URL(window.location.href);
+  if(url.pathname!==(embedded?'/projects':'/explore')) return;
+  if(!embedded) {
+    url.searchParams.set('studyId',studyId);
+    for(const key of ['evidenceId','evidenceOffset','intersect','savedQuery']) url.searchParams.delete(key);
+  }
+  if(platform) url.searchParams.set('reading',platform);
+  else url.searchParams.delete('reading');
+  window.history.replaceState(window.history.state,'',url);
 }
 
 type WorkspaceProps = {
@@ -160,7 +176,10 @@ export function ExploreInsightsWorkspace({
   );
   const [platforms, setPlatforms] = useState<ExploreResearchPlatform[]>(() =>
     initialSavedQuery?.platforms ?? initialRequest?.platforms?.filter(p => p !== 'bluesky') ?? savedProjectStudy?.platformStudies?.map(({ platform }) => platform) ?? initialPlatforms ?? ['web', 'reddit', 'x']);
-  const [activePlatform, setActivePlatform] = useState<ExploreResearchPlatform | null>(null);
+  const [activePlatform, setActivePlatform] = useState<ExploreResearchPlatform | null>(() => {
+    const reading = new URLSearchParams(window.location.search).get('reading');
+    return savedProjectStudy?.platformStudies?.find(s=>s.study && s.platform===reading)?.platform ?? null;
+  });
   const [projectId, setProjectId] = useState(initialProjectId ?? '');
   const [archiveRefId, setArchiveRefId] = useState(initialArchiveRefId ?? '');
   const archiveReferences = useArchiveReferences(archiveRefId ? initialProjectId : undefined);
@@ -229,6 +248,8 @@ export function ExploreInsightsWorkspace({
       setLastScope(request);
       setDisplayedResult(study);
       setActivePlatform(null);
+      setEvidenceState(null);
+      rememberScope(study.studyId,null,embedded);
       setActiveScenario(undefined);
       setFocusPanel(undefined);
       setShowImpactDetails(false);
@@ -267,6 +288,14 @@ export function ExploreInsightsWorkspace({
   const sources = useMemo(()=>research ? readingSources(research) : [],[research]);
   const platformResult = sources.find(s=>s.platform === activePlatform && s.study) ?? sources.find(s=>s.study);
   const result = platformResult?.study ?? research;
+  const multi = sources.length>1;
+  const child = multi && activePlatform && platformResult?.platform===activePlatform ? platformResult.study : null;
+  const childName=activePlatform?t(EXPLORE_PLATFORMS[activePlatform][0],EXPLORE_PLATFORMS[activePlatform][1]):'';
+  useAssistantSelection('/explore', {
+    studyId:(activePlatform?result:research)?.studyId, projectId:resultProjectId,
+    evidenceId:evidenceState?.evidenceId, evidenceStudyId:evidenceState?.studyId,
+    query:research?.query??queryText, panel:focusPanel, platform:activePlatform,
+  });
   const plan = platformResult?.plan;
   const evidenceStudy = sources.find(s=>s.study?.studyId===evidenceState?.studyId)?.study;
   const opportunityPanel = evidenceStudy?.panels.find(p=>p.panel_id==='P14');
@@ -274,10 +303,11 @@ export function ExploreInsightsWorkspace({
   const kindCounts = scale && typeof scale.posts === 'number' && typeof scale.comments === 'number'
     ? { posts: scale.posts, comments: scale.comments, other: Math.max(0, Number(scale.documents ?? 0) - scale.posts - scale.comments) } : null;
   const saveProject = useMutation({
-    mutationFn: (study: ExploreAnalyzeResponse) => liveFetch<{ projectId: string }>(
+    mutationFn: ({study,label}:{study:ExploreAnalyzeResponse;label?:string}) => liveFetch<{ projectId: string }>(
       `/explore/studies/${encodeURIComponent(study.studyId)}/project`,
-      { method: 'POST', body: JSON.stringify({ name: study.query.trim().slice(0, 80) || t('Saved research', '已保存的研究') }) },
+      { method: 'POST', body: JSON.stringify({ name: [label,study.query.trim()||t('Saved research','已保存的研究')].filter(Boolean).join(' · ').slice(0,80) }) },
     ),
+    retry:false,
     onSuccess: ({ projectId: savedId }) => {
       void queryClient.invalidateQueries({ queryKey: ['projects'] });
       onNavigate?.(`/projects?view=overview&projectId=${encodeURIComponent(savedId)}`);
@@ -362,15 +392,16 @@ export function ExploreInsightsWorkspace({
     };
     return payload;
   };
-  const openReport = research && onNavigate ? () => {
+  const reportFrom = (study:ExploreAnalyzeResponse) => {
     const sp = new URLSearchParams({
       from: 'explore',
-      studyId: research.studyId,
-      topic: research.query || archiveScope?.query || (resultProjectId === initialProjectId ? originProject?.name : undefined) || '',
+      studyId: study.studyId,
+      topic: study.query || archiveScope?.query || (resultProjectId === initialProjectId ? originProject?.name : undefined) || '',
     });
     if (resultProjectId) sp.set('projectId', resultProjectId);
-    onNavigate(`/reports/new?${sp.toString()}`);
-  } : undefined;
+    onNavigate?.(`/reports/new?${sp.toString()}`);
+  };
+  const openReport = research && onNavigate ? () => reportFrom(research) : undefined;
   const runExplore = (overridesReq?: Partial<ExploreAnalyzeRequest>) => {
     const payload = { ...buildResearchRequest(overridesReq), runId: createRunId() };
     const meta = EXPLORE_SOURCE_OPTIONS.find((source) => source.mode === payload.sourceMode);
@@ -448,6 +479,8 @@ export function ExploreInsightsWorkspace({
 
   const selectSource = (platform: ExploreResearchPlatform | null) => {
     setActivePlatform(platform);
+    setEvidenceState(null);
+    if(research) rememberScope(research.studyId,platform,embedded);
     setActiveScenario(undefined);
     setFocusPanel(undefined);
     setShowImpactDetails(false);
@@ -639,17 +672,40 @@ export function ExploreInsightsWorkspace({
 
       {/* Compact scope summary bar once analysis completes (AUD-P1-10: elevate results into first viewport) */}
       {result && !editResearch && !analyzeMut.isPending && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-card px-3.5 py-2 text-xs shadow-2xs">
+        <div className="explore-result-bar">
           <div className="explore-query-main">
             <Search size={15} className="explore-query-icon" aria-hidden="true" />
             <span className="explore-query-text">{research?.query || result.query || t('Full scope', '全范围')}</span>
-            {research?.platformStudies && research.platformStudies.length > 1 && (
-              <span className="text-muted-foreground">{t('Save and report across the original platforms', '保存与生成报告沿用原研究的全部平台')}</span>
-            )}
+            {multi && <span>{t('Original scope','原研究范围')} · {sources.filter(s=>s.study).length}/{sources.length} {t('sources ready','个平台已完成')}</span>}
           </div>
           <div className="explore-query-actions">
+            {research && !resultProjectId && onNavigate && research.sourceProfile.analyzedDocuments > 0 && (
+              <Button type="button" size="xs" variant="outline" disabled={saveProject.isPending}
+                aria-busy={saveProject.isPending} onClick={() => saveProject.mutate({study:research})}>
+                <FolderPlus size={12} />
+                <span>{saveProject.isPending ? t('Saving…', '正在保存…') : t('Save as project', '保存为项目')}{multi && t(' · all platforms',' · 全部平台')}</span>
+              </Button>
+            )}
+            {research?.studyId && onNavigate && (
+              <Button type="button" size="xs" variant="outline" onClick={() =>
+                onNavigate('/settings?tab=automation&studyId='+encodeURIComponent(research.studyId))}>
+                {t('Schedule report · all sources','周期报告 · 全部来源')}
+              </Button>
+            )}
+            {openReport && (
+              <Button type="button" size="xs" onClick={openReport}>
+                <FileText size={12} />
+                <span>{t('Generate Report', '生成研究报告')}{multi && t(' · all platforms',' · 全部平台')}</span>
+              </Button>
+            )}
+            <Button type="button" size="xs" variant="outline" onClick={editScope}>
+              {savedProjectStudy ? t('Update analysis', '更新分析') : t('Edit query & scope', '修改条件')}
+            </Button>
+            {research?.studyId && <BriefExport kind="study" id={research.studyId}/>}
+          </div>
             {!savedProjectStudy && resolvedSourceMode === 'platforms' && (
-              <>
+              <div className="explore-query-repeat">
+                <span>{t("Save these settings to rerun","保存条件，方便再次查询")}</span>
                 <Select aria-label={t('Dates on rerun', '重跑日期')} controlSize="sm" value={queryWindowMode}
                   onChange={(event) => { saveQuery.reset(); setQueryWindowMode(event.target.value === 'relative' ? 'relative' : 'fixed'); }}>
                   <option value="fixed">{t('Fixed dates', '固定当前日期')}</option>
@@ -672,25 +728,8 @@ export function ExploreInsightsWorkspace({
                   <a className="underline underline-offset-2" href="/workspace?tab=queries">{t('View saved queries', '查看已保存查询')}</a>
                 </div>}
                 {saveQuery.isError && <span role="alert" className="text-[11px] text-danger">{formatExploreError(t, saveQuery.error)}</span>}
-              </>
+              </div>
             )}
-            {research && !resultProjectId && onNavigate && research.sourceProfile.analyzedDocuments > 0 && (
-              <Button type="button" size="xs" variant="outline" disabled={saveProject.isPending}
-                aria-busy={saveProject.isPending} onClick={() => saveProject.mutate(research)}>
-                <FolderPlus size={12} />
-                <span>{saveProject.isPending ? t('Saving…', '正在保存…') : t('Save as project', '保存为项目')}</span>
-              </Button>
-            )}
-            {openReport && (
-              <Button type="button" size="xs" onClick={openReport}>
-                <FileText size={12} />
-                <span>{t('Generate Report', '生成研究报告')}</span>
-              </Button>
-            )}
-            <Button type="button" size="xs" variant="outline" onClick={editScope}>
-              {savedProjectStudy ? t('Update analysis', '更新分析') : t('Edit query & scope', '修改条件')}
-            </Button>
-          </div>
         </div>
       )}
 
@@ -826,7 +865,12 @@ export function ExploreInsightsWorkspace({
           {t('Retry save', '重试保存')}
         </Button>
       </Alert>}
-      {saveProject.error && <Alert variant="destructive">{formatExploreError(t, saveProject.error)}</Alert>}
+      {saveProject.error && <Alert variant="destructive">
+        {formatExploreError(t, saveProject.error)}
+        <Button size="sm" variant="outline" onClick={()=>saveProject.mutate(saveProject.variables)}>
+          {t('Retry save','重试保存')} · {saveProject.variables.label ?? t('Original scope','原研究范围')}
+        </Button>
+      </Alert>}
 
       {/* Real-time Stage & Panel Progress Panel while running */}
       {analyzeMut.isPending && activeRun && (
@@ -852,7 +896,23 @@ export function ExploreInsightsWorkspace({
         <>
           {savedProjectStudy && <h2 className="text-lg font-semibold">{t('Saved analysis', '已保存的分析')}</h2>}
     
-          <ExploreReading key={research.studyId} sources={sources} selected={activePlatform} onSelect={selectSource} exposures={exposures}
+          <ExploreReading key={research.studyId+':'+activePlatform} sources={sources} selected={activePlatform} onSelect={selectSource} exposures={exposures}
+            platformActions={child && onNavigate && <div className="explore-platform-actions" role="group"
+              aria-label={t('Selected platform actions','当前平台操作')}>
+              <span><b>{childName}</b> · {child.sourceProfile.analyzedDocuments.toLocaleString()}
+                {child.sourceProfile.sampleUnit==='article_event'?t(' events',' 个事件'):t(' items',' 条有效样本')}</span>
+              {child.sourceProfile.analyzedDocuments>0 ? <>
+                {!lastScope?.projectId && <Button type="button" size="xs" variant="outline" disabled={saveProject.isPending}
+                  onClick={()=>saveProject.mutate({study:child,label:childName})}>
+                  <FolderPlus size={12}/>{t('Save separately','单独保存')} {childName}
+                </Button>}
+                <Button type="button" size="xs" variant="outline" onClick={()=>reportFrom(child)}>
+                  <FileText size={12}/>{t('Report only on','只报告')} {childName}
+                </Button>
+              </> : <Button type="button" size="xs" variant="outline" onClick={editScope}>
+                {t('No usable sample. Edit scope','暂无有效样本，修改条件')}
+              </Button>}
+            </div>}
             review={review} setReview={setReview}
             onReport={openReport} onCatalog={result.panels.length ? ()=>catalogButton.current?.click() : undefined}
             trialRef={trialRef} onApplyPlan={canReviewTerms(resolvedSourceMode) && lastScope ? reviewTrialPlan : undefined}

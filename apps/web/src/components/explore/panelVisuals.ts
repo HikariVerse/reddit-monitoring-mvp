@@ -4,6 +4,27 @@ import { timeline } from '../../../../../packages/contracts/src/explore-intent.j
 type Row = Record<string, unknown>;
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const count = (value: unknown): value is number => finite(value) && value >= 0 && Number.isInteger(value);
+
+// The ledger covers every admitted thread, including those excluded from the
+// semantic sample. Keep missing and undefined days distinct from a genuine zero.
+export function ledgerPerMillion(matched: unknown, admitted: unknown) {
+  return count(matched) && count(admitted) && admitted>0 && matched<=admitted
+    ? Number((1e6 * matched/admitted).toFixed(2)) : null;
+}
+
+// Amount observations are not distinct documents. Only the evidence group
+// knows how many documents account for a bucket's observations.
+export function bucketDocuments(bucket: {mentions:number; evidence_ref?:{member_count?:number}}) {
+  const n=bucket.evidence_ref?.member_count;
+  if (bucket.mentions===0 && (n===0 || n===undefined)) return 0;
+  return count(n) && n>0 && n<=bucket.mentions ? n : null;
+}
+
+export function explicitOpinion(positive: unknown, negative: unknown, denominator: unknown) {
+  if (!count(positive) || !count(negative) || !count(denominator) ||
+    denominator===0 || positive+negative!==denominator) return null;
+  return {negativePct:Number((100*negative/denominator).toFixed(1)),net:Number(((positive-negative)/denominator).toFixed(2))};
+}
 // Older snapshots may not have member_count. If present it must match the same
 // document population, never occurrences, amount mentions or a computed rate.
 export function panelEvidence(obj:unknown):string|undefined {

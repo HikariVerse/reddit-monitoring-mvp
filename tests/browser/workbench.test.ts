@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { execFile, execFileSync, spawn } from "node:child_process";
-import { createServer } from "node:net";
+import { execFile, spawn } from "node:child_process";
+import { freePort, launchVite, resolveChromiumPath } from "../helpers/browser-runtime";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -25,84 +25,6 @@ import { transaction } from "../../src/storage/db";
 import { seedBulletin } from "../helpers/bulletin-fixtures";
 import { batchItem } from "../helpers/content-batch-fixtures";
 import { testDatabase } from "../helpers/database";
-
-async function freePort() {
-  const socket = createServer();
-  socket.listen(0, "127.0.0.1");
-  await once(socket, "listening");
-  const port = (socket.address() as { port: number }).port;
-  await new Promise<void>((resolve) => socket.close(() => resolve()));
-  return port;
-}
-
-async function launchVite(t: test.TestContext, address: string, port: number, origin: string) {
-  const webRoot = path.resolve(process.cwd(), "apps/web");
-  const viteBin = path.join(webRoot, "node_modules/vite/bin/vite.js");
-  const viteArgs = [
-    viteBin,
-    ...(process.env.TEST_COMPILED === "true" ? ["preview"] : []),
-    "--host",
-    "127.0.0.1",
-    "--port",
-    String(port),
-    "--strictPort",
-  ];
-  const vite = spawn(process.execPath, viteArgs, {
-    cwd: webRoot,
-    env: { ...process.env, VITE_API_PROXY_TARGET: address },
-    detached: process.platform !== "win32",
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  t.after(() => {
-    vite.stdout?.destroy();
-    vite.stderr?.destroy();
-    try {
-      if (process.platform === "win32" && vite.pid) {
-        execFileSync("taskkill", ["/T", "/F", "/PID", String(vite.pid)], { stdio: "ignore" });
-      } else if (vite.pid) {
-        process.kill(-vite.pid, "SIGTERM");
-      } else {
-        vite.kill("SIGTERM");
-      }
-    } catch {
-      /* Process already exited. */
-    }
-  });
-  let viteOutput = "";
-  let viteError: Error | undefined;
-  const capture = (chunk: Buffer) => {
-    viteOutput = (viteOutput + chunk.toString()).slice(-8000);
-  };
-  vite.stdout.on("data", capture);
-  vite.stderr.on("data", capture);
-  vite.once("error", (error) => { viteError = error; });
-  const deadline = Date.now() + 25_000;
-  let ready = false;
-  while (Date.now() < deadline) {
-    if (viteError) throw viteError;
-    if (vite.exitCode !== null || vite.signalCode !== null) {
-      throw Error(`Vite exited before readiness: ${vite.exitCode ?? vite.signalCode}\n${viteOutput}`);
-    }
-    ready = await fetch(origin, { signal: AbortSignal.timeout(1000) })
-      .then(async (response) => response.ok && (await response.text()).includes("SIFTLINE"))
-      .catch(() => false);
-    if (ready) break;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  assert.ok(ready, `Vite HTTP readiness timeout\n${viteOutput}`);
-}
-
-function resolveChromiumPath(): string | undefined {
-  return (
-    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ||
-    (existsSync(chromium.executablePath())
-      ? undefined
-      : [
-          "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-          "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-        ].find((p) => existsSync(p)))
-  );
-}
 
 test("browser: field guide, assistant handoff and personal tools", async (t) => {
   const db = await testDatabase();
@@ -3544,6 +3466,134 @@ test("browser: long report tables, evidence filters, print and offline reading",
     await page.locator('.chart-card tbody tr').last().waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'),language==='en'?'en':'zh-CN');
     assert.ok(await page.locator('.paper').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  assert.deepEqual(errors,[]);
+});
+
+test("browser: platform study keeps separate report and project identities on reload",async t=>{
+  const db=await testDatabase();
+  t.after(db.close);
+  const password="isolated-reader-fixture",email="reader@example.test";
+  await bootstrapOwner(db.pool,password,email);
+  const port=await freePort();
+  const origin="http://127.0.0.1:"+port;
+  const app=await buildApp({pool:db.pool,providers:[],origin,secureCookies:false,sessionSecret:password.repeat(3),rateLimitMax:500});
+  const address=await app.listen({host:"127.0.0.1",port:0});
+  t.after(()=>app.close());
+  await launchVite(t,address,port,origin);
+  const browser=await chromium.launch({executablePath:resolveChromiumPath()});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  const errors:string[]=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  page.setDefaultTimeout(10000);
+  assert.ok((await page.request.post(origin+"/api/v1/auth/login",{data:{email,password},headers:{origin}})).ok());
+  const root='a'.repeat(32), x='b'.repeat(32), web='c'.repeat(32);
+  function study(studyId:string,sourceMode:string,platforms:string[]){
+    const count=4*platforms.length;
+    return {studyId,sourceProfile:{sourceMode, sourceLabel:platforms.join(' + '), engine:"python_potion_worker", engineLabel:'Fixture',
+      potionModelReady:false,rawDocuments:count,analyzedDocuments:count,isSampled:false,sampleCap:2000,timeRange:{from:null,to:null,activeDays:0},
+      platformBreakdown:platforms.map(platform=>({platform,documents:4,sharePct:100/platforms.length})),impactNotes:[]},
+      query:"ChatGPT",panels:[],guidedNextSteps:[],dataVersion:"v1",generatedAt:new Date().toISOString(),elapsedMs:1};
+  }
+  const brands=['AA','BB','CC','DD'].map((brand,i)=>({
+    brand,documents:4-i,sov_share:(4-i)/10,coverage_rate:(4-i)/4,
+  }));
+  const metric={schema_version:'v1',state:'ready',reason:'',unit:'ratio',method:'fixture',study_id:x,data_version:'v1',
+    selected_documents:4,elapsed_seconds:0,data:{brands,total_brand_mentions:10,denominator:4}};
+  const xs={...study(x,'x_api',['x']),panels:[{schema_version:'v1',panel_id:'P13',scenario:'brands',title:'Brands',chart:'bar',study_id:x,
+    metrics:[...['MI05','MI06'].map(metric_id=>({...metric,metric_id,title:metric_id})),
+      {...metric,metric_id:'MI14',title:'Compare',state:'failed',reason:'Fixture failure',data:{}}]},
+    {schema_version:'v1',panel_id:'P14',scenario:'brands',title:'Opinions',chart:'heatmap',study_id:x,
+      metrics:[{...metric,metric_id:'MI19',title:'Opinions',data:{brands:brands.map(b=>b.brand),attributes:['sound'],
+        cells:brands.map(({brand},i)=>({brand,attribute:'sound',documents:4,positive:4-i,negative:i,
+          opinion_denominator:4,net_sentiment:(4-i*2)/4}))}}]},
+    {schema_version:'v1',panel_id:'P12',scenario:'opportunities',title:'Prices',chart:'bar',study_id:x,
+      metrics:[{...metric,metric_id:'MI24',title:'Prices',data:{cohorts:[{currency:'USD',amount_role:'paid',documents:3,observations:5,
+        buckets:[{lower:10,upper:20,mentions:3,evidence_ref:{member_count:2}},
+          {lower:20,upper:30,inclusive_upper:true,mentions:2,evidence_ref:{member_count:1}}]}]}}]}]};
+  const ws=study(web,'info_stream',['web']);
+  const parent={...study(root,'platforms',['web','x']),platformStudies:[{platform:'web',study:ws},{platform:'x',study:xs}]};
+  for(const item of [xs,ws,parent]){
+    const {sourceMode,platformBreakdown}=item.sourceProfile;
+    await db.pool.query(`INSERT INTO report_explore_study(study_id,owner_user_id,source_mode,scope_hash,data_version,request_json,response_json)
+      SELECT $1,id,$2,$1,'v1',$3,$4 FROM app_user WHERE email=$5`,[item.studyId,sourceMode,
+      {query:item.query,platforms:platformBreakdown.map(p=>p.platform),sourceMode,profile:'fast'},item,email]);
+  }
+  const source=page.getByRole('group',{name:'分平台查看结果'}).getByRole('button',{name:/^X ·/});
+  const goRoot=()=>page.goto(origin+'/explore?studyId='+root);
+  const click=(name:RegExp)=>page.getByRole('button',{name}).click();
+  const param=(name:string)=>new URL(page.url()).searchParams.get(name);
+  const snapshot=page.getByRole('region',{name:'复用的研究快照'}).getByRole('listitem');
+  await page.setViewportSize({width:390,height:844});
+  await goRoot();
+  await source.click();
+  await page.reload();
+  await page.getByRole('button',{name:/只报告 X/}).waitFor();
+  assert.equal(await source.getAttribute('aria-pressed'),'true');
+  await click(/^分析目录$/);
+  await page.getByRole('searchbox',{name:'搜索分析项'}).fill('P13');
+  await page.locator('[data-item="P13"]').click();
+  const panel=page.locator('[data-panel-id="explore.P13"]');
+  const measure=panel.getByLabel('品牌统计口径');
+  await measure.selectOption('sov_share');
+  await panel.getByText(/分母为全部品牌与原文的去重组合 · 10/).waitFor();
+  await measure.selectOption('coverage_rate');
+  await panel.getByText(/文档覆盖率 · 样本原文.* · 4/).waitFor();
+  await panel.getByText('直接竞品对比',{exact:true}).click();
+  await panel.getByText(/指标计算失败/).waitFor();
+  assert.equal(await panel.locator('canvas').count(),0);
+  await panel.getByText('共提网络',{exact:true}).click();
+  await panel.getByText(/本次未计算该指标/).waitFor();
+  for(const id of ['P14','P12']){
+    await click(/^分析目录$/);
+    await page.getByRole('searchbox',{name:'搜索分析项'}).fill(id);
+    await page.locator('[data-item="'+id+'"]').click();
+    const current=page.locator('[data-panel-id="explore.'+id+'"]');
+    if(id==='P14'){
+      await current.getByLabel('目标评价口径').selectOption('negativePct');
+      await current.getByText(/负面率 .*分母只计/).waitFor();
+    }else{
+      await current.getByText('组内金额分布',{exact:true}).click();
+      await current.getByText(/金额提及次数 .*独立原文篇数 · 5 \/ 3/).waitFor();
+    }
+  }
+  await click(/只报告 X/);
+  await page.waitForURL('**/reports/new?**');
+  assert.equal(param('studyId'),x);
+  await snapshot.first().waitFor();
+  assert.equal(await snapshot.count(),1);
+  assert.match(await snapshot.first().innerText(),/x · 4/);
+  await goRoot();
+  await source.click();
+  await click(/保存为项目 · 全部平台/);
+  await page.waitForURL('**/projects?**');
+  const parentId=param('projectId');
+  assert.ok(parentId);
+  await page.reload();
+  await source.click();
+  await page.reload();
+  await click(/生成研究报告 · 全部平台/);
+  await page.waitForURL('**/reports/new?**');
+  assert.equal(param('studyId'),root);
+  await snapshot.first().waitFor();
+  assert.equal(await snapshot.count(),2);
+  assert.equal(param('projectId'),parentId);
+  await goRoot();
+  await source.click();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1));
+  await page.route('**/explore/studies/'+x+'/project',r=>r.fulfill({status:503,json:{error:'unavailable'}}),{times:1});
+  await click(/单独保存 X/);
+  await click(/重试保存 · X/);
+  await page.waitForURL('**/projects?**');
+  const childId=param('projectId');
+  assert.ok(childId && childId!==parentId);
+  await page.reload();
+  await page.getByRole('heading',{name:'已保存的分析'}).waitFor();
+  assert.equal(await source.count(),0);
+  for(const [id,studyId] of [[parentId,root],[childId,x]]){
+    const {rows}=await db.pool.query("SELECT project_id FROM report_explore_study WHERE study_id=$1",[studyId]);
+    assert.equal(rows[0]?.project_id,id);
   }
   assert.deepEqual(errors,[]);
 });

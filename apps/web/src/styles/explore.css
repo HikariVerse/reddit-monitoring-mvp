@@ -1519,7 +1519,42 @@
   }
 }
 
-/* 查询条右侧动作组：保存查询与修改条件同一条线上，避免再多一行 */
+.explore-result-bar,
+.explore-platform-actions,
+.explore-query-repeat {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ds-text-muted);
+}
+
+.explore-result-bar {
+  justify-content: space-between;
+  border: 1px solid var(--ds-border);
+  border-radius: 10px;
+  background: var(--ds-surface);
+  padding: 10px 14px;
+}
+
+.explore-query-repeat {
+  flex-basis: 100%;
+  border-top: 1px solid var(--ds-border);
+  padding-top: 8px;
+}
+
+.explore-platform-actions {
+  padding: 8px 12px;
+  background: var(--ds-surface-subtle);
+  border-inline-start: 3px solid var(--ds-text-muted);
+}
+
+.explore-platform-actions > span {
+  margin-inline-end: auto;
+  color: var(--ds-text);
+}
+
 .explore-query-actions {
   display: flex;
   flex-wrap: wrap;

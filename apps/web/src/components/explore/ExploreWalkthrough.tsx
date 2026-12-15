@@ -87,7 +87,7 @@ export function ExploreWalkthrough() {
     read: [t('Start with the findings','先看发现，再看范围'),t('Use the source filters to read each sample separately. A spike in matches does not establish demand.','切换来源，分别看各自的样本。曲线上的检索高峰不能直接当成需求增长。')],
     evidence: [t('Follow a finding to its source','从一个数字回到原文'), t('Use “Check sources” or select a chart value to see the wording, product and context behind it.','点“核对原文”或可点击的图表数值，确认用户在谈哪款产品、遇到了什么问题。')],
     trial: [t('Compare before changing a query','换个说法，能多找到什么？'), t('In eligible studies, test one extra term. Compare both new and displaced passages before applying it.','有“补查试算”时，先对比新增与移出的证据。只有带入条件并重新检索，才会改变结果。')],
-    report: [t('Keep the research scope','带着证据生成报告'), t('Open the report setup to check the full research scope and writing options. A reading filter does not narrow your report.','点“生成研究报告”核对研究范围与撰写选项。查看单个来源时，报告仍保留原来的研究范围。')],
+    report: [t('Choose report sources','选择报告范围'), t('Use the top action for all sources, or select a platform to save or report on that platform alone.','顶部可报告全部平台。选中某个平台后，可在平台名旁单独保存或只报告该平台。')],
   };
   const move = (by:number) => { setPaused(true); setIndex(i=>(i+by+chapters.length)%chapters.length); };
   useEffect(()=>{
