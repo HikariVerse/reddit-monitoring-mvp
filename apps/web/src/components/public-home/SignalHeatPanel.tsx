@@ -92,8 +92,8 @@ export function SignalHeatPanel({
     ? t('48h Social Momentum', '48 小时社媒热度')
     : t('48h Momentum', '48小时热度');
   const subText = t(
-    'Ranked by independent-source coverage, source tier weights, and time decay',
-    '按独立来源覆盖、来源等级权重与时间衰减排序',
+    'Weighted by source and recency. Change compares eligible sources to 6h ago.',
+    '按来源和时间加权，涨跌幅对比 6 小时前可比来源的热度',
   );
   const hotParams = new URLSearchParams({ scope: channelScope, view: 'hot' });
   if (channelScope === 'social' && socialPlatform) hotParams.set('platform', socialPlatform);

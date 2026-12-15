@@ -1,9 +1,11 @@
 import type { FormEvent } from 'react';
-import { ArrowRight, BookOpen, Database, Search, X } from 'lucide-react';
+import { ArrowRight, Bookmark, BookOpen, Database, Search, X } from 'lucide-react';
 import type { Platform } from '../../contracts/api';
 import { useI18n } from '../../i18n/translations';
 
 interface HomeIntroProps {
+  fullFeedPath: string;
+  signedIn: boolean;
   searchTerm: string;
   searchPlatform: '' | Platform;
   searchError: string | null;
@@ -15,6 +17,8 @@ interface HomeIntroProps {
 }
 
 export function HomeIntro({
+  fullFeedPath,
+  signedIn,
   searchTerm,
   searchPlatform,
   searchError,
@@ -103,12 +107,16 @@ export function HomeIntro({
           <button
             type="button"
             className="sh-scope-link"
-            onClick={() => onNavigate('/app/feed')}
+            onClick={() => onNavigate(fullFeedPath)}
           >
             <BookOpen size={13} aria-hidden="true" />
             <span>{t('Open Full Feed', '进入完整信息流')}</span>
             <ArrowRight size={12} aria-hidden="true" />
           </button>
+          {signedIn && <button type="button" className="sh-scope-link" onClick={() => onNavigate('/workspace?tab=annotations')}>
+            <Bookmark size={13} aria-hidden />
+            {t('My bookmarks', '我的收藏')}
+          </button>}
         </div>
       </div>
     </section>

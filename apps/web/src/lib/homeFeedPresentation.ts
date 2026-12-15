@@ -173,7 +173,7 @@ export function selectHomeFeaturedStory(
 
   const ageHours = Math.max(0, (nowMs - storyTimestampMs(winner)) / 3_600_000);
   let reasonKey: FeaturedReasonKey = 'recent_focus';
-  if (winner.sourceCount >= 2 || hotRank !== null) {
+  if (winner.sourceCount >= 2) {
     reasonKey = 'multi_source_momentum';
   } else if (winner.representative.tier === 'T1' && ageHours <= 48) {
     reasonKey = 'recent_firsthand';

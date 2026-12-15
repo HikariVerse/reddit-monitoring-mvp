@@ -405,6 +405,43 @@
   border-color: var(--ink);
 }
 
+.hp-public-paths {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: clamp(14px, 2vw, 28px);
+  margin-top: 24px;
+  padding: 8px 0 0;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.16);
+  font-size: 13px;
+}
+.hp-public-paths > span { color: var(--ink-70); font-size: 12px; }
+.hp-public-paths :is(button, a) {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 42px;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.hp-public-paths :is(button, a):is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 4px; }
+.hp-public-paths svg { color: var(--teal); }
+#home-example-report { scroll-margin-top: 80px; }
+@media (max-width: 540px) {
+  .hp-public-paths { margin-top: 18px; padding-top: 12px; }
+  .hp-public-paths > span { flex-basis: 100%; }
+}
+@media (max-width: 350px) {
+  .hp-public-paths svg { display: none; }
+}
+
 /* Dual Asymmetric Promo Cards (Semrush 5px radius) */
 .hp-promo-grid {
   position: relative;

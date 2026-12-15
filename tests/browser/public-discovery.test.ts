@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { createServer } from "node:net";
+import { resolve } from "node:path";
+import test from "node:test";
+import { chromium } from "playwright";
+import { buildApp } from "../../apps/api/src/app";
+import { bootstrapOwner } from "../../src/modules/access/sql";
+import { testDatabase } from "../helpers/database";
+import { seedBulletin } from "../helpers/bulletin-fixtures";
+
+test("discover public capabilities and verify reading paths before and after login",{timeout:90000},async t=>{
+  const db=await testDatabase();
+  t.after(db.close);
+  const email="brief-browser@example.test",password="test-brief-browser-fixture";
+  await bootstrapOwner(db.pool,password,email);
+  await db.pool.query("UPDATE app_user SET role='viewer' WHERE email=$1",[email]);
+  await seedBulletin(db.pool,{rising:true});
+  const socket=createServer().listen(0,"127.0.0.1");
+  await once(socket,"listening");
+  const port=(socket.address() as {port:number}).port;
+  await new Promise<void>(done=>socket.close(()=>done()));
+  const origin="http://127.0.0.1:"+port;
+  const app=await buildApp({pool:db.pool,origin,providers:[],publicRead:true,secureCookies:false,sessionSecret:"test-isolated-brief".repeat(3)});
+  const address=await app.listen({host:"127.0.0.1",port:0});
+  t.after(()=>app.close());
+  const vite=await import("../../apps/web/node_modules/vite/dist/node/index.js");
+  const server=await vite.createServer({root:resolve("apps/web"),cacheDir:resolve("apps/web/node_modules/.vite-discovery"),
+    server:{host:"127.0.0.1",port,strictPort:true,
+    hmr:false,proxy:{"/api":{target:address,changeOrigin:true,rewrite:p=>p.replace(/^\/api/,"")}}}});
+  t.after(()=>server.close());
+  await server.listen();
+  const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ||
+    (existsSync(chromium.executablePath())?undefined:[
+      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    ].find(file=>existsSync(file)))});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.setDefaultTimeout(15000);
+  const renderingErrors:string[]=[];
+  page.on("console",msg=>{if(/Can't get DOM width or height/.test(msg.text())) renderingErrors.push(msg.text())});
+  page.on("pageerror",error=>renderingErrors.push(error.message));
+  await page.route("**/*",route=>new URL(route.request().url()).origin===origin ? route.continue() : route.abort());
+  const capture=async (name:string)=>{
+    if(process.env.COLLECTION_SCREENSHOTS) await page.screenshot({path:'output/playwright/discovery/'+name+'.png'});
+  };
+  const guestRequests:string[]=[];
+  page.on("response",res=>{if(res.status()===401) guestRequests.push(res.url())});
+  for(const width of [1366,390]){
+    await page.setViewportSize({width,height:850});
+    await page.goto(origin);
+    await page.getByRole('heading',{name:"买家为什么选它，又为什么退货？"}).waitFor();
+    await capture("home-"+width);
+    const paths = page.getByRole("navigation", {name:"浏览公开内容"});
+    assert.equal(await paths.getByRole("link",{name:"AI 动态"}).getAttribute("href"),"/ai");
+    await paths.getByRole("button",{name:"报告样例"}).click();
+    await page.getByRole("region",{name:"报告样例"}).getByText(/模拟数据/).first().waitFor();
+    await paths.getByRole("link",{name:"资讯与讨论"}).click();
+    await page.waitForURL(origin+"/focus");
+    await page.locator(".sh-featured-title-btn").first().waitFor();
+    const bins = page.getByRole("radiogroup", {name:"每 6 小时的加权报道分布"});
+    await bins.waitFor();
+    assert.equal(await bins.getByRole("radio").count(),8);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await capture("focus-"+width);
+    await bins.getByRole("radio").last().check();
+    await page.getByText("最近 6 小时",{exact:true}).waitFor();
+    await page.keyboard.press("ArrowLeft");
+    await page.getByText("6–12 小时前",{exact:true}).waitFor();
+    await page.getByText("怎么看这张图？").click();
+    await page.getByText(/点选柱形查看/).waitFor();
+    await page.locator(".sh-featured-title-btn").first().click();
+    await page.getByLabel("内容阅读详情").getByRole("button",{name:/登录后收藏/}).waitFor();
+    const drawer = page.getByLabel("内容阅读详情");
+    await drawer.getByText(/该条记录仅保存了标题/).waitFor();
+    await drawer.evaluate(async el=>Promise.all(el.getAnimations().map(a=>a.finished.then(()=>true))));
+    assert.ok(await drawer.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.equal(await page.getByText("多来源报道").count(),0);
+    await capture("drawer-"+width);
+    if(width===1366){
+      await drawer.getByRole("button",{name:"查看该来源的近期内容"}).click();
+      await page.waitForURL("**/app/feed?*");
+      const params = new URL(page.url()).searchParams;
+      assert.ok(params.get("sourceId"));
+      assert.equal(params.get("scope"),"info");
+    } else {
+      await page.keyboard.press("Escape");
+      await page.getByRole("button",{name:"社媒动态",exact:true}).click();
+      await page.getByRole("button",{name:"进入完整信息流"}).click();
+      await page.waitForURL("**/app/feed?*");
+      assert.equal(new URL(page.url()).searchParams.get("scope"),"social");
+    }
+  }
+  assert.deepEqual(guestRequests,[]);
+  assert.ok((await page.request.post(origin+"/api/v1/auth/login",{data:{email,password},headers:{origin}})).ok());
+  await page.goto(origin+"/focus");
+  await page.locator(".sh-featured-title-btn").first().waitFor();
+  await capture("signed");
+  const featured = page.locator(".sh-featured");
+  const headline = await featured.getByRole("heading").innerText();
+  await featured.getByRole("button",{name:"收藏",exact:true}).click();
+  await featured.getByRole("button",{name:"已收藏",exact:true}).waitFor();
+  await page.getByRole("button",{name:"我的收藏",exact:true}).click();
+  await page.waitForURL("**/workspace?tab=annotations");
+  await page.getByText(headline,{exact:true}).first().waitFor();
+  assert.deepEqual(renderingErrors,[]);
+});

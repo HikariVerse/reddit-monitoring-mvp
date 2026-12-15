@@ -244,7 +244,7 @@ test("browser: editorial signal home (/focus), pagination, channels, reader, sea
   await page.getByRole("heading", { name: "重要变化，先一步发现。" }).waitFor();
   await page.getByRole("heading", { name: "焦点信号" }).waitFor();
   await page.getByRole("heading", { name: "48小时热度" }).waitFor();
-  await page.getByRole("heading", { name: "今日精选" }).waitFor();
+  await page.getByRole("heading", { name: "近 7 天精选" }).waitFor();
   await page.getByRole("heading", { name: "AI 产品动态" }).waitFor();
   const dailyBrief = page.getByRole("heading", { name: "08:00 每日简报", exact: true });
   await dailyBrief.waitFor();
@@ -296,10 +296,10 @@ test("browser: editorial signal home (/focus), pagination, channels, reader, sea
   await page.getByRole("heading", { name: "焦点信号" }).waitFor();
   await page.getByRole("heading", { name: "AI 产品动态" }).waitFor();
   await channelBar.getByRole("button", { name: "全部精选" }).click();
-  await page.getByRole("heading", { name: "今日精选" }).waitFor();
+  await page.getByRole("heading", { name: "近 7 天精选" }).waitFor();
 
   // HOME-04: ReaderDrawer opens from Featured Signal & closes on Escape
-  await page.getByRole("button", { name: "阅读全文" }).click();
+  await page.getByRole("button", { name: "阅读详情" }).click();
   const drawer = page.getByLabel("内容阅读详情");
   await drawer.waitFor();
   await page.keyboard.press("Escape");

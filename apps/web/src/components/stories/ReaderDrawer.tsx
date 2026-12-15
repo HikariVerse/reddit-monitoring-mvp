@@ -6,6 +6,7 @@ import {
   useContentDetailQuery,
   useSaveAnnotationMutation,
 } from '../../api/hooks';
+import { ApiError } from '../../contracts/api';
 import type {
   Actor,
   PublicContent,
@@ -30,6 +31,7 @@ export function ReaderDrawer({
   onOpenAuth,
   onSelectRelated,
   onOpenFullDetail,
+  onBrowseSource,
   briefing,
   onClose,
 }: {
@@ -37,6 +39,7 @@ export function ReaderDrawer({
   actor: Actor | null;
   onOpenAuth: (tab?: 'login' | 'register', reason?: string) => void;
   onSelectRelated: (item: StoryEvidence) => void;
+  onBrowseSource?: (sourceId: string) => void;
   onOpenFullDetail?: (contentId: string) => void;
   briefing?: {totalCount: number; open: () => void};
   onClose: () => void;
@@ -145,7 +148,10 @@ export function ReaderDrawer({
   }, [preview.thumbnail, full]);
 
   const storedText = full?.text?.trim() ? full.text : null;
-  const rawText = storedText ?? preview.excerpt ?? '';
+  const body = storedText ?? preview.excerpt ?? '';
+  const rawText = decodeHtmlEntities(body).trim() === title.trim() ? '' : body;
+  const unavailable = full?.availability === 'removed' || full?.availability === 'deleted'
+    || (detailQuery.error instanceof ApiError && [401, 403, 404, 410].includes(detailQuery.error.status));
   const exactTime = formatExactTime(publishedAt);
   const relativeTime = formatRelativeTime(publishedAt);
   const source = preview.sourceLabel || full?.platform || preview.platform;
@@ -182,6 +188,17 @@ export function ReaderDrawer({
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
+        {unavailable ? (
+          <header className="dw-hd reading-head">
+            <div className="reading-toolbar">
+              <strong role="alert">{t('This item is no longer available.', '内容已下线或当前账号无权阅读。')}</strong>
+              <button type="button" data-drawer-close className="reading-close"
+                aria-label={t('Close reader', '关闭阅读抽屉')} onClick={onClose}>
+                <X size={17} aria-hidden />
+              </button>
+            </div>
+          </header>
+        ) : <>
         <header className="dw-hd reading-head">
           <div className="reading-toolbar">
             <div className="reading-source">
@@ -208,7 +225,6 @@ export function ReaderDrawer({
           <article className="reading-surface reading-article">
             <header className="reading-intro">
               <h2>{title}</h2>
-              {full?.platform==="web" && full.kind==="article" && <BriefExport kind="news" id={full.id}/>}
               <div className="reading-row">
                 {author && author !== source && <span><UserRound size={14} aria-hidden /> {author}</span>}
                 <time dateTime={publishedAt ?? undefined}>
@@ -252,6 +268,16 @@ export function ReaderDrawer({
                 <ArrowUpRight size={14} aria-hidden />
               </a>
             )}
+            <div className="reading-row">
+              {full?.platform === 'web' && full.kind === 'article' && <BriefExport kind="news" id={full.id} />}
+              {onBrowseSource && preview.sourceId && (
+                <button type="button" className="reading-action"
+                  disabled={!!pendingEdit || saveAnnMut.isPending}
+                  onClick={() => { onClose(); onBrowseSource(preview.sourceId!); }}>
+                  {t('More from this source', '查看该来源的近期内容')}
+                </button>
+              )}
+            </div>
           </article>
 
           {preview.continuity && <EditionProgress preview={preview} onSelect={onSelectRelated}/>}
@@ -351,7 +377,7 @@ export function ReaderDrawer({
                 <p style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 10 }}>
                   {t(
                     'Bookmarks and notes sync to your personal research workspace after sign-in.',
-                    '收藏证据与记录研究批注将自动同步至个人研究空间。',
+                    '登录后可收藏和写批注，之后可在「我的研究」中按关键词找回。',
                   )}
                 </p>
                 <button
@@ -390,6 +416,7 @@ export function ReaderDrawer({
             </div>
           </footer>
         )}
+        </>}
       </aside>
     </div>
   );

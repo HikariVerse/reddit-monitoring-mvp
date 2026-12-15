@@ -20,9 +20,7 @@ import { HomeIntro } from '../components/public-home/HomeIntro';
 import { SignalHeatPanel } from '../components/public-home/SignalHeatPanel';
 import { ReaderDrawer } from '../components/stories/ReaderDrawer';
 import {
-  type ReaderPreview,
-  evidenceToReaderPreview,
-  storyToReaderPreview,
+  eventPreview,
 } from '../components/stories/readerTypes';
 import { type Actor, type Platform, type StoryItem, validateSearchTerm } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
@@ -55,7 +53,7 @@ export function PublicInfoHomePage({
   const [homeScope, setHomeScope] = useState<'info' | 'social'>('info');
   const [socialPlatform, setSocialPlatform] = useState<'' | 'reddit' | 'x' | 'bluesky'>('');
   const [selectedGroup, setSelectedGroup] = useState<string>(initialGroup && Object.hasOwn(SOURCE_GROUPS, initialGroup) ? initialGroup : '');
-  const [reader, setReader] = useState<ReaderPreview | null>(null);
+  const [reader, setReader] = useState<ReturnType<typeof eventPreview> | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [cachedGlobalLatest, setCachedGlobalLatest] = useState<StoryItem[]>([]);
 
@@ -152,7 +150,7 @@ export function PublicInfoHomePage({
   };
 
   const openStoryReader = (story: StoryItem) => {
-    setReader(storyToReaderPreview(story));
+    setReader(eventPreview(story, story.representative.id));
   };
 
   const hotItems = useMemo(() => hotQuery.data?.items ?? [], [hotQuery.data?.items]);
@@ -218,6 +216,8 @@ export function PublicInfoHomePage({
   return (
     <div className="sh-page">
       <HomeIntro
+        fullFeedPath={fullFeedPath}
+        signedIn={!!actor}
         searchTerm={searchTerm}
         searchPlatform={searchPlatform}
         searchError={searchError}
@@ -252,7 +252,7 @@ export function PublicInfoHomePage({
             className={`sh-channel-tab ${homeScope === 'social' ? 'is-active' : ''}`}
             onClick={() => handleSelectHomeScope('social')}
           >
-            <span>{t('Social Feed (Reddit / X)', '社媒动态（Reddit / X）')}</span>
+            <span>{t('Social Feed', '社媒动态')}</span>
           </button>
         </div>
 
@@ -327,17 +327,17 @@ export function PublicInfoHomePage({
                       : socialPlatform === 'bluesky'
                         ? 'Bluesky'
                         : t('Social Stream', '社媒动态')
-                  : activeGroupLabel ?? t("Today's Picks", '今日精选')}
+                  : activeGroupLabel ?? t('Weekly picks', '近 7 天精选')}
               </h2>
               <p className="sh-section-sub">
                 {homeScope === 'social'
                   ? t(
-                      'Community discussions & social signals from Reddit / X · Recent 7-day window',
-                      '来自 Reddit / X 等社媒平台的近期讨论与信号 · 最近 7 天样本窗口',
+                      'Last 7 days · Platform counts cover 48 hours',
+                      '近 7 天讨论，平台数字统计近 48 小时的内容',
                     )
                   : t(
-                      'Automatically deduplicated from trusted sources · Recent 7-day window',
-                      '来自可信信源的近期自动去重精选 · 最近 7 天样本窗口',
+                      'Last 7 days grouped by event · Channel counts cover 48 hours',
+                      '近 7 天按事件合并展示，频道数字统计近 48 小时的内容',
                     )}
               </p>
             </div>
@@ -388,7 +388,7 @@ export function PublicInfoHomePage({
 
           {picksQuery.isPending && (
             <div className="sh-feed-empty" aria-busy="true">
-              {t('Loading recent stories...', '正在加载今日精选…')}
+              {t('Loading recent stories...', '正在加载近期精选…')}
             </div>
           )}
 
@@ -544,9 +544,10 @@ export function PublicInfoHomePage({
       {reader && (
         <ReaderDrawer
           preview={reader}
+          onBrowseSource={sourceId => onNavigate('/app/feed?' + new URLSearchParams({ scope: homeScope, view: 'latest', sourceId }))}
           actor={actor}
           onOpenAuth={(tab, reason) => onOpenAuth(tab, reason)}
-          onSelectRelated={(ev) => setReader(evidenceToReaderPreview(ev, reader.related))}
+          onSelectRelated={(ev) => setReader(eventPreview(reader.story, ev.id))}
           onClose={() => setReader(null)}
         />
       )}

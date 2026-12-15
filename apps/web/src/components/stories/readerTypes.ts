@@ -6,6 +6,7 @@ export interface ReaderPreview {
   url: string | null;
   author: string | null;
   sourceLabel: string;
+  sourceId?: string;
   tier?: SourceTier;
   publishedAt: string | null;
   discoveredAt?: string;
@@ -25,6 +26,7 @@ export function storyToReaderPreview(story: StoryItem): ReaderPreview {
     url: rep.url,
     author: rep.author,
     sourceLabel: rep.sourceLabel,
+    sourceId: rep.sourceId,
     tier: rep.tier,
     publishedAt: rep.publishedAt,
     discoveredAt: rep.discoveredAt,
@@ -42,6 +44,7 @@ export function evidenceToReaderPreview(ev: StoryEvidence, related?: StoryEviden
     url: ev.url,
     author: ev.author,
     sourceLabel: ev.sourceLabel,
+    sourceId: ev.sourceId,
     tier: ev.tier,
     publishedAt: ev.publishedAt,
     discoveredAt: ev.discoveredAt,

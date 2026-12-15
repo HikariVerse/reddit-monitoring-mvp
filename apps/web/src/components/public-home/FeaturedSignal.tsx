@@ -9,7 +9,6 @@ import {
   formatTrendSummary,
 } from '../../lib/homeFeedPresentation';
 import {
-  TIER_SHORT,
   decodeHtmlEntities,
   formatExactTime,
   formatRelativeTime,
@@ -28,9 +27,9 @@ interface FeaturedSignalProps {
 }
 
 const REASON_LABELS = {
-  multi_source_momentum: { zh: '多源近期关注', en: 'Multi-Source Focus' },
-  recent_firsthand: { zh: '一手近期动态', en: 'Firsthand Update' },
-  recent_focus: { zh: '近期焦点信号', en: 'Recent Signal' },
+  multi_source_momentum: { zh: '多来源报道', en: 'Multi-Source Focus' },
+  recent_firsthand: { zh: '近期一手动态', en: 'Firsthand Update' },
+  recent_focus: { zh: '近期动态', en: 'Recent Signal' },
 } as const;
 
 export function FeaturedSignal({
@@ -98,7 +97,6 @@ export function FeaturedSignal({
         ? 'data'
         : 'editorial';
   const timeInfo = formatStoryTimeInfo(rep);
-  const trendInfo = formatTrendSummary(story, lang);
   const relatedLabels = Array.from(
     new Set(
       story.related
@@ -107,20 +105,16 @@ export function FeaturedSignal({
     ),
   ).slice(0, 2);
 
-  const sparkPeak = Math.max(...story.sparkline48h, 0.01);
-  const sparkPoints = story.sparkline48h
-    .map((val, idx) => `${8 + idx * 28},${68 - (54 * val) / sparkPeak}`)
-    .join(' ');
 
   return (
     <article className={`sh-featured sh-featured--${effectiveTemplate}`} aria-label={t('Featured signal', '焦点信号')}>
       <div className="sh-featured-body">
         <div className="sh-featured-badges">
           <span className="sh-featured-kicker">{REASON_LABELS[reasonKey][lang]}</span>
-          <span className="sh-featured-tier">{TIER_SHORT[rep.tier]}</span>
+          <span className="sh-featured-tier">{t(`${story.sourceCount} source${story.sourceCount === 1 ? '' : 's'}`, `${story.sourceCount} 个来源`)}</span>
           {hotRank !== null && (
             <span className="sh-featured-rank tabular-nums">
-              {t(`48h Heat #${hotRank}`, `48h 热度 #${hotRank}`)}
+              {t(`48h Heat #${hotRank}`, `48 小时热度第 ${hotRank} 名`)}
             </span>
           )}
         </div>
@@ -144,10 +138,10 @@ export function FeaturedSignal({
               {label}
             </span>
           ))}
-          {story.sourceCount >= 2 && (
+          {story.relatedCount > 0 && (
             <span className="sh-featured-count">
               <Layers size={12} aria-hidden="true" />
-              <span>{t(`${story.sourceCount} sources`, `${story.sourceCount} 个来源参与`)}</span>
+              <span>{t(`${story.relatedCount} related items`, `另有 ${story.relatedCount} 条相关内容`)}</span>
             </span>
           )}
           <time
@@ -161,13 +155,20 @@ export function FeaturedSignal({
           </time>
         </div>
 
+        {story.sourceCount === 1 && hotRank !== null && (
+          <p className="sh-featured-context">
+            {t('Only one source in this sample. Check the original before drawing conclusions.',
+              '当前样本只有一个来源，建议查看原文后再引用。')}
+          </p>
+        )}
+
         <div className="sh-featured-actions">
           <button
             type="button"
             className="sh-btn-accent"
             onClick={() => onOpenReader(story)}
           >
-            <span>{t('Read Story', '阅读全文')}</span>
+            <span>{t('Story details', '阅读详情')}</span>
             <ArrowRight size={14} aria-hidden="true" />
           </button>
 
@@ -209,62 +210,53 @@ export function FeaturedSignal({
             />
           </figure>
         ) : effectiveTemplate === 'data' ? (
-          <div className="sh-featured-chart-box">
-            <div className="sh-featured-chart-hd">
-              <span>{t('48h Sampled Momentum', '48 小时采样热度')}</span>
-              <span className="tabular-nums">{trendInfo.label}</span>
-            </div>
-            <svg
-              className="sh-featured-spark"
-              viewBox="0 0 212 78"
-              role="img"
-              aria-label={`已采样热度，从早到晚每 6 小时：${story.sparkline48h.map((v) => v.toFixed(2)).join('，')}`}
-            >
-              <title>{t('48h sampled momentum (6h buckets)', '48 小时每 6 小时采样热度')}</title>
-              <line x1="8" y1="68" x2="204" y2="68" stroke="var(--ds-border)" strokeWidth="1" />
-              <line x1="8" y1="40" x2="204" y2="40" stroke="var(--ds-border)" strokeDasharray="3 3" strokeWidth="1" />
-              <polyline
-                points={sparkPoints}
-                fill="none"
-                stroke="var(--ds-signal)"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            {(() => {
-              const tiers = ['T1', 'T1_5', 'T2'] as const;
-              const tierTotal = tiers.reduce((sum, tier) => sum + story.tierBreakdown[tier], 0);
-              if (tierTotal === 0) return null;
-              return (
-                <div className="sh-featured-chart-ft tabular-nums">
-                  <svg
-                    width="72"
-                    height="10"
-                    viewBox="0 0 72 10"
-                    role="img"
-                    aria-label={`来源分布：${tiers.map((tier) => `${tier} ${story.tierBreakdown[tier]}`).join('，')}`}
-                  >
-                    <title>{tiers.map((tier) => `${tier}：${story.tierBreakdown[tier]}`).join('，')}</title>
-                    {tiers.map((tier, idx) => (
-                      <rect
-                        key={tier}
-                        x={(72 * tiers.slice(0, idx).reduce((s, prev) => s + story.tierBreakdown[prev], 0)) / tierTotal}
-                        y="2"
-                        width={(72 * story.tierBreakdown[tier]) / tierTotal}
-                        height="6"
-                        rx="1.5"
-                        fill={['var(--ds-signal)', 'var(--ds-info)', 'var(--ds-warning)'][idx]}
-                      />
-                    ))}
-                  </svg>
-                  <span>{t('Heat', '热度')} {story.heat48h.toFixed(1)}</span>
-                </div>
-              );
-            })()}
-          </div>
+          <HeatDistribution key={story.storyKey} story={story} />
         ) : null}
       </div>}
     </article>
+  );
+}
+
+function HeatDistribution({ story }: { story: StoryItem }) {
+  const { t, lang } = useI18n();
+  const bins = story.sparkline48h;
+  const peak = Math.max(...bins);
+  const [index, setIndex] = useState(() => bins.lastIndexOf(peak));
+  const trend = formatTrendSummary(story, lang);
+  const windowLabel = (i: number) => {
+    const end = (bins.length - i - 1) * 6;
+    return end === 0 ? t('Last 6h', '最近 6 小时') : t(`${end}–${end + 6}h ago`, `${end}–${end + 6} 小时前`);
+  };
+
+  return (
+    <div className="sh-featured-chart-box tabular-nums">
+      <div className="sh-featured-chart-hd">
+        <span>{t('48h heat', '48 小时热度')}</span>
+        <strong>{story.heat48h.toFixed(1)}</strong>
+      </div>
+      <div className="sh-featured-chart-ft">
+        <span>{t('Comparable sources vs 6h ago', '可比来源较 6 小时前')}</span>
+        <span className={`sh-trend-pill sh-trend-pill--${trend.tone}`}>{trend.label}</span>
+      </div>
+      <div className="sh-heat-bins" role="radiogroup" aria-label={t('Coverage by 6h period', '每 6 小时的加权报道分布')}>
+        {bins.map((value, i) => (
+          <label key={i}>
+            <input type="radio" name="featured-coverage" checked={i === index}
+              aria-label={windowLabel(i) + ' · ' + value.toFixed(2)}
+              onChange={() => setIndex(i)} />
+            <span style={{height: Math.max(2, Math.round(54 * value / (peak || 1)))}} />
+          </label>
+        ))}
+      </div>
+      <div className="sh-featured-chart-ft" aria-live="polite">
+        <span>{windowLabel(index)}</span>
+        <span>{t('Weight', '分时权重')} {bins[index]?.toFixed(2)}</span>
+      </div>
+      <details>
+        <summary>{t('How to read this chart', '怎么看这张图？')}</summary>
+        {t('Select a bar to see coverage weighted by source in a six-hour period. Heat counts each source once across 48 hours and fades with time, even without new coverage.',
+          '点选柱形查看每 6 小时的报道权重。48 小时热度按来源去重，时间越久权重越低。即使没有新报道，热度也会下降。')}
+      </details>
+    </div>
   );
 }

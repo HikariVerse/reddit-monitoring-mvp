@@ -96,6 +96,13 @@ describe("homeFeedPresentation", () => {
     assert.equal(picked.template, "editorial");
   });
 
+  it("keeps a single-source story single-source even when it tops the chart", () => {
+    const story = makeStory({ id: "single", sourceCount: 1 });
+    const picked = selectHomeFeaturedStory([story], [story], Date.parse(story.representative.publishedAt!));
+    assert.equal(picked?.hotRank, 1);
+    assert.notEqual(picked?.reasonKey, "multi_source_momentum");
+  });
+
   it("prefers recent multi-source hot story and preserves real 1-based hot rank", () => {
     const nowMs = Date.parse("2026-11-22T03:00:00Z");
     const olderT2 = makeStory({

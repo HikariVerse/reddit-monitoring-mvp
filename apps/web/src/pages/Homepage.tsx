@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Newspaper,
+  Cpu,
+  FileChartColumn,
   ArrowLeft,
   ArrowRight,
   ArrowUp,
@@ -978,6 +981,16 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
               </button>
             ))}
           </div>
+          <nav className="hp-public-paths" aria-label={t('Explore public resources', '浏览公开内容')}>
+            <span>{isAuthenticated ? t('Quick access', '快捷入口') : t('No sign-in needed', '无需登录')}</span>
+            <a href="/focus"><Newspaper size={16} aria-hidden />{t('News & posts', '资讯与讨论')}</a>
+            <a href="/ai"><Cpu size={16} aria-hidden />{t('AI releases', 'AI 动态')}</a>
+            <button type="button" onClick={() => {
+              const report = document.getElementById('home-example-report');
+              report?.focus({preventScroll:true});
+              report?.scrollIntoView({block:'start'});
+            }}><FileChartColumn size={16} aria-hidden />{t('Sample report', '报告样例')}</button>
+          </nav>
         </section>
 
         {/* Dual Asymmetric Promo Cards — Spotlight #1: One-Click Explore + Signal Focus */}
@@ -1024,7 +1037,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
             {/* Subtle Animated Live Channel Feed Preview */}
             <div className="hp-focus-mini-list" aria-hidden="true">
               {[
-                { tag: 'T1', title: t('AI Labs & Model Releases', 'AI 一手发布与研发动态'), meta: t('Multi-source verified', '多源印证去重') },
+                { tag: 'T1', title: t('AI Labs & Model Releases', 'AI 一手发布与研发动态'), meta: t('Grouped by event', '按事件合并报道') },
                 { tag: 'HOT', title: t('Tech Media & Industry Pulse', '科技媒体与产业焦点'), meta: t('Rising terms tracked', '热词升温识别') },
                 { tag: 'BRIEF', title: t('Daily summaries', '查看已生成的日报'), meta: t('Browse by date', '按日浏览') },
               ].map((row, idx) => (
@@ -1075,7 +1088,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
       </section>
 
       {/* Enterprise Dark Showcase — Spotlight #2: One-Click Report Generation & Offline Interactive HTML Export */}
-      <section className="hp-enterprise-wrap hp-reveal" data-hp-reveal>
+      <section id="home-example-report" aria-label={t('Sample report', '报告样例')} tabIndex={-1} className="hp-enterprise-wrap hp-reveal" data-hp-reveal>
         <div className="hp-enterprise-card">
           <div className="hp-prism-backdrop" />
           <div className="hp-enterprise-copy">

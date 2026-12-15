@@ -18,7 +18,6 @@ interface ExploreDemoScenario {
   sourceEn: string;
   matched: string;
   analyzed: string;
-  panelsReady: string;
   trendPath: string;
   peakLabelZh: string;
   peakLabelEn: string;
@@ -36,11 +35,10 @@ const EXPLORE_SCENARIOS: ExploreDemoScenario[] = [
     labelZh: '开放式耳机',
     labelEn: 'Open-Ear Audio',
     query: '"open ear" OR shokz OR openfit',
-    sourceZh: 'R4 离线归档 · DuckDB + Potion',
-    sourceEn: 'R4 Archive · DuckDB + Potion',
+    sourceZh: 'Reddit 历史讨论',
+    sourceEn: 'Reddit archive',
     matched: '780',
     analyzed: '721',
-    panelsReady: 'P01–P12',
     trendPath: 'M 10 66 L 44 58 L 78 62 L 112 42 L 148 48 L 184 26 L 224 34',
     peakLabelZh: '长时舒适 · 负面仅 8.5%',
     peakLabelEn: 'All-day comfort · 8.5% neg',
@@ -60,11 +58,10 @@ const EXPLORE_SCENARIOS: ExploreDemoScenario[] = [
     labelZh: '便携式储能',
     labelEn: 'Power Stations',
     query: '"power station" OR ecoflow OR jackery',
-    sourceZh: 'R4 离线归档 · 92 天窗口',
-    sourceEn: 'R4 Archive · 92d Window',
+    sourceZh: '历史讨论 · 92 天',
+    sourceEn: 'Archive · 92 days',
     matched: '2,721',
     analyzed: '2,375',
-    panelsReady: 'P01–P12',
     trendPath: 'M 10 62 L 44 50 L 78 46 L 112 52 L 148 30 L 184 36 L 224 22',
     peakLabelZh: '常态化刚需 · 42.7% 未定品牌',
     peakLabelEn: 'Steady demand · 42.7% undecided',
@@ -84,11 +81,10 @@ const EXPLORE_SCENARIOS: ExploreDemoScenario[] = [
     labelZh: 'AI 大模型舆情',
     labelEn: 'AI Model Buzz',
     query: 'ChatGPT OR Claude OR Gemini',
-    sourceZh: '实时社媒 X + 信息聚焦',
-    sourceEn: 'Live X + Signal Focus',
+    sourceZh: 'X 讨论与报道',
+    sourceEn: 'X posts & articles',
     matched: '155',
     analyzed: '132',
-    panelsReady: 'P01–P09',
     trendPath: 'M 10 70 L 44 68 L 78 60 L 112 56 L 148 20 L 184 38 L 224 32',
     peakLabelZh: '单日爆点占 54.5%',
     peakLabelEn: '54.5% single-day spike',
@@ -129,9 +125,9 @@ export function ExploreLiveDemoWidget({
   }, [idx]);
 
   const stages = [
-    t('1. Resource Discovery', '① 资源发现'),
-    t('2. Semantic Clustering', '② Potion 语义聚类'),
-    t('3. P01–P12 Panels', '③ P01–P12 指标面板'),
+    t('1. Find discussions', '① 查找讨论'),
+    t('2. Group issues', '② 归纳问题'),
+    t('3. Check evidence', '③ 回看原文'),
   ];
 
   return (
@@ -177,7 +173,7 @@ export function ExploreLiveDemoWidget({
       <div className="hp-demo-explore-grid">
         <div className="hp-demo-panel">
           <div className="hp-demo-panel-head">
-            <span>{t('Volume Trend (P01)', '讨论声量趋势 · P01')}</span>
+            <span>{t('Analyzed / matched', '分析数 / 命中数')}</span>
             <strong style={{ color: 'var(--teal)' }}>
               {active.analyzed} / {active.matched}
             </strong>
@@ -200,13 +196,12 @@ export function ExploreLiveDemoWidget({
           </svg>
           <div className="hp-demo-panel-foot">
             <span>{lang === 'zh' ? active.peakLabelZh : active.peakLabelEn}</span>
-            <span className="hp-demo-badge">{active.panelsReady}</span>
           </div>
         </div>
 
         <div className="hp-demo-panel">
           <div className="hp-demo-panel-head">
-            <span>{t('Top Topics & Pain Clusters (P05/P11)', '高频话题与痛点聚类 · P05/P11')}</span>
+            <span>{t('Common topics & pain points', '高频话题与痛点')}</span>
           </div>
           <div className="hp-demo-bars">
             {active.bars.map((bar) => (
