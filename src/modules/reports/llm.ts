@@ -29,6 +29,7 @@ export interface ReportLlmCredentialOverride {
 export type ReportLlmCredentialResolver = () => Promise<ReportLlmCredentialOverride | null>;
 
 export interface ReportLlmConfig {
+  signal?: AbortSignal;
   budget?: TokenBudget;
   beforeRequest?: () => Promise<void>;
   onUsage?: (totalTokens: number | null) => void;
@@ -555,12 +556,22 @@ export function buildPureDataNarrative(section: ReportSectionData, lang: "zh" | 
   };
 }
 
+export type ChatMessage =
+  | {role:"system"|"user";content:string}
+  | {role:"assistant";content:string;tool_calls:ToolInvocation[]}
+  | {role:"tool";content:string;tool_call_id:string};
+export type ToolInvocation = {id:string;type:"function";function:{name:string;arguments:string}};
+export type ChatTool = {
+  type:"function";
+  function:{name:string;description:string;parameters:Record<string,unknown>};
+};
 async function callOpenAiCompatibleJson(
   config: ReportLlmConfig,
-  messages: Array<{ role: "system" | "user"; content: string }>,
+  messages: ChatMessage[],
   fetcher: typeof fetch = fetch,
-  callOpts?: { maxTokens?: number; temperature?: number; timeoutMs?: number; thinking?: boolean },
+  callOpts?: { maxTokens?: number; temperature?: number; timeoutMs?: number; thinking?: boolean; tools?:ChatTool[] },
 ): Promise<{
+  toolCalls?: ToolInvocation[];
   requestId: string | null;
   model: string;
   content: string;
@@ -573,7 +584,7 @@ async function callOpenAiCompatibleJson(
   finishReason?: string;
 }> {
   resetDailyTokensIfNeeded();
-  if (messages.filter((message) => message.role === 'user').reduce((sum, message) => sum + message.content.length, 0) > config.maxInputChars) {
+  if (messages.filter((message) => message.role === 'user' || message.role === 'tool').reduce((sum, message) => sum + message.content.length, 0) > config.maxInputChars) {
     throw new Error('llm_input_budget_exceeded');
   }
   if (!config.budget && dailyTokensUsed >= config.maxDailyTokens) {
@@ -589,9 +600,12 @@ async function callOpenAiCompatibleJson(
   const failed = (error: unknown) => Object.assign(error instanceof Error ? error : new Error(String(error)),
     { llmExternalCalls: externalCalls, llmUsageUnknown: externalCalls > 0 });
 
-  const hold=await config.budget?.reserve(estimateMaximumTokens(messages,maxTokens),config.maxDailyTokens,timeoutMs);
+  const toolOverhead=callOpts?.tools?Buffer.byteLength(JSON.stringify(callOpts.tools),'utf8')+256:0;
+  config.signal?.throwIfAborted();
+  const hold=await config.budget?.reserve(estimateMaximumTokens(messages,maxTokens)+toolOverhead,config.maxDailyTokens,timeoutMs);
   try {
     await config.beforeRequest?.();
+    config.signal?.throwIfAborted();
   } catch (error) {
     await hold?.release();
     throw failed(error);
@@ -602,7 +616,7 @@ async function callOpenAiCompatibleJson(
     const res = await fetcher(url, {
       method: "POST",
       redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: config.signal ? AbortSignal.any([config.signal,AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${config.apiKey}`,
@@ -611,7 +625,7 @@ async function callOpenAiCompatibleJson(
         model: config.model,
         temperature,
         max_tokens: maxTokens,
-        response_format: { type: "json_object" },
+        ...(callOpts?.tools ? {tools:callOpts.tools,tool_choice:"auto"} : {response_format: { type: "json_object" }}),
         ...(new URL(url).hostname === "api.deepseek.com" && config.model === "deepseek-flash"
           ? { thinking: { type: callOpts?.thinking ? "enabled" : "disabled" }, ...(callOpts?.thinking ? { reasoning_effort: 'low' } : {}) } : {}),
         messages,
@@ -624,7 +638,7 @@ async function callOpenAiCompatibleJson(
     const data = (await res.json()) as {
       id?: string;
       model?: string;
-      choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
+      choices?: Array<{ finish_reason?: string; message?: { content?: string; tool_calls?:ToolInvocation[] } }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
     };
     const content = data.choices?.[0]?.message?.content ?? "";
@@ -643,6 +657,7 @@ async function callOpenAiCompatibleJson(
     config.onUsage?.(usageUnknown ? null : totalTokens);
     return {
       requestId: data.id ?? null,
+      ...(callOpts?.tools ? {toolCalls:data.choices?.[0]?.message?.tool_calls} : {}),
       model: data.model ?? config.model,
       finishReason: data.choices?.[0]?.finish_reason,
       content,
@@ -660,6 +675,13 @@ async function callOpenAiCompatibleJson(
     config.onUsage?.(null);
     throw failed(err);
   }
+}
+
+export async function requestResearchTools(config:ReportLlmConfig,messages:ChatMessage[],tools:ChatTool[],fetcher:typeof fetch=fetch){
+  const reply=await callOpenAiCompatibleJson(config,messages,fetcher,{
+    tools,maxTokens:Math.min(config.maxOutputTokens,384),temperature:0,timeoutMs:Math.min(config.timeoutMs,20_000),
+  });
+  return reply.finishReason==='length'?undefined:reply.toolCalls;
 }
 
 function failedCallUsage(error: unknown): Pick<LlmCallMetrics, 'externalCalls' | 'usageUnknown'> {

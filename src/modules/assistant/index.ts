@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { PassThrough } from 'node:stream';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { Type } from '@sinclair/typebox';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import type { Pool,PoolClient } from 'pg';
 import { fields, sequenceRunner, startSequence, stopSequence } from './execution';
+import {readPack,rankPassages} from './passages';
+import {investigate} from './investigate';
 import { Id, ParamsId } from '../../../packages/contracts/src/common';
 import type { Actor } from '../../../packages/contracts/src/access';
 import {
@@ -30,6 +33,10 @@ type Dependencies = {
 const read = { auth:{ access:'authenticated',browserOnly:true } } as const;
 const write = { auth:{ access:'viewer_write',browserOnly:true } } as const;
 const question = Type.String({ minLength:1, maxLength:600, pattern:'\\S' });
+const EvidenceInput={
+  kind:Type.Union([Type.Literal('study'),Type.Literal('report')]),
+  id:Type.String({minLength:1,maxLength:128}),question,
+};
 const TurnInput = Type.Object({
   id:Id,threadId:Id,question,path:Type.String({maxLength:4096}),useModel:Type.Boolean(),
   previousId:Type.Optional(Id),
@@ -263,11 +270,58 @@ export function registerAssistant(app:FastifyInstance,deps:Dependencies){
   api.post('/v1/assistant/turns/:id/stop',{config:write,schema:{params:ParamsId}},async request=>{
     return {turn:await stopSequence(pool,await refresh(request),request.params.id)};
   });
+  api.post('/v1/assistant/passages',{
+    config:{...write,rateLimit:{max:20,timeWindow:'1 minute'}},
+    schema:{body:Type.Object(EvidenceInput,{additionalProperties:false})},
+  },async(request,reply)=>{
+    reply.header('Cache-Control','private, no-store');
+    const pack=await readPack(deps,await refresh(request),request.body,request.body.question);
+    const direct=rankPassages(pack.passages,request.body.question,'relevant',6);
+    const extra=rankPassages(pack.passages,request.body.question,'alternative',3,new Set(direct.map(p=>p.number)));
+    return {samples:direct,more:extra,catalog:pack.passages.length,sampled:pack.sampled};
+  });
+  api.post('/v1/assistant/investigate',{
+    config:{...write,rateLimit:{max:4,timeWindow:'1 minute'}},
+    schema:{body:Type.Object({...EvidenceInput,operationId:Id,confirmed:Type.Literal(true)},{additionalProperties:false})},
+  },async(request,reply)=>{
+    const {question,operationId}=request.body;
+    const load=async()=>readPack(deps,await refresh(request),request.body,question);
+    const pack=await load();
+    const check=async()=>{if((await load()).fingerprint!==pack.fingerprint)fail(409,'资料已更新，请重新读取。');};
+    const controller=new AbortController();
+    const stream=new PassThrough();
+    const emit=(event:unknown)=>{if(!stream.destroyed)stream.write(JSON.stringify(event)+'\n');};
+    reply.header('Cache-Control','private, no-store, no-transform').header('X-Accel-Buffering','no')
+      .type('application/x-ndjson; charset=utf-8');
+    const stop=()=>controller.abort();
+    reply.raw.once('close',stop);
+    stream.once('close',stop);
+    emit({stage:'catalog',count:pack.passages.length});
+    // Progress is intentionally ephemeral. Re-read the selected private object before
+    // every outbound request and before revealing any text, including on a retry.
+    void (async()=>{
+      try{
+        const result=await withModel(request,'investigate:'+operationId,
+          cfg=>investigate(pack,question,{...cfg,signal:controller.signal},emit),check);
+        emit({stage:'check'});
+        await check();
+        emit({stage:'complete',result});
+      }catch(error){
+        const message=error instanceof AppError&&[409,422,429,502,503].includes(error.statusCode)?error.message:
+          error instanceof AppError&&[401,403,404].includes(error.statusCode)?'登录或资料访问权限已变化，请重新读取。':
+          '解读未完成，请检查模型与资料可用性。';
+        emit({stage:'error',message});
+      }finally{
+        reply.raw.off('close',stop);
+        stream.end();
+      }
+    })();
+    return reply.send(stream);
+  });
   api.post('/v1/assistant/interpret',{
     config:{...write,rateLimit:{max:5,timeWindow:'1 minute'}},
     schema:{body:Type.Object({
-      kind:Type.Union([Type.Literal('study'),Type.Literal('report')]),
-      id:Type.String({minLength:1,maxLength:128}),question,operationId:Type.Optional(Id),
+      ...EvidenceInput,operationId:Type.Optional(Id),
     },{additionalProperties:false})},
   },async(request,reply)=>{
     reply.header('Cache-Control','private, no-store');

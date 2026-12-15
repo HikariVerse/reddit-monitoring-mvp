@@ -106,10 +106,10 @@ function buildQueryParams(params: Record<string, unknown>): string {
   return s ? `?${s}` : '';
 }
 
-export async function liveFetch<T>(
+export async function liveResponse(
   path: string,
   options: RequestInit & { rawBase?: boolean } = {},
-): Promise<T> {
+): Promise<Response> {
   const url = options.rawBase ? path : `/api/v1${path}`;
   const headers = new Headers(options.headers);
   if (options.body && !headers.has('Content-Type')) {
@@ -153,7 +153,14 @@ export async function liveFetch<T>(
     throw new ApiError(res.status, envelope, Number.isFinite(retryAfter) ? retryAfter : undefined);
   }
 
-  return (await res.json()) as T;
+  return res;
+}
+
+export async function liveFetch<T>(
+  path: string,
+  options: RequestInit & { rawBase?:boolean } = {},
+): Promise<T> {
+  return (await (await liveResponse(path,options)).json()) as T;
 }
 
 export const apiClient = {

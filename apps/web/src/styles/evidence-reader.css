@@ -1,0 +1,20 @@
+.ast-reader {padding:14px 0 4px;border-top:1px solid var(--line);margin-top:10px;min-width:0}
+.ast-reader label {display:block;font-size:13px;font-weight:600}
+.fg-chat .ast-reader input {width:100%;min-width:0;border:1px solid var(--line);background:var(--paper);color:var(--ink);padding:10px 12px;border-radius:8px;font:inherit;font-weight:400;margin-top:8px}
+.ast-reader mark {border-radius:3px;background:#e1efb0;color:#26350f;padding:0 1px}
+.ast-reader input:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+.ast-reader-tools {display:flex;gap:6px 16px;flex-wrap:wrap;margin:5px 0}
+.fg-chat .ast-reader-tools button,.ast-reader figcaption button {color:var(--accent);padding:6px 0}
+.ast-reader small {display:block;font-size:12px;line-height:1.6;color:var(--muted)}
+.ast-reader .ast-approval,.ast-reader .ast-findings {margin-top:12px}
+.ast-reader figure {margin:10px 0 14px;border-left:2px solid var(--line);padding-left:14px}
+.ast-reader figcaption {display:flex;align-items:baseline;gap:0 12px;justify-content:space-between;flex-wrap:wrap;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ast-reader figcaption button {font-size:12px}
+.ast-reader blockquote {font-size:13px;color:var(--ink);line-height:1.75;margin:0;overflow-wrap:anywhere}
+.ast-reader .ast-trace,.ast-reader .ast-trace summary {color:var(--muted);font-size:12px}
+.ast-reader ol {padding-inline-start:20px;line-height:1.75}
+.ast-reader .ast-findings strong {display:flex;gap:6px;align-items:center;font-size:14px;color:var(--accent);margin-bottom:6px}
+.ast-reader .ast-findings summary {font-size:14px;line-height:1.7;color:var(--ink);text-wrap:pretty}
+.ast-reader .ast-findings summary b {font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums}
+.ast-reader [role=status] {font-size:13px;color:var(--accent)}
+@media (max-width:620px){.fg-chat .ast-reader input {font-size:16px}}

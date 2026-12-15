@@ -1,4 +1,4 @@
-import {chapters} from './guideChapters'
+import {chapters} from './guideChapters.js'
 export type Lesson = {
   id: string; group: string; name: string; task: string; path: string; terms: string;
   steps: [string, string, string]; notes: [string, string, string]; limit: string

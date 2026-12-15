@@ -1,15 +1,16 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpRight, Check, ChevronDown, FileSearch, RefreshCw, Sparkles } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronDown, FileSearch, RefreshCw } from 'lucide-react'
 import { writes, type AssistantTool, type AssistantWrite, type AgentTurn } from '../../../../../packages/contracts/src/assistant'
 import { liveFetch } from '../../api/client'
 import { reportsApi } from '../../api/reports'
 import { formatApiError } from '../../api/hooks'
 import { labels, readTool, studyPath, targetOf } from '../../lib/assistantTools'
+import { EvidenceReader } from './EvidenceReader'
 import type { Answer } from '../../lib/assistant'
 
 type Props={turn:AgentTurn;signedIn:boolean;go:(url:string)=>void;replace:(t:AgentTurn)=>void}
-type Reading={points:{text:string;sources:number[]}[];samples:{number:number;text:string}[]}
+
 const activeStates=['discovering','preparing','collecting','analyzing','writing','cancel_requested']
 
 function Links({answer,go}:Pick<Props,'go'>&{answer:Answer}){
@@ -22,10 +23,7 @@ function Links({answer,go}:Pick<Props,'go'>&{answer:Answer}){
 
 function BriefReader({turn,studyId,answer,go}:Pick<Props,'turn'|'go'>&{studyId?:string;answer:Answer}){
   const obj=targetOf(turn,studyId)!
-  const model=useMutation({
-    mutationFn:()=>liveFetch<Reading>('/assistant/interpret',{method:'POST',body:JSON.stringify({kind:obj.kind,id:obj.id,question:turn.question,operationId:crypto.randomUUID()})}),
-    retry:false,gcTime:0,
-  })
+
   const brief=answer.brief!
   const windows=brief.windows??[]
   const usable=windows.filter(w=>w.analyzed>0)
@@ -47,15 +45,7 @@ function BriefReader({turn,studyId,answer,go}:Pick<Props,'turn'|'go'>&{studyId?:
     <details><summary>查看完整简报</summary><p>{brief.text}</p></details>
     <button className="fg-link" onClick={()=>go(obj.path)}><span>打开{studyId?'研究':'报告'}核对范围</span><ArrowUpRight size={15}/></button>
     {answer.links.length>0&&<details><summary>{answer.links.length} 组可追溯引用</summary><Links answer={answer} go={go}/></details>}
-    <div className="ast-model">
-      <button disabled={model.isPending} onClick={()=>model.mutate()}><Sparkles size={15}/>{model.isPending?'正在核验解读…':'按问题解读'}</button>
-      <small>将问题和最多 24 段简报交给已配置的报告模型。会消耗 1 次助手额度和模型用量。</small>
-      {model.isError&&<p role="alert">{formatApiError(model.error)}</p>}
-      {model.data&&<><b>模型解读 · 请对照摘录</b>{model.data.points.map((p,i)=><details key={i}>
-        <summary>{p.text} {p.sources.map(n=>'['+n+']').join(' ')}</summary>
-        {model.data.samples.filter(s=>p.sources.includes(s.number)).map(s=><p key={s.number}>[{s.number}] {s.text}</p>)}
-      </details>)}</>}
-    </div>
+    <EvidenceReader key={obj.kind+obj.id} kind={obj.kind} id={obj.id} question={turn.question} go={go}/>
   </>
 }
 
