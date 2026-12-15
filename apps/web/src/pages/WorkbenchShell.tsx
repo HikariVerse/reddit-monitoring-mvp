@@ -839,7 +839,7 @@ export function WorkbenchShell({
                 </button>
               </div>
               <div className="explore-guide-slot" ref={setExploreGuideHost} onClickCapture={()=>setMobileSideOpen(false)}/>
-              <details className="explore-side-help">
+              <details className="explore-side-help" open>
                 <summary><BookOpen size={15}/>{t('How to explore', '探索使用说明')}<ChevronDown size={14}/></summary>
                 <ExploreUsageGuide />
               </details>

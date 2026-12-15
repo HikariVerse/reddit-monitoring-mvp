@@ -1,13 +1,14 @@
 /* Modern BI-grade visual polish, layout hierarchy & micro-interactions for Explore */
 
-/* Hide the 3-step onboarding illustration automatically once analysis results populate the sidebar nav */
+/* Keep usage guide open by default before results; smoothly tuck it beneath the 14-dimension tree once results load */
 .explore-guide-slot:not(:empty) + .explore-side-help {
-  margin-top: 8px;
-  opacity: 0.78;
-}
-.explore-guide-slot:not(:empty) + .explore-side-help:not([open]) {
+  margin-top: 10px;
   border-top: 1px solid var(--line, #e8eeea);
   padding-top: 8px;
+  opacity: 0.72;
+}
+.explore-guide-slot:not(:empty) + .explore-side-help[open] > *:not(summary) {
+  display: none;
 }
 
 @keyframes exPanelReveal {
@@ -225,17 +226,17 @@
 .ex-sticky-bar {
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 25;
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding: 13px 16px;
   border-radius: 14px;
-  border: 1px solid color-mix(in srgb, var(--ex-border, #dce3de) 80%, transparent);
-  background: color-mix(in srgb, var(--ex-surface, #ffffff) 90%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: 0 4px 20px -8px rgba(15, 23, 42, 0.08);
+  border: 1px solid color-mix(in srgb, var(--ex-border, #dce3de) 88%, transparent);
+  background: var(--ex-surface, #ffffff);
+  box-shadow:
+    0 6px 22px -10px rgba(15, 23, 42, 0.12),
+    0 -20px 0 0 var(--wb-bg, #f6f8f7);
   transition: box-shadow 180ms ease;
 }
 
@@ -549,11 +550,38 @@
   gap: 6px;
 }
 
-/* ================= Modernized Analysis Panel Canvas ================= */
+/* ================= Modernized Analysis Panel Canvas & Bento Grid ================= */
 .ex-modern-panels {
-  display: grid;
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
   animation: exPanelReveal 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ex-bento-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+@media (min-width: 1120px) {
+  .ex-bento-grid.is-multi {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ex-bento-grid.is-multi > .ex-bento-wide {
+    grid-column: 1 / -1;
+  }
+}
+
+.ex-bento-item {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ex-bento-item > .analysis-panel {
+  flex: 1;
 }
 
 .ex-modern-panels .analysis-panel {
@@ -566,6 +594,319 @@
 .ex-modern-panels .analysis-panel:hover {
   border-color: color-mix(in srgb, var(--ex-primary, #236b58) 28%, var(--ex-border, #dce3de)) !important;
   box-shadow: 0 8px 24px -10px rgba(15, 23, 42, 0.1) !important;
+}
+
+/* ================= Bespoke BI Visual Components (Sentiment & Ranked Signals) ================= */
+.ex-viz-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ex-viz-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.ex-viz-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--ex-bg-soft, #f5f8f6);
+  border: 1px solid color-mix(in srgb, var(--ex-border-soft, #e8eeea) 90%, transparent);
+}
+
+.ex-viz-kpi span {
+  font-size: 11px;
+  color: var(--ex-muted, #64748b);
+}
+
+.ex-viz-kpi strong {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ex-ink, #14221c);
+}
+
+.ex-viz-kpi.is-positive strong {
+  color: #168061;
+}
+
+.ex-viz-kpi.is-negative strong {
+  color: #c94a48;
+}
+
+.ex-viz-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ex-viz-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ex-bg-soft, #f5f8f6) 55%, transparent);
+  transition: background 140ms ease;
+}
+
+.ex-viz-bar-row.is-clickable:hover {
+  background: color-mix(in srgb, var(--ex-primary, #236b58) 6%, var(--ex-bg-soft, #f5f8f6));
+}
+
+.ex-viz-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ex-viz-bar-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ex-ink, #14221c);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ex-viz-bar-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  color: var(--ex-ink, #14221c);
+}
+
+.ex-viz-bar-meta small {
+  font-weight: 400;
+  color: var(--ex-muted, #64748b);
+}
+
+.ex-viz-share {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.05);
+  color: var(--ex-muted, #55645c);
+}
+
+.ex-viz-ev-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ex-primary, #236b58) 10%, transparent);
+  color: var(--ex-primary, #236b58);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.ex-viz-ev-btn:hover {
+  background: var(--ex-primary, #236b58);
+  color: #ffffff;
+}
+
+.ex-viz-track {
+  height: 7px;
+  width: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ex-border, #dce3de) 60%, transparent);
+  overflow: hidden;
+}
+
+.ex-viz-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ex-viz-subtext {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  color: var(--ex-muted, #64748b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Sentiment Visual Card */
+.ex-sent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ex-sent-split {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ex-bg-soft, #f5f8f6);
+  border: 1px solid color-mix(in srgb, var(--ex-border-soft, #e8eeea) 85%, transparent);
+}
+
+.ex-sent-split-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ex-sent-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ex-ink, #14221c);
+}
+
+.ex-sent-net {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--ex-muted, #55645c);
+}
+
+.ex-sent-net.is-pos {
+  background: rgba(22, 128, 97, 0.12);
+  color: #168061;
+}
+
+.ex-sent-net.is-neg {
+  background: rgba(201, 74, 72, 0.12);
+  color: #b83d3b;
+}
+
+.ex-sent-meter {
+  display: flex;
+  height: 22px;
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  gap: 2px;
+  background: rgba(15, 23, 42, 0.05);
+}
+
+.ex-sent-seg {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ex-sent-seg.is-pos {
+  background: linear-gradient(90deg, #168061 0%, #2aa37f 100%);
+}
+
+.ex-sent-seg.is-neg {
+  background: linear-gradient(90deg, #c94a48 0%, #df6d64 100%);
+}
+
+.ex-sent-meter-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ex-muted, #5c6a62);
+}
+
+.ex-sent-meter-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ex-sent-meter-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.ex-sent-meter-legend .is-pos i { background: #168061; }
+.ex-sent-meter-legend .is-neg i { background: #c94a48; }
+
+.ex-sent-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: 8px;
+}
+
+.ex-sent-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.ex-sent-tile:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.ex-sent-tile:not(:disabled):hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.1);
+}
+
+.ex-sent-tile.is-pos {
+  background: rgba(22, 128, 97, 0.07);
+  border-color: rgba(22, 128, 97, 0.18);
+  color: #146950;
+}
+
+.ex-sent-tile.is-neg {
+  background: rgba(201, 74, 72, 0.07);
+  border-color: rgba(201, 74, 72, 0.18);
+  color: #a93735;
+}
+
+.ex-sent-tile.is-neu {
+  background: rgba(100, 116, 139, 0.07);
+  border-color: rgba(100, 116, 139, 0.16);
+  color: #475569;
+}
+
+.ex-sent-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ex-sent-tile strong {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.ex-sent-tile small {
+  font-size: 11px;
+  opacity: 0.8;
 }
 
 /* Soften heavy boxed row-evidence buttons inside tables into crisp inline text-links */

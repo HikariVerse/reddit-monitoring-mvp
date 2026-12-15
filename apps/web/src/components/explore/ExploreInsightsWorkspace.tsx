@@ -94,6 +94,31 @@ type WorkspaceProps = {
   onNavigate?: (path: string) => void;
 };
 
+const WIDE_BENTO_PANELS = new Set<ExplorePanelId>(['P01', 'P06', 'P07', 'P14']);
+
+function computeBentoWideSet(ids: readonly ExplorePanelId[]): Set<ExplorePanelId> {
+  const wide = new Set<ExplorePanelId>();
+  if (ids.length <= 1) {
+    ids.forEach((id) => wide.add(id));
+    return wide;
+  }
+  let col = 0;
+  let lastCompact: ExplorePanelId | null = null;
+  for (const id of ids) {
+    if (WIDE_BENTO_PANELS.has(id)) {
+      if (col === 1 && lastCompact) wide.add(lastCompact);
+      wide.add(id);
+      col = 0;
+      lastCompact = null;
+    } else {
+      lastCompact = id;
+      col = col === 0 ? 1 : 0;
+    }
+  }
+  if (col === 1 && lastCompact) wide.add(lastCompact);
+  return wide;
+}
+
 export function ExploreInsightsWorkspace({
   embedded = false,
   initialProjectId: originId,
@@ -1127,22 +1152,33 @@ export function ExploreInsightsWorkspace({
                 </p>
               )}
 
-              {!detailsVisible && featured.map((pid) => (
-                <div key={result.studyId + ':' + pid} data-panel-id={'explore.' + pid}>
-                  <ExplorePanelCard
-                    panel={panelMap[pid]!}
-                    query={result.query}
-                    sourceProfile={result.sourceProfile}
-                    generatedAt={result.generatedAt}
-                    question={plan?.question}
-                    calendar={panelMap.P01?.metrics.find((m) => m.metric_id === 'SL01')?.data}
-                    studyId={result.studyId}
-                    projectId={resultProjectId}
-                    onOpenEvidence={(evidenceId, title) => setEvidenceState({ studyId: result.studyId, evidenceId, title })}
-                    onRefineQuery={pid === 'P04' ? handleRefineWithTerm : undefined}
-                  />
-                </div>
-              ))}
+              {!detailsVisible && featured.length > 0 && (() => {
+                const wideSet = computeBentoWideSet(featured);
+                return (
+                  <div className={`ex-bento-grid ${featured.length > 1 ? 'is-multi' : ''}`}>
+                    {featured.map((pid) => (
+                      <div
+                        key={result.studyId + ':' + pid}
+                        data-panel-id={'explore.' + pid}
+                        className={`ex-bento-item ${wideSet.has(pid) ? 'ex-bento-wide' : ''}`}
+                      >
+                        <ExplorePanelCard
+                          panel={panelMap[pid]!}
+                          query={result.query}
+                          sourceProfile={result.sourceProfile}
+                          generatedAt={result.generatedAt}
+                          question={plan?.question}
+                          calendar={panelMap.P01?.metrics.find((m) => m.metric_id === 'SL01')?.data}
+                          studyId={result.studyId}
+                          projectId={resultProjectId}
+                          onOpenEvidence={(evidenceId, title) => setEvidenceState({ studyId: result.studyId, evidenceId, title })}
+                          onRefineQuery={pid === 'P04' ? handleRefineWithTerm : undefined}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
 
               {detailsVisible && (
                 <AdaptiveLayerLayout
