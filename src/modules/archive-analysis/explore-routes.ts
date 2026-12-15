@@ -175,7 +175,8 @@ export async function filterAuthorizedOnlineDocIds(pool: Pool, actor: Actor, doc
   const visible = compileContentFilter(actor, {}, undefined, {}, false, contentVisibility(actor));
   const { rows } = await pool.query<{ id: string }>(
     `SELECT c.id FROM ${contentSourceTables}
-     WHERE ${visible.text} AND c.id = ANY($${visible.values.length + 1}::uuid[])`,
+     WHERE ${visible.text} AND c.availability NOT IN ('removed','deleted')
+       AND c.id = ANY($${visible.values.length + 1}::uuid[])`,
     [...visible.values, unique],
   );
   return new Set(rows.map((r) => r.id));
@@ -193,7 +194,8 @@ export async function assertResearchAccess(pool: Pool, bridge: ExploreArchiveBri
     const visible = compileContentFilter(actor, {}, undefined, {}, false, contentVisibility(actor));
     const { rows: [result] } = await pool.query<{ count: number }>(
       `SELECT COUNT(*)::int AS count FROM ${contentSourceTables}
-       WHERE ${visible.text} AND c.id = ANY($${visible.values.length + 1}::uuid[])`,
+       WHERE ${visible.text} AND c.availability NOT IN ('removed','deleted')
+         AND c.id = ANY($${visible.values.length + 1}::uuid[])`,
       [...visible.values, access.onlineDocumentIds],
     );
     if (result.count !== access.onlineDocumentIds.length) fail(403, "study_source_revoked");
@@ -518,7 +520,7 @@ async function loadAuthorizedPgDocuments(
       c.metric_reposts,
       c.metric_views
     FROM ${fromTables}
-    WHERE ${compiled.text}
+    WHERE ${compiled.text} AND c.availability NOT IN ('removed','deleted')
       AND (${cutoffBind}::timestamptz IS NULL OR
            (c.first_seen_at <= ${cutoffBind} AND COALESCE(c.content_version_fetched_at, c.first_seen_at) <= ${cutoffBind}))
       AND (${snapshotBind}::uuid[] IS NULL OR c.id = ANY(${snapshotBind}::uuid[]))
@@ -1474,7 +1476,8 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
           const compiled = compileContentFilter(actor, {}, undefined, {}, false, contentVisibility(actor));
           const { rows } = await pool.query<{ code: string; cnt: string; earliest: Date | null; latest: Date | null }>(
             `SELECT p.code, COUNT(DISTINCT c.id)::text AS cnt, MIN(c.created_at_source) AS earliest,
-               MAX(c.created_at_source) AS latest FROM ${contentSourceTables} WHERE ${compiled.text} GROUP BY p.code`,
+               MAX(c.created_at_source) AS latest FROM ${contentSourceTables}
+               WHERE ${compiled.text} AND c.availability NOT IN ('removed','deleted') GROUP BY p.code`,
             compiled.values,
           );
           return rows;
