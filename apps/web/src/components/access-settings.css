@@ -1,0 +1,22 @@
+.access-settings { min-width:0; overflow-wrap:anywhere; font-size:13px }
+.access-settings fieldset { border:0; margin:0; padding:0; min-inline-size:0; display:grid; gap:12px }
+.access-settings fieldset > button { justify-self:start }
+.access-settings .wb-input, .access-settings .wb-select { max-width:100%; margin-top:4px }
+.access-settings h2 { margin:0 }
+.access-settings h3 { font-size:14px; margin:22px 0 10px }
+.access-settings p { margin:4px 0 10px; color:var(--muted); font-size:12px; line-height:1.6 }
+.access-settings .wb-alert { margin-block:8px; overflow-wrap:anywhere }
+.access-settings .access-secret { display:grid; justify-items:start; gap:9px; line-height:1.6 }
+.access-secret code { user-select:all; font-size:13px; word-break:break-all; color:var(--ink) }
+.access-row, .access-record { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
+.access-record { justify-content:space-between; padding:12px 0; border-top:1px solid var(--line) }
+.access-record p { margin:2px 0 }
+.access-record .wb-select { width:auto; margin:0 }
+.access-sources { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr)); gap:8px; max-height:220px; overflow:auto }
+.access-sources label { display:flex; align-items:center; gap:6px; cursor:pointer }
+.access-settings .pill-select { flex-wrap:wrap }
+.access-settings .pill-select button { min-height:32px }
+@media(max-width:600px){.access-settings .wb-grid-2{grid-template-columns:minmax(0,1fr)}}
+.access-shortcuts { display:flex; flex-wrap:wrap; align-items:center; gap:6px 20px; padding-bottom:12px; margin-bottom:12px; border-bottom:1px solid var(--line) }
+.access-shortcuts a { display:inline-flex; align-items:center; gap:3px; min-height:28px; font-size:12px; color:var(--muted); text-decoration:none }
+.access-shortcuts a:hover,.access-shortcuts a:focus-visible { color:var(--ink); text-decoration:underline }

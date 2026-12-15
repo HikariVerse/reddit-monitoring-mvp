@@ -269,7 +269,7 @@ export async function updateUserAccess(
     }
     if (!patch.role && !patch.status && !patch.planTier) fail(400,"Missing access change");
     if (patch.ifUpdatedAt!==undefined && patch.ifUpdatedAt!==target.updated_at.toISOString())
-      fail(409,"成员信息已变更，列表已刷新，请重新核对。");
+      fail(409,"成员信息已变更，请刷新后重新核对。");
     const nextRole = patch.role ?? target.role;
     const nextStatus = patch.status ?? target.status;
     if (patch.planTier) await client.query(

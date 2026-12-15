@@ -53,6 +53,8 @@ export function InlineMfaStepUp({
           maxLength={6}
           required
           placeholder="000000"
+          aria-label={t('Authenticator code','动态验证码')}
+          autoComplete="one-time-code"
           value={code}
           onChange={(e) => setCode(e.target.value)}
         />
@@ -65,7 +67,7 @@ export function InlineMfaStepUp({
           </button>
         )}
       </div>
-      {error && <div style={{ color: '#a8462f', fontSize: 11.5 }}>{error}</div>}
+      {error && <div role="alert" style={{ color: '#a8462f', fontSize: 11.5 }}>{error}</div>}
     </form>
   );
 }
@@ -98,11 +100,14 @@ export function ViewerForbiddenCard({
         </h2>
         <div role="alert" style={{ fontSize: 12.5, color: 'var(--muted)', marginBottom: 16 }}>
           {t(
-            'Only owners and administrators can manage sources and provider keys. Return to your research workspace or view your personal quota & jobs.',
-            '仅所有者和管理员可以管理来源及服务商密钥，此处仅向管理员开放。请返回您的研究工作区，或查看个人配额与个人采集任务。',
+            'Only owners and administrators can manage members, machine keys, sources and providers.',
+            '成员、机器密钥、来源与采集供应商仅限所有者和管理员管理。如需连接个人助手，请前往个人 MCP。',
           )}
         </div>
         <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" className="ds-btn" onClick={() => onNavigate('/settings?tab=mcp')}>
+            {t('Connect personal MCP', '连接个人 MCP')}
+          </button>
           <button type="button" className="ds-btn" onClick={() => onNavigate('/projects')}>
             {t('My Research Projects', '我的研究项目')}
           </button>

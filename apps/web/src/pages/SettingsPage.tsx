@@ -1,52 +1,41 @@
 import { Subscription } from '../components/Subscription';
 import { SubscriptionAdmin } from '../components/SubscriptionAdmin';
-import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Invitations, MachineKeys, MemberRoles } from '../components/AccessSettings';
+import { AccessDestinations } from '../components/AccessDestinations';
 import {
-  Check,
-  Copy,
-  Key,
   Layers,
   LogOut,
-  Mail,
   Palette,
   RotateCcw,
   Shield,
   Sparkles,
   Terminal,
-  Trash2,
   User,
   Users,
 } from 'lucide-react';
 import { apiClient } from '../api/client';
 import {
   formatApiError,
-  isMfaRequiredError,
   useAccessAuditQuery,
   useBudgetsQuery,
   useCapabilitiesQuery,
-  useCreateMachineKeyMutation,
   useLogoutMutation,
-  useMachineKeysQuery,
-  useRevokeMachineKeyMutation,
   useSourcesQuery,
   useSessionQuery,
-  useUpdateUserAccessMutation,
   useUsersQuery,
 } from '../api/hooks';
 import { BrowserSessionsCard } from '../components/BrowserSessionsCard';
 import { AccountEmailStart, AccountPasswordForm } from '../components/AccountEmail';
 import { MfaSecurityCard } from '../components/AdministratorMfa';
 import { SiftlineLogo } from '../components/BrandMark';
-import { InlineMfaStepUp, ViewerForbiddenCard } from '../components/InlineMfaStepUp';
+import { ViewerForbiddenCard } from '../components/InlineMfaStepUp';
 import { QuotasManagementView } from '../components/QuotasManagementView';
 import { useLogo } from '../components/brandContext';
 import { useTheme } from '../components/themeContext';
-import { type Actor, type MachineScope } from '../contracts/api';
+import { type Actor } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
-import { isRedditArchiveSource } from '../lib/collectionLimits';
 
-const ALL_SCOPES: MachineScope[] = ['read', 'export', 'ingest', 'collect', 'sources:write', 'projects:write'];
 
 type SettingsTab = 'account' | 'quota' | 'members' | 'keys' | 'brand';
 
@@ -144,21 +133,6 @@ function ActiveAccountColumn({
   );
 }
 
-function MemberMfaControl({
-  needed,
-  pending,
-  onVerified,
-  onCancel,
-}: {
-  needed: boolean;
-  pending: unknown;
-  onVerified: () => Promise<void>;
-  onCancel: () => void;
-}) {
-  if (!needed || !pending) return null;
-  return <InlineMfaStepUp onVerified={onVerified} onCancel={onCancel} />;
-}
-
 function DiagBanner({ msg }: { msg: string | null }) {
   if (!msg) return null;
   return (
@@ -180,7 +154,7 @@ function BearerSnippetCard({ t }: { t: (en: string, zh: string) => string }) {
         </div>
         <div className="ds-card-bd">
           <pre style={{ margin: 0, fontFamily: 'var(--font-mono)', fontSize: 10.5, lineHeight: 1.75, background: '#fbfcf7', border: '1px solid var(--line)', borderRadius: 6, padding: 10, overflowX: 'auto' }}>
-{`curl /v1/content \\
+{`curl ${window.location.origin}/api/v1/content \\
   -H "Authorization: Bearer $KEY" \\
   -G --data-urlencode "query=pricing"`}
           </pre>
@@ -188,20 +162,6 @@ function BearerSnippetCard({ t }: { t: (en: string, zh: string) => string }) {
             {t('Never embed machine tokens in frontend code. Browser sessions use cookie auth cleanly.', '严禁将机器密钥放入前端或 localStorage；浏览器一律走同源会话 Cookie。')}
           </p>
         </div>
-      </div>
-    </div>
-  );
-}
-
-function RevealedTokenBanner({ token, copied, onCopy, t }: { token: string; copied: boolean; onCopy: (v: string) => void; t: (en: string, zh: string) => string }) {
-  return (
-    <div className="wb-alert wb-alert--warn" style={{ marginBottom: 14, flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
-      <b>{t('Copy Token Now (shown once):', '请立即复制 Token（关闭后永不再显）：')}</b>
-      <div style={{ display: 'flex', gap: 8, width: '100%', alignItems: 'center' }}>
-        <code style={{ flex: 1, wordBreak: 'break-all', fontWeight: 700 }}>{token}</code>
-        <button type="button" className="ds-btn" style={{ height: 28, fontSize: 11 }} onClick={() => onCopy(token)}>
-          <Copy size={12} /> {copied ? t('Copied', '已复制') : t('Copy', '复制')}
-        </button>
       </div>
     </div>
   );
@@ -222,49 +182,6 @@ function AccessAuditPanel({ events, t }: { events?: { id: string; createdAt: str
         ))}
       </div>
     </div>
-  );
-}
-
-function KeysTableRows({ keys, onRevoke, t }: { keys: { id: string; label: string | null; scopes: string[]; allowed_source_ids: string[] | null; expires_at: string }[]; onRevoke: (id: string) => void; t: (en: string, zh: string) => string }) {
-  return (
-    <table className="tbl">
-      <thead>
-        <tr>
-          <th>{t('Label / Scopes', '名称 / 作用域')}</th>
-          <th>{t('Sources', '来源数')}</th>
-          <th>{t('Expires', '过期时间')}</th>
-          <th className="num">{t('Revoke', '操作')}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {keys.map((k) => (
-          <tr key={k.id}>
-            <td>
-              <b style={{ display: 'block', fontSize: 12 }}>{k.label || 'Key'}</b>
-              <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 3 }}>
-                {k.scopes.map((sc) => (
-                  <span key={sc} className="tag" style={{ height: 18, fontSize: 9 }}>{sc}</span>
-                ))}
-              </div>
-            </td>
-            <td style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}>
-              {k.allowed_source_ids ? k.allowed_source_ids.length : 'all'}
-            </td>
-            <td style={{ fontSize: 11, color: 'var(--faint)' }}>{k.expires_at.slice(0, 10)}</td>
-            <td className="num">
-              <button
-                type="button"
-                className="ds-btn ds-btn--danger"
-                style={{ height: 26, padding: '0 10px', fontSize: 10.5 }}
-                onClick={() => onRevoke(k.id)}
-              >
-                <Trash2 size={11} /> {t('Revoke', '吊销')}
-              </button>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }
 
@@ -385,89 +302,16 @@ export function SettingsPage({
       : 'account';
   const tabLabel = getSettingsTabLabel(tab, t);
 
-  const keysQuery = useMachineKeysQuery(canManage && tab === 'keys');
-  const sourcesQuery = useSourcesQuery(canManage && (tab === 'keys' || tab === 'quota'));
+  const sourcesQuery = useSourcesQuery(canManage && tab === 'quota');
   const budgetsQuery = useBudgetsQuery(canManage && tab === 'quota');
   const capsQuery = useCapabilitiesQuery(canManage && tab === 'quota');
   const usersQuery = useUsersQuery(canManage && tab === 'members');
   const auditQuery = useAccessAuditQuery(canManage && tab === 'members');
-  const updateUserMut = useUpdateUserAccessMutation();
-  const [pendingUserMutation, setPendingUserMutation] = useState<{
-    id: string;
-    payload: { role?: 'admin' | 'viewer'; status?: 'active' | 'disabled'; planTier?: 'free' | 'pro' };
-  } | null>(null);
-  const [memberMfaNeeded, setMemberMfaNeeded] = useState(false);
-  const createKeyMut = useCreateMachineKeyMutation();
-  const revokeKeyMut = useRevokeMachineKeyMutation();
   const logoutMut = useLogoutMutation();
   const session = useSessionQuery().data;
   const siteKey = session?.turnstileSiteKey;
-  const invitesQuery = useQuery({
-    queryKey: ['accessInvites', actor.userId], queryFn: apiClient.listInvites, enabled: canManage && tab === 'members',
-  });
-
   const sources = sourcesQuery.data?.sources || [];
-  const keys = keysQuery.data?.keys || [];
-  const requestedArchiveSource = sp.get('archiveSource');
-  const archiveSource = sources.find(source => source.id === requestedArchiveSource && source.state === 'active' && isRedditArchiveSource(source));
-
-  const [inviteRole, setInviteRole] = useState<'viewer' | 'admin'>('viewer');
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [generatedInvite, setGeneratedInvite] = useState<string | null>(null);
-  const [inviteErr, setInviteErr] = useState<string | null>(null);
-
-  const [label, setLabel] = useState('');
-  const [scopes, setScopes] = useState<MachineScope[]>(['read']);
-  const [allowedSourceIds, setAllowedSourceIds] = useState<string[]>([]);
-  const [expiresInDays, setExpiresInDays] = useState(30);
-  const [keyErr, setKeyErr] = useState<string | null>(null);
-  const [revealedToken, setRevealedToken] = useState<{ token: string; expiresAt: string } | null>(null);
-  const [copiedKey, setCopiedKey] = useState(false);
   const [diagOutput, setDiagOutput] = useState<string | null>(null);
-
-  const handleGenerateInvite = async () => {
-    setInviteErr(null);
-    setGeneratedInvite(null);
-    try {
-      const res = await apiClient.createInvite(inviteRole, siteKey ? inviteEmail.trim() : undefined);
-      setGeneratedInvite(res.code);
-      void invitesQuery.refetch();
-    } catch (err) {
-      setInviteErr(formatApiError(err));
-    }
-  };
-
-  const toggleScope = (sc: MachineScope) => {
-    setScopes((prev) => (prev.includes(sc) ? prev.filter((s) => s !== sc) : [...prev, sc]));
-  };
-
-  const handleCreateKey = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setKeyErr(null);
-    setRevealedToken(null);
-    if (scopes.includes('ingest') && allowedSourceIds.length === 0) {
-      setKeyErr(t('allowedSourceIds is required whenever "ingest" scope is included.', '当包含 "ingest" 作用域时，必须至少绑定 1 个来源。'));
-      return;
-    }
-    try {
-      const res = await createKeyMut.mutateAsync({
-        label: label.trim() || 'CI Pipeline Key',
-        scopes,
-        allowedSourceIds,
-        expiresInDays,
-      });
-      setRevealedToken({ token: res.token, expiresAt: res.expiresAt });
-      setLabel('');
-    } catch (err) {
-      setKeyErr(formatApiError(err));
-    }
-  };
-
-  const copyText = (txt: string) => {
-    navigator.clipboard?.writeText(txt).catch(() => {});
-    setCopiedKey(true);
-    setTimeout(() => setCopiedKey(false), 1600);
-  };
 
   return (
     <div className="ds-page">
@@ -503,13 +347,13 @@ export function SettingsPage({
                 )
               : tab === 'members'
                 ? t(
-                    'One-time 72-char invite codes, role assignment (owner/admin/viewer), plan tiers, and user quota links.',
-                    '72 位一次性团队邀请码、角色分配（owner/admin/viewer）、套餐层级与个人配额跳转。',
+                    'Manage team roles, invitations and subscriptions separately.',
+                    '分别管理成员角色、邀请和订阅。调整套餐不改变角色或来源权限。',
                   )
                 : tab === 'keys'
                   ? t(
-                      '43-char one-time plaintext keys, SHA-256 server storage, scope & source bindings, and 1–90d expiry.',
-                      '43 位一次性明文密钥、服务端 SHA-256 哈希保存、作用域与来源绑定及 1–90 天有效期。',
+                      'Authorize a server to call SIFTLINE. Set its scopes, sources and expiry.',
+                      '供服务器调用 SIFTLINE 接口。为每个服务单独选择作用域、来源和有效期。',
                     )
                   : tab === 'brand'
                     ? t(
@@ -527,6 +371,7 @@ export function SettingsPage({
       </div>
 
       <DiagBanner msg={diagOutput} />
+      {(tab==='keys' || tab==='quota') && <AccessDestinations active={tab} admin={canManage} onNavigate={onNavigate}/>}
 
       {tab === 'account' && (
         <div className="ds-grid">
@@ -607,187 +452,17 @@ export function SettingsPage({
                 {canManage && usersQuery.data?.users ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <SubscriptionAdmin users={usersQuery.data.users} owner={actor.role === 'owner'}/>
-                    {usersQuery.data.users.map((u) => (
-                      <div key={u.id} className="note-row" style={{ flexWrap: 'wrap', gap: 8 }}>
-                        <span className="u-avatar">{u.email.slice(0, 2).toUpperCase()}</span>
-                        <div style={{ flex: 1, minWidth: 160 }}>
-                          <b style={{ fontSize: 12.5 }}>{u.email}</b>
-                          <div style={{ fontSize: 10.5, color: 'var(--faint)' }}>
-                            {u.status} · plan: {u.planTier}
-                          </div>
-                        </div>
-                        <span className={`tag ${u.role === 'owner' ? 'tag--lilac' : u.role === 'admin' ? 'tag--mint' : 'tag--line'}`}>{u.role}</span>
-                        {u.role !== 'owner' && (actor.role === 'owner' || u.role === 'viewer') && (
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                            {actor.role === 'owner' && (
-                              <>
-                                <select
-                                  className="wb-select"
-                                  style={{ height: 26, fontSize: 11 }}
-                                  value={u.role}
-                                  onChange={async (e) => {
-                                    const payload = { role: e.target.value as 'admin' | 'viewer' };
-                                    setPendingUserMutation({ id: u.id, payload });
-                                    try {
-                                      await updateUserMut.mutateAsync({ id: u.id, payload });
-                                      setMemberMfaNeeded(false);
-                                      setPendingUserMutation(null);
-                                    } catch (err) {
-                                      if (isMfaRequiredError(err)) setMemberMfaNeeded(true);
-                                    }
-                                  }}
-                                >
-                                  <option value="viewer">viewer</option>
-                                  <option value="admin">admin</option>
-                                </select>
-                                <select
-                                  className="wb-select"
-                                  style={{ height: 26, fontSize: 11 }}
-                                  value={u.planTier}
-                                  onChange={async (e) => {
-                                    const payload = { planTier: e.target.value as 'free' | 'pro' };
-                                    setPendingUserMutation({ id: u.id, payload });
-                                    try {
-                                      await updateUserMut.mutateAsync({ id: u.id, payload });
-                                      setMemberMfaNeeded(false);
-                                      setPendingUserMutation(null);
-                                    } catch (err) {
-                                      if (isMfaRequiredError(err)) setMemberMfaNeeded(true);
-                                    }
-                                  }}
-                                >
-                                  <option value="free">free</option>
-                                  <option value="pro">pro</option>
-                                </select>
-                              </>
-                            )}
-                            <button
-                              type="button"
-                              className="ds-btn ds-btn--ghost"
-                              style={{ height: 26, padding: '0 8px', fontSize: 10.5 }}
-                              onClick={() => onNavigate?.(`/sources?tab=budgets&userId=${encodeURIComponent(u.id)}`)}
-                            >
-                              {t('Quotas / Override', '配额覆盖')}
-                            </button>
-                            <button
-                              type="button"
-                              className={`ds-btn ${u.status === 'active' ? 'ds-btn--danger' : 'ds-btn--ghost'}`}
-                              style={{ height: 26, padding: '0 8px', fontSize: 10.5 }}
-                              disabled={updateUserMut.isPending}
-                              onClick={async () => {
-                                const payload = { status: u.status === 'active' ? 'disabled' as const : 'active' as const };
-                                setPendingUserMutation({ id: u.id, payload });
-                                try {
-                                  await updateUserMut.mutateAsync({ id: u.id, payload });
-                                  setMemberMfaNeeded(false);
-                                  setPendingUserMutation(null);
-                                } catch (err) {
-                                  if (isMfaRequiredError(err)) setMemberMfaNeeded(true);
-                                  else setPendingUserMutation(null);
-                                }
-                              }}
-                            >
-                              {u.status === 'active' ? t('Disable', '停用') : t('Enable', '启用')}
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                    <MemberRoles key={actor.sessionId+actor.role} users={usersQuery.data.users} actor={actor} onNavigate={onNavigate}/>
                   </div>
-                ) : (
-                  <div className="note-row">
-                    <span className="u-avatar">{actor.email.slice(0, 2).toUpperCase()}</span>
-                    <div style={{ flex: 1 }}>
-                      <b style={{ fontSize: 12.5 }}>{actor.email}</b>
-                      <div style={{ fontSize: 10.5, color: 'var(--faint)' }}>
-                        {t('Current authenticated operator', '当前已认证登录账户')} · {actor.clientKind}
-                      </div>
-                    </div>
-                    <span className={`tag ${actor.role === 'owner' ? 'tag--lilac' : actor.role === 'admin' ? 'tag--mint' : 'tag--line'}`}>{actor.role}</span>
-                  </div>
-                )}
-                {canManage && !memberMfaNeeded && updateUserMut.isError && (
-                  <div role="alert" className="wb-alert wb-alert--error" style={{ marginTop: 10 }}>
-                    {formatApiError(updateUserMut.error)}
-                  </div>
-                )}
-                {canManage && <MemberMfaControl
-                  needed={memberMfaNeeded}
-                  pending={pendingUserMutation}
-                  onVerified={async () => {
-                    if (!pendingUserMutation) return;
-                    await updateUserMut.mutateAsync(pendingUserMutation);
-                    setMemberMfaNeeded(false);
-                    setPendingUserMutation(null);
-                  }}
-                  onCancel={() => {
-                    setMemberMfaNeeded(false);
-                    setPendingUserMutation(null);
-                  }}
-                />}
+                ) : usersQuery.error ? <p role="alert">{formatApiError(usersQuery.error)}</p> :
+                  <p role="status">{t('Loading members…','正在加载成员…')}</p>}
                 {canManage && <AccessAuditPanel events={auditQuery.data?.events} t={t} />}
               </div>
             </div>
           </div>
 
           <div className="c5">
-            <div className="ds-card">
-              <div className="ds-card-hd">
-                <div>
-                  <div className="ds-card-title"><Mail size={14} /><span>{t('Generate Invite Code', '生成一次性邀请码')}</span></div>
-                  <div className="ds-card-sub">{t('Single-use invite link · valid for 7 days', '一次性成员邀请链接 · 7 天内有效')}</div>
-                </div>
-              </div>
-              <div className="ds-card-bd">
-                {!canManage ? (
-                  <div className="wb-alert wb-alert--info">{t('Only owner and admin roles can generate team invites.', '仅 owner 与 admin 可签发团队邀请码。')}</div>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div className="wb-field">
-                      <label>{t('Target Role', '受邀角色')}</label>
-                      <select className="wb-select" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as 'viewer' | 'admin')}>
-                        <option value="viewer">viewer</option>
-                        <option value="admin" disabled={actor.role !== 'owner'}>
-                          admin {actor.role !== 'owner' ? '(owner only)' : ''}
-                        </option>
-                      </select>
-                    </div>
-                    {siteKey && <label>{t('Recipient email', '受邀邮箱')}
-                      <input className="auth-input" type="email" value={inviteEmail} maxLength={254}
-                        onChange={(event) => setInviteEmail(event.target.value)} />
-                    </label>}
-                    <button type="button" className="ds-btn" disabled={Boolean(siteKey && !inviteEmail.trim())} onClick={handleGenerateInvite}>
-                      {t(`Generate ${inviteRole} Invite`, `生成 ${inviteRole} 邀请码`)}
-                    </button>
-                    {inviteErr && <div className="wb-alert wb-alert--error">{inviteErr}</div>}
-                    {invitesQuery.error && <p role="alert">{formatApiError(invitesQuery.error)}</p>}
-                    {invitesQuery.data?.invites.map((entry) => (
-                      <div className="toggle-line" key={entry.id} style={{ flexWrap: 'wrap', gap: 8 }}>
-                        <span>{entry.role} · {({
-                          active: t('Active', '有效'), disabled: t('Revoked', '已撤销'),
-                          used: t('Used', '已使用'), expired: t('Expired', '已过期'),
-                        })[entry.status]}{entry.expiresAt && ' · ' + new Date(entry.expiresAt).toLocaleDateString(lang)}</span>
-                        {entry.status === 'active' && <button type="button" className="ds-btn ds-btn--ghost" onClick={async () => {
-                          if (!window.confirm(t('Revoke this invitation?', '撤销此邀请码？'))) return;
-                          setInviteErr(null);
-                          try { await apiClient.revokeInvite(entry.id); await invitesQuery.refetch(); }
-                          catch (error) { setInviteErr(formatApiError(error)); }
-                        }}>{t('Revoke', '撤销')}</button>}
-                      </div>
-                    ))}
-                    {generatedInvite && (
-                      <div className="wb-alert wb-alert--success" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
-                        <b>{t('72-char one-time invite token:', '72 位一次性邀请码：')}</b>
-                        <code style={{ wordBreak: 'break-all', fontSize: 11 }}>{generatedInvite}</code>
-                        <button type="button" className="ds-btn ds-btn--ghost" style={{ height: 26, fontSize: 10.5 }} onClick={() => copyText(generatedInvite)}>
-                          {copiedKey ? <Check size={12} /> : <Copy size={12} />} {t('Copy', '复制')}
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </div>
+            <Invitations key={actor.sessionId+actor.role} actor={actor} emailRequired={Boolean(siteKey)}/>
           </div>
         </div>
       )}
@@ -795,88 +470,8 @@ export function SettingsPage({
       {canManage && tab === 'keys' && (
         <div className="ds-grid">
           <div className="c8">
-            <div className="ds-card">
-              <div className="ds-card-hd">
-                <div>
-                  <div className="ds-card-title"><Key size={14} /><span>{t('Machine API Keys', '机器 API 密钥')}</span></div>
-                  <div className="ds-card-sub">{t('43-char plaintext shown once on creation · SHA-256 stored server-side', '43 位明文仅创建时展示一次 · 服务端仅保存 SHA-256 哈希')}</div>
-                </div>
-              </div>
-              <div className="ds-card-bd">
-                {canManage && (
-                  <form onSubmit={handleCreateKey} style={{ background: '#fbfcf7', border: '1px solid var(--line)', borderRadius: 6, padding: 12, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-                    <div className="wb-grid-2">
-                      <div className="wb-field">
-                        <label>{t('Key Label', '密钥名称')}</label>
-                        <input className="wb-input" value={label} onChange={(e) => setLabel(e.target.value)} placeholder="BI Export Sync" required />
-                      </div>
-                      <div className="wb-field">
-                        <label>{t('Expires In Days (1..90)', '有效期（1..90 天）')}</label>
-                        <input type="number" className="wb-input" min={1} max={90} value={expiresInDays} onChange={(e) => setExpiresInDays(Math.min(90, Math.max(1, Number(e.target.value) || 30)))} />
-                      </div>
-                    </div>
-                    <div className="wb-field">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                        <label style={{ margin: 0 }}>{t('Scopes', '授权作用域')}</label>
-                        {requestedArchiveSource && (
-                          <button type="button" className="ds-btn ds-btn--quiet" disabled={!archiveSource}
-                            onClick={() => {
-                              if (!archiveSource) return;
-                              setLabel('r4-open-corpus-pusher');
-                              setScopes(['ingest']);
-                              setAllowedSourceIds([archiveSource.id]);
-                            }}>
-                            {t('Use archive source preset', '应用归档来源预设')}
-                          </button>
-                        )}
-                      </div>
-                      <div className="pill-select">
-                        {ALL_SCOPES.map((sc) => (
-                          <button key={sc} type="button" className={scopes.includes(sc) ? 'on' : ''} onClick={() => toggleScope(sc)}>
-                            {sc}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="wb-field">
-                      <label>
-                        {t('Allowed Sources', '绑定来源')} {scopes.includes('ingest') ? t('(required for ingest)', '(含 ingest 必填)') : t('(optional)', '(可选)')}
-                      </label>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-                        {sources.map((s) => (
-                          <label key={s.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, cursor: 'pointer' }}>
-                            <input
-                              type="checkbox"
-                              checked={allowedSourceIds.includes(s.id)}
-                              onChange={() =>
-                                setAllowedSourceIds((prev) =>
-                                  prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id],
-                                )
-                              }
-                            />
-                            <span>{s.label}</span>
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                    {requestedArchiveSource && !archiveSource && !sourcesQuery.isPending &&
-                      <p className="muted">{t('The requested archive source is unavailable or inactive.', '指定的归档来源不可用或未启用。')}</p>}
-                    {keyErr && <div className="wb-alert wb-alert--error">{keyErr}</div>}
-                    <div>
-                      <button type="submit" className="ds-btn" disabled={createKeyMut.isPending}>
-                        {t('Issue Machine Key', '生成机器密钥')}
-                      </button>
-                    </div>
-                  </form>
-                )}
-
-                {revealedToken && <RevealedTokenBanner token={revealedToken.token} copied={copiedKey} onCopy={copyText} t={t} />}
-
-                <KeysTableRows keys={keys} onRevoke={(id) => revokeKeyMut.mutate(id)} t={t} />
-              </div>
-            </div>
+            <MachineKeys key={actor.sessionId+actor.role+initialQueryString} actor={actor} archiveId={sp.get('archiveSource')}/>
           </div>
-
           <BearerSnippetCard t={t} />
         </div>
       )}
