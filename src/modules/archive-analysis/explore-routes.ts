@@ -1,7 +1,7 @@
 import { QuickSearchRequest, StudySearchRequest } from "../../../packages/contracts/src/quick-search";
 import { studySearch } from "./study-search";
 import { formsByVersion, matchBoundary, queryForms, type QueryForms } from "./search-forms";
-import { quickSearch } from "./quick-search";
+import { meaningSuggestions, quickSearch } from "./quick-search";
 import { HistoryItemsQuery, type HistoryItems } from '../../../packages/contracts/src/project-changes';
 import { historyComparison, type HistorySnapshot } from './project-history';
 import { PeriodComparisonQuery } from "../../../packages/contracts/src/period-comparison";
@@ -1513,6 +1513,11 @@ export async function executeTermTrial(pool:Pool,bridge:ExploreArchiveBridge,act
 export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: ExploreArchiveBridge) {
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   const read = { auth: { access: "authenticated", browserOnly: true } } as const;
+
+  api.post("/v1/explore/suggestions", { config: read, schema: { body: QuickSearchRequest } }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return meaningSuggestions(pool, request.actor!, request.body);
+  });
 
   api.post("/v1/explore/quick-search", { config: read, schema: { body: QuickSearchRequest } }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");

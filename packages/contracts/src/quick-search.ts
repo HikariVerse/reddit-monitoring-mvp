@@ -28,6 +28,8 @@ export interface QuickAssociation {
 }
 export interface QuickLead {
   id: string;
+  /** An action or constraint found in the quoted text, e.g. battery replacement. */
+  topic?: string;
   title: string;
   summary: string;
   documentIds: string[];
@@ -40,6 +42,10 @@ export interface QuickSubject {
   documentIds: string[];
   associations: QuickAssociation[];
 }
+export interface MeaningSuggestions {
+  choices: { id: Exclude<QuickSubject['id'],'all'>; label: string }[];
+}
+
 export interface QuickSearchResponse {
   query: string;
   fromDate: string | null;

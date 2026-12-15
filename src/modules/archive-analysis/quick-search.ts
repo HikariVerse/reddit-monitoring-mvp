@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { ContentPlatform } from "../../../packages/contracts/src/common";
 import type {
-  QuickAssociation, QuickDocument, QuickSearchRequest, QuickSearchResponse, QuickSubject,
+  MeaningSuggestions, QuickAssociation, QuickDocument, QuickSearchRequest, QuickSearchResponse, QuickSubject,
 } from "../../../packages/contracts/src/quick-search";
 import { isAnalysisStopword } from "../../shared/text/analysis";
 import { fail } from "../../shared/errors";
@@ -111,9 +111,7 @@ export function day(raw: string | undefined) {
   return raw;
 }
 
-export async function quickSearch(
-  pool: Pool, actor: Actor, input: QuickSearchRequest, options: { fullText?: boolean } = {},
-): Promise<QuickSearchResponse> {
+function normalizeScope(input:QuickSearchRequest) {
   const query = input.query.normalize("NFKC").trim().replace(/\s+/gu, " ");
   if (!query || query.length > 200) fail(422, "invalid_search_term");
   const fromDate = day(input.fromDate);
@@ -123,15 +121,16 @@ export async function quickSearch(
   if (!platforms.length) fail(422, "invalid_research_platforms");
   const forms = queryForms(query);
   const terms = forms?.names.map(name=>name.toLowerCase()) ?? [query];
+  return {query,fromDate,toDate,platforms,forms,terms};
+}
+
+function quickScope(actor:Actor,{platforms,terms,fromDate,toDate,forms}:ReturnType<typeof normalizeScope>) {
   const compiled = compileContentFilter(actor, { platforms, anyTerms: terms }, undefined, {}, false, contentVisibility(actor));
   const bind = (date: string | null) => "$" + compiled.values.push(date);
   const start = bind(fromDate);
   const end = bind(toDate);
   // The same discovery predicate governs eligibility, source attribution and fallback time.
-  const { rows } = await pool.query<Row>(`
-    SELECT c.id, p.code AS platform, COALESCE(c.title,'') AS title, COALESCE(c.body_text,'') AS text,
-      COALESCE(c.permalink,c.url) AS url, c.created_at_source AS "publishedAt",
-      src.id AS "sourceId", src.label AS "sourceLabel", src.fetched AS "collectedAt"
+  const sql = `
     FROM ${contentTables}
     CROSS JOIN LATERAL (
       SELECT cs.id, cs.label, d.first_fetched_at AS fetched
@@ -143,8 +142,49 @@ export async function quickSearch(
       ${matchBoundary(forms,compiled.values)}
       AND (${start}::date IS NULL OR COALESCE(c.created_at_source,src.fetched) >= ${start}::date::timestamp AT TIME ZONE 'UTC')
       AND (${end}::date IS NULL OR COALESCE(c.created_at_source,src.fetched) < (${end}::date + 1)::timestamp AT TIME ZONE 'UTC')
-    ORDER BY COALESCE(c.created_at_source,src.fetched) DESC, c.id DESC LIMIT ${sampleLimit + 1}
-  `, compiled.values);
+    ORDER BY COALESCE(c.created_at_source,src.fetched) DESC, c.id DESC`;
+  return {sql,values:compiled.values};
+}
+
+// A context shared by two meanings cannot disambiguate the keyword.
+function meaning(forms:ReturnType<typeof queryForms>,context:string){
+  const matches=forms?.meanings.filter(choice=>choice.match.test(context));
+  return matches?.length===1 ? matches[0].id : undefined;
+}
+
+export async function meaningSuggestions(pool:Pool,actor:Actor,input:QuickSearchRequest):Promise<MeaningSuggestions>{
+  const normalized=normalizeScope(input);
+  const {forms,terms}=normalized;
+  // An unrecognised prefix must not trigger a search against stored material.
+  if(!forms?.meanings.length)return {choices:[]};
+  const {sql,values}=quickScope(actor,normalized);
+  // Return only matching context internally, never complete source rows or identities.
+  // The limit, ordering and 130-character lead-in mirror the optional quick preview.
+  const aliases=terms.map(term=>"$"+values.push(term));
+  const context=(field:string)=>{
+    const positions=aliases.map(term=>`NULLIF(strpos(lower(${field}),${term}),0)`);
+    return `substring(COALESCE(${field},'') FROM greatest(1,least(${positions.join(',')})-130) FOR 460)`;
+  };
+  const {rows}=await pool.query<{title:string;text:string}>(`
+    SELECT ${context('c.title')} AS title,${context('c.body_text')} AS text
+    ${sql} LIMIT ${sampleLimit}
+  `,values);
+  const visible=new Set(rows.map(row=>meaning(forms,row.title+"\n"+row.text)));
+  return {choices:forms.meanings.filter(choice=>visible.has(choice.id)).map(({id,label})=>({id,label}))};
+}
+
+export async function quickSearch(
+  pool: Pool, actor: Actor, input: QuickSearchRequest, options: { fullText?: boolean } = {},
+): Promise<QuickSearchResponse> {
+  const normalized=normalizeScope(input);
+  const {query,fromDate,toDate,platforms}=normalized;
+  const {sql,values}=quickScope(actor,normalized);
+  const { rows } = await pool.query<Row>(`
+    SELECT c.id, p.code AS platform, COALESCE(c.title,'') AS title, COALESCE(c.body_text,'') AS text,
+      COALESCE(c.permalink,c.url) AS url, c.created_at_source AS "publishedAt",
+      src.id AS "sourceId", src.label AS "sourceLabel", src.fetched AS "collectedAt"
+    ${sql} LIMIT ${sampleLimit + 1}
+  `,values);
 
   const documents = rows.slice(0, sampleLimit).map(row => ({
     ...row, collectedAt: row.collectedAt.toISOString(), publishedAt: row.publishedAt?.toISOString() ?? null,
@@ -178,8 +218,7 @@ export function summarizeDocuments<T extends QuickDocument>(query: string, docum
   const subjects = [subject("all", "全部结果", terms, hits)];
   for (const choice of forms?.meanings ?? []) {
     // Conflicting or absent context stays in the original result only.
-    const members=hits.filter(hit=>choice.match.test(hit.context) &&
-      !forms!.meanings.some(other=>other!==choice && other.match.test(hit.context)));
+    const members=hits.filter(hit=>meaning(forms,hit.context)===choice.id);
     subjects.push(subject(choice.id,choice.label,terms,members));
   }
   return { documents: hits.map(hit => hit.doc), subjects };
