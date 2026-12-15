@@ -1,0 +1,26 @@
+.app-shell .side-domain-title{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.app-shell .page-help-button{display:grid;place-items:center;width:26px;height:26px;flex:none;background:transparent;color:var(--muted);border-radius:6px;border:0;cursor:pointer}
+.app-shell .page-help-button:hover,.app-shell .page-help-button:focus-visible{background:var(--ds-selected);color:var(--ds-signal)}
+.page-guide[data-slot="drawer-content"]{width:min(448px,100vw);line-height:1.65;color:var(--ink);background:var(--ds-surface,#fff);font-size:14px}
+.page-guide [data-slot="drawer-header"]{padding:22px 45px 16px 22px}
+.page-guide header small{color:var(--ds-signal);font-size:12px}
+.page-guide [data-slot="drawer-title"]{font-size:20px;font-weight:650;margin:5px 0 4px}
+.page-guide [data-slot="drawer-body"]{padding:4px 22px 20px}
+.page-guide .workflow-map button{font-size:13px}
+.page-guide .pg-step{border-radius:10px;background:var(--ds-selected,#e7f3f2);padding:16px 18px}
+.page-guide .pg-step b{color:var(--ds-signal)}
+.page-guide p{margin:4px 0 0;font-size:13.5px;line-height:1.8}
+.page-guide [data-slot="drawer-body"]>p{font-size:13px;color:var(--muted);margin:14px 0 18px}
+.page-guide details{border-block-start:1px solid var(--line);padding:12px 0;margin:0}
+.page-guide summary,.page-guide .pg-link,.page-guide .pg-key{display:flex;gap:8px;align-items:center}
+.page-guide summary{font-size:14px;font-weight:600;cursor:pointer}
+.page-guide summary svg:last-child{margin-left:auto;flex:none}
+.page-guide details[open] summary svg:last-child{transform:rotate(180deg)}
+.page-guide details p{margin:9px 0}
+.page-guide .pg-link{border:0;background:transparent;padding:6px 0;color:var(--ds-signal);font-size:13px;cursor:pointer}
+.page-guide .pg-link:hover{text-decoration:underline}
+.page-guide .pg-key{margin:10px 0 0;justify-content:space-between;font-size:13px}
+.page-guide kbd{border-radius:4px;background:var(--ds-surface-subtle);padding:3px 8px;font-size:12px}
+.page-guide .pg-related{margin-top:12px;border-block-start:1px solid var(--line);padding-top:12px}
+.page-guide .pg-related b{font-size:12px;color:var(--muted);display:block;margin-bottom:6px}
+.page-guide [data-slot="drawer-footer"]{padding:14px 22px max(14px,env(safe-area-inset-bottom));gap:8px}

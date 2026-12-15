@@ -1,6 +1,6 @@
 import type { ReportFeedSelection } from '../../../../packages/contracts/src/reports'
 import { feedPlanPath } from '../../../../packages/contracts/src/feed-scope'
-import { findLessons, guideFor } from './fieldGuide'
+import { guideFor, guideSection, guidePath, searchLessons } from './fieldGuide'
 import { apiClient, liveFetch } from '../api/client'
 import { aiPlanPath } from './automationScope'
 import { reportsApi } from '../api/reports'
@@ -142,8 +142,11 @@ export async function resolveTurn({path,question,intent}:Turn, signedIn:boolean,
     const brief=await liveFetch<Brief>('/research/brief/'+obj.kind+'/'+encodeURIComponent(obj.id),{signal,cache:'no-store'})
     return {title:brief.title,body:'以下摘自已保存的结果，可展开全文或按问题请求模型解读。',brief,links:brief.references.slice(0,8).map(r=>({label:r.title,href:r.studyId?'/explore?'+new URLSearchParams({studyId:r.studyId,evidenceId:r.id}):r.url}))}
   }
-  const hits=/本页|这个页面|当前页面|这里/.test(question)?[guide]:findLessons(question)
-  const lesson=hits[0]??guide
-  return {title:lesson.name,body:(hits.length?'':'没有完全匹配的说明。\n')+lesson.task+'\n'+lesson.notes[0],
-    links:[{label:'打开指南 · '+lesson.name,href:'/docs?guide='+lesson.id},{label:'前往操作',href:lesson.path},...hits.slice(1,3).map(l=>({label:'相关 · '+l.name,href:'/docs?guide='+l.id}))]}
+  const current=guideSection(guide,params.get('part'))
+  const hits=/本页能做什么|这个页面|当前页面|这里能|本页用途/.test(question)?[current]:searchLessons(question)
+  const {lesson,part,heading,answer}=hits[0]??current
+  return {title:part?heading:lesson.name,body:(hits.length?'':'没有完全匹配的说明。\n')+
+      (part?answer:lesson.task+'\n'+lesson.notes[0]),
+    links:[{label:'打开指南 · '+lesson.name,href:guidePath(lesson,part)},{label:'前往操作',href:lesson.path},
+      ...hits.slice(1,3).map(hit=>({label:'相关 · '+hit.heading,href:guidePath(hit.lesson,hit.part)}))]}
 }

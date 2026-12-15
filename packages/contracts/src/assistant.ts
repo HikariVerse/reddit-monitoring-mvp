@@ -61,6 +61,8 @@ export function assistantPath(raw: string) {
     if (key.endsWith('Id') && !/^[\w.:-]{1,128}$/.test(value)) continue;
     params.set(key,value);
   }
+  const chapter=source.get('part');
+  if (route==='/docs' && chapter && /^[a-z][a-z0-9-]{0,48}$/.test(chapter)) params.set('part',chapter);
   const query = params.toString();
   return query && query.length+route.length+1<=4096 ? route+'?'+query : route;
 }
@@ -106,7 +108,7 @@ export function planTurn(question:string, path:string, suggestion?:Suggestion, h
   const tools = new Set<AssistantTool>(suggestion?.tools??[]);
   const add = (name:AssistantTool)=>tools.add(name);
   const resource=Boolean(target.studyId||target.reportId||target.reportPair||target.projectId||hasPrior);
-  const instructions= /怎么|如何|帮助|操作步骤|用途|指南|本页能|使用说明|how (can|do|to)/i.test(q);
+  const instructions= /怎么|如何|为什么|为何|是什么|什么意思|啥意思|有什么区别|帮助|操作步骤|用途|指南|本页能|使用说明|how (can|do|to)|what (?:does|is)|why (?:is|do)/i.test(q);
   if(!suggestion){
     if(instructions) add('guide');
     else {

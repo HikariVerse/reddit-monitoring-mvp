@@ -1,7 +1,7 @@
 import '../styles/workbench-ui.css';
 import { planPath } from '../lib/assistant';
 import { AssistantHistory } from '../components/assistant/AssistantHistory';
-import { guideFor } from '../lib/fieldGuide';
+import { PageHelp } from '../components/guide/PageHelp';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { liveFetch } from '../api/client';
@@ -39,7 +39,6 @@ import {
   Sparkles,
   User,
   Users,
-  X,
 } from 'lucide-react';
 import {
   useAnnotationsListQuery,
@@ -221,20 +220,23 @@ export function WorkbenchShell({
 
   const isAuthed = Boolean(actor);
   const canWrite = actor?.role === 'owner' || actor?.role === 'admin';
-  const projectsQuery = useProjectsQuery(isAuthed);
+  const activeDomain = resolveShellActiveDomain(route, canWrite);
+  const researchNav = isAuthed && activeDomain === 'research';
+  const planUsage = ['reports', 'assistant', 'settings'].includes(activeDomain);
+  const projectsQuery = useProjectsQuery(researchNav);
   const sourcesQuery = useSourcesQuery(canWrite);
-  const queriesQuery = useSavedQueriesQuery(isAuthed);
-  const annotationsQuery = useAnnotationsListQuery(isAuthed);
+  const queriesQuery = useSavedQueriesQuery(researchNav);
+  const annotationsQuery = useAnnotationsListQuery(researchNav);
   const assetsQuery = useQuery({
     queryKey: ['research-assets', '', 'all', 0],
     queryFn: ({ signal }) => liveFetch<{ assets: unknown[] }>('/workspace/assets?q=&offset=0&limit=50', { signal }),
-    enabled: isAuthed,
+    enabled: researchNav,
     staleTime: 60_000,
   });
   const budgetsQuery = useBudgetsQuery(canWrite);
-  const quotasSummaryQuery = useQuotasSummaryQuery(isAuthed);
+  const quotasSummaryQuery = useQuotasSummaryQuery(isAuthed && !planUsage && activeDomain!=='ops');
   const viewerJobsQuery = useRecentJobsQuery({ limit: 5 }, isAuthed && !canWrite);
-  const recentRunsQuery = useReportRunsQuery({ limit: 12 }, isAuthed);
+  const recentRunsQuery = useReportRunsQuery({ limit: 12 }, researchNav || (isAuthed && activeDomain==='reports'));
 
   const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data?.projects]);
   const sources = useMemo(() => sourcesQuery.data?.sources ?? [], [sourcesQuery.data?.sources]);
@@ -294,7 +296,6 @@ export function WorkbenchShell({
     ? projects.find(project => project.id === urlProjectId)
     : projects.find(project => project.id === selectedProjectId) ?? projects[0];
 
-  const activeDomain = resolveShellActiveDomain(route, canWrite);
   void selectedProjectId;
   void onSelectProjectId;
   void resolvedProject;
@@ -318,7 +319,12 @@ export function WorkbenchShell({
     const onKey = (e: KeyboardEvent) => {
       if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       const target = e.target as HTMLElement | null;
-      const typing = target && /INPUT|TEXTAREA|SELECT/.test(target.tagName);
+      const typing = target && (/INPUT|TEXTAREA|SELECT/.test(target.tagName) || target.isContentEditable);
+      if (!typing && !e.altKey && !e.metaKey && !e.ctrlKey && e.key === '?') {
+        e.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
 
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -351,18 +357,17 @@ export function WorkbenchShell({
   }, [paletteOpen, shortcutsOpen, openPop]);
 
   const channelUsage = activeDomain === 'ops' && canWrite;
-  const usePlan = ['reports', 'assistant', 'settings'].includes(activeDomain);
-  const plan = useSubscriptionQuery(usePlan ? actor?.userId : undefined);
+  const plan = useSubscriptionQuery(planUsage ? actor?.userId : undefined);
   const counter = activeDomain === 'assistant' ? 'assistant' :
     activeDomain === 'settings' && currentTab === 'automation' ? 'schedules' :
     activeDomain === 'settings' && currentTab === 'mcp' ? 'mcp' : 'reports';
   const usageLabel = channelUsage ? t('Channel requests today','今日渠道请求') :
-    !usePlan ? t('Collection today','今日采集请求') :
+    !planUsage ? t('Collection today','今日采集请求') :
     counter === 'assistant' ? t('Assistant today','今日助手用量') :
     counter === 'schedules' ? t('Active schedules','启用计划') :
     counter === 'mcp' ? t('MCP writes today','今日 MCP 写入') : t('Research today','今日研究任务');
   const quotaStats = useMemo(() => {
-    if (!usePlan) return computeQuotaStats(channelUsage, quotasSummaryQuery.data, budgets);
+    if (!planUsage) return computeQuotaStats(channelUsage, quotasSummaryQuery.data, budgets);
     const p = plan.data;
     if (!p || plan.isError) return {pct: 0, used: '—', cap: '—', status: 'normal'};
     const [used, cap] = counter === 'assistant' ? [p.features.assistant.used, p.dailyAssistant] :
@@ -371,7 +376,7 @@ export function WorkbenchShell({
     const pct = cap > 0 ? Math.min(100, Math.floor(100 * used / cap)) : 0;
     return {used: String(used), cap: String(cap), pct,
       status: !cap ? 'disabled' : used >= cap ? 'exhausted' : pct >= 80 ? 'warning' : 'normal'};
-  }, [usePlan, counter, channelUsage, budgets, quotasSummaryQuery.data, plan.data, plan.isError]);
+  }, [planUsage, counter, channelUsage, budgets, quotasSummaryQuery.data, plan.data, plan.isError]);
 
   const navigateAndClose = useCallback(
     (path: string) => {
@@ -730,6 +735,10 @@ export function WorkbenchShell({
                         : activeDomain === 'research'
                           ? t('Research Space', '研究空间')
                           : t('Information Feed', '信息流')}
+              <button type="button" className="page-help-button" aria-label={t('Page guide','本页指南')}
+                title={t('Open page guide (?)','打开本页指南（?）')} onClick={()=>setShortcutsOpen(true)}>
+                <BookOpen size={16}/>
+              </button>
             </div>
             <p className="side-domain-desc">
               {activeDomain === 'reports'
@@ -1438,53 +1447,8 @@ export function WorkbenchShell({
         </div>
       )}
 
-      {/* ================= 5. Keyboard Shortcuts Modal ================= */}
-      {shortcutsOpen && (
-        <div className="sr-modal-backdrop" onClick={() => setShortcutsOpen(false)}>
-          <div className="sr-modal" style={{ width: 'min(480px, 100%)', padding: '22px 24px' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <div>
-                <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 650 }}>
-                  {t('Help & Shortcuts', '帮助与快捷键')}
-                </h3>
-                <p style={{ fontSize: 11.5, color: 'var(--faint)', marginTop: 2 }}>
-                  {t('Fast workbench navigation & controls', '快速切换面板、检索与皮肤调色')}
-                </p>
-              </div>
-              <button type="button" className="sr-btn sr-btn--subtle sr-btn--xs" onClick={() => setShortcutsOpen(false)}>
-                <X size={15} />
-              </button>
-            </div>
-            <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:14}}>
-              <button className="ds-btn" onClick={()=>{setShortcutsOpen(false);navigateAndClose('/docs?guide='+guideFor(route+'?'+currentSearch).id)}}>
-                <BookOpen size={15}/>{t('Page guide','本页指南')}
-              </button>
-              <button className="ds-btn ds-btn--ghost" onClick={()=>{setShortcutsOpen(false);navigateAndClose('/docs')}}>
-                {t('Getting started','快速入门')}
-              </button>
-            </div>
-            <div style={{ display: 'grid', gap: 2 }}>
-              {[
-                [t('Open Command Palette', '打开命令面板'), 'Ctrl / ⌘ + K'],
-                [t('Toggle Context Sidebar', '展开/收起次级边栏'), '['],
-                [t('Close Active Modal / Popover', '关闭当前浮层'), 'Esc'],
-                [t('Switch Color Skin', '切换皮肤色调'), t('Topbar Skin Button', '顶栏皮肤按钮')],
-                [t('Switch Language', '切换中英文'), t('Topbar EN/中文', '顶栏语言切换')],
-              ].map(([label, key]) => (
-                <div key={label} className="toggle-line" style={{ borderBottom: '1px solid #f3f5ee' }}>
-                  <span>{label}</span>
-                  <span className="kbd">{key}</span>
-                </div>
-              ))}
-            </div>
-            <div style={{ marginTop: 14, textAlign: 'right' }}>
-              <button type="button" className="ds-btn" onClick={() => setShortcutsOpen(false)}>
-                {t('Got it', '知道了')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <PageHelp key={window.location.pathname+currentSearch} path={window.location.pathname+'?'+currentSearch}
+        open={shortcutsOpen} close={()=>setShortcutsOpen(false)} go={navigateAndClose} ask={onAsk}/>
     </div>
     </TooltipProvider>
   );

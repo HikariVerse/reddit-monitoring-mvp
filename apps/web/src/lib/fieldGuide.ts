@@ -1,3 +1,4 @@
+import {chapters} from './guideChapters'
 export type Lesson = {
   id: string; group: string; name: string; task: string; path: string; terms: string;
   steps: [string, string, string]; notes: [string, string, string]; limit: string
@@ -27,24 +28,90 @@ export const lessons: Lesson[] = [
    steps:['预览并启用','确认本人邮箱','查看结果与撤回'],notes:['从研究、项目、已保存查询、资讯或 AI 发布日历带入条件。固定研究成员复用原快照，固定日期会重新检索。预览下次范围内已收录的样本，再保存。默认暂停，点「恢复」启用。','在「运行与邮件」中打开当前版本的报告，预览邮件并勾选本人邮箱授权。仅发送本次不会开启自动邮件。','定时报告有新增引用且最近七天有可核实的引用时，才会尝试投递。修改或暂停计划会撤回授权，也可直接点「撤回授权」。'],limit:'需后台持续运行，调度或邮件检查延迟时请联系管理员。历史中可查看生成、跳过、受理与失败状态。服务受理后仍需确认送达。授权撤回后无法收回已经提交的邮件。'},
   {id:'quota',group:'工具与账户',name:'订阅与配额',task:'定位功能受限的原因，分清角色、来源和额度。',path:'/settings?tab=quota',terms:'用户组 权益 升级 免费 限制 用量 订阅 额度 到期',
    steps:['核对权益来源','查看用量','申请开通或续期'],notes:['在我的订阅里比较 Free、Pro 和当前有效额度。多个组按最高额度和最短间隔合并，限时个人例外优先。','研究任务、助手解读与规划、MCP 写入和自动邮件每天在 UTC 零点重置。启用计划按当前数量计算。若仅一条引用打不开，先核对来源授权。','申请将交给账户所有者处理，不会自动扣款。到期后按 Free 权益运行，超额计划执行时会暂停。续期后可在自动化中心手动恢复。'],limit:'订阅和用户组不会授予管理角色、扩大机器令牌范围或绕过系统预算。历史报告按原访问权限保留。'},
+  {id:'methods',group:'研究与交付',name:'统计口径与分析方法',task:'读懂命中、入选、有效样本和图表分母。',path:'/explore',terms:'样本 命中 总体 分母 归档 情感 情绪 有效 置信度 抽样 覆盖率 CPU GPU',
+   steps:['界定总体','核对分母','评估局限'],notes:['先看总命中的单位及状态。候选数表示仍需筛选的资料，精确命中依赖本次检索计划与归档覆盖。','每张图可能只使用一部分样本。检查有效字段、时间范围、对象和单位，再阅读百分比。','核对来源构成、缺测和重复发言。小样本中的单条意见可能明显改变比例，先找原文和反例。'],limit:'自动分类和情绪分析可能受到否定、假设、转述、语言和计算精度影响。重要结论请人工复核。'},
+  {id:'evidence',group:'研究与交付',name:'证据与模型可读结果',task:'让一条结论可以回到对应研究、引用和原始资料。',path:'/reports?view=list',terms:'引用 导出 JSON Markdown 证据编号 标注 下载 公开 私有 结果 模型可读',
+   steps:['从结论定位','核对原文','导出与分享'],notes:['打开报告章节中的引用编号或探索图上的数据点。先看引用对应的指标、日期与对象。','对照摘录前后文、原帖与讨论串。区分作者的实际体验、假设和转述。','选择 Markdown、JSON 或独立 HTML。先确认接收人可以看到原文，导出时记录研究范围和数据版本。'],limit:'报告保存的证据条数可少于引用出现次数。已删除、撤权或过期的内容可能不再允许在线回查。'},
+  {id:'workspace',group:'研究与交付',name:'收藏、笔记与保存查询',task:'保存值得重用的原文和筛选条件，在下一次研究继续。',path:'/workspace',terms:'收藏 标注 笔记 已保存查询 资料夹 资产 发现 工作区 查询条件',
+   steps:['保留线索','整理问题','再次检索'],notes:['在业务页面保存有价值的研究发现、原文或检索条件。需要核对具体判断时记下对应的证据。','在收藏与查询中切换研究发现、已保存查询或内容笔记。按关键词定位要继续处理的记录。','运行已保存查询前核对时间和来源。需要定期复查时，可在自动化中心复用支持的查询。'],limit:'保存查询会保留检索条件。资料更新或权限变化后，再次运行得到的结果可能不同。'},
+  {id:'tasks',group:'研究与交付',name:'任务进度与恢复',task:'查找离开页面前提交的工作，判断能否安全重试。',path:'/projects?view=my-jobs',terms:'任务 进度 恢复 取消 重试 排队 卡住 缓慢 失败 断开 超时',
+   steps:['找到任务','确认状态','恢复工作'],notes:['打开任务记录，结合标题、提交时间和任务类型查找。助手的连续任务还可以在原会话查看每一步回执。','已提交不等于完成。先确认当前正在检索、分析、生成还是等待确认。取消请求生效前仍可能有步骤正在结束。','已完成任务可打开结果。遇到错误先查看原因，修复来源、权限或范围后，再使用页面提供的重试与恢复入口。'],limit:'刷新或断开网络后不要急于重复提交。先回到任务记录核对，避免创建重复任务或多次占用额度。'},
+  {id:'account',group:'工具与账户',name:'账户与安全验证',task:'核对当前身份，处理登录、验证和凭据管理。',path:'/settings?tab=account',terms:'登录 账号 邀请 MFA 口令 验证码 二次验证 设备 退出 安全 授权',
+   steps:['核对账户','验证身份','管理凭据'],notes:['在设置查看当前登录邮箱、角色和会话。受邀加入时请使用邀请对应的邮箱。','按验证窗口提示完成二次验证。只有本人发起的操作才应继续。若会话失效，请重新登录并核实当前页面。','定期检查授权客户端和有效期。设备停用时吊销对应凭据。复制失败时先确认安全存储成功再关闭一次性展示。'],limit:'管理员机器凭据与个人 MCP 是两类独立授权。请勿把密钥、验证码或邀请链接写进助手问题、笔记或截图。'},
+  {id:'operations',group:'团队与支持',name:'来源和任务运维',task:'从数据缺失追到采集记录、渠道配置和可恢复操作。',path:'/sources?tab=jobs',terms:'管理员 运维 采集 来源 渠道 供应商 模型 预算 诊断 API Key 健康 队列',
+   steps:['定位来源','检查诊断','处理作业'],notes:['有运维权限的成员可以从来源历史打开对应采集任务，核对实际请求范围、最近成功时间与错误。','根据提示查看供应商配置、来源状态、渠道预算和任务诊断。完成身份验证后，仅对需要的配置做修改。','重试前核对费用、已有入库结果和原任务参数。已完成或不支持重放的作业不可重复提交。'],limit:'部分运维操作需要管理员或所有者角色。不要将真实供应商凭据发送给其他用户或助手。'},
+  {id:'members',group:'团队与支持',name:'成员、用户组与权益',task:'区分团队角色、资料范围和可用功能，为成员调整计划。',path:'/settings?tab=members',terms:'管理 团队 邀请 用户组 成员 权限 角色 续期 例外 批量 Pro',
+   steps:['确认成员','配置权益','复核生效值'],notes:['先确认成员邮箱、角色与来源访问。为人员分配管理角色前，核对所需管理能力。','具备操作权限的账户可管理订阅申请，按套餐或用户组配置额度。仅对少数例外指定个人限额和期限。','操作完成后核对实际生效的权益、来源和到期时间。若提示记录已更新，重新读取后再确认。'],limit:'套餐和用户组决定产品限额，管理权限和来源授权单独生效。套餐调整没有真实扣款。'},
+  {id:'troubleshooting',group:'团队与支持',name:'常见问题与故障处理',task:'区分无资料、无权限、额度不足与服务异常。',path:'/projects?view=my-jobs',terms:'为什么 无法 打不开 错误 故障 失败 排查 不可用 没有结果 401 403 409 429 503',
+   steps:['识别现象','核对条件','安全重试'],notes:['记录出现问题的页面、操作、时间、任务状态和错误提示。不要复制令牌、验证码或包含私有数据的请求。','若无法访问，先核对当前账户和来源权限。若结果为空，检查时间范围、筛选和样本。若无法提交，检查对应额度。','确认服务恢复和上次提交状态后，再按页面提示重试。仍未解决时，可将任务编号和脱敏后的提示交给管理员。'],limit:'提交结果不确定时，先检查运行记录。不要连续点击生成、重试或发送邮件。'},
 ]
-export function guideFor(path: string) {
-  const [route, query] = path.split('?')
-  const params = new URLSearchParams(query)
-  const key = route === '/docs' ? params.get('guide') : route === '/settings' ? params.get('tab') || 'quota'
-    : route.startsWith('/reports') ? 'reports' : ['/focus','/app/feed'].includes(route) ? 'news'
-    : route === '/workspace' ? 'projects' : route === '/content' ? 'sources' : route.slice(1)
-  return lessons.find(l => l.id === key) ?? lessons[0]
+const groups=['开始使用','研究与交付','跟踪动态','工具与账户','团队与支持']
+lessons.sort((a,b)=>groups.indexOf(a.group)-groups.indexOf(b.group))
+
+export function guideFor(path:string){
+  const [route, query]=path.split('#')[0].split('?')
+  const p=new URLSearchParams(query)
+  const tab=p.get('tab')
+  const view=p.get('view')
+  const key=route==='/docs'?p.get('guide'):route==='/settings'?
+      tab==='members'||tab==='keys'?'members':tab==='mcp'||tab==='automation'||tab==='quota'?tab:'account'
+    :route==='/sources'||route==='/admin/queue'?'operations'
+    :route==='/projects'&&view==='reports'?'reports'
+    :route.startsWith('/reports/runs/')||route==='/projects'&&view==='my-jobs'?'tasks'
+    :route.startsWith('/reports')?'reports'
+    :route==='/explore'&&p.has('evidenceId')?'evidence'
+    :['/focus','/app/feed'].includes(route)?'news'
+    :route==='/content'||route==='/projects'&&view==='resources'?'sources':route.slice(1)
+  return lessons.find(l=>l.id===key)??lessons[0]
 }
-export function findLessons(input: string) {
-  const q = input.toLowerCase().trim()
-  if (!q) return lessons
-  const tokens = Array.from(new Set(q.match(/[a-z0-9]+/g)??[]))
-  const words = [...tokens, ...Array.from(q.matchAll(/(?=([\u4e00-\u9fff]{2}))/g), m => m[1])]
-  return lessons.map(l => {
-    const title = [l.name,l.terms].join(' ').toLowerCase()
-    const body = [l.task,...l.steps,...l.notes,l.limit].join(' ').toLowerCase()
-    const score = (title.includes(q)?20:body.includes(q)?10:0) + words.reduce((n,w)=>n+(title.includes(w)?4:body.includes(w)?1:0),0)
-    return {l,score}
-  }).filter(x=>x.score).sort((a,b)=>b.score-a.score).map(x=>x.l)
+
+export function guidePath(lesson:Lesson,part?:string) {
+  return '/docs?guide='+lesson.id+(part?'&part='+encodeURIComponent(part):'')
+}
+
+const normalize=(s:string)=>s.normalize('NFKC').toLowerCase().trim()
+const index=lessons.map(l=>{
+  const parts=[
+    ...l.steps.map((heading,i)=>({id:'step-'+(i+1),heading,answer:l.notes[i],extra:''})),
+    ...(chapters[l.id]??[]).map(c=>({id:c.id,heading:c.title,answer:c.answer,extra:[c.details,c.code?.source].join(' ')})),
+  ]
+  return {l,title:normalize(l.name),terms:normalize(l.terms+' '+l.id),intro:normalize(l.task+' '+l.limit),
+    parts:parts.map(p=>({...p,name:normalize(p.heading),body:normalize(p.answer),extra:normalize(p.extra)}))}
+})
+export type LessonHit={lesson:Lesson;part?:string;heading:string;answer:string}
+
+export function searchLessons(input:string):LessonHit[]{
+  const q=normalize(input).slice(0,250)
+  if(!q)return lessons.map(lesson=>({lesson,heading:lesson.name,answer:lesson.task}))
+  const tokens=[...new Set([...(q.match(/[a-z0-9]+(?:[._-][a-z0-9]+)*/g)??[]),
+    ...Array.from(q.matchAll(/(?=([\u4e00-\u9fff]{2}))/g),m=>m[1])])]
+    .filter(w=>!['怎么','怎样','什么','如何','为何','可以','能否','这个','办法','我的','使用','的话','帮我','应该','为什么'].includes(w))
+  const score=(text:string)=> (text.includes(q)?16:0)+tokens.reduce((n,w)=>n+(text.includes(w)?(w.length>2?3:1):0),0)
+  return index.map(({l,title,terms,intro,parts})=>{
+    const primary=score(title)*8+score(terms)*3+score(intro)
+    const best=parts.map(p=>({p,points:score(p.name)*6+score(p.body)*2+score(p.extra)})).sort((a,b)=>b.points-a.points)[0]
+    const selected=best.points>0 && (!title.includes(q)||best.p.name.includes(q)) ? best.p:undefined
+    return {lesson:l,score:primary+best.points,part:selected?.id,heading:selected?.heading??l.name,answer:selected?.answer??l.task}
+  }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score)
+}
+export function findLessons(input:string) {
+  return searchLessons(input).map(hit=>hit.lesson)
+}
+
+export function guideSection(lesson:Lesson,part:string|null):LessonHit{
+  const section=index.find(x=>x.l===lesson)?.parts.find(p=>p.id===part)
+  return {lesson,part:section?.id,heading:section?.heading??lesson.name,answer:section?.answer??lesson.notes[0]}
+}
+
+export function relatedLessons(lesson:Lesson){
+  const related:Record<string,string[]>={
+    start:['explore','news','assistant'],sources:['explore','methods','operations'],
+    explore:['methods','projects','reports'],projects:['workspace','reports','automation'],reports:['evidence','tasks','automation'],
+    methods:['explore','evidence','reports'],evidence:['reports','mcp','methods'],tasks:['reports','automation','troubleshooting'],
+    workspace:['projects','automation','evidence'],news:['ai','explore','automation'],ai:['news','automation','evidence'],
+    assistant:['reports','quota','mcp'],mcp:['evidence','quota','account'],automation:['news','quota','tasks'],
+    quota:['members','account','automation'],account:['quota','mcp','members'],members:['quota','account','operations'],
+    operations:['sources','tasks','troubleshooting'],troubleshooting:['tasks','account','quota'],
+  }
+  return (related[lesson.id]??['start']).map(id=>lessons.find(l=>l.id===id)!)
 }
