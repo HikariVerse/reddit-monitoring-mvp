@@ -131,7 +131,9 @@ async function retainStudyTrees(db: Pool | PoolClient, ownerUserId: string, stud
     ))`, [ownerUserId, studyIds]);
 }
 
-export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
+export function createPgExploreStudyStore(pool: Pool, beforeProjectSave?: (
+  client: PoolClient, projectId: string, alreadySaved: boolean,
+) => Promise<void>): ExploreStudyStore {
   const studySummaryCache = new Map<
     string,
     { generated_at: string; analyzed_count: number; platform_breakdown: Array<{ platform: string; documents: number }> }
@@ -216,9 +218,9 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
       return transaction(pool, async (client) => {
         if (existingProjectId && !(await projectSources(client, actor, existingProjectId)).can_edit) fail(403, "project_not_writable");
         const { rows: [study] } = await client.query<{
-          project_id: string | null; request_json: ExploreAnalyzeRequest; response_json: ExploreAnalyzeResponse;
+          project_id: string | null; retained: boolean; request_json: ExploreAnalyzeRequest; response_json: ExploreAnalyzeResponse;
         }>(
-          `SELECT project_id, request_json, response_json FROM report_explore_study
+          `SELECT project_id, expires_at='infinity' AS retained, request_json, response_json FROM report_explore_study
            WHERE study_id = $1 AND owner_user_id = $2 AND expires_at > NOW() FOR UPDATE`,
           [studyId, actor.userId],
         );
@@ -231,6 +233,9 @@ export function createPgExploreStudyStore(pool: Pool): ExploreStudyStore {
           originKind: "manual",
           researchGoal: study.request_json.query || null,
         })).id;
+        const alreadySaved = study.project_id === projectId && study.retained;
+        await beforeProjectSave?.(client, projectId, alreadySaved);
+        if (alreadySaved && beforeProjectSave) return { projectId };
         await client.query(
           "UPDATE report_explore_study SET project_id = $2, expires_at = 'infinity' WHERE study_id = $1",
           [studyId, projectId],

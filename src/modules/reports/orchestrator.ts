@@ -1186,7 +1186,10 @@ export async function startOrReuseReportRun(
   deps: ReportOrchestratorDeps,
   actor: Actor,
   input: ReportRunCreateInputType,
-  extra?: { scheduleId?: string | null; scheduleSlot?: string | null; executionKind?: "report" | "analysis" | "collection" },
+  extra?: {
+    scheduleId?: string | null; scheduleSlot?: string | null; executionKind?: "report" | "analysis" | "collection";
+    onInserted?: (client: PoolClient, runId: string) => Promise<void>;
+  },
 ) {
   const { pool } = deps;
   if (input.feedSelection && (input.primarySource !== "stories" || input.collectionAction?.enabled || input.collectionActions?.some(item => item.action.enabled) ||
@@ -1243,7 +1246,7 @@ export async function startOrReuseReportRun(
       if (!duplicate.rowCount) fail(429, "今日研究任务额度已用完，UTC 零点重置");
       return { rows: [] as ReportRunRow[] };
     }
-    return client.query<ReportRunRow>(
+    const result = await client.query<ReportRunRow>(
     `WITH owned AS (
        SELECT id FROM report_draft
        WHERE id=$3::uuid AND owner_user_id=$2 AND status='draft' AND ($12::int IS NULL OR revision=$12)
@@ -1275,6 +1278,8 @@ export async function startOrReuseReportRun(
       JSON.stringify({ ...input, executionKind: extra?.executionKind }), input.draftRevision ?? null,
     ],
     );
+    if (result.rows.length) await extra?.onInserted?.(client, runId);
+    return result;
   });
   if (!inserted) {
     const existing = await findExisting();
