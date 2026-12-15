@@ -151,6 +151,7 @@ export function ExploreInsightsWorkspace({
     mutationFn: async () => {
       const request = buildResearchRequest();
       return reportsApi.upsertDraft({ template: 'commerce', title: request.query.slice(0, 160), input: {
+        delivery:request.purpose?.trim() ? 'decision' : undefined,
         topic: request.query, focus: request.purpose ?? '', platforms: request.platforms, fromDate, toDate,
         subredditsText: request.subreddits?.join(', ') ?? '', profile: request.profile, sampleLimit: request.limit, retrievalWidth: request.retrievalWidth,
         useModelTerms: request.useModelTerms, retrievalPlan: request.retrievalPlan, analysisFocus:request.analysisFocus,
