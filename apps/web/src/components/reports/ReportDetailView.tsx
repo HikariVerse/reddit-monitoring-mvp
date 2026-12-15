@@ -29,6 +29,35 @@ import { formatApiError } from '../../api/hooks';
 import { safeHttpUrl } from '../../lib/sourceLabels';
 import { ReportChartRenderer } from './ReportChartRenderer';
 import { ExploreEvidenceModal } from '../explore/ExploreEvidenceModal';
+import './evidence-breakdown.css';
+
+function EvidenceBreakdown({items, open}: {items: ReportEvidenceItem[]; open: InspectEvidence}) {
+  const sources = new Map<string, string[]>();
+  for (const item of items) {
+    const label = evidenceSource(item) || '来源未标注';
+    const ids = sources.get(label) ?? [];
+    ids.push(item.id);
+    sources.set(label, ids);
+  }
+  if (sources.size < 2) return null;
+  const ranked = [...sources.entries()].sort((a,b)=>b[1].length-a[1].length);
+  const visible = ranked.length > 6
+    ? [...ranked.slice(0,5), [`其余 ${ranked.length-5} 个来源`,ranked.slice(5).flatMap(([,ids])=>ids)] as const]
+    : ranked;
+  return <details className="rw-split">
+    <summary>原文快照分布 · {sources.size} 个来源或社区</summary>
+    <p>按保存的快照条数分组，同一讨论可能有多条引用。点击来源核查原文。此处占比仅描述引用构成。</p>
+    {visible.map(([label,ids],i)=><button key={i} type="button" onClick={()=>open(ids, label+' · 引用快照')}>
+      <span title={label}>{label}</span>
+      <svg width="100%" height="10" aria-hidden="true">
+        <rect width="100%" height="10" rx="3" fill="currentColor" opacity=".08"/>
+        <rect width={100*ids.length/items.length+'%'} height="10" rx="3" fill="currentColor"/>
+      </svg>
+      <b>{ids.length} 条</b>
+      <span>{(100*ids.length/items.length).toFixed(1)}%</span>
+    </button>)}
+  </details>
+}
 
 const KIND_LABELS: Record<string, { label: string; color: string; bg: string }> = {
   observation: { label: '观察事实', color: '#0f766e', bg: '#f0fdfa' },
@@ -142,6 +171,22 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
     () => new Map((report?.evidence ?? []).map((e) => [e.id, e])),
     [report?.evidence],
   );
+  useEffect(() => {
+    const follow = () => {
+      const id = new URLSearchParams(location.hash.slice(1)).get('evidence');
+      const item = id && evidenceMap.get(id);
+      if (!item) return;
+      setDrawerSearch('');
+      setPointEvidence(null);
+      setDrawerState({title: '引用快照 · '+id, items: [item]});
+    };
+    const frame = requestAnimationFrame(follow);
+    window.addEventListener('hashchange',follow);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('hashchange',follow);
+    };
+  },[evidenceMap]);
 
   const openEvidence: InspectEvidence = (ids, title, refs, sectionId) => {
     drawerTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -382,6 +427,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
           </header>
 
           {showBrief && <ReportBrief brief={brief} open={openEvidence} jump={jump} expand={() => jump("executive_summary")}/>}
+          <EvidenceBreakdown items={report.evidence} open={openEvidence}/>
           {/* Finding Filter & Search Toolbar */}
           {totalFindingsCount > 0 && (
             <div className="rw-filter"

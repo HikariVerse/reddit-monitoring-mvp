@@ -455,6 +455,10 @@ export function ReportWorkbenchView({ onNavigate }: { onNavigate: (path: string)
           {reports.length === 0 ? (
             <div style={{ padding: '20px 10px', textAlign: 'center', fontSize: 12.5, color: 'var(--muted)' }}>
               还没有已生成的报告。先选一个业务场景、写下研究问题，再点「开始研究」。
+              <div style={{display:'flex',gap:8,justifyContent:'center',flexWrap:'wrap',marginTop:12}}>
+                <button className="ds-btn ds-btn--ghost" onClick={()=>onNavigate('/docs?guide=start')}>跟着跑鞋案例入门</button>
+                <button className="ds-btn ds-btn--quiet" onClick={()=>onNavigate('/docs?guide=reports')}>了解报告与引用</button>
+              </div>
             </div>
           ) : (
             <div style={{ display: 'grid', gap: 8 }}>

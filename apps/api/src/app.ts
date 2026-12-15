@@ -55,6 +55,9 @@ import type { DeclarativeRouteAuth } from "../../../src/platform/route-auth";
 import { fail } from "../../../src/shared/errors";
 import { resolveRoutePolicy } from "./route-policy";
 import { registerPersonalMcp } from "../../../src/modules/access/personal-mcp";
+import { readBrief } from "../../../src/modules/access/personal-mcp";
+import { Type } from "@sinclair/typebox";
+import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -396,6 +399,40 @@ export async function buildApp(options: {
   });
   options.onArchiveRuntime?.(archiveRuntime);
   registerPersonalMcp(app, options.pool, archiveRuntime, origin);
+  const interpreting = new Set<string>();
+  app.withTypeProvider<TypeBoxTypeProvider>().post("/v1/assistant/interpret", {
+    config: { auth: { access: "viewer_write", browserOnly: true }, rateLimit: { max: 5, timeWindow: "1 minute" } },
+    schema: { body: Type.Object({
+      kind: Type.Union([Type.Literal("study"), Type.Literal("report")]),
+      id: Type.String({ minLength: 1, maxLength: 128 }),
+      question: Type.String({ minLength: 1, maxLength: 180, pattern: "\\S" }),
+    }, { additionalProperties: false }) },
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const actor = await refreshResearchActor(request);
+    const { kind, id, question } = request.body;
+    if (interpreting.size >= 3 || interpreting.has(actor.userId)) fail(429, "请等待当前解读完成");
+    interpreting.add(actor.userId);
+    try {
+      const load = async () => readBrief(options.pool, archiveRuntime, await refreshResearchActor(request), origin, kind, id);
+      const brief = await load();
+      const config = readReportLlmConfig(await resolveReportLlm());
+      if (!config.enabled) fail(503, "报告模型尚未启用，可直接阅读简报");
+      const samples = brief.text.split("\n").slice(2).map(line => line.replace(/https?:\/\/\S+/g, "").trim())
+        .filter(line => line.length >= 10).slice(0, 24).map((line, i) => ({ number: i+1, text: line.slice(0, 480) }));
+      if (!samples.length) fail(422, "可用于解读的材料不足");
+      const result = await summarizeExploreEvidence({
+        language: "zh", topic: brief.title, purpose: question, samples,
+      }, { ...config, beforeRequest: async () => {
+        if ((await load()).text !== brief.text) fail(409, "资料已变更");
+      } });
+      if (!result?.points.length) fail(503, "未获得可核查的解读，请查看原始简报");
+      if ((await load()).text !== brief.text) fail(409, "资料已变更，请重新读取");
+      return { points: result.points, samples: samples.filter(s => result.points.some(p => p.sources.includes(s.number))) };
+    } finally {
+      interpreting.delete(actor.userId);
+    }
+  });
   await registerProjectsModule(app, options.pool, providers, archiveRuntime.projectStudySummaries, async (client, actor, projectId, opts) => {
     await cleanupProjectReportsOnDelete(client, actor, projectId, opts.keepReports);
     await cleanupProjectAssetsOnDelete(client, actor, projectId, opts.keepAssets);

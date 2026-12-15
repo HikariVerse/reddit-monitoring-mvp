@@ -26,6 +26,7 @@ test("subscription and grants apply to live sessions, policy and scheduled execu
     return res.json();
   };
   assert.equal((await read()).tier,"free");
+  assert.deepEqual((await read()).catalog.map((p:{tier:string})=>p.tier),["free","pro"]);
   await change("trial",{days:7});
   const trial=await read();
   assert.equal(trial.status,"trialing");
@@ -34,11 +35,14 @@ test("subscription and grants apply to live sessions, policy and scheduled execu
   await change("end");
   assert.equal((await read()).endRequested,true);
   await change("join",{group:"Workshop",days:4,limits:{maxSchedules:25}});
+  const groups=()=>app.inject({url:"/v1/access/subscription-groups",headers});
+  assert.deepEqual((await groups()).json().groups,[{name:"Workshop",members:1,limits:{maxSchedules:25}}]);
   assert.equal((await read()).maxSchedules,25);
   await change("exception",{days:4,limits:{maxSchedules:1}});
   assert.equal((await read()).maxSchedules,1);
   await change("clear");
   await change("leave",{group:"Workshop"});
+  assert.equal((await groups()).json().groups[0].members,0);
   const res=await app.inject({method:"POST",url:"/v1/reports/schedules",headers,payload:{
     name:"Test",template:"commerce",cadence:"custom_interval",intervalMinutes:60,config:{kind:"report",primarySource:"stories",topic:"fixture",skipLlm:true}
   }});

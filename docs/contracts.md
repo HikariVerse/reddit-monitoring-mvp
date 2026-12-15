@@ -14,6 +14,10 @@
 
 | 能力 | 入口与行为 |
 |---|---|
+| 研究助手 | 浏览器通过 `GET /v1/research/brief/{study或report}/{id}` 读取原始简报，通过 `GET /v1/research/recent-runs` 核查任务。显式点击解读后才提交 `POST /v1/assistant/interpret`。使用报告模型和证据复核，提取至多 24 段，返回受支持的观点和段落编号。问题列表仅保留在当前网页内存中。 |
+| 个人 MCP | 在 `/settings?tab=mcp` 选择只读范围与有效期。客户端用 Streamable HTTP 向 `/api/v1/mcp` 发送 Bearer 凭据。无状态服务支持 initialize、ping、tools/list 和 tools/call。feed 开放 news，report 开放 reports、report 和 report_runs，study 开放 study 和 evidence。每次请求取创建时来源与当前允许范围的交集。无 OAuth 或写操作。 |
+| 周期任务 | 在 `/settings?tab=automation` 管理既有计划。时间预览调用 `POST /v1/reports/schedules/preview`，以服务器当前时间按指定时区计算三次触发。运行列表可按 scheduleId 过滤。固定资料窗口独立于调度去重时段。 |
+| 订阅与分组 | `GET /v1/access/subscription` 返回套餐基础值、有效权益与额度来源。每日额度按 UTC 当日创建的 report_run 条数计算。管理员可管理普通成员的分组和例外，只有 Owner 能调整套餐。组取较高上限及较短间隔，限时例外覆盖指定值，不授予来源和管理权限。 |
 | 信息流、资讯和监测 | `/v1/content/stories`、`/v1/feed/*` 与 `/v1/intelligence/*`。 `channelScope=info\|social\|all` 在支持端点与平台取交集。监测按对象和来源授权，使用预估、预算与取证窗口，趋势取真实观测或有效分桶。 |
 | 研究发现 | `POST /v1/research/resources/discover` 读取符合权限的在线资料、批次、项目与归档候选。归档快速估计和精确复核分别解释；读取发现不启动付费请求。 |
 | 项目归档 | `/v1/projects/:id/archives` 及预览、状态、查询、证据端点。引用绑定归档 ID、版本和规范化范围，同范围幂等。查询只在引用与附加条件的交集取样。版本变化可返回 `409 archive_version_changed`； HMAC 游标绑定版本和过滤范围。未知全量时 `totalMatches=null`；证据以月份、帖子及评论标识定位。 |

@@ -10,6 +10,7 @@ export type PublicRoute = '/' | '/focus' | '/product' | '/ai' | '/docs' | '__not
 interface PublicSiteShellProps {
   actor: Actor | null;
   route: PublicRoute;
+  onAsk: () => void;
   onNavigate: (path: string) => void;
   onOpenAuth: (tab?: 'login' | 'register', reason?: string, pendingTarget?: string) => void;
   onSwitchAccount: () => void;
@@ -21,6 +22,7 @@ interface PublicSiteShellProps {
 export function PublicSiteShell({
   actor,
   route,
+  onAsk,
   onNavigate,
   onOpenAuth,
   onSwitchAccount,
@@ -74,7 +76,7 @@ export function PublicSiteShell({
             ))}
           </nav>
 
-          <div className="ps-actions">
+          <div className="ps-actions"><button className="ps-lang-btn" onClick={onAsk}>{t('Ask','问助手')}</button>
             <button
               type="button"
               className="ps-lang-btn"
@@ -148,7 +150,7 @@ export function PublicSiteShell({
             ))}
           </nav>
 
-          <div className="ps-mobile-actions">
+          <div className="ps-mobile-actions"><button className="ps-lang-btn" onClick={()=>{setMobileOpen(false);onAsk()}}>{t('Ask','问助手')}</button>
             <button
               type="button"
               className="ps-lang-btn"

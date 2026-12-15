@@ -1,0 +1,8 @@
+.rw-split {margin:18px 0;border-block:1px solid color-mix(in srgb,currentColor 14%, transparent);font-size:13px;padding:12px 0}
+.rw-split summary {cursor:pointer;font-weight:600}
+.rw-split p {opacity:.78;line-height:1.65}
+.rw-split button {display:grid;grid-template-columns:minmax(80px,34%) minmax(30px,1fr) auto 55px;gap:12px;align-items:center;padding:8px;width:100%;text-align:right;font:inherit;font-variant-numeric:tabular-nums;border:0;color:inherit;background:none;cursor:pointer}
+.rw-split button:hover {background:color-mix(in srgb,currentColor 5%, transparent)}
+.rw-split button span:first-child {text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rw-split svg {color:var(--wb-purple);min-width:0}
+@media print {.rw-split:not([open]) {display:none}}

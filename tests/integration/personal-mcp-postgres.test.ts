@@ -33,9 +33,10 @@ test("MCP HTTP handshake and reads against PG16, revocation and expiry", async t
   const init = await call("initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"integration",version:"1"}});
   assert.equal((await init.json()).result.protocolVersion,"2025-06-18");
   assert.equal((await call("notifications/initialized",{},0)).status,202);
-  assert.deepEqual((await (await call("tools/list")).json()).result.tools.map((x:{name:string})=>x.name),["news","reports","report"]);
+  assert.deepEqual((await (await call("tools/list")).json()).result.tools.map((x:{name:string})=>x.name),["news","reports","report","report_runs"]);
   const tool = async (name:string,args:object={}) => (await (await call("tools/call",{name,arguments:args})).json()).result;
   assert.deepEqual(JSON.parse((await tool("news")).content[0].text).references,[]);
+  assert.deepEqual(JSON.parse((await tool("report_runs")).content[0].text).runs,[]);
   assert.equal(JSON.parse((await tool("reports")).content[0].text).reports[0].id,report.id);
   assert.match((await tool("report",report)).content[0].text,/private report/);
   const brief = "/v1/research/brief/report/"+report.id;
@@ -45,6 +46,10 @@ test("MCP HTTP handshake and reads against PG16, revocation and expiry", async t
     {scopes:[{sourceKind:"archive",researchAccess:{archiveSourceId:"removed",onlineDocumentIds:[]}}]},report.id]);
   assert.equal((await tool("report",report)).isError,true);
   assert.equal((await app.inject({url:brief,headers})).statusCode,403);
+  const interpret = (auth: Record<string,string>) => app.inject({method:"POST",url:"/v1/assistant/interpret",
+    headers: auth, payload:{kind:"report",id:report.id,question:"目前有何结论？"}});
+  assert.equal((await interpret({origin})).statusCode,401);
+  assert.equal((await interpret(headers)).statusCode,403);
   const revoke = await app.inject({method:"DELETE",url:"/v1/personal-mcp/"+key.id,headers});
   assert.equal(revoke.statusCode,200,revoke.body);
   assert.equal((await call("tools/list")).status,401);

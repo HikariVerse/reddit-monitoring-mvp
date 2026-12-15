@@ -26,7 +26,7 @@ test("feed directory, stories and ranked lists intersect the viewer policy with 
       return { rows:[{id:sessionId, user_id:userId, role:"viewer", client_kind:"browser", plan_tier:"free",
         scopes:["read"], allowed_source_ids:session}] };
     }
-    if (sql.includes("SELECT status, plan_tier, quota_override")) return {rows:[{status:"active", plan_tier:"free",quota_override:null}]};
+    if (sql.includes("AS plan_tier, quota_override FROM app_user WHERE id=")) return {rows:[{status:"active", plan_tier:"free",quota_override:null}]};
     if (sql.includes("FROM plan_collection_policy WHERE")) return {rows:[{plan_tier:"free",allowed_source_ids:policy}]};
     reads.push({sql, args});
     const ids = args[0];

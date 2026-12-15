@@ -335,7 +335,18 @@ export async function accessRoutes(
     },
   );
   api.get("/v1/access/subscription", { config: { auth: { access: "authenticated", browserOnly:true } } },
-    async request => getEffectiveEntitlements(pool, request.actor!.userId));
+    async request => {
+      const plan = await getEffectiveEntitlements(pool, request.actor!.userId);
+      const catalog = await pool.query("SELECT plan_tier AS tier, report_limits AS limits FROM plan_collection_policy ORDER BY plan_tier");
+      return {...plan,catalog:catalog.rows};
+    });
+  api.get("/v1/access/subscription-groups", {config:{auth:{access:"admin",browserOnly:true}}}, async () => {
+    const groups = await pool.query(`SELECT g.name, g.limits,
+      count(m.user_id) FILTER (WHERE m.expires_at>now() AND u.status='active')::int AS members
+      FROM subscription_group g LEFT JOIN subscription_member m ON g.name=m.group_name
+      LEFT JOIN app_user u ON u.id=m.user_id GROUP BY g.name,g.limits ORDER BY g.name`);
+    return {groups:groups.rows};
+  });
   api.get("/v1/access/subscriptions/:id", { config:{auth:{access:"admin",browserOnly:true}}, schema:{params:ParamsId} },
     async request => getEffectiveEntitlements(pool, request.params.id));
   api.post("/v1/access/subscriptions", { config:{auth:{access:"admin_mfa",browserOnly:true}}, schema:{body:PlanChange} },

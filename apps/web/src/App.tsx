@@ -12,6 +12,10 @@ import { type Lang, LangContext } from './i18n/translations';
 import { PublicInfoHomePage } from './pages/PublicInfoHomePage';
 import type { WorkbenchRoute } from './pages/WorkbenchShell';
 
+import type { Turn } from './lib/assistant';
+const PersonalMcp = lazy(()=>import('./PersonalMcp'));
+const AutomationCenter = lazy(()=>import('./AutomationCenter'));
+const FieldGuide = lazy(()=>import('./pages/FieldGuide').then(m=>({default:m.FieldGuide})));
 const AiNewsPage = lazy(() => import('./pages/AiNewsPage').then((m) => ({ default: m.AiNewsPage })));
 const GuidePage = lazy(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage })));
 const DocsPage = lazy(() => import('./pages/DocsPage').then((m) => ({ default: m.DocsPage })));
@@ -251,6 +255,23 @@ export function App() {
 
   const currentFullPath = `${loc.rawPathname}${loc.search ? `?${loc.search}` : ''}`;
 
+  const identity = actor?.sessionId ?? 'guest';
+  const [thread,setThread]=useState<{owner:string;path:string;turns:Turn[];open:boolean}>({owner:identity,path:'/assistant',turns:[],open:false});
+  const matched = thread.owner===identity;
+  const full = loc.pathname==='/assistant';
+  const context = full&&matched ? thread.path : currentFullPath;
+  const turns = matched && (full||thread.path===currentFullPath) ? thread.turns : [];
+  const ask = () => setThread({owner:identity,path:context,turns,open:true});
+  const close = () => setThread(prev=>({...prev,open:false}));
+  const assistantProps = {
+    path:context,signedIn:Boolean(actor),turns,
+    update:(items:Turn[])=>setThread({owner:identity,path:context,turns:items,open:!full}),
+    go:(url:string)=>{close();navigate(url)},
+  };
+  const drawer = !full&&matched&&thread.open&&thread.path===currentFullPath&&!authModal.open ?
+    <Suspense fallback={null}><AssistantPage {...assistantProps} close={close}/></Suspense>:null;
+  const tab = new URLSearchParams(loc.search).get('tab');
+  const library = new URLSearchParams(loc.search).has('doc')||new URLSearchParams(loc.search).has('library');
   const pendingQueryContext = useMemo(() => {
     const raw = authModal.pendingTarget || currentFullPath;
     const qPart = raw.split('?')[1];
@@ -443,7 +464,7 @@ function isPublicSitePath(pathname: string): boolean {
       <LangContext.Provider value={{ lang, setLang, t }}>
         <ThemeProvider>
           <LogoProvider>
-            <PublicSiteShell
+            <PublicSiteShell onAsk={ask}
               actor={actor}
               route={loc.pathname as PublicRoute}
               onNavigate={navigate}
@@ -482,13 +503,13 @@ function isPublicSitePath(pathname: string): boolean {
 
               {loc.pathname === '/docs' && (
                 <Suspense fallback={<PageFallback label={t('Opening the documentation center…', '正在打开文档中心…')} />}>
-                  <DocsPage
+                  {!library?<FieldGuide search={loc.search} go={navigate} ask={ask}/>:<DocsPage
                     embedded
                     actor={actor}
                     search={loc.search}
                     onNavigate={navigate}
                     onOpenAuth={() => openAuth('login', undefined, '/docs')}
-                  />
+                  />}
                 </Suspense>
               )}
 
@@ -515,7 +536,7 @@ function isPublicSitePath(pathname: string): boolean {
                   </div>
                 </div>
               )}
-            </PublicSiteShell>
+            </PublicSiteShell>{drawer}
             {authOverlay}
           </LogoProvider>
         </ThemeProvider>
@@ -531,7 +552,7 @@ function isPublicSitePath(pathname: string): boolean {
       <ThemeProvider>
         <LogoProvider>
           <Suspense fallback={<PageFallback label={t('Loading workbench...', '正在加载工作台…')} />}>
-            <WorkbenchShell
+            <WorkbenchShell onAsk={ask}
               actor={actor}
               publicRegistration={publicRegistration}
               capabilities={capabilitiesQuery.data}
@@ -659,11 +680,11 @@ function isPublicSitePath(pathname: string): boolean {
               )}
 
               {workbenchRoute === '/assistant' && (
-                <AssistantPage />
+                <AssistantPage {...assistantProps} />
               )}
 
               {workbenchRoute === '/settings' && actor && (
-                <SettingsPage actor={actor} initialQueryString={loc.search} onNavigate={navigate} />
+                tab==='mcp'?<PersonalMcp key={identity}/>:tab==='automation'?<AutomationCenter key={identity+loc.search} search={loc.search} onNavigate={navigate}/>:<SettingsPage actor={actor} initialQueryString={loc.search} onNavigate={navigate} />
               )}
 
               {workbenchRoute === '/admin/queue' && actor && (
@@ -671,7 +692,7 @@ function isPublicSitePath(pathname: string): boolean {
                   ? <ViewerForbiddenCard onNavigate={navigate} />
                   : <AiReviewQueuePage actor={actor} onNavigate={navigate} />
               )}
-            </WorkbenchShell>
+            </WorkbenchShell>{drawer}
           </Suspense>
           {authOverlay}
         </LogoProvider>

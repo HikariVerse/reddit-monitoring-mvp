@@ -152,6 +152,16 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   const detail = await app.inject({ url: reportPath, headers: owner });
   assert.equal(detail.statusCode, 200, detail.body);
   assert.equal(detail.json().report.scopes[0].analyzedCount, 1);
+  const studyBriefPath = "/v1/research/brief/study/"+study.studyId;
+  const studyBrief = await app.inject({url:studyBriefPath,headers:owner});
+  assert.equal(studyBrief.statusCode,200,studyBrief.body);
+  assert.match(studyBrief.json().text,/2026-01-01/);
+  assert.equal((await app.inject({url:studyBriefPath,headers:viewer})).statusCode,404);
+  const reportBrief = await app.inject({url:"/v1/research/brief/report/"+finished.reportId,headers:owner});
+  assert.equal(reportBrief.statusCode,200,reportBrief.body);
+  assert.equal(reportBrief.json().references.length,detail.json().report.evidence.length);
+  const runsBrief = await app.inject({url:"/v1/research/recent-runs",headers:owner});
+  assert.ok(runsBrief.json().runs.some((r:{reportId:string})=>r.reportId===finished.reportId));
   const reportPoints = detail.json().report.sections.flatMap((section: ReportSectionData) => section.charts.flatMap((chart) => chart.pointEvidence?.filter(Boolean) ?? []));
   assert.ok(reportPoints.length > 0, 'new reports retain exact point membership references, beyond representative citations');
   for (const point of reportPoints.slice(0, 4)) {

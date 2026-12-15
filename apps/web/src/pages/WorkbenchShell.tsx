@@ -1,4 +1,6 @@
 import '../styles/workbench-ui.css';
+import { planPath } from '../lib/assistant';
+import { guideFor } from '../lib/fieldGuide';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { liveFetch } from '../api/client';
@@ -73,6 +75,7 @@ interface WorkbenchShellProps {
   selectedProjectId: string;
   onSelectProjectId: (id: string) => void;
   onNavigate: (path: string) => void;
+  onAsk: () => void;
   onOpenAuth: (tab?: 'login' | 'register', reason?: string, pendingTarget?: string) => void;
   children: React.ReactNode;
 }
@@ -186,6 +189,7 @@ export function WorkbenchShell({
   selectedProjectId,
   onSelectProjectId,
   onNavigate,
+  onAsk,
   onOpenAuth,
   children,
 }: WorkbenchShellProps) {
@@ -310,7 +314,7 @@ export function WorkbenchShell({
   // Global keyboard shortcuts matching DeepSeek app.js (Ctrl+K, Esc, [ to toggle sidebar)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
       const target = e.target as HTMLElement | null;
       const typing = target && /INPUT|TEXTAREA|SELECT/.test(target.tagName);
 
@@ -418,7 +422,9 @@ export function WorkbenchShell({
       ...(canWrite
         ? [{ group: t('Navigate', '页面跳转'), label: t('AI Release Review Queue', 'AI 发布审核队列'), kbd: 'G Q', run: () => navigateAndClose('/admin/queue') }]
         : []),
-      { group: t('Navigate', '页面跳转'), label: t('SIFTLINE AI Assistant', 'SIFTLINE AI 助手'), kbd: 'G N', run: () => navigateAndClose('/assistant') },
+      { group: t('Navigate','页面跳转'), label:t('Automation','自动化中心'), kbd:'',run:()=>navigateAndClose('/settings?tab=automation') },
+      { group: t('Navigate','页面跳转'), label:t('Personal MCP','个人 MCP'), kbd:'',run:()=>navigateAndClose('/settings?tab=mcp') },
+      { group: t('Navigate', '页面跳转'), label: t('Research assistant', '研究助手'), kbd: 'G N', run: () => navigateAndClose('/assistant') },
       { group: t('Feed', '信息流'), label: t('AI Release Intelligence', 'AI 发布情报'), kbd: 'G R', run: () => navigateAndClose('/ai') },
       { group: t('Actions', '快捷操作'), label: t('Filter Pain Signals Only', '一键筛选痛点讨论'), kbd: '⚡', run: () => navigateAndClose('/content?signal=pain') },
       { group: t('Actions', '快捷操作'), label: t('Open Color Skin Studio (17 Presets)', '切换界面皮肤色调 (17 套预设)'), kbd: '🎨', run: () => setStudioOpen(true) },
@@ -574,8 +580,8 @@ export function WorkbenchShell({
             type="button"
             className={`rail-btn rail-domain ${activeDomain === 'assistant' ? 'is-active' : ''}`}
             onClick={() => navigateDomain('/assistant')}
-            title={t('SIFTLINE AI Assistant', 'SIFTLINE AI 助手')}
-            aria-label={t('SIFTLINE AI Assistant', 'SIFTLINE AI 助手')}
+            title={t('Research assistant', '研究助手')}
+            aria-label={t('Research assistant', '研究助手')}
             aria-current={activeDomain === 'assistant' ? 'page' : undefined}
           >
             <AssistantBubbleIcon size={22} strokeWidth={1.75} />
@@ -701,7 +707,7 @@ export function WorkbenchShell({
                     : activeDomain === 'settings'
                       ? t('Account & Settings', '账户与设置')
                       : activeDomain === 'assistant'
-                        ? t('SIFTLINE AI Assistant', 'SIFTLINE AI 助手')
+                        ? t('Research assistant', '研究助手')
                         : activeDomain === 'research'
                           ? t('Research Space', '研究空间')
                           : t('Information Feed', '信息流')}
@@ -716,7 +722,7 @@ export function WorkbenchShell({
                     : activeDomain === 'settings'
                       ? t('Manage account access, quotas & appearance.', '管理账户、权限和工作台外观。')
                       : activeDomain === 'assistant'
-                        ? t('Reserved space for AI chat & research guidance.', '预留智能对话与研究协作空间。')
+                        ? t('Check results and find workflows.', '查阅近期结果，了解操作步骤。')
                         : activeDomain === 'research'
                           ? t('Manage studies, reusable materials, bookmarks & task history.', '集中管理全部研究、可用资料、收藏查询与任务记录。')
                           : t('Browse curated stories, trending topics & daily digests.', '浏览精选资讯、热门话题、社媒动态与每日简报。')}
@@ -767,6 +773,9 @@ export function WorkbenchShell({
                   <FileText size={17} className="nav-ic" aria-hidden="true" />
                   <span>{t('My Reports', '我的报告')}</span>
                 </button>
+                <button type="button" className="nav-item" onClick={()=>navigateAndClose('/settings?tab=automation')}>
+                  <Clock size={17} className="nav-ic"/>{t('Schedules & delivery','计划与投递')}
+                </button>
               </div>
               <ReportUsageGuide />
             </>
@@ -808,6 +817,9 @@ export function WorkbenchShell({
                 <Globe size={17} className="nav-ic" aria-hidden="true" />
                 <span>{t('Public overview','公开信息聚焦')}</span>
               </button>
+              {actor && currentScope!=='social' && <button type="button" className="nav-item" onClick={()=>navigateAndClose(planPath(route+'?'+currentSearch))}>
+                <Clock size={17} className="nav-ic"/>{t('Schedule a digest','创建周期简报')}
+              </button>}
             </div>
           )}
 
@@ -1022,8 +1034,8 @@ export function WorkbenchShell({
                 onClick={() => navigateAndClose('/assistant')}
               >
                 <AssistantBubbleIcon size={17} strokeWidth={1.75} className="nav-ic" />
-                <span>{t('SIFTLINE AI Assistant', 'SIFTLINE AI 助手')}</span>
-                <em className="ni-badge">{t('Soon', '筹备')}</em>
+                <span>{t('Research assistant', '研究助手')}</span>
+
               </button>
             </div>
           )}
@@ -1050,6 +1062,11 @@ export function WorkbenchShell({
                   <Sliders size={17} className="nav-ic" aria-hidden="true" />
                   <span>{t('My Quotas & Capabilities', '我的配额与可用能力')}</span>
                 </button>
+                {([['automation',t('Automation','自动化中心'),Clock],['mcp',t('Personal MCP','个人 MCP'),Cpu]] as const).map(([id,label,Icon])=>(
+                  <button key={id} type="button" className={`nav-item ${currentTab===id?'is-active':''}`} aria-current={currentTab===id?'page':undefined} onClick={()=>navigateAndClose('/settings?tab='+id)}>
+                    <Icon size={17} className="nav-ic"/><span>{label}</span>
+                  </button>
+                ))}
                 {canWrite && (
                   <>
                     <button
@@ -1181,6 +1198,7 @@ export function WorkbenchShell({
           </button>
 
           <div className="top-actions" data-pop-root>
+            {route!=='/assistant'&&<button type="button" className="top-pill-btn" onClick={onAsk} aria-label="页面助手"><Sparkles size={15}/><span className="top-theme-name">{t('Ask','问助手')}</span></button>}
             {/* Color Skin Switcher Button (Requested Feature!) */}
             <button
               type="button"
@@ -1403,7 +1421,7 @@ export function WorkbenchShell({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <div>
                 <h3 style={{ fontFamily: 'var(--font-display)', fontSize: 18, fontWeight: 650 }}>
-                  {t('Keyboard Shortcuts', '工作台快捷键')}
+                  {t('Help & Shortcuts', '帮助与快捷键')}
                 </h3>
                 <p style={{ fontSize: 11.5, color: 'var(--faint)', marginTop: 2 }}>
                   {t('Fast workbench navigation & controls', '快速切换面板、检索与皮肤调色')}
@@ -1411,6 +1429,14 @@ export function WorkbenchShell({
               </div>
               <button type="button" className="sr-btn sr-btn--subtle sr-btn--xs" onClick={() => setShortcutsOpen(false)}>
                 <X size={15} />
+              </button>
+            </div>
+            <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:14}}>
+              <button className="ds-btn" onClick={()=>{setShortcutsOpen(false);navigateAndClose('/docs?guide='+guideFor(route+'?'+currentSearch).id)}}>
+                <BookOpen size={15}/>{t('Page guide','本页指南')}
+              </button>
+              <button className="ds-btn ds-btn--ghost" onClick={()=>{setShortcutsOpen(false);navigateAndClose('/docs')}}>
+                {t('Getting started','快速入门')}
               </button>
             </div>
             <div style={{ display: 'grid', gap: 2 }}>

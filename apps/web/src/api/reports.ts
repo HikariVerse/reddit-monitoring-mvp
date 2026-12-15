@@ -460,7 +460,6 @@ export const reportsApi = {
     if (params?.template) qs.set('template', params.template);
     if (params?.projectId) qs.set('projectId', params.projectId);
     if (params?.search) qs.set('search', params.search);
-    if (params?.scheduleId) qs.set('scheduleId', params.scheduleId);
     if (params?.limit) qs.set('limit', String(params.limit));
     return liveFetch<{ reports: ReportSummaryDto[] }>(`/reports${qs.toString() ? `?${qs}` : ''}`);
   },

@@ -9,6 +9,7 @@ import {
   ReportRunActionInput,
   ReportRunCreateInput,
   ReportScheduleCreateInput,
+  ReportScheduleCadence,
   ReportSchedulePatchInput,
   ResourceDiscoverRequest,
 } from "../../../packages/contracts/src/reports";
@@ -27,6 +28,7 @@ import {
 } from "./orchestrator";
 import {
   createSchedule,
+  computeNextRunAt,
   deleteDraft,
   deleteReportForActor,
   deleteSchedule,
@@ -179,6 +181,20 @@ export async function registerReportsRoutes(
     request => reportMail(orchDeps, request.actor!, request.params.id, request.body.confirm));
 
   // 6. Periodic Report Schedules
+  api.post("/v1/reports/schedules/preview", {
+    config: read,
+    schema: {body: Type.Object({
+      cadence: ReportScheduleCadence,
+      timezone: Type.String({minLength:1,maxLength:64}),
+      intervalMinutes: Type.Optional(Type.Integer({minimum:1, maximum:43200})),
+    }, {additionalProperties:false})},
+  }, async request => {
+    const {cadence, timezone, intervalMinutes} = request.body;
+    if (cadence==="custom_interval" && !intervalMinutes) fail(422,"schedule_interval_required");
+    const times: Date[] = [];
+    for(let i=0;i<3;i++) times.push(await computeNextRunAt(pool,cadence,intervalMinutes,timezone,times.at(-1)));
+    return {times};
+  });
   api.get("/v1/reports/schedules", { config: read }, async (request) => {
     const q = request.query as { projectId?: string };
     return { schedules: await listSchedules(pool, request.actor!, q.projectId || undefined) };

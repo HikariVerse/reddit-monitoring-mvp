@@ -707,7 +707,7 @@ export function DocsPage({ actor, search, onNavigate, onOpenAuth, embedded = fal
         onNavigate('/guide');
         return;
       }
-      onNavigate(slug ? `/docs?doc=${encodeURIComponent(slug)}` : '/docs');
+      onNavigate(slug ? `/docs?doc=${encodeURIComponent(slug)}` : '/docs?library=1');
     },
     [onNavigate],
   );
@@ -760,6 +760,7 @@ export function DocsPage({ actor, search, onNavigate, onOpenAuth, embedded = fal
 
   return (
     <div className={`dc-root ${embedded ? 'dc-root--embedded' : ''}`}>
+      {embedded&&<button className="dc-btn" onClick={()=>onNavigate('/docs')}>返回使用指南</button>}
       {actionError && (
         <div className="dc-error dc-error--action" role="alert">
           <AlertTriangle size={14} />

@@ -47,6 +47,14 @@ npm --prefix apps/web run dev
 
 ## 轻量部署与运维
 
+### 研究助手、自动化与个人接入
+
+升级应用和调度进程前，先备份并按现有迁移流程应用到 `079_report_mail.sql`。077 新增个人凭据摘要，078 新增期限、分组及研究配额，079 新增投递记录。原有套餐持续有效，默认 Free / Pro 每日研究任务为 10 / 100、启用计划为 3 / 20、自定义最短间隔为 1440 / 60 分钟。升级前核对存量计划，超出权益的计划触发时可能暂停。调整后由用户恢复。角色及采集预算独立生效。
+
+研究助手按需使用既有报告模型。未启用模型时仍可读简报、查进度和搜索使用指南。外部 MCP 客户端通过 HTTPS 代理接入时需保留 Authorization 请求头，请勿将其写入日志。接入工具和范围见[业务契约](contracts.md)。
+
+报告邮件默认仅本地预览。真实投递需要显式配置 `REPORT_EMAIL_ENABLED=true`、`AUTH_EMAIL_FROM` 和 `RESEND_API_KEY`，并由用户在运行历史中确认本人已验证邮箱。仅有近期证据的结果可发送。服务商受理不等同于收件箱送达，结果未知时不要重复投递。当前没有无人值守发送。
+
 新建隔离栈与维护现有实例使用各自的环境。维护前核实实际镜像、网络、卷、挂载和凭据加密材料。`output/docker-v2/` 和 V3 固定镜像恢复记录仅对应历史实例，直接重放可能覆盖新版本。旧库的迁移校验按原始字节计算，构建前留意 LF 与 CRLF 差异，保留原始文件与台账。私有备份只在受限位置保存。
 
 基础 [Compose](../docker-compose.yml)描述在线 PostgreSQL、API 和 Caddy。资源受限时另叠加 [lightweight overlay](../deploy/lightweight.compose.yml)，通过 `DB_MEMORY_LIMIT`、`APP_MEMORY_LIMIT` 和 `PROXY_MEMORY_LIMIT` 调整。选用历史限额的环境使用该 overlay 继续部署。轻量栈保留原有 PostgreSQL 调参、代理内网和日志轮转。独立 R4 的部署和资源由[归档手册](r4-archive.md)管理。

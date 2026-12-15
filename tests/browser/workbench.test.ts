@@ -104,6 +104,98 @@ function resolveChromiumPath(): string | undefined {
   );
 }
 
+test("browser: field guide, assistant handoff and personal tools", async (t) => {
+  const db = await testDatabase();
+  t.after(db.close);
+  const password = "local-fixture-123456";
+  const email = "guide@example.test";
+  await bootstrapOwner(db.pool, password, email);
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const app = await buildApp({ pool: db.pool, providers: [], origin, secureCookies: false,
+    sessionSecret: "guide-local-test-".repeat(3) });
+  const address = await app.listen({ host: "127.0.0.1", port: 0 });
+  t.after(() => app.close());
+  await launchVite(t, address, port, origin);
+  const browser = await chromium.launch({ executablePath: resolveChromiumPath() });
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1280, height: 850 } });
+  const errors: string[] = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.setDefaultTimeout(9000);
+  assert.ok((await page.request.post(origin + "/api/v1/auth/login", {data:{email,password},headers:{origin}})).ok());
+  const capture = async (name:string) => {
+    if (process.env.FIELD_SCREENSHOTS) await page.screenshot({path:"output/field-"+name+".png",animations:"disabled"});
+  };
+  await page.goto(origin+"/docs");
+  await page.getByLabel("搜索使用指南").fill("MCP");
+  await page.getByLabel("搜索使用指南").press("Enter");
+  await page.getByRole("heading",{name:"个人 MCP 接入"}).waitFor();
+  await page.getByText("连接客户端",{exact:true}).first().click();
+  await capture("guide");
+  await page.locator(".fg-root article header button").click();
+  await page.getByRole("button",{name:"本页能做什么？"}).click();
+  await page.getByText("打开指南 · 个人 MCP 接入").waitFor();
+  await page.getByLabel("展开完整会话").click();
+  await page.getByText("打开指南 · 个人 MCP 接入").waitFor();
+  await capture("assistant");
+  await page.getByText("前往操作",{exact:true}).click();
+  await page.getByPlaceholder("例如 桌面助手").fill("test");
+  await capture("mcp");
+  await page.getByText("创建只读凭据",{exact:true}).click();
+  await page.getByText("连接自检",{exact:true}).click();
+  await page.getByText(/已连接，可用工具/).waitFor();
+  await page.getByText("已保存，隐藏凭据",{exact:true}).click();
+  page.once("dialog", d=>void d.accept());
+  await page.getByText("吊销",{exact:true}).click();
+  await page.getByText("还没有连接",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"自动化中心",exact:true}).click();
+  await page.getByText("新建周期报告").click();
+  await page.getByText("预览执行时间").click();
+  await page.getByText(/假设现在启用/).waitFor();
+  assert.equal(await page.locator(".service-config ol li").count(),3);
+  await capture("plans");
+  await page.getByLabel("计划名称").fill("测试计划");
+  await page.getByText("保存为暂停计划").click();
+  await page.getByText("测试计划 已保存").waitFor();
+  await page.getByRole("button",{name:"我的配额与可用能力"}).click();
+  await page.getByText(/我的订阅 ·/).waitFor();
+  await page.getByText("比较套餐基础权益").click();
+  await page.locator(".plan-compare").getByText("PRO",{exact:true}).waitFor();
+  await capture("quota");
+  const items = ["甲","乙","甲"].map((source,i)=>({
+    id:"E"+i,title:"样本 "+i, sourceLabel:"测试来源"+source, platform:"web",documentId:String(i),
+    excerpt:"可检查的引文 "+i,scopeId:"s",moduleId:"m",publishedAt:null,url:null,reason:"测试记录"
+  }));
+  const {rows:[saved]} = await db.pool.query(
+    `INSERT INTO report_document(owner_user_id,template,title,summary,evidence_json)
+       SELECT id,'custom','引用回查演示','三条引文来自两个测试来源',$1::jsonb FROM app_user WHERE email=$2 RETURNING id`,
+    [JSON.stringify(items),email]);
+  await page.goto(origin+"/reports/"+saved.id);
+  await page.getByText(/原文快照分布/).click();
+  await capture("sources");
+  await page.locator(".rw-split button").first().click();
+  await page.getByText("样本 2",{exact:true}).waitFor();
+  assert.equal(await page.getByText("样本 1",{exact:true}).count(),0);
+  await page.keyboard.press("Escape");
+  await page.getByLabel("页面助手",{exact:true}).click();
+  await page.getByText("读取本页简报",{exact:true}).click();
+  await page.locator(".fg-chat").getByText(/三条引文来自两个测试来源/).first().waitFor();
+  await capture("brief");
+  await page.getByRole("button",{name:"任务进度",exact:true}).click();
+  await page.locator(".fg-chat").getByText("报告任务进度",{exact:true}).waitFor();
+  await page.locator(".fg-chat").getByText("创建计划",{exact:true}).click();
+  await page.getByText("检查计划草稿",{exact:true}).click();
+  await page.getByLabel("计划名称").waitFor();
+  assert.equal(await page.getByLabel("关键词",{exact:true}).inputValue(),"引用回查演示");
+  await page.setViewportSize({width:390,height:844});
+  await page.goto(origin+"/docs?guide=automation");
+  await page.locator(".fg-map").waitFor();
+  await capture("mobile");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.deepEqual(errors,[]);
+});
+
 test("browser: V3 explore shows separate platform results and reopens an explicitly saved study", async (t) => {
   const db = await testDatabase();
   const withArchive = process.env.SIFTLINE_V3_REAL_ARCHIVE === '1';

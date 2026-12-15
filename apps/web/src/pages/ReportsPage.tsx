@@ -1,7 +1,6 @@
 import { ReportDetailView } from '../components/reports/ReportDetailView';
 import { ReportLibraryView } from '../components/reports/ReportLibraryView';
 import { ReportRunProgressView } from '../components/reports/ReportRunProgressView';
-import { ReportSchedulesPanel } from '../components/reports/ReportSchedulesPanel';
 import { ReportWorkbenchView } from '../components/reports/ReportWorkbenchView';
 
 export function ReportsPage({
@@ -31,7 +30,6 @@ export function ReportsPage({
     return (
       <div className="ds-page" style={{ display: 'grid', gap: 16 }}>
         <ReportLibraryView onNavigate={onNavigate} />
-        <ReportSchedulesPanel onNavigate={onNavigate} />
       </div>
     );
   }
