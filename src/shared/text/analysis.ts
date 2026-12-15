@@ -37,6 +37,11 @@ const ZH_STOPWORDS = new Set([
   "报道", "发布", "更新", "消息", "表示", "称", "指出", "相关", "目前", "其中", "同时", "此外",
 ]);
 
+/** Use the same stop lists for literal labels that must not be stemmed. */
+export function isAnalysisStopword(lowercaseWord: string): boolean {
+  return EN_STOPWORDS.has(lowercaseWord) || ZH_STOPWORDS.has(lowercaseWord) || ZH_SINGLE_STOP.has(lowercaseWord);
+}
+
 const ZH_SINGLE_STOP = new Set([
   "的", "了", "在", "是", "我", "有", "和", "就", "不", "人", "都", "一", "上", "也", "很", "到", "说", "要",
   "去", "你", "会", "着", "没", "看", "好", "这", "那", "他", "她", "它", "把", "被", "从", "对", "为", "以",

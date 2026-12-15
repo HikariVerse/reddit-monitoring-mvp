@@ -4,6 +4,7 @@ import type { ContentPlatform } from "../../../packages/contracts/src/common";
 import type {
   QuickAssociation, QuickDocument, QuickSearchRequest, QuickSearchResponse, QuickSubject,
 } from "../../../packages/contracts/src/quick-search";
+import { isAnalysisStopword } from "../../shared/text/analysis";
 import { fail } from "../../shared/errors";
 import { contentVisibility } from "../collection/index";
 import { compileContentFilter, contentTables } from "../content/index";
@@ -12,36 +13,92 @@ const sampleLimit = 48;
 const defaultPlatforms: ContentPlatform[] = ["web", "reddit", "x", "bluesky"];
 const company = /\b(?:iphone\d*|ipad|imac|m[1-9] mac|macbook|macos|ios\d*|watchos|airpods|icloud|apple (?:watch|inc|store|pay|music|tv|silicon|intelligence|id)|app store|tim cook|cupertino)\b|苹果(?:公司|手机|手表|电脑|商店|系统|股价|新品|发布会|笔记本)|库克|果粉/iu;
 const fruit = /\b(?:orchards?|fruits?|cider|apple (?:juice|pie|trees?|sauce|picking)|granny smith|honeycrisp|applesauce)\b|水果|果园|果肉|果树|果汁|果农|红富士|苹果(?:派|醋|酱|干|味|采摘|保鲜|产地|脆片|冷藏)/iu;
-const stop = new Set(("apple apples 苹果 模拟 模拟资料 关于 这个 一些 他们 你们 我们 可以 一个 的是 还是 " +
-  "with would could should from into about just some more than have then there when were which these those this that after " +
-  "very also before how not only your their has are its get but for and the our you was out what been will all can " +
-  "https www com reddit news").split(" "));
+const stop = new Set(("模拟 模拟资料 资料 转载 详情 点击 阅读 全文 原文 查看 讨论 编辑 图片 来源 作者 记者 认为 最新 " +
+  "news updated reports posted share hours days ago details subscribe submitted continue copyright login join follow " +
+  "said says according deleted removed original source photo image video thread reply replies people first last years time").split(" "));
 const words = new Intl.Segmenter("zh", { granularity: "word" });
 
 type Row = Omit<QuickDocument, "publishedAt" | "collectedAt"> & { publishedAt: Date | null; collectedAt: Date };
-type Hit = { doc: QuickDocument; context: string };
+type Hit = { doc: QuickDocument; context: string; mentions: ReturnType<typeof mentions> };
 
-function subject(id: QuickSubject["id"], label: string, hits: Hit[], ignored: Set<string>): QuickSubject {
-  // Each displayed term appears literally in the supporting excerpt or title.
-  // Repeated mentions inside one document never count as additional evidence.
-  const terms = new Map<string, QuickAssociation>();
-  for (const { doc, context } of hits) {
-    const unique = new Set<string>();
-    for (const part of words.segment(context.replace(/https?:\/\/\S+/giu, " "))) {
-      if (!part.isWordLike || part.segment.length > 32) continue;
-      const term = part.segment;
-      const key = term.toLowerCase();
-      if (key.length < (/\p{Script=Han}/u.test(key) ? 2 : 3) || !/\p{L}/u.test(key) ||
-          ignored.has(key) || stop.has(key) || unique.has(key)) continue;
-      unique.add(key);
-      const entry = terms.get(key) ?? { term, documentIds: [] };
+type Candidate = QuickAssociation & { titles: number; sources: Set<string>; parts: string[] };
+
+function mentions(context: string, ignored: Set<string>) {
+  const selected = new Map<string, { term: string; parts: string[] }>();
+  // Keep literal spelling so highlighting a recommendation never requires a stemmer or translation.
+  const clean = context.replace(/https?:\/\/\S+|<[^<>]*>|[\w.+-]+@[\w.-]+\.[a-z]{2,}/giu, "\n");
+  let previous: { key: string; start: number; end: number } | undefined;
+  const tokens = [...words.segment(clean)];
+  for (let i = 0; i < tokens.length; i++) {
+    const part = tokens[i];
+    if (!part.isWordLike) continue;
+    let term = part.segment;
+    // ICU may split a name or compound into a single Han character and a following word.
+    // Keep their original contiguous spelling, never joining across a particle or punctuation.
+    const next = tokens[i + 1]?.segment;
+    if (/^\p{Script=Han}$/u.test(term) && next && /^\p{Script=Han}{1,2}$/u.test(next)
+        && !isAnalysisStopword(term) && !isAnalysisStopword(next) && !ignored.has(next)) {
+      const compound = term + next;
+      if (next.length > 1) {
+        if (!ignored.has(compound) && !stop.has(compound) && !isAnalysisStopword(compound)) {
+          selected.set(compound, {term: compound, parts:[term,next]});
+        }
+        previous = undefined;
+        continue;
+      }
+      term = compound;
+      i++;
+    }
+    const key = term.toLowerCase();
+    const isShortName = /^[A-Z][A-Z0-9]$/.test(term);
+    if (ignored.has(key) || stop.has(key) || isAnalysisStopword(key) || key.length > 32 ||
+        (!isShortName && key.length < (/\p{Script=Han}/u.test(key) ? 2 : 3)) || !/\p{L}/u.test(key)) {
+      previous = undefined;
+      continue;
+    }
+    if (!selected.has(key)) selected.set(key, { term, parts: [key] });
+    if (previous && previous.key !== key && /^ ?$/.test(clean.slice(previous.end, part.index))) {
+      const phrase = clean.slice(previous.start, part.index + term.length);
+      if (phrase.length <= 32 && !selected.has(phrase.toLowerCase())) {
+        selected.set(phrase.toLowerCase(), { term: phrase, parts: [previous.key, key] });
+      }
+    }
+    previous = { key, start: part.index, end: part.index + term.length };
+  }
+  return selected;
+}
+
+function subject(id: QuickSubject["id"], label: string, hits: Hit[]): QuickSubject {
+  // Documents are counted once per term. Reposted copies alone cannot establish a recommendation.
+  const terms = new Map<string, Candidate>();
+  const distinct = new Set<string>();
+  for (const { doc, context, mentions } of hits) {
+    const signature = context.toLowerCase().replace(/\s+/gu, " ").trim();
+    if (distinct.has(signature)) continue;
+    distinct.add(signature);
+    const title = context.split("\n", 1)[0].toLowerCase();
+    for (const [key, mention] of mentions) {
+      const entry: Candidate = terms.get(key) ?? { ...mention, titles: 0, sources: new Set(), documentIds: [] };
       entry.documentIds.push(doc.id);
+      entry.sources.add(doc.sourceId);
+      if (title.includes(key)) entry.titles++;
       terms.set(key, entry);
     }
   }
-  const associations = [...terms.values()].filter(item => item.documentIds.length >= 2)
-    .sort((a,b) => b.documentIds.length - a.documentIds.length)
-    .slice(0, 10);
+  // A phrase subsumes a word only if that word has no additional supporting documents.
+  const redundant = new Set<string>();
+  const candidates = [...terms.entries()].filter(([, item]) => item.documentIds.length >= 2);
+  for (const [, item] of candidates) {
+    if (item.parts.length < 2) continue;
+    for (const part of item.parts) {
+      if (terms.get(part)?.documentIds.length === item.documentIds.length) redundant.add(part);
+    }
+  }
+  const associations = candidates.filter(([key]) => !redundant.has(key))
+    .map(([, item]) => item)
+    .sort((a,b) => b.documentIds.length - a.documentIds.length || b.sources.size - a.sources.size ||
+      b.titles - a.titles || b.parts.length - a.parts.length)
+    .slice(0, 10).map(({term, documentIds}) => ({term, documentIds}));
   return { id, label, documentIds: hits.map(hit => hit.doc.id), associations };
 }
 
@@ -87,23 +144,31 @@ export async function quickSearch(
     ORDER BY COALESCE(c.created_at_source,src.fetched) DESC, c.id DESC LIMIT ${sampleLimit + 1}
   `, compiled.values);
 
+  const ignored = new Set(terms.flatMap(term => [...words.segment(term)].map(part => part.segment.toLowerCase())));
+  ignored.add(query.toLowerCase());
+  if (apple) ignored.add("apples");
   const hits = rows.slice(0, sampleLimit).map(row => {
-    const lower = row.text.toLowerCase();
-    const matches = terms.map(term => lower.indexOf(term.toLowerCase())).filter(i => i >= 0);
-    const startAt = Math.max(0, (matches.length ? Math.min(...matches) : 0) - 130);
-    const excerpt = row.text.slice(startAt, startAt + 460);
+    const preview = (field: string) => {
+      if (field.length <= 460) return field;
+      const lower = field.toLowerCase();
+      const matches = terms.map(term => lower.indexOf(term.toLowerCase())).filter(i => i >= 0);
+      const startAt = Math.max(0, (matches.length ? Math.min(...matches) : 0) - 130);
+      return field.slice(startAt, startAt + 460);
+    };
+    const excerpt = preview(row.text);
+    const headline = preview(row.title);
     const doc: QuickDocument = {
-      ...row, text: options.fullText ? row.text : excerpt,
+      ...row, title: options.fullText ? row.title : headline, text: options.fullText ? row.text : excerpt,
       collectedAt: row.collectedAt.toISOString(), publishedAt: row.publishedAt?.toISOString() ?? null,
     };
-    return { doc, context: row.title + "\n" + excerpt };
+    const context = headline + "\n" + excerpt;
+    return { doc, context, mentions: mentions(context, ignored) };
   });
-  const ignored = new Set([...words.segment(query)].map(part => part.segment.toLowerCase()));
-  const subjects = [subject("all", "全部结果", hits, ignored)];
+  const subjects = [subject("all", "全部结果", hits)];
   if (apple) {
     // Conflicting or absent context stays in the original result only.
-    subjects.push(subject("company", "苹果公司", hits.filter(h => company.test(h.context) && !fruit.test(h.context)), ignored));
-    subjects.push(subject("fruit", "水果", hits.filter(h => fruit.test(h.context) && !company.test(h.context)), ignored));
+    subjects.push(subject("company", "苹果公司", hits.filter(h => company.test(h.context) && !fruit.test(h.context))));
+    subjects.push(subject("fruit", "水果", hits.filter(h => fruit.test(h.context) && !company.test(h.context))));
   }
   return {query, fromDate, toDate, platforms, sampleLimit, hasMore: rows.length > sampleLimit,
     documents: hits.map(hit => hit.doc), subjects};

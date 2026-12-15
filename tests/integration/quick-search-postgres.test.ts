@@ -6,6 +6,9 @@ import type { Actor } from "../../packages/contracts/src/access";
 import { bootstrapOwner } from "../../src/modules/access/sql";
 import { quickSearch } from "../../src/modules/archive-analysis/quick-search";
 import { testDatabase } from "../helpers/database";
+import { batchItem } from "../helpers/content-batch-fixtures";
+import { transaction } from "../../src/storage/db";
+import { commitContentBatch, prepareContentBatch } from "../../src/modules/content/sql";
 import { seedApple } from "../helpers/apple-fixtures";
 
 test("quick search keeps literal supporting documents within dates, sources and current visibility", async t => {
@@ -34,6 +37,10 @@ test("quick search keeps literal supporting documents within dates, sources and 
   assert.deepEqual(new Set(all.documentIds), new Set(ids.slice(0,12)));
   assert.deepEqual(new Set(company.documentIds), new Set([0,2,4,6,8].map(i=>ids[i])));
   assert.deepEqual(new Set(fruit.documentIds), new Set([1,3,5,7,9].map(i=>ids[i])));
+  assert.ok(fruit.associations.some(a => a.term === "cold storage"));
+  assert.ok(!fruit.associations.some(a => /^(cold|storage)$/i.test(a.term)));
+  assert.ok(company.associations.some(a => a.term === "battery replacement"));
+  assert.ok(company.associations.some(a => a.term === "battery"));
   for (const group of result.subjects) {
     assert.ok(group.associations.length);
     for(const {term, documentIds} of group.associations) {
@@ -66,4 +73,50 @@ test("quick search keeps literal supporting documents within dates, sources and 
   const after = await search({query:"apple"});
   assert.equal(after.documents.length,10);
   assert.ok(!JSON.stringify(after).includes(ids[0]) && !JSON.stringify(after).includes(ids[1]));
+});
+
+test("quick co-mentions retain literal names and categories, not URLs, syndicated copies or boilerplate", async t => {
+  const db = await testDatabase();
+  t.after(db.close);
+  const { sources } = await seedApple(db.pool);
+  const now = new Date().toISOString();
+  await transaction(db.pool, async client => {
+    const sourceId = sources[1];
+    const { rows: [source] } = await client.query("SELECT platform_id FROM collection_source WHERE id=$1", [sourceId]);
+    const items = [
+      ["Luma: battery life", "River Chen reviewed noise cancellation with a headset. https://bad.example/fake"],
+      ["Luma: battery wear", "I spoke to River Chen about noise cancellation in a busy market. https://bad.example/fake"],
+      ["Luma: battery test", "Noise cancellation is improving, according to the reviewers."],
+      ["Luma: copied text", "Only syndicated words."],
+      ["Luma: copied text", "Only syndicated words."],
+      ["Long evidence", "prefix ".repeat(100) + "rechargeable case " + "tail ".repeat(100)],
+      ["露玛客服", "张小河分享耳机的佩戴体验。"],
+      ["露玛音质测评", "张小河对比了几款耳机的佩戴体验。"],
+    ].map(([title,text],i) => {
+      const item = batchItem(sourceId,{externalId:"t3_luma"+i,title,text,publishedAt:now,fetchedAt:now});
+      item.observation = {...item.observation, sourceObservedAt:null, fetchedAt:now};
+      return item;
+    });
+    await commitContentBatch(client,{id:sourceId,platformId:source.platform_id,platform:"reddit",provider:"kaix",contentKinds:["post"]},
+      prepareContentBatch(items),now);
+  });
+  const actor: Actor = {userId:sources[1],email:"test@example.test",role:"viewer",clientKind:"browser",sessionId:sources[1],scopes:[],allowedSourceIds:sources};
+  const lookup = async (query:string) => (await quickSearch(db.pool,actor,{query})).subjects[0];
+  const preview = await quickSearch(db.pool, actor, { query: "rechargeable" });
+  const complete = await quickSearch(db.pool, actor, { query: "rechargeable" }, { fullText: true });
+  assert.match(preview.documents[0].text, /rechargeable case/);
+  assert.ok(preview.documents[0].text.length <= 460);
+  assert.ok(complete.documents[0].text.length > 1000);
+  assert.deepEqual(preview.subjects, complete.subjects);
+  const sample = await lookup("Luma");
+  assert.equal(sample.documentIds.length,5);
+  assert.equal(sample.associations.find(a=>a.term.toLowerCase()==="noise cancellation")?.documentIds.length,3);
+  assert.equal(sample.associations.find(a=>a.term==="River Chen")?.documentIds.length,2);
+  assert.ok(!sample.associations.some(a=>/fake|example|copied|syndicated|luma/i.test(a.term)));
+  assert.ok((await lookup("River Chen")).associations.some(a=>a.term.toLowerCase()==="noise cancellation"));
+  assert.ok((await lookup("noise cancellation")).associations.some(a=>a.term==="River Chen"));
+  const local = await lookup("露玛");
+  assert.ok(local.associations.some(a=>a.term === "佩戴体验"),JSON.stringify(local.associations));
+  assert.ok(local.associations.some(a=>a.term === "张小河"));
+  assert.ok(!local.associations.some(a=>a.term.includes("露玛")));
 });
