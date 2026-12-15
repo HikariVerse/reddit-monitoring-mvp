@@ -17,7 +17,7 @@ export async function aiBulletin(pool:Pool, selection:Selection):Promise<Adapted
   const from = new Date(start).toISOString().slice(0,10);
   const to = new Date(end-1).toISOString().slice(0,10);
   const {vendor,eventType,eventStatus} = selection.aiFilters;
-  const result = await listAiEvents(pool,{vendor,eventType,status:eventStatus,q:selection.topic,from,to,limit:cap+1});
+  const result = await listAiEvents(pool,{vendor,eventType,status:eventStatus,precision:selection.aiFilters.precision,q:selection.topic,from,to,limit:cap+1});
   const rows = result.slice(0,cap);
   const n = rows.length;
   const dates = rows.map(row=>row.eventDate as string);

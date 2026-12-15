@@ -56,7 +56,7 @@ function PlanForm({plan,params,close,saved,seed}:EditorProps & {seed?:ResearchSe
   const source = String(cfg.primarySource ?? (monitorId?'monitor':projectId && plan?.template!=='industry'?'project':'stories'));
   const [pinned,setPinned] = useState(source==='explore_study'||!!seed?.blocked);
   const aiFilters = (cfg.aiFilters ?? (!seed && !projectId && !monitorId && param('source')==='ai_events'?{
-    vendor:param('vendor')||undefined,eventType:param('eventType')||undefined,eventStatus:param('eventStatus')||undefined,
+    precision:param('precision')==='day'?'day':undefined,vendor:param('vendor')||undefined,eventType:param('eventType')||undefined,eventStatus:param('eventStatus')||undefined,
   }:undefined)) as ScheduledAiFilters|undefined;
   const [template,setTemplate]=useState<Plan['template']>(plan?.template??(source==='stories'?'industry':'social'));
   const [topic,setTopic] = useState(String(cfg.topic ?? (plan?.name || param('topic'))));
@@ -119,7 +119,7 @@ function PlanForm({plan,params,close,saved,seed}:EditorProps & {seed?:ResearchSe
       {plan.mailAuthorizedAt && ' · 修改计划会撤回邮件授权'}</p>}
     <div>来源 · {aiFilters?'AI 发布日历':pinned?'研究快照':sourceNames[source] || source} {projectId} {monitorId}</div>
     {aiFilters && <div className="service-config">
-      <strong>{aiFilters.vendor || '全部厂商'} · {aiFilters.eventType || '全部类型'} · {aiFilters.eventStatus || '全部状态'}</strong>
+      <strong>{aiFilters.vendor || '全部厂商'} · {aiFilters.eventType || '全部类型'} · {aiFilters.eventStatus || '全部状态'}{aiFilters.precision==='day'?' · 仅精确到日':''}</strong>
       <p>按时间范围覆盖的 UTC 日历日查询已公开事件，最多取最新 100 项。只带入日历条件，不含榜单、官方动态或单个事件详情。</p>
     </div>}
     {seed?.studyId && !seed.blocked && <label className="wb-field">研究成员
@@ -131,7 +131,7 @@ function PlanForm({plan,params,close,saved,seed}:EditorProps & {seed?:ResearchSe
     {pinned?<p>仅复用原研究快照，每次核验访问权限。资料不会更新，快照过期后无法生成。{seed?.blocked && '这项研究包含无法完整迁移的条件，仅可固定成员。'}</p>:
       source!=='monitor'&&source!=='stories'&&<div className="service-config">
         <strong>每次重新取样 · {scope.platforms?.join(' / ')||sourceNames[source]||source}</strong>
-        <p>{scope.question} {scope.subreddits?.join(' / ')}</p>
+        <p>{cfg.analysisFocus==='price'?'价格专题 · ':cfg.analysisFocus==='events'?'事件专题 · ':cfg.analysisFocus==='feedback'?'反馈专题 · ':''}{scope.question} {scope.subreddits?.join(' / ')}</p>
         <p>{scope.sourceIds?.length||0} 个指定来源 · {scope.batchIds?.length||0} 个指定批次 · {scope.retrievalPlan?'保留检索方案':'按关键词检索'}。固定日期内也可能出现迟到、下架或权限变化的资料。</p>
       </div>}
 

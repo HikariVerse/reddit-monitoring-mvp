@@ -132,6 +132,7 @@ export const AiReleaseEventSchema = Type.Object({
 });
 
 export const AiEventsQuery = Type.Object({
+  precision: Type.Optional(Type.Literal("day")),
   vendor: Type.Optional(Type.String({ maxLength: 64 })),
   eventType: Type.Optional(AiEventType),
   eventStatus: Type.Optional(AiEventStatus),

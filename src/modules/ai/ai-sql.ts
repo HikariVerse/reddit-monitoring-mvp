@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { fail } from "../../shared/errors";
+import { contentVisibility } from "../collection/index";
 import { listAiOfficialFeedUpdates } from "../content/index";
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -61,7 +62,7 @@ export async function listAiModels(
     where.push(`m.lifecycle_state = $${params.length}`);
   }
   if (query.q?.trim()) {
-    params.push(`%${query.q.trim()}%`);
+    params.push(`%${query.q.trim().replace(/[\\%_]/g,"\\$&")}%`);
     where.push(`(m.official_name ILIKE $${params.length} OR m.slug ILIKE $${params.length} OR COALESCE(m.family,'') ILIKE $${params.length})`);
   }
   const limit = Math.min(100, Math.max(1, query.limit ?? 50));
@@ -137,10 +138,11 @@ export async function getAiModelDetail(pool: Pool, idOrSlug: string) {
   };
 }
 
-export async function listAiEvents(
+export async function listAiEventPage(
   pool: Pool,
   query: {
     vendor?: string;
+    precision?: "day";
     eventType?: string;
     status?: string;
     from?: string;
@@ -159,6 +161,7 @@ export async function listAiEvents(
       where.push(`v.slug = ANY($${params.length}::text[])`);
     }
   }
+  if (query.precision==="day") where.push("e.date_precision = 'day'");
   if (query.eventType) {
     params.push(query.eventType);
     where.push(`e.event_type = $${params.length}`);
@@ -176,7 +179,7 @@ export async function listAiEvents(
     where.push(`e.event_date <= $${params.length}::date`);
   }
   if (query.q?.trim()) {
-    params.push(`%${query.q.trim()}%`);
+    params.push(`%${query.q.trim().replace(/[\\%_]/g,"\\$&")}%`);
     where.push(`(e.title ILIKE $${params.length} OR COALESCE(e.summary_zh,'') ILIKE $${params.length} OR COALESCE(e.summary_en,'') ILIKE $${params.length} OR COALESCE(m.official_name,'') ILIKE $${params.length})`);
   }
   const limit = Math.min(200, Math.max(1, query.limit ?? 120));
@@ -184,7 +187,7 @@ export async function listAiEvents(
   params.push(limit, offset);
 
   const res = await pool.query(
-    `SELECT e.id, e.vendor_id AS "vendorId", v.slug AS "vendorSlug", v.name AS "vendorName",
+    `SELECT count(*) OVER()::int AS "_total", e.id, e.vendor_id AS "vendorId", v.slug AS "vendorSlug", v.name AS "vendorName",
             e.model_id AS "modelId", m.slug AS "modelSlug", m.official_name AS "modelName",
             e.event_type AS "eventType", e.event_status AS "eventStatus",
             e.title, e.event_date::text AS "eventDate", e.date_precision AS "datePrecision",
@@ -204,15 +207,24 @@ export async function listAiEvents(
      JOIN ai_vendor v ON v.id = e.vendor_id
      LEFT JOIN ai_model m ON m.id = e.model_id
      WHERE ${where.join(" AND ")}
-     ORDER BY e.event_date DESC, e.created_at DESC
+     ORDER BY e.event_date DESC, e.created_at DESC, e.id DESC
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
   );
-  return res.rows.map((r) => ({
+  const items = res.rows.map(({_total,...r}) => ({
     ...r,
     vendorColor: VENDOR_COLORS[r.vendorSlug] ?? "#009f81",
     references: r.references ?? [],
   }));
+  const total = res.rows[0]?._total ?? (offset ? (await pool.query(
+    `SELECT count(*)::int AS n FROM ai_release_event e JOIN ai_vendor v ON v.id=e.vendor_id
+     LEFT JOIN ai_model m ON m.id=e.model_id WHERE ${where.join(" AND ")}`,params.slice(0,-2),
+  )).rows[0].n : 0);
+  return {items,total};
+}
+
+export async function listAiEvents(pool: Pool, query: Parameters<typeof listAiEventPage>[1]) {
+  return (await listAiEventPage(pool,query)).items;
 }
 
 export async function getAiEventDetail(pool: Pool, id: string) {
@@ -242,7 +254,7 @@ export async function getAiEventDetail(pool: Pool, id: string) {
     pool.query(
       `SELECT id, CASE WHEN is_primary THEN 'primary' ELSE 'secondary' END AS role,
               title, url, content_id AS "contentId", source_kind AS "sourceTier",
-              excerpt, created_at AS "capturedAt"
+              excerpt, article_published_at AS "articlePublishedAt", verified_at AS "verifiedAt", created_at AS "capturedAt"
        FROM ai_event_reference WHERE event_id = $1
        ORDER BY is_primary DESC, created_at ASC`,
       [ev.id],
@@ -253,7 +265,7 @@ export async function getAiEventDetail(pool: Pool, id: string) {
                   event_date::text AS "eventDate", date_precision AS "datePrecision"
            FROM ai_release_event
            WHERE model_id = $1 AND publication_status = 'published'
-           ORDER BY event_date ASC, created_at ASC`,
+           ORDER BY event_date ASC, created_at ASC, id ASC`,
           [ev.modelId],
         )
       : Promise.resolve({ rows: [] }),
@@ -283,31 +295,34 @@ export async function getAiEventDetail(pool: Pool, id: string) {
 
 export async function listAiOfficialUpdates(
   pool: Pool,
-  query: { vendor?: string; limit?: number; offset?: number },
+  query: { vendor?: string; limit?: number; offset?: number; allowedSourceIds?: string[] | null },
 ) {
   const limit = Math.min(60, Math.max(1, query.limit ?? 24));
   const offset = Math.max(0, query.offset ?? 0);
   const vendorSources = (
-    await pool.query<{ source_id: string; slug: string; name: string }>(
-      `SELECT avs.source_id, v.slug, v.name
+    await pool.query<{ source_id: string; slug: string; name: string; is_official:boolean }>(
+      `SELECT avs.source_id, v.slug, v.name, avs.is_official
        FROM ai_vendor_source avs
        JOIN ai_vendor v ON v.id = avs.vendor_id
        WHERE ($1::text IS NULL OR v.slug = $1)`,
       [query.vendor ?? null],
     )
   ).rows;
-  const vendorBySource = new Map(vendorSources.map((r) => [r.source_id, { slug: r.slug, name: r.name }]));
+  const vendorBySource = new Map(vendorSources.filter(r=>r.is_official).map((r) => [r.source_id, { slug: r.slug, name: r.name }]));
   const rows = await listAiOfficialFeedUpdates(pool, {
     sourceIds: [...vendorBySource.keys()],
+    excludedSourceIds:vendorSources.filter(r=>!r.is_official).map(r=>r.source_id),
     restrictToSourceIds: Boolean(query.vendor),
+    allowedSourceIds:query.allowedSourceIds,
+    visibility:contentVisibility(undefined,{publicOnly:true}),
     limit,
     offset,
   });
-  const contentIds = rows.map((r) => r.contentId);
+  const contentIds = rows.flatMap((r) => r.relatedIds);
   const refs = contentIds.length
     ? (
         await pool.query<{ content_id: string; id: string; title: string; eventDate: string | null }>(
-          `SELECT r.content_id, e.id, e.title, e.event_date::text AS "eventDate"
+          `SELECT DISTINCT r.content_id, e.id, e.title, e.event_date::text AS "eventDate"
            FROM ai_event_reference r
            JOIN ai_release_event e ON e.id = r.event_id AND e.publication_status = 'published'
            WHERE r.content_id = ANY($1::uuid[])`,
@@ -335,7 +350,7 @@ export async function listAiOfficialUpdates(
       vendorSlug,
       vendorName: vendor?.name ?? null,
       vendorColor: vendorSlug ? (VENDOR_COLORS[vendorSlug] ?? "#009f81") : "#009f81",
-      linkedEvents: linkedByContent.get(r.contentId) ?? [],
+      linkedEvents: [...new Map(r.relatedIds.flatMap(id=>linkedByContent.get(id) ?? []).map(event=>[event.id,event])).values()],
     };
   });
 }

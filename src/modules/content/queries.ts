@@ -229,10 +229,11 @@ export async function searchAiOfficialArticlesByTerm(
 
 export async function listAiOfficialFeedUpdates(
   db: Pool | PoolClient,
-  opts: { sourceIds: string[]; restrictToSourceIds?: boolean; limit: number; offset: number },
+  opts: { sourceIds: string[]; excludedSourceIds:string[]; restrictToSourceIds?: boolean; limit: number; offset: number; allowedSourceIds?:string[] | null; visibility:import("./search").BatchMembership },
 ): Promise<
   Array<{
     contentId: string;
+    relatedIds: string[];
     collectionSourceId: string;
     title: string;
     url: string | null;
@@ -244,12 +245,14 @@ export async function listAiOfficialFeedUpdates(
   }>
 > {
   if (opts.restrictToSourceIds && !opts.sourceIds.length) return [];
+  const values:unknown[] = [opts.sourceIds, opts.limit, opts.offset, opts.allowedSourceIds ?? null,opts.excludedSourceIds];
+  const visible = opts.visibility.contains(value=>"$"+values.push(value),"d.content_id");
   const scopeFilter = opts.restrictToSourceIds
     ? "cs.id = ANY($1::uuid[])"
     : "(cs.source_group = 'ai-firsthand' OR cs.id = ANY($1::uuid[]))";
   return (
     await db.query(
-      `SELECT * FROM (
+      `WITH ranked AS (
          SELECT DISTINCT ON (c.id)
                 c.id AS "contentId", cs.id AS "collectionSourceId",
                 c.title, COALESCE(c.permalink, c.url) AS url, c.body_text AS "bodyText",
@@ -258,12 +261,19 @@ export async function listAiOfficialFeedUpdates(
          FROM content c
          JOIN content_discovery d ON d.content_id = c.id
          JOIN collection_source cs ON cs.id = d.collection_source_id
-         WHERE ${scopeFilter} AND c.title IS NOT NULL
+         WHERE ${scopeFilter} AND nullif(trim(c.title),'') IS NOT NULL
+           AND NOT (cs.id=ANY($5::uuid[])) AND cs.state='active' AND c.availability NOT IN ('deleted','removed')
+           AND ($4::uuid[] IS NULL OR cs.id=ANY($4::uuid[])) AND ${visible}
          ORDER BY c.id, (cs.id = ANY($1::uuid[])) DESC, COALESCE(c.created_at_source, d.first_fetched_at) DESC NULLS LAST, cs.id ASC
-       ) ranked
+       ), grouped AS (
+         SELECT *,array_agg("contentId") OVER (PARTITION BY identity_key) AS "relatedIds",
+           row_number() OVER (PARTITION BY identity_key ORDER BY "publishedAt" DESC NULLS LAST, "contentId" DESC) AS position
+         FROM (SELECT *,coalesce(nullif(split_part(url,'#',1),''),"contentId"::text) AS identity_key FROM ranked) keys
+       )
+       SELECT * FROM grouped WHERE position=1
        ORDER BY "publishedAt" DESC NULLS LAST, "contentId" DESC
        LIMIT $2 OFFSET $3`,
-      [opts.sourceIds, opts.limit, opts.offset],
+      values,
     )
   ).rows;
 }

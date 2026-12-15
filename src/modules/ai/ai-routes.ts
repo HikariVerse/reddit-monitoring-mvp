@@ -20,7 +20,7 @@ import {
   getAiEventDetail,
   getAiModelDetail,
   getAiRankingDetail,
-  listAiEvents,
+  listAiEventPage,
   listAiModels,
   listAiOfficialUpdates,
   listAiRankings,
@@ -225,8 +225,7 @@ export async function aiRoutes(
   });
 
   typed.get("/v1/ai/events", { config: { auth: { access: "public_read" } }, schema: { querystring: AiEventsQuery } }, async (req) => {
-    const items = await listAiEvents(pool, { ...req.query, status: req.query.eventStatus ?? req.query.status });
-    return { items };
+    return listAiEventPage(pool, { ...req.query, status: req.query.eventStatus ?? req.query.status });
   });
 
   typed.get("/v1/ai/events/:id", { config: { auth: { access: "public_read" } }, schema: { params: ParamsId } }, async (req) => {
@@ -234,7 +233,7 @@ export async function aiRoutes(
   });
 
   typed.get("/v1/ai/updates", { config: { auth: { access: "public_read" } }, schema: { querystring: AiUpdatesQuery } }, async (req) => {
-    const items = await listAiOfficialUpdates(pool, req.query);
+    const items = await listAiOfficialUpdates(pool, {...req.query,allowedSourceIds:req.actor?.allowedSourceIds});
     return { items };
   });
 

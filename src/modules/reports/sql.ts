@@ -810,7 +810,7 @@ export function validateScheduleConfig(config: Record<string, unknown>, projectI
   kind: "report" | "analysis" | "collection";
   collectionAction?: ReportRunCreateInputType["collectionAction"];
 } {
-  for (const key of ['retrievalPlan', 'retrievalWidth', 'useModelTerms', 'groupBy', 'accelMode', 'useV2Sentiment'] as const) {
+  for (const key of ['retrievalPlan', 'retrievalWidth', 'useModelTerms', 'groupBy', 'analysisFocus', 'accelMode', 'useV2Sentiment'] as const) {
     if (config[key] !== undefined && !Value.Check(ReportRunCreateInput.properties[key], config[key])) fail(422, 'invalid_schedule_retrieval_plan');
   }
   if (config.aiFilters !== undefined && (config.primarySource !== "stories" || (config.kind ?? "report") !== "report" ||

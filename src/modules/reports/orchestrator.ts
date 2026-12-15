@@ -463,6 +463,7 @@ export async function executeReportRun(
               retrievalPlan: savedStudy?.request.retrievalPlan ?? plan.retrievalPlan,
               retrievalWidth: savedStudy?.request.retrievalWidth ?? plan.retrievalWidth,
               useModelTerms: savedStudy?.request.useModelTerms ?? plan.useModelTerms,
+              analysisFocus:savedStudy?.request.analysisFocus ?? plan.analysisFocus,
               groupBy: savedStudy?.request.groupBy ?? plan.groupBy, accelMode: savedStudy?.request.accelMode ?? plan.accelMode,
               useV2Sentiment: savedStudy?.request.useV2Sentiment ?? plan.useV2Sentiment,
               platforms: savedStudy?.request.platforms ?? plan.platforms, profile: savedStudy?.request.profile ?? plan.profile,
@@ -676,7 +677,7 @@ export async function executeReportRun(
         from: plan.from, to: plan.to, cutoff: runRow.created_at.toISOString(),
         platforms: plan.platforms, subreddits: plan.subreddits, profile: plan.profile,
         retrievalPlan: plan.retrievalPlan, retrievalWidth: plan.retrievalWidth, useModelTerms: plan.useModelTerms,
-        groupBy: plan.groupBy, accelMode: plan.accelMode, useV2Sentiment: plan.useV2Sentiment,
+        analysisFocus:plan.analysisFocus, groupBy: plan.groupBy, accelMode: plan.accelMode, useV2Sentiment: plan.useV2Sentiment,
         includeComments: plan.includeComments, limit: plan.sampleLimit,
       });
       if (await isRunCancelled(pool, runId)) {
@@ -805,7 +806,7 @@ export async function executeReportRun(
           to: plan.to ?? null,
           platforms: plan.platforms?.length ? plan.platforms : undefined,
           profile: plan.profile ?? "fast",
-          groupBy: plan.groupBy, useV2Sentiment: plan.useV2Sentiment,
+          analysisFocus:plan.analysisFocus, groupBy: plan.groupBy, useV2Sentiment: plan.useV2Sentiment,
           accelMode: plan.accelMode,
           includeComments: Boolean(plan.includeComments),
           limit: plan.sampleLimit ?? 2000,
@@ -1561,6 +1562,7 @@ export async function triggerReportScheduleOnce(
     retrievalPlan: cfg.retrievalPlan as ReportRunCreateInputType['retrievalPlan'],
     retrievalWidth: cfg.retrievalWidth as ReportRunCreateInputType['retrievalWidth'],
     useModelTerms: cfg.useModelTerms === true,
+    analysisFocus:cfg.analysisFocus as ReportRunCreateInputType['analysisFocus'],
     groupBy: cfg.groupBy as ReportRunCreateInputType['groupBy'],
     accelMode: cfg.accelMode as ReportRunCreateInputType['accelMode'],
     useV2Sentiment: typeof cfg.useV2Sentiment === 'boolean' ? cfg.useV2Sentiment : undefined,

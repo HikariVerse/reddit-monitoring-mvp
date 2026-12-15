@@ -1,8 +1,8 @@
 import type { ExploreAnalyzeRequest, SavedResearchQuery } from '../../../../packages/contracts/src/explore';
 
-export function aiPlanPath(filter: {vendor?:string;eventType?:string;eventStatus?:string;q?:string;from?:string;to?:string}) {
+export function aiPlanPath(filter: {vendor?:string;eventType?:string;eventStatus?:string;precision?:string;q?:string;from?:string;to?:string}) {
   const params = new URLSearchParams({tab:'automation',source:'ai_events'});
-  for(const key of ['vendor','eventType','eventStatus','q'] as const){
+  for(const key of ['vendor','eventType','eventStatus','precision','q'] as const){
     const value = filter[key]?.trim();
     if (value) params.set(key==='q'?'topic':key,value);
   }
@@ -38,7 +38,7 @@ export function researchPlanSeed(options: {
     config:{
       topic,primarySource:source,question:r?.purpose ?? saved?.purpose,
       platforms,subreddits:r?.subreddits,archiveRefId:r?.archiveRefId,sourceIds:r?.sourceIds,batchIds:r?.batchIds,
-      retrievalPlan:r?.retrievalPlan,retrievalWidth:r?.retrievalWidth,groupBy:r?.groupBy,profile:r?.profile??saved?.profile,
+      retrievalPlan:r?.retrievalPlan,retrievalWidth:r?.retrievalWidth,groupBy:r?.groupBy,analysisFocus:r?.analysisFocus,profile:r?.profile??saved?.profile,
       useV2Sentiment:r?.useV2Sentiment,accelMode:r?.accelMode,includeComments:r?.includeComments,sampleLimit:r?.limit,
       windowMode:relative?'recent_days':from&&to?'fixed':'rolling',
       windowDays:relative??undefined,windowStart:relative?undefined:from,windowEnd:relative?undefined:to,

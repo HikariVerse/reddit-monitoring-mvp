@@ -4,11 +4,11 @@ import { Id, Platform } from "./common";
 import { StoryQuery } from "./content-stories";
 import { FeedMode } from "./feed";
 import { ResearchRetrievalPlan, ResearchSupplementalMaterial } from './retrieval';
-import { ExploreGroupBy } from './explore';
+import { ExploreGroupBy, ExploreFocus } from './explore';
 
 const strict = { additionalProperties: false };
 
-export const ScheduledAiFilters = Type.Pick(AiEventsQuery, ["vendor","eventStatus","eventType"],strict);
+export const ScheduledAiFilters = Type.Pick(AiEventsQuery, ["vendor","eventStatus","eventType","precision"],strict);
 export type ScheduledAiFilters = Static<typeof ScheduledAiFilters>;
 
 export const FeedSelection = Type.Object({
@@ -267,6 +267,7 @@ export const ReportRunCreateInput = Type.Object(
     sampleLimit: Type.Optional(Type.Integer({ minimum: 25, maximum: 10000 })),
     profile: Type.Optional(Type.Union([Type.Literal("fast"), Type.Literal("balanced"), Type.Literal("deep")])),
     groupBy: Type.Optional(ExploreGroupBy),
+    analysisFocus: Type.Optional(ExploreFocus),
     useV2Sentiment: Type.Optional(Type.Boolean()),
     retrievalWidth: Type.Optional(Type.Union([Type.Literal("exact"), Type.Literal("balanced"), Type.Literal("broad")])),
     useModelTerms: Type.Optional(Type.Boolean()),
