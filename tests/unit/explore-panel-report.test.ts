@@ -23,6 +23,12 @@ const raw={
       cells:[5,1,2,6].map((documents,i)=>({date:date(i>>1),topic_id:i%2?"b":"a",documents,collection:"partial",evidence_ref:ref("change"+i,documents)}))},
       SR25:{hour_totals:[{weekday:5,hour:23,documents:3,evidence_ref:ref("sat",3)}]}}),
     panel("P07",{SL04:{days,eligible_days:3,anomalies:[days[7]]}}),
+    panel("P11",{OD06:{resolution_groups:[
+      {issue:"磨脚或起泡",method:"调整系带",status:"unresolved",documents:2,known_threads:2,dated_threads:2,
+        first_day:date(0),last_day:date(7),repeated:true,missing_thread_documents:0,cost_example:"spent USD 18",evidence_ref:ref("fail",2)},
+      {issue:"磨脚或起泡",method:"调整系带",status:"resolved",documents:1,known_threads:0,dated_threads:0,
+        repeated:false,missing_thread_documents:1,evidence_ref:ref("fixed")},
+    ]}}),
     panel("P12",{MI24:{cohorts:[{currency:"GBP",kind:"预算",observations:9,documents:6,known_threads:4,
       buckets:[2,4,0,3].map((mentions,i)=>({lower:i*10,upper:i*10+10,inclusive_upper:i===3,mentions,
         evidence_ref:ref("p"+i,[1,3,0,2][i])})),evidence_ref:ref("price",6)},
@@ -75,6 +81,11 @@ test("P04/06/07/12/14 use the same ordered populations online and in standalone 
   const ids=(id:string)=>get(id).pointEvidence?.map(p=>p?.evidenceId);
   assert.deepEqual(ids("C_P04_TERMS"),Array.from({length:15},(_,i)=>"term"+i));
   assert.equal(get("C_P04_TERMS").series[0].data[14],15);
+  assert.deepEqual(ids("C_P11_ATTEMPTS"),["fail","fixed"]);
+  assert.deepEqual(get("C_P11_ATTEMPTS").table?.rows,[
+    ["磨脚或起泡 · 调整系带 · 尝试后仍有障碍","spent USD 18","2","2","0","2026-08-01 – 2026-08-08","跨串相隔至少 7 天"],
+    ["磨脚或起泡 · 调整系带 · 自述已解决","—","1","0","1","—","未确认跨周复现"],
+  ]);
   assert.deepEqual(ids("C_P13_MODEL_LINKS"),["planned","mentions"]);
   assert.deepEqual(get("C_P13_MODEL_LINKS").table?.rows,[
     ["Nike Vomero 18 → Nike Pegasus 41 · 换用 · 计划中","2","1","1"],

@@ -15,6 +15,7 @@ import { adaptCardPage, activityRange, savedPoint } from "./bulletin-page";
 import { getMonitorOverview, listMonitorPosts, listResearchTasks, runL2ResearchComparison } from "../intelligence/index";
 import { runL1ResearchOverview } from "../projects/index";
 import { contextualEvidenceText } from '../../shared/text/research-evidence';
+import { resolutionGroup } from '../../../packages/contracts/src/resolution-groups';
 import { modelLink } from '../../../packages/contracts/src/model-links';
 import { priceCohortLabel, pricePeriodLabel, priceAmountRoleLabel } from '../../../packages/contracts/src/price-presentation';
 import type {
@@ -791,6 +792,16 @@ export async function adaptExploreAnalysis(
   }
   // P11 pain points (sorted descending by volume)
   const issueData = findMetric(p11, "OD06")?.data;
+  const allAttempts = asArray(issueData?.resolution_groups);
+  // Keep counterexamples beside the corresponding attempts, even when the report is condensed.
+  const attempts = [...allAttempts].sort((a,b)=> {
+    const rank = (row:typeof a)=>allAttempts.findIndex(r=>r.issue===row.issue && r.method===row.method);
+    return rank(a)-rank(b);
+  }).slice(0, 12);
+  for (const row of attempts) {
+    const {label}=resolutionGroup(row);
+    queueRef('pain_points',row,'咨询与尝试原文（'+label+'）',label,2);
+  }
   const ruleGroups = asArray(issueData?.issue_groups);
   const ruleBased = ruleGroups.length > 0 || (issueData?.diagnostics as { method?: string } | undefined)?.method === 'product_issue_rules';
   const sortedOd06 = [...(ruleGroups.length ? ruleGroups : asArray(issueData?.clusters))]
@@ -1533,6 +1544,20 @@ export async function adaptExploreAnalysis(
       })() : []),
     ],
     charts: [
+      ...(attempts.length ? [{
+        id: "C_P11_ATTEMPTS", pointEvidence: pointsFor("pain_points", attempts, row => resolutionGroup(row).label),
+        title: "咨询与尝试（展示 " + attempts.length + " / " + allAttempts.length + " 组，成本仅列原文示例，组间可重叠）",
+        kind: "table" as const, unit: "篇", xLabels: [], series: [],
+        table: {
+          columns: ["障碍 · 尝试 · 结果","成本片段","原文篇数","已知串","缺串号篇数","有日期讨论串的跨度","跨期情况"],
+          rows: attempts.map(row => {
+            const {label,cost,period,observation}=resolutionGroup(row);
+            return [label,cost,fmtInt(asNum(row.documents)),fmtInt(asNum(row.known_threads)),
+              fmtInt(asNum(row.missing_thread_documents)),period,observation];
+          }),
+        },
+        evidenceIds:evidenceByModule.get("pain_points") ?? [],
+      }] : []),
       ...(painClusters.length ? [
           {
             id: "C_P11_PAIN", pointEvidence: pointsFor('pain_points', painClusters, (row) => String(row.label ?? row.name ?? '痛点簇')),

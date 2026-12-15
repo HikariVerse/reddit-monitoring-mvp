@@ -554,6 +554,11 @@ def replay_claim(study, index, predicate):
                                  ("brand_a" in predicate and "relation" in predicate)):
         from .target_facts import target_claim
         return target_claim(signals, predicate)
+    if "attempt_method" in predicate:
+        from .resolutions import observations
+        return {"matches": [hit for hit in observations(study, index)
+                            if hit["issue"] == predicate["pain_theme"] and hit["method"] == predicate["attempt_method"]
+                            and hit["status"] == predicate["outcome"] and bool(hit["cost"]) == predicate["has_cost"]]}
     if "pain_theme" in predicate:
         if predicate.get("incident_version") in (2, 3):
             previous = [] if predicate["incident_version"] == 2 else None
@@ -856,6 +861,9 @@ def passages(study, mid, ids, filters):
         value = _clusters(study, ids, "need", filters)
     elif mid == "OD06":
         value = {**_clusters(study, ids, "pain", filters), **_inspection_groups(study, ids)}
+        if getattr(study, "commerce_version", 1) == 2:
+            from .resolutions import groups
+            value["resolution_groups"] = groups(study, ids)
     else:
         need, pain = (_clusters(study, ids, mode, filters) for mode in ("need", "pain"))
         sig = _signals(study)
@@ -875,6 +883,8 @@ def passages(study, mid, ids, filters):
                     study, active_ids, len(ids), active, role="active_need"), "context_join": "same focus document"})
     if value["diagnostics"].get("method") == "product_issue_rules":
         return "exploratory", "按商品反馈规则归类，主题可能重叠，请核对原文。", value
+    if value.get("resolution_groups") and not value["clusters"]:
+        return "exploratory", "按同句咨询和实际尝试分别回查。", value
     if value.get("inspection_groups") and not value["clusters"]:
         return "exploratory", "仅有可核查的使用故障语段，未形成聚类。", value
     return ("exploratory" if value["clusters"] else "insufficient_data",

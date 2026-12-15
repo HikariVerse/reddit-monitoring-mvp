@@ -7,6 +7,7 @@ import type {
   ExploreSourceProfile,
 } from '../../../../../packages/contracts/src/explore';
 import { useI18n } from '@/i18n/translations';
+import { resolutionGroup } from '../../../../../packages/contracts/src/resolution-groups';
 import { modelLink } from '../../../../../packages/contracts/src/model-links';
 import { priceCohortLabel } from '../../../../../packages/contracts/src/price-presentation';
 import { topicExpressions, demandZh as DEMAND_LABELS } from '../../../../../packages/contracts/src/panel-comparisons';
@@ -187,9 +188,9 @@ export function ExplorePanelCard({
   const [p04Tab, setP04Tab] = useState<'terms' | 'diff' | 'phrases'>(hasRows('SR04', 'terms') ? 'terms' : hasRows('SR06', 'bigrams') ? 'phrases' : 'diff');
   const [p05Tab, setP05Tab] = useState<'topics' | 'phrases' | 'reps'>(hasRows('SR08', 'topics') ? 'topics' : 'reps');
   const [p06Tab, setP06Tab] = useState<'weekhour' | 'calendar' | 'contribution'>(hasRows('SR25','cells') || hasRows('SR25','hour_totals') ? 'weekhour' : 'calendar');
-  const [p11Tab, setP11Tab] = useState<'symptoms' | 'pain' | 'semantic' | 'need' | 'context'>(() =>
+  const [p11Tab, setP11Tab] = useState<'resolution' | 'symptoms' | 'pain' | 'semantic' | 'need' | 'context'>(() =>
     symptomRows && (intent(question)==='pain' || signals?.setup || signals?.issue) ? 'symptoms' :
-    hasRows('OD06','issue_groups') ? 'pain' : hasRows('OD06','clusters') ? 'semantic'
+    hasRows('OD06','resolution_groups') ? 'resolution' : hasRows('OD06','issue_groups') ? 'pain' : hasRows('OD06','clusters') ? 'semantic'
       : hasRows('OD05','clusters') ? 'need' : hasRows('OD30','contexts') ? 'context' : symptomRows ? 'symptoms' : 'pain');
   const [p12Tab, setP12Tab] = useState<'offers' | 'stages' | 'prices' | 'quotes' | 'distribution'>(() =>
     signals?.anchor && intent(question)==='promotion'?'offers':
@@ -1058,6 +1059,30 @@ export function ExplorePanelCard({
     }
 
     if (pid === 'P11') {
+      if(p11Tab==='resolution'){
+        const groups=asList(findMetric(panel,'OD06')?.data?.resolution_groups);
+        return {
+          option:null,
+          columns:[
+            {key:'label',label:t('Issue · attempt · outcome','障碍 · 尝试 · 结果')},
+            {key:'cost',label:t('Cost excerpt','成本原句片段')},
+            {key:'documents',label:t('Items','篇数')},
+            {key:'known',label:t('Known threads','已知串')},
+            {key:'missing',label:t('No thread ID','缺串号篇数')},
+            {key:'period',label:t('Dated threads','有日期讨论串的跨度')},
+            {key:'observation',label:t('Recurrence','跨期情况')},
+          ],
+          rows:groups.map(row=>{
+            const {label,cost,period,observation}=resolutionGroup(row,lang);
+            return {label,cost,period,observation,documents:row.documents,known:row.known_threads,missing:row.missing_thread_documents};
+          }),
+          rowEvidenceIds:groups.map(extractEvidenceId),
+          summary:t('Compare self-reports for the same attempt. Costs are examples. A document may appear in multiple groups.',
+            '同一方案下，对照仍有障碍与已解决的原文。成本只列同句示例，未提成本的另列。一篇可命中多组，不能相加估算成功率。'),
+          note:t('Only distinct threads at least seven days apart in the same group qualify. This is not continuous coverage.',
+            '仅核查目标词同句的咨询和本人尝试。跨期要求同组两个不同讨论串的原文相隔至少 7 天，不代表持续发生或同一用户复发。'),
+        };
+      }
       if(p11Tab==='symptoms' && signals){
         const rows=signals.groups;
         return {option:null,
@@ -1525,7 +1550,7 @@ export function ExplorePanelCard({
             excerpt: c.excerpt,
           })),
           summary: cases.length > 0
-            ? `共提取 ${asNum(od16?.data?.documents)} 篇用户变通/自制/第三方替代方案（OD16，占样本 ${pctStr(od16?.data?.rate)}），可用于定位产品原生能力缺口。`
+            ? `共提取 ${asNum(od16?.data?.documents)} 篇用户变通/自制/第三方替代方案（OD16，占样本 ${pctStr(od16?.data?.rate)}），先核对实际效果与未解决的障碍。`
             : od16?.reason || '当前样本未检测到显著用户变通方案。',
           primaryEvidenceId: extractEvidenceId(cats[0]) ?? extractEvidenceId(od16?.data),
           rowEvidenceIds: cases.map((c) => extractEvidenceId(c)),
@@ -1623,7 +1648,7 @@ export function ExplorePanelCard({
     P07:(built.population!==undefined?'归档全量命中':'核心样本')+' · '+(showAllDates?'全部日期':'仅异常日'),
     P08:'事件窗口', P09:'极性分布',
     P10:({PR02:'主动需求',OD03:'显式功能请求',OD04:'未满足需求'} as Record<string,string>)[needMetric],
-    P11:({symptoms:signals?.setup?'配置后症状':'具体症状',pain:'体验线索',semantic:'语义聚类',need:'需求主题',context:'使用与价格语境'})[p11Tab],
+    P11:({resolution:'尝试与结果',symptoms:signals?.setup?'配置后症状':'具体症状',pain:'体验线索',semantic:'语义聚类',need:'需求主题',context:'使用与价格语境'})[p11Tab],
     P12:p12Tab==='distribution'?String(built.rows[0]?.cohort ?? '金额分布') : ({offers:'促销记录',prices:'价格分组',quotes:'待核实金额',stages:'购买决策阶段'})[p12Tab],
     P13:({models:'型号对照',compare:'直接比较',cooccur:'共提网络',sov:({documents:'品牌提及篇数',sov_share:'声量份额',coverage_rate:'文档覆盖率'})[brandMeasure]})[p13Tab],
     P14:({matrix:opinionMeasure==='net'?'品牌×属性净情感':'品牌×属性负面率',attr:'属性机会矩阵',feedback:'型号与同句条件',scenario:'使用场景',workaround:'用户变通'})[p14Tab],
@@ -1729,7 +1754,8 @@ export function ExplorePanelCard({
     }
     if (panel.panel_id === 'P11') {
       return (
-        <ToggleGroup value={[p11Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'symptoms' || next === 'pain' || next === 'semantic' || next === 'need' || next === 'context') setP11Tab(next); }}>
+        <ToggleGroup value={[p11Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'resolution' || next === 'symptoms' || next === 'pain' || next === 'semantic' || next === 'need' || next === 'context') setP11Tab(next); }}>
+          {hasRows('OD06','resolution_groups') && <ToggleGroupItem value="resolution">{t('Attempts & outcomes','尝试与结果')}</ToggleGroupItem>}
           {symptomRows && <ToggleGroupItem value="symptoms">{signals?.setup?t('After setup','配置后症状'):t('Specific symptoms','具体症状')}</ToggleGroupItem>}
           {(p11Tab === 'pain'||asList(findMetric(panel,'OD06')?.data?.issue_groups).length>0) && <ToggleGroupItem value="pain">{t('Product feedback', '体验线索')}</ToggleGroupItem>}
           {asList(findMetric(panel, 'OD06')?.data?.clusters).length > 0 && <ToggleGroupItem value="semantic">{t('Pain clusters', '语义聚类')}</ToggleGroupItem>}

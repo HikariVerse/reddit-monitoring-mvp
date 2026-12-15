@@ -1,3 +1,4 @@
+import { resolutionGroup } from '../../../../../packages/contracts/src/resolution-groups.js';
 import type { ExploreEvidenceResponse, ExplorePanelId } from '../../../../../packages/contracts/src/explore.js';
 import { questionPanels } from '../../../../../packages/contracts/src/explore-plan.js';
 import { observedAlerts, topicExpressions } from '../../../../../packages/contracts/src/panel-comparisons.js';
@@ -203,6 +204,7 @@ function presented(source:Source,display:Panel[],checks:SourceCheck[]){
  */
 export function recommendations(sources:Source[],display:Panel[],history:Exposure[],votes:Feedback[],t:Translate,checks:SourceCheck[]=[]){
   const pool:Suggestion[]=[];
+  const outcomes=new Map<string,{method:string;resolved:boolean}>();
   for(const source of sources){
     const {study,plan}=source;
     if(!study || !plan || !study.sourceProfile.analyzedDocuments)continue;
@@ -264,6 +266,8 @@ export function recommendations(sources:Source[],display:Panel[],history:Exposur
       const score=priority+(direct?12:related?5:0)+(desired[0]===panel?5:0)+Math.log2(1+Math.min(15,threads??count))
         +(panel==='P04'?0:Math.sqrt(support)*10)
         +2*minimum/count-5*(1-maximum/count)+preference-(count===1?3:0);
+      if(panel==='P11' && (row.status==='resolved'||row.status==='unresolved') && row.method && row.issue)
+        outcomes.set(key,{method:JSON.stringify([study.studyId,row.issue,row.method]),resolved:row.status==='resolved'});
       if(score>0)pool.push({source,key,membersKey,panel,ref:ref.id,title,why,count,minimum,maximum,score,threads,term,comparison});
     };
     if(focus==='trend' || focus==='promotion' || desired[0]==='P01' || desired[0]==='P07'){
@@ -301,6 +305,23 @@ export function recommendations(sources:Source[],display:Panel[],history:Exposur
     if(focus==='pain' || openEnded || desired[0]==='P09'){
       const pain=metrics.get('OD06') ?? (metrics.get('OD30')?.pain as Row|undefined);
       const setup=afterSetup(plan.question);
+      if(!setup)for(const r of rows(pain?.resolution_groups)){
+        const issue=clean(r.issue), method=clean(r.method);
+        if(!issue || !method || !['unresolved','resolved','mixed'].includes(String(r.status)))continue;
+        const repeat=resolutionGroup(r).repeat;
+        if(r.status==='resolved'){
+          add('P11',r,t('When did ','哪些条件下「')+method+t(' resolve ','」解决了「')+issue+t('?','」？'),
+            t('Check the reported fix and conditions before generalizing.','对照已解决的反例，核对型号和使用条件，不把个案解释为普遍有效。'),12);
+        }else if(r.status==='mixed'){
+          add('P11',r,issue+t(' · Was the fix temporary?',' · 处理后是否复发？'),
+            t('Check the timeline for ','同句出现不同结果，先核对「')+method+t('.','」前后的时间顺序。'),11);
+        }else{
+          add('P11',r,method+t(' · Why did ','后为何仍有「')+issue+t(' persist?','」？'),
+            (repeat?t('Reports span distinct threads at least a week apart. ','不同讨论串相隔至少 7 天。'):
+              t('Cross-week recurrence is unconfirmed. ','尚不能确认跨周重复。'))+
+              t('Verify the attempted fix and cost, then look for resolved cases under comparable conditions.','核实实际尝试和成本，再找同条件下已解决的反例。'),repeat?17:13);
+        }
+      }
       const legacy=!setup && !Array.isArray(pain?.inspection_groups);
       const candidates=legacy?[...rows(pain?.issue_groups),...rows(pain?.clusters)]:
         rows(setup?pain?.post_setup_groups:pain?.inspection_groups);
@@ -469,7 +490,12 @@ export function recommendations(sources:Source[],display:Panel[],history:Exposur
     const score=(x:Suggestion)=>x.score-(selected.some(other=>other.source===x.source)?2:0);
     pool.sort((a,b)=>score(b)-score(a));
     const next=pool.shift()!;
-    if(!selected.some(other=>other.panel===next.panel || other.title===next.title || other.membersKey===next.membersKey))selected.push(next);
+    const attempt=outcomes.get(next.key);
+    if(!selected.some(other=>{
+      const existing=outcomes.get(other.key);
+      const counterexample=existing && attempt && existing.method===attempt.method && existing.resolved!==attempt.resolved;
+      return (other.panel===next.panel && !counterexample) || other.title===next.title || other.membersKey===next.membersKey;
+    }))selected.push(next);
   }
   return selected;
 }

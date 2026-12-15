@@ -230,3 +230,20 @@ test('a specific attribute can justify one ambiguous word, and impossible splits
   assert.match(picks[0].title,/耐用与磨损/);
   assert.equal(picks[0].comparison,undefined);
 });
+
+test('suggestions distinguish persistent attempts from successes and ignore inquiry-only groups',()=>{
+  const base={issue:'连接中断',method:'重置或重新配对',known_threads:2,dated_threads:2};
+  const unresolved={...base,...proof('fail'),status:'unresolved',repeated:true};
+  const resolved={...base,...proof('fixed'),status:'resolved'};
+  const question={...base,...proof('ask'),status:'question'};
+  const check=(resolution_groups:object[])=>recommendations([scoped('What problems recur?',{
+    OD06:{inspection_groups:[],resolution_groups},
+  })],[],[],[],t);
+  assert.deepEqual(check([question]),[]);
+  assert.deepEqual(check([{...unresolved,documents:0}]),[]);
+  const suggestions=check([question,unresolved,resolved]);
+  assert.deepEqual(suggestions.map(s=>s.ref),['fail','fixed']);
+  assert.match(suggestions[0].why,/相隔至少 7 天/);
+  assert.match(suggestions[1].why,/反例/);
+  assert.match(check([{...unresolved,dated_threads:1}])[0].why,/尚不能确认/);
+});
