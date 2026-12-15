@@ -667,6 +667,9 @@ def analyze_documents_payload(payload: dict[str, Any], *, check_client=None) -> 
     use_v2_sent = bool(payload.get("useV2Sentiment", True))
     group_by = payload.get("groupBy") if payload.get("groupBy") in ("group", "source", "dataset", "kind", "language") else "group"
     coverage_days = payload.get("coverageDays") if isinstance(payload.get("coverageDays"), dict) else None
+    research_context = payload.get("researchContext") or None
+    if payload.get("windowVersion") == 2 and research_context:
+        research_context = {**research_context, "windowVersion": 2}
     requested_panels = payload.get("panels")
     panel_ids = tuple(p for p in requested_panels if p in PANEL_IDS) if isinstance(requested_panels, list) and requested_panels else PANEL_IDS
     reddit_pool = payload.get("researchPool") == "reddit"
@@ -697,7 +700,7 @@ def analyze_documents_payload(payload: dict[str, Any], *, check_client=None) -> 
             reddit_pool,
             len(raw_docs),
             doc_sig_hasher.hexdigest(),
-            payload.get("researchContext") or None,
+            research_context,
         ],
         ensure_ascii=False,
         sort_keys=True,
@@ -720,7 +723,7 @@ def analyze_documents_payload(payload: dict[str, Any], *, check_client=None) -> 
                     identity_only=identity_only)
     study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days,
                          encoder=None if payload.get("trialTerm") else _get_encoder(),
-                         admission_context=payload.get('researchContext'),
+                         admission_context=research_context,
                          progress=(lambda activity: _checkpoint(check_client, _ingest_progress, run_id, activity)) if run_id or check_client else None)
     if payload.get("trialTerm"):
         return _admission_trial(study, str(payload["trialTerm"])[:80], target=payload.get("trialTarget"),
@@ -739,6 +742,7 @@ def analyze_documents_payload(payload: dict[str, Any], *, check_client=None) -> 
         "dataVersion": study.data_version,
         "engine": "python_potion_worker",
         "admissionVersion": study.config.admission_version,
+        "windowVersion": study.window_version,
         "potionModelReady": _get_encoder() is not None,
         "analyzedDocuments": len(study.core),
         "rawDocuments": len(docs),
@@ -899,6 +903,7 @@ def analyze_archive_scope(
     trial_target: str | None = None,
     trial_attributes: list[str] | None = None,
     requested_panels: list[str] | None = None,
+    window_version: int = 1,
     check_client=None,
 ) -> dict[str, Any]:
     """Query open-corpus-v1 via DuckDB + FTS5 and run V2 analytics over matched documents."""
@@ -907,6 +912,8 @@ def analyze_archive_scope(
     from analysis_core import Config, InputDocument, Study
     import v2_runtime
 
+    if window_version == 2 and research_context:
+        research_context = {**research_context, "windowVersion": 2}
     panel_ids = tuple(p for p in PANEL_IDS if p in requested_panels) if requested_panels else PANEL_IDS
     eff_accel = v2_runtime.get_accel_mode(accel_mode)
     online_version = None if online_documents is None else sha256(
@@ -1133,6 +1140,7 @@ def analyze_archive_scope(
         "dataVersion": study.data_version,
         "engine": "duckdb_potion_worker",
         "admissionVersion": study.config.admission_version,
+        "windowVersion": study.window_version,
         "potionModelReady": _get_encoder() is not None,
         "analyzedDocuments": len(study.core),
         "rawDocuments": total_matched,

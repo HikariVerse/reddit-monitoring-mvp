@@ -227,6 +227,7 @@ class Study:
         context = admission_context or {}
         result.legacy_targets = context.get("rolesVersion") == 2 and context.get("targetFactsVersion", 1) == 1
         result.target_facts_version = context.get("targetFactsVersion", 1)
+        result.window_version = context.get("windowVersion", 1)
         result.grounded_titles = result.target_facts_version == 2
         result.condition_plan = (admission_context or {}).get("conditionPlan") if config.admission_version >= 5 else None
         return result

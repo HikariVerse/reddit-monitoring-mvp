@@ -581,6 +581,7 @@ class Handler(BaseHTTPRequestHandler):
                     trial_attributes=data.get("trialAttributes") if isinstance(data.get("trialAttributes"),list) else None,
                     legacy_ledger_dates=data.get("legacyLedgerDates") is True,
                     requested_panels=data.get("panels") if isinstance(data.get("panels"), list) else None,
+                    window_version=2 if data.get("windowVersion") == 2 else 1,
                     check_client=self._check_client,
                     admission_version=data['admissionVersion'] if data.get('admissionVersion') in (2, 3, 4, 5) else 1,
                 )

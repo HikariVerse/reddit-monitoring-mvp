@@ -85,7 +85,7 @@ def prepare(documents, seeds, candidate_terms=(), exclusions=(), *, target_conte
             if any(match.search(text) and HAND_GRINDER.search(text) and
                    COFFEE.search(text + ' ' + document.group) for text, document in zip(normalized, documents, strict=True)):
                 aliases.append(term)
-    admitted = relevance.classify_texts(normalized, aliases)
+    admitted = relevance.classify_texts(normalized, aliases, additional_context=(target_context or {}).get("windowVersion") == 2)
     for index, (document, text, result) in enumerate(zip(documents, normalized, admitted, strict=True)):
         reason = None
         if open_audio_scope and result['focus'] and not re.search(

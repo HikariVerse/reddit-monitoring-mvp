@@ -257,7 +257,7 @@ class OnnxMultilingualSentiment:
                 else:
                     self.fallback_reason = "cuda_provider_fell_back_to_cpu"
             except Exception as exc:
-                self.fallback_reason = f"cuda_init_failed: {type(exc).__name__}: {str(exc)[:140]}"
+                self.fallback_reason = f"cuda_init_failed: {type(exc).__name__}"
 
         if self.device != "gpu":
             cpu_weight = int8_path if int8_path.is_file() else (fp32_path if fp32_path.is_file() else fp16_path)
@@ -325,7 +325,7 @@ def get_sentiment_model(accel_override: str | None = None) -> OnnxMultilingualSe
             from cpu_runtime import cpu_policy, SCHEDULER
 
             # ONNX sessions retain their native thread count across changing leases.
-            threads = min(8, cpu_policy().workers // SCHEDULER._max_slots())
+            threads = max(1, min(8, cpu_policy().workers // SCHEDULER._max_slots()))
         except Exception:
             threads = 4
         try:
@@ -343,7 +343,8 @@ def get_sentiment_model(accel_override: str | None = None) -> OnnxMultilingualSe
                 try:
                     cpu_model = OnnxMultilingualSentiment(model_dir, device="cpu", cpu_threads=threads)
                     cpu_model.fallback_reason = f"gpu_exception: {type(exc).__name__}"
-                    _SENTIMENT_SESSIONS["cpu"] = cpu_model
+                    _SENTIMENT_SESSIONS["cpu"] = _SENTIMENT_SESSIONS["gpu"] = cpu_model
+                    _SENTIMENT_META["lastFallback"] = cpu_model.fallback_reason
                     return cpu_model
                 except Exception:
                     return None
@@ -369,6 +370,7 @@ def classify_sentiment_batch_v2(
     if model is None:
         return [], {"available": False, "device": "rule_fallback", "fallbackReason": "v2_sentiment_model_missing"}
 
+    model_ready = time.perf_counter()
     n = len(texts)
     results: list[dict[str, Any]] = [
         {"label": "非观点", "score": 0.0, "method": f"xlmr_{model.device}", "pos": 0, "neg": 0}
@@ -400,9 +402,13 @@ def classify_sentiment_batch_v2(
             ):
                 contrast_clauses.append((idx, raw_parts[0], raw_parts[1]))
 
-    fallback_reason = model.fallback_reason
+    requested_mode = get_accel_mode(accel_override)
+    fallback_reason = None if requested_mode == "off" else model.fallback_reason
+    if requested_mode != "off" and model.device == "cpu" and not fallback_reason:
+        fallback_reason = _SENTIMENT_META.get("lastFallback") or ("gpu_unavailable" if requested_mode == "prefer_gpu" else None)
     used_device = model.device
     used_weight = model.weight_file
+    used_model = model
 
     try:
         doc_probs = model.predict_probs(active_texts)
@@ -417,11 +423,22 @@ def classify_sentiment_batch_v2(
                 return [], {"available": False, "device": "rule_fallback", "fallbackReason": fallback_reason}
             used_device = "cpu"
             used_weight = cpu_model.weight_file
-            doc_probs = cpu_model.predict_probs(active_texts)
-            clause_inputs = [c for _, a, b in contrast_clauses for c in (a, b)]
-            clause_probs = cpu_model.predict_probs(clause_inputs) if clause_inputs else []
+            used_model = cpu_model
+            try:
+                doc_probs = cpu_model.predict_probs(active_texts)
+                clause_inputs = [c for _, a, b in contrast_clauses for c in (a, b)]
+                clause_probs = cpu_model.predict_probs(clause_inputs) if clause_inputs else []
+            except Exception as cpu_exc:
+                return [], {"available": False, "device": "rule_fallback",
+                            "fallbackReason": fallback_reason + "/cpu_" + type(cpu_exc).__name__}
+            # Do not repeatedly submit batches to a known failed session.
+            # A process restart or explicit session reset can retry CUDA.
+            with _LOCK:
+                if _SENTIMENT_SESSIONS.get("gpu") is model:
+                    _SENTIMENT_SESSIONS["gpu"] = cpu_model
+                    _SENTIMENT_META["lastFallback"] = fallback_reason
         else:
-            return [], {"available": False, "device": "rule_fallback", "fallbackReason": str(exc)[:120]}
+            return [], {"available": False, "device": "rule_fallback", "fallbackReason": type(exc).__name__}
 
     # Map contrast clause pairs for genuine mixed-opinion detection
     mixed_indices: set[int] = set()
@@ -472,6 +489,9 @@ def classify_sentiment_batch_v2(
         "model": "twitter-xlm-roberta-base-sentiment-ONNX",
         "weightFile": used_weight,
         "device": used_device,
+        "sessionLoadMs": getattr(used_model, "load_ms", None),
+        "prepareMs": round((model_ready - t0) * 1000, 1),
+        "contrastWindows": len(clause_inputs),
         "accelMode": get_accel_mode(accel_override),
         "fallbackReason": fallback_reason,
         "scoredDocs": len(active_texts),
@@ -505,6 +525,11 @@ def runtime_health() -> dict[str, Any]:
                 v2_weight = "model_int8.onnx" if (model_dir / "onnx" / "model_int8.onnx").is_file() else "model.onnx"
         except Exception as exc:
             v2_err = f"onnxruntime_missing: {exc}"
+    with _LOCK:
+        active_session = _SENTIMENT_SESSIONS.get(v2_device)
+        if active_session:
+            v2_device = active_session.device
+            v2_weight = active_session.weight_file
     return {
         "spacyEnReady": spacy_ok,
         "spacyError": spacy_err,
@@ -518,6 +543,8 @@ def runtime_health() -> dict[str, Any]:
         "v2SentimentReady": v2_ready,
         "v2SentimentDevice": v2_device,
         "v2SentimentWeight": v2_weight,
+        "v2SessionLoaded": active_session is not None,
+        "v2SessionLoadMs": getattr(active_session, "load_ms", None),
         "v2SentimentError": v2_err,
         "lastFallback": _SENTIMENT_META.get("lastFallback"),
     }

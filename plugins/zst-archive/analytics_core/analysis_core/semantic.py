@@ -190,6 +190,61 @@ def _sentiment_target_window(text: str, seeds: tuple[str, ...]) -> str:
     return cleaned[:512]
 
 
+_CONTINUATION = re.compile(
+    r"^(?:(?:but|however|yet|though)[,\s]+)?(?:it|its|they|their|mine)\b|^(?:但(?:是)?|不过|然而)?(?:它|这款|这台|这双|这支)", re.I)
+_OTHER_SUBJECT = re.compile(r"^(?:the|my|their|another|our|her|his|that|this|a|an)\s+\w|^(?:另一|其他|邻居|朋友|新买的)", re.I)
+_SPECULATIVE = re.compile(
+    r"^(?:what if|if |suppose |would |could |should |i (?:worry|wonder|might|wish|plan to)|i['’]m worried)|"
+    r"\b(?:would be|might be|could be|may be|were to)\b|(?:如果|假设|假如|会不会|担心|打算|想问)", re.I)
+
+
+def _attributed_window(text, anchor, boundaries=()):
+    """Return one contiguous original span, or abstain on an unasserted target.
+
+    Never join across a removed passage or replace a mention with a verdict
+    about a different product. The returned offsets are relative to focus.
+    """
+    choices = []
+    sentences = list(semantics.sentences(text))
+    for idx, (start, end, sentence) in enumerate(sentences):
+        if not anchor.search(sentence):
+            continue
+        if sentence.rstrip().endswith(("?", "？")) or _SPECULATIVE.search(sentence):
+            continue
+        pivot = _CONTRAST_PIVOT_RE.search(sentence)
+        if pivot:
+            tail = sentence[pivot.end():].lstrip(" ,;:，—")
+            if anchor.search(tail) and not anchor.search(sentence[:pivot.start()]):
+                start = end - len(tail)
+            elif not anchor.search(tail) and (_OTHER_SUBJECT.search(tail) or
+                    re.search(r"\b(?:I (?:switched|prefer|got|bought|use)|switched to)\b|换成|换了", sentence[pivot.start():], re.I)):
+                end = start + pivot.start()
+        elif idx+1 < len(sentences):
+            next_start, next_end, following = sentences[idx+1]
+            if (not any(end <= b <= next_start for b in boundaries) and not text[end:next_start].strip() and _CONTINUATION.search(following)
+                    and not _SPECULATIVE.search(following) and not following.endswith(("?", "？"))
+                    and not _CONTRAST_PIVOT_RE.search(following)):
+                end = next_end
+        value = text[start:end].strip(" ,;:，\t\n")
+        hit = anchor.search(value)
+        if not hit:
+            continue
+        # Keep the mention inside the actual tokenization window even when an
+        # exceptionally long sentence starts with unrelated context.
+        left = max(0, hit.start()-160)
+        value = value[left:left+512]
+        choices.append((bool(semantics.OPINION.search(value)), value))
+    return max(choices,key=lambda item:item[0])[1] if choices else ""
+
+
+def _row_window(row, anchor):
+    coords = row.get("focus_coordinates") or []
+    # Focus may concatenate two matches with unrelated intervening sentences removed.
+    breaks = {a["focus"][1] for a, b in zip(coords, coords[1:])
+              if row["norm"][a["normalized"][1]:b["normalized"][0]].strip()}
+    return _attributed_window(row["focus"], anchor, breaks)
+
+
 def _signals(study):
     def build():
         parsed = linguistics(study)
@@ -212,20 +267,46 @@ def _signals(study):
         if targeted:
             v2_meta = {"available": False, "device": "target_rules", "skippedReason": "product_clauses",
                        "scoredDocs": 0, "elapsedMs": 0}
-        elif use_v2_model and study.core:
+        elif study.core and (use_v2_model or (seeds and getattr(study, "window_version", 1) >= 2)):
             try:
                 import v2_runtime
 
-                texts = [_sentiment_target_window(study.rows[i]["focus"], seeds) for i in study.core]
-                unique = list(dict.fromkeys(texts))
-                predictions, v2_meta = v2_runtime.classify_sentiment_batch_v2(unique, accel_override=accel_override)
-                v2_meta = {**v2_meta, "uniqueWindows": len(unique), "reusedWindows": len(texts) - len(unique)}
+                bounded = bool(seeds) and getattr(study, "window_version", 1) >= 2
+                if bounded:
+                    from research.relevance import pattern
+                    anchor = pattern((*seeds, *getattr(study, "core_aliases", ())))
+                    texts = [_row_window(study.rows[i], anchor) for i in study.core]
+                else:
+                    texts = [_sentiment_target_window(study.rows[i]["focus"], seeds) for i in study.core]
+                unique = list(dict.fromkeys(value for value in texts if value or not bounded))
+                skipped = len(texts)-sum(bool(value) for value in texts) if bounded else 0
+                if not use_v2_model:
+                    predictions = []
+                elif unique:
+                    predictions, v2_meta = v2_runtime.classify_sentiment_batch_v2(unique, accel_override=accel_override)
+                else:
+                    predictions, v2_meta = [], {"available": False, "device":"target_rules", "scoredDocs":0,
+                                                "skippedReason":"no_asserted_window"}
+                v2_meta = {**v2_meta, "uniqueWindows": len(unique), "reusedWindows": len(texts)-skipped-len(unique),
+                           "windowVersion": 2 if bounded else 1, "unassertedDocs": skipped}
+                if bounded:
+                    for idx, window in zip(study.core, texts, strict=True):
+                        if not window:
+                            result[idx]["sent"] = {"label":"未知","score":0.0,"pos":0,"neg":0,"method":"target_abstention"}
+                            result[idx]["opinion"] = []
+                if bounded and len(predictions) != len(unique):
+                    # Apply identical scope limits if the model is disabled or unavailable.
+                    if predictions:
+                        v2_meta.update(available=False, device="rule_fallback", fallbackReason="prediction_count_mismatch")
+                    predictions = [semantics.classify_opinion(window) for window in unique]
                 if predictions and len(predictions) == len(unique):
                     by_text = dict(zip(unique, predictions, strict=True))
                     for idx, window in zip(study.core, texts, strict=True):
+                        if bounded and not window:
+                            continue
                         pred = by_text[window]
                         result[idx]["sent"] = pred.copy()
-                        applied += pred["method"] != "v2_non_opinion_gate"
+                        applied += bool(v2_meta.get("available")) and pred["method"] != "v2_non_opinion_gate"
                         # A concatenation of distant sentences is not an original
                         # span. Never invent a first-sentence anchor for it.
                         pos = study.rows[idx]["focus"].find(window)
@@ -236,7 +317,7 @@ def _signals(study):
                 elif predictions:
                     v2_meta = {"available": False, "device": "rule_fallback", "fallbackReason": "prediction_count_mismatch"}
             except Exception as exc:
-                v2_meta = {"available": False, "device": "rule_fallback", "fallbackReason": f"{type(exc).__name__}: {str(exc)[:100]}"}
+                v2_meta = {"available": False, "device": "rule_fallback", "fallbackReason": type(exc).__name__}
         if study.config.admission_version >= 5:
             bind_study(study, result, parsed)
         study._v2_sentiment_meta = {**v2_meta, "profile": study.config.profile, "requested": use_v2_model,

@@ -63,7 +63,7 @@ def classify_documents(frame, seeds):
     return classify_texts(frame.norm.tolist(), seeds)
 
 
-def classify_texts(texts, seeds):
+def classify_texts(texts, seeds, *, additional_context=False):
     anchor = pattern(seeds)
     automotive = "automotive" in domains(seeds)
     terms = [set(knowledge.words(seed)) for seed in seeds if knowledge.words(seed)]
@@ -80,7 +80,8 @@ def classify_texts(texts, seeds):
                 spans.append({"start": start + match.start(), "end": start + match.end(),
                               "text": match.group()})
         selected = sorted(direct | {i + 1 for i in direct if i + 1 < len(chunks)
-                                      and CONTEXT.match(chunks[i + 1][2])})
+                                      and (CONTEXT.match(chunks[i + 1][2]) or (additional_context and
+                                           re.match(r"^(?:它|这款|这台|这双|这支)", chunks[i + 1][2])))})
         parts = [chunks[i] for i in selected]
         focus = "\n".join(part[2] for part in parts)
         cursor, positions = 0, []
