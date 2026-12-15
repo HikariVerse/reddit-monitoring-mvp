@@ -21,7 +21,7 @@ const obj = (x: unknown): Row => x && typeof x === "object" ? x as Row : {};
 const num = (x: unknown) => typeof x === "number" && Number.isFinite(x) ? x : 0;
 const count = (r: Row) => num(r.documents ?? r.df ?? r.count ?? r.size);
 const rank = (x: unknown) => rows(x).filter(count).sort((a,b)=>count(b)-count(a));
-function matchingReference(row?:Row){
+export function matchingReference(row?:Row){
   const ref=obj(row?.evidence_ref);
   return typeof ref.id==="string" && num(ref.member_count)>0 &&
       (row?.documents==null || row.documents===ref.member_count) ? ref.id : undefined;
@@ -88,8 +88,9 @@ export function explorePlan(study: Pick<ExploreAnalyzeResponse,"query"|"retrieva
       "查看日分布",focus==="trend"?9:5,undefined,undefined,"supported",{weeks});
   } else if(peak) {
     const tied=(complete.length?complete:days).filter(r=>count(r)===count(peak)).length;
-    add("P01",basis+(complete.length?"完整日":"有记录日")+"峰值 "+count(peak)+unit,
-      String(peak.period??peak.date??"")+(tied>1?" 等 "+tied+" 天并列":"")+" · "+(archive?"主检索全量，未经样本准入":"受覆盖、抽样与准入影响"),
+    const single=(complete.length || days.length)===1;
+    add("P01",basis+(single?" · "+(complete.length?"仅一个完整日":"仅一天有记录")+" ":(complete.length?"完整日":"有记录日")+"峰值 ")+count(peak)+unit,
+      String(peak.period??peak.date??"")+(tied>1?" 等 "+tied+" 天并列":"")+" · "+(single?"不足以判断升降，":"")+(archive?"主检索全量，未经样本准入":"受覆盖、抽样与准入影响"),
       "核对每日分布",days.length>=7?3:0,archive?undefined:peak,undefined,complete.length>=2?"supported":"lead");
   }
   if(alerts.length || desired.includes("P07") && metrics.has("SL04")){

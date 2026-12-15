@@ -60,7 +60,22 @@ export function ExploreDirectory({triggerRef, source, active, focus, available, 
   const results=groups.map(g=>({...g,items:g.items.filter(id=>matches(id,g.name)>0)
     .sort((a,b)=>matches(b,g.name)-matches(a,g.name))})).filter(g=>g.items.length)
     .sort((a,b)=>matches(b.items[0],b.name)-matches(a.items[0],a.name));
-  return <div className="explore-directory">
+  return <>
+    <nav className="grid grid-cols-2 gap-1 border-b pb-2 sm:grid-cols-3 xl:grid-cols-6" aria-label={t('Switch topics','切换分析专题')}>
+      {groups.map(g=>{
+        const Icon=icons[g.id];
+        const ready=g.items.filter(id=>!limited.includes(id));
+        const panel=ready[0] ?? g.items[0];
+        return <button key={g.id} type="button" aria-pressed={active===g.id}
+          className="rounded-md p-2 text-left text-xs hover:bg-muted aria-pressed:bg-muted aria-pressed:text-primary"
+          title={t(questions[panel][0],questions[panel][1])}
+          onClick={()=>choose(g.id,panel)}>
+          <span className="flex items-center gap-1 font-medium"><Icon size={14}/>{g.name}</span>
+          <small className="mt-1 block text-text-secondary">{ready.length?title(panel):t('Limited coverage','资料有限')}</small>
+        </button>;
+      })}
+    </nav>
+    <div className="explore-directory">
     <Dialog open={open} onOpenChange={v=>{setOpen(v);if(!v)setQuery('');}}>
       <DialogTrigger ref={triggerRef} render={<Button size="sm" variant="outline"/>}>
         <LayoutGrid aria-hidden="true"/>{t('Browse analysis','分析目录')}
@@ -125,5 +140,10 @@ export function ExploreDirectory({triggerRef, source, active, focus, available, 
       <span>{current<0?t('All','全部'):current+1} / {list.length}</span>
       <Button type="button" variant="ghost" size="icon-sm" aria-label={current<0?t('First panel','逐项查看'):t('Next panel','下一分析项')} disabled={current===list.length-1} onClick={()=>choose(active,list[current+1])}><ChevronRight/></Button>
     </div>}
-  </div>;
+    <Button type="button" variant="ghost" size="xs" onClick={e=>{
+      const target=e.currentTarget.closest('.explore-page-wrap')?.querySelector<HTMLElement>('.explore-reading');
+      target?.scrollIntoView({block:'start'});
+      target?.focus({preventScroll:true});
+    }}>{t('Back to findings','返回发现')}</Button>
+  </div></>;
 }

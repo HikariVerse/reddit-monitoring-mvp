@@ -459,7 +459,9 @@ export function ExploreInsightsWorkspace({
     setQueryText(value);
   };
 
+  const priorRunMode=useRef(queryWindowMode);
   const cancelChanges = () => {
+    setQueryWindowMode(priorRunMode.current);
     // Some restored snapshots predate saved request metadata. Cancel edits
     // without turning reconstructed defaults into a runnable saved request.
     const scope:Partial<ExploreAnalyzeRequest>=lastScope ?? {
@@ -503,7 +505,10 @@ export function ExploreInsightsWorkspace({
     });
   };
   const editScope = () => {
-    if(research)setEditResearch(true);
+    if(research){
+      if(!editResearch)priorRunMode.current=queryWindowMode;
+      setEditResearch(true);
+    }
     requestAnimationFrame(() => {
       const field = document.querySelector<HTMLInputElement>('.explore-search-input');
       field?.scrollIntoView({ block: 'center' });
@@ -535,6 +540,7 @@ export function ExploreInsightsWorkspace({
     setPreview(undefined);
     setUseModelTerms(false);
     setShowAdvanced(true);
+    priorRunMode.current=queryWindowMode;
     setEditResearch(true);
     requestAnimationFrame(()=>{
       const editor=document.querySelector<HTMLDetailsElement>('.explore-page-wrap [data-term-editor]');
@@ -950,6 +956,18 @@ export function ExploreInsightsWorkspace({
                 {t('No usable sample. Edit scope','暂无有效样本，修改条件')}
               </Button>}
             </div>}
+            scope={lastScope} expandDates={(from,to)=>{
+              setFromDate(from);
+              setToDate(to);
+              setQueryWindowMode('fixed');
+              setPreview(undefined);
+              editScope();
+              requestAnimationFrame(()=>{
+                const date=document.querySelector<HTMLInputElement>('.explore-page-wrap input[type=date]');
+                date?.scrollIntoView({block:'center'});
+                date?.focus({preventScroll:true});
+              });
+            }}
             review={review} setReview={setReview}
             onReport={openReport} onCatalog={result.panels.length ? ()=>catalogButton.current?.click() : undefined}
             trialRef={trialRef} onApplyPlan={lastScope ? reviewTrialPlan : undefined}
@@ -957,7 +975,7 @@ export function ExploreInsightsWorkspace({
             onPanel={inspectPanel} onGuide={handleGuidedAction} onRefine={handleRefineWithTerm}/>
           {(!multi || child) && <ExplorePeriods study={result}
             onEvidence={(evidenceId,title)=>setEvidenceState({studyId:result.studyId,evidenceId,title})}/>}
-          <div className="explore-support" id="explore-panel-focus" tabIndex={-1}>
+          <div className="explore-support">
           <Card className="gap-0 overflow-hidden p-0">
             <CardContent className="explore-source-card-body p-0">
               <div className="explore-source-head">
@@ -1125,7 +1143,7 @@ export function ExploreInsightsWorkspace({
             </CardContent>
           </Card>
 
-          <div className="explore-tool-directory">
+          <div className="explore-tool-directory" id="explore-panel-focus" tabIndex={-1}>
             <ExploreDirectory triggerRef={catalogButton} key={result.studyId} source={result.sourceProfile.sourceLabel}
               active={activeScenario} focus={selectedPanel} suggested={recommended}
               available={result.panels.map(p=>p.panel_id).filter(id=>result.sourceProfile.sampleUnit!=='article_event'||id<='P08')}

@@ -14,11 +14,16 @@ import { useI18n } from '@/i18n/translations';
 import { EXPLORE_PANEL_META } from './explorePanelMeta';
 import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from './exploreSources';
 import { ExploreDecision } from './ExploreDecision';
+import type { ExploreAnalyzeRequest } from '../../../../../packages/contracts/src/explore';
+import { expandSingleDay } from './readingDates';
+import { ReadingDatesChart } from './ReadingDatesChart';
 import { Button } from '../ui/button';
 
 export type TrialAction = (term:string,studyId?:string)=>void;
 
-export function ExploreReading({onCatalog,onReport,sources,selected,onSelect,onEvidence,onPanel,onGuide,onRefine,exposures,onApplyPlan,trialRef,review,setReview,platformActions}:{
+export function ExploreReading({scope,expandDates,onCatalog,onReport,sources,selected,onSelect,onEvidence,onPanel,onGuide,onRefine,exposures,onApplyPlan,trialRef,review,setReview,platformActions}:{
+  scope?:ExploreAnalyzeRequest;
+  expandDates?:(from:string,to:string)=>void;
   platformActions?:React.ReactNode;
   sources: Source[];
   onReport?:()=>void;
@@ -39,6 +44,7 @@ export function ExploreReading({onCatalog,onReport,sources,selected,onSelect,onE
   const [expanded,setExpanded]=useState(false);
   const [showSources,setShowSources]=useState(false);
   const multi=sources.length>1;
+  const wider=expandSingleDay(scope);
   const visible=selected ? sources.filter(s=>s.platform===selected) : sources;
   const testable=visible.filter(s=>s.study?.query.trim() &&
     s.study.sourceProfile.sourceMode!=='platforms' &&
@@ -141,6 +147,8 @@ export function ExploreReading({onCatalog,onReport,sources,selected,onSelect,onE
               onEvidence={(evidenceId,title)=>onEvidence(study.studyId,evidenceId,title)}/> :
               <ExploreFindingBody finding={f} events={study.sourceProfile.sampleUnit==='article_event'}
                 inspect={(evidenceId,title)=>onEvidence(study.studyId,evidenceId,title)}/>}
+            {id==='P01' && !f.weeks && visible.length===1 && <ReadingDatesChart study={study}
+              inspect={(evidenceId,title)=>onEvidence(study.studyId,evidenceId,title)}/>}
             <div className="explore-answer-links">
               {ref && !rich && (!f.counts||id==='P10') && <button className="explore-finding-link" onClick={()=>onEvidence(study.studyId,ref,f.title)}>{t('Check sources','核对原文')} →</button>}
               <button className="explore-finding-link" onClick={()=>onPanel(id,s.platform)}>{ref ? t('See breakdown','查看明细') : f.action} →</button>
@@ -149,6 +157,12 @@ export function ExploreReading({onCatalog,onReport,sources,selected,onSelect,onE
         })}
       </section>;
     })}</div>}
+    {wider && expandDates && <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="outline" onClick={()=>expandDates(wider.from,wider.to)}>
+        {wider.complete?t('Review ±7 days','填入前后各 7 天'):t('Review from 7 days before through today','填入此前 7 天至今天')}
+      </Button>
+      <small>{wider.from} – {wider.to} UTC · {t('Edit all selected sources before running','适用于全部已选来源，确认后再运行')}</small>
+    </div>}
     <ExploreFollowUp sources={visible} display={display} checks={comparisons} exposures={exposures} label={label} onEvidence={onEvidence}
       review={review} setReview={setReview} onPanel={onPanel}
       onRefine={onRefine} onPreviewTerm={preview}/>
