@@ -10,7 +10,7 @@ const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 
 export function mailQuality(count: number, latest: number, now = Date.now()) {
   if (!count) return "empty";
-  if (!Number.isFinite(latest)) return "undated";
+  if (!Number.isFinite(latest) || latest > now) return "undated";
   return latest < now - 7 * 86400000 ? "stale" : "ready";
 }
 
@@ -21,7 +21,7 @@ export async function reportMail({pool, archiveRuntime}: ReportOrchestratorDeps,
   if (report.runId !== runId) fail(409,"schedule_result_changed");
   const to = await verifiedAccountEmail(pool, actor.userId);
   const recipient = hash(to?.toLowerCase() ?? "");
-  const latest = Math.max(...report.scopes.map(scope => Date.parse(scope.range.to ?? "")).filter(Number.isFinite));
+  const latest = Math.max(...report.evidence.map(item => Date.parse(item.publishedAt ?? "")).filter(Number.isFinite));
   const quality = mailQuality(report.analyzedCount ?? report.evidenceCount, latest);
   const subject = "SIFTLINE · " + report.title.replace(/[\r\n]/g," ").slice(0,160);
   const text = [report.primarySourceLabel, report.sampleSummary, report.summary.slice(0,3000),

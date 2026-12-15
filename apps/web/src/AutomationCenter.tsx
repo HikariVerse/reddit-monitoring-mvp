@@ -69,7 +69,7 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
   const [zone,setZone] = useState(plan?.timezone || 'Asia/Shanghai');
   const [freq,setFreq] = useState<Plan['cadence']>(plan?.cadence || 'daily');
   const [hours,setHours] = useState(plan?.windowHours ?? 24);
-  const [mode,setMode] = useState(String(cfg.windowMode ?? (param('from') && param('to')?'fixed':'rolling')));
+  const [mode,setMode] = useState(String(cfg.windowMode ?? (source!=='monitor' && param('from') && param('to')?'fixed':'rolling')));
   const [from,setFrom] = useState(String(cfg.windowStart ?? param('from')));
   const [to,setTo] = useState(String(cfg.windowEnd ?? param('to')));
   const create = useCreateReportScheduleMutation();
@@ -98,9 +98,10 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
   }}>
     <strong>{plan?'编辑计划':'新建报告 · 保存后暂停，手动恢复后生效，默认不调用模型写作'}</strong>
     <div>来源 · {source==='stories'?'资讯':source} {projectId} {monitorId}</div>
+    {source==='monitor' && <div>按现有监测器的目标筛选，从执行时刻按整天向上取整回溯。</div>}
     <div className="wb-grid-2">
       <label className="wb-field">计划名称<input className="wb-input" required pattern=".*\S.*" maxLength={160} value={name} onChange={e=>setName(e.target.value)}/></label>
-      {!collection && <label className="wb-field">关键词<input className="wb-input" maxLength={300} value={topic} onChange={e=>setTopic(e.target.value)}/></label>}
+      {!collection && source!=='monitor' && <label className="wb-field">关键词<input className="wb-input" maxLength={300} value={topic} onChange={e=>setTopic(e.target.value)}/></label>}
       {!collection && source==='stories' && <>
         <label className="wb-field">来源组（AI 一手资讯为 ai-firsthand）<input className="wb-input" maxLength={64} value={group} onChange={e=>setGroup(e.target.value)}/></label>
         <label className="wb-field">资讯排序<select className="wb-select" value={hot?'hot':'latest'} onChange={e=>setHot(e.target.value==='hot')}><option value="latest">最新</option><option value="hot">热点</option></select></label>
@@ -109,7 +110,7 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
         {Object.entries(cadence).map(([v,label])=>v!=='custom_interval'||plan?.cadence===v?<option key={v} value={v}>{label}</option>:null)}</select></label>
       <label className="wb-field">时区<input className="wb-input" required value={zone} onChange={e=>setZone(e.target.value)}/></label>
       {!collection && <label className="wb-field">时间范围<select className="wb-select" value={mode} onChange={e=>setMode(e.target.value)}>
-        <option value="rolling">滚动</option><option value="fixed">固定</option><option value="period">上一周期</option>
+        <option value="rolling">滚动</option>{source!=='monitor' && <option value="fixed">固定</option>}<option value="period">上一周期</option>
         {cfg.windowMode==='cumulative' && <option value="cumulative">累计</option>}</select></label>}
       {mode==='rolling' && !collection && <label className="wb-field">回溯小时<input type="number" className="wb-input" required min={1} max={8760} value={hours} onChange={e=>setHours(Number(e.target.value))}/></label>}
       {mode==='fixed' && <>

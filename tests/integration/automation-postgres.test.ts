@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import { mailQuality } from '../../src/modules/reports/report-mail';
 import { buildApp } from '../../apps/api/src/app';
 import { bootstrapOwner } from '../../src/modules/access/sql';
 import { commitContentBatch, prepareContentBatch } from '../../src/modules/content/index';
 import { transaction } from '../../src/storage/db';
 import { testDatabase } from '../helpers/database';
 import { batchItem } from '../helpers/content-batch-fixtures';
+
+test('mail does not treat empty, undated, future or stale evidence as fresh', () => {
+  const now = Date.now();
+  assert.equal(mailQuality(0, now, now), 'empty');
+  assert.equal(mailQuality(1, NaN, now), 'undated');
+  assert.equal(mailQuality(1, now + 100, now), 'undated');
+  assert.equal(mailQuality(1, now - 8 * 86400000, now), 'stale');
+});
 
 test('fixed window report, scoped history, verified email consent and duplicate suppression', { timeout: 130_000 }, async (t) => {
   const db = await testDatabase(); t.after(db.close);

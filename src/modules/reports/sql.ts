@@ -798,7 +798,7 @@ export function validateScheduleConfig(config: Record<string, unknown>, projectI
     const valid = (value: unknown): value is string => typeof value === "string" &&
       /T.*(Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
     if (!valid(windowStart) || !valid(windowEnd) || Date.parse(windowStart) >= Date.parse(windowEnd) ||
-        config.kind === "collection") fail(422, "invalid_fixed_window");
+        config.kind === "collection" || config.primarySource === "monitor") fail(422, "invalid_fixed_window");
   }
   if (config.storyView !== undefined && !["latest","hot"].includes(String(config.storyView))) fail(422,"invalid_story_view");
   const kind = config.kind ?? "report";
