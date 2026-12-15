@@ -13,7 +13,7 @@ import { consumeEntitlement } from "./subscriptions";
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const studyKey = /^[a-zA-Z0-9_-]{1,128}$/;
-type Permission = "project.save" | "report.create" | "report";
+type Permission = "project.save" | "report.create" | "report" | "schedule.draft" | "schedule.control" | "schedule.read";
 
 function intersect(a: string[] | null, b: string[] | null) {
   if (a === null || b === null) return a ?? b;
@@ -22,7 +22,7 @@ function intersect(a: string[] | null, b: string[] | null) {
 
 // Never use the caller's role or cached source list to enlarge a live grant.
 // On commit lock the credential so a concurrent revoke serializes with this write.
-async function currentActor(db: Pool | PoolClient, actor: Actor, permission: Permission, lock = false): Promise<Actor> {
+export async function currentActor(db: Pool | PoolClient, actor: Actor, permission: Permission, lock = false): Promise<Actor> {
   const machine = actor.clientKind === "machine";
   if (machine && !isPersonalPrincipal(actor)) fail(403, "Personal credential required");
   const { rows: [row] } = await db.query<{role: Actor["role"]; allowed_source_ids: string[] | null; scopes: string[]}>(
@@ -43,7 +43,7 @@ async function currentActor(db: Pool | PoolClient, actor: Actor, permission: Per
   return { ...actor, allowedSourceIds, planTier: policy.planTier };
 }
 
-async function recordWrite(client: PoolClient, actor: Actor, permission: Exclude<Permission,"report">,
+export async function recordWrite(client: PoolClient, actor: Actor, permission: Exclude<Permission,"report"|"schedule.read">,
   resourceId: string, operationId: string) {
   const machine = actor.clientKind === "machine";
   if (machine) {
@@ -55,7 +55,7 @@ async function recordWrite(client: PoolClient, actor: Actor, permission: Exclude
   await writeAuditLog(client, {
     actorUserId: actor.userId, actorType: machine ? "machine" : "session",
     action: (machine ? "mcp." : "assistant.") + permission,
-    resourceType: permission === "report.create" ? "report_run" : "project",
+    resourceType: permission.startsWith("schedule.") ? "report_schedule" : permission === "report.create" ? "report_run" : "project",
     resourceId, meta: machine ? { personalKeyId: actor.sessionId } : {},
   });
 }
@@ -69,7 +69,8 @@ async function snapshot(archive: ArchiveRuntimeFacade, actor: Actor, studyId: st
 }
 
 export async function saveResearchProject(pool: Pool, archive: ArchiveRuntimeFacade, caller: Actor,
-  { studyId, projectId, name }: { studyId: string; projectId?: string; name?: string }) {
+  { studyId, projectId, name }: { studyId: string; projectId?: string; name?: string },
+  guard?:(client:PoolClient)=>Promise<void>) {
   if (projectId !== undefined && !uuid.test(projectId)) fail(400, "Invalid project ID");
   if (name !== undefined && (!name.trim() || name.length > 80)) fail(400, "Invalid project name");
   const actor = await currentActor(pool, caller, "project.save");
@@ -80,6 +81,7 @@ export async function saveResearchProject(pool: Pool, archive: ArchiveRuntimeFac
       fail(403, "Personal projects only");
     // The study row is locked inside saveAsProject. Retries observe its original project.
     if (!alreadySaved) await recordWrite(client, actor, "project.save", target, "save:" + studyId);
+    await guard?.(client);
   });
   const saved = await store.saveAsProject(actor, studyId, name?.trim() || study.response.query.trim().slice(0,80) || "研究快照",
     projectId ?? study.projectId ?? undefined);
@@ -95,7 +97,8 @@ export async function readResearchRun(pool: Pool, archive: ArchiveRuntimeFacade,
 }
 
 export async function startResearchReport(pool: Pool, archive: ArchiveRuntimeFacade, caller: Actor,
-  { studyId, requestId, title }: { studyId: string; requestId: string; title?: string }) {
+  { studyId, requestId, title }: { studyId: string; requestId: string; title?: string },
+  guard?:(client:PoolClient)=>Promise<void>) {
   if (typeof requestId !== "string" || !requestId.trim() || requestId.length > 128) fail(400, "Invalid request ID");
   if (title !== undefined && (!title.trim() || title.length > 200)) fail(400, "Invalid report title");
   const actor = await currentActor(pool, caller, "report.create");
@@ -112,6 +115,9 @@ export async function startResearchReport(pool: Pool, archive: ArchiveRuntimeFac
     projectId: previous ? previous.project_id : study.projectId, topic,
     title: title?.trim() || (topic || "研究").slice(0,180) + " · 数据报告",
     skipLlm:true, useModelTerms:false,
-  }, { onInserted: (client, id) => recordWrite(client, actor, "report.create", id, idempotencyKey) });
+  }, { onInserted: async (client, id) => {
+    await recordWrite(client, actor, "report.create", id, idempotencyKey);
+    await guard?.(client);
+  } });
   return readResearchRun(pool, archive, actor, run.id);
 }
