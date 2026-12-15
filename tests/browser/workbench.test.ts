@@ -330,7 +330,8 @@ test("browser: V3 explore shows separate platform results and reopens an explici
     await page.waitForURL(/\/reports\/new\?draftId=/);
     await page.getByRole('textbox', { name: '研究关键词' }).waitFor();
     await page.getByRole('textbox', { name: '研究关键词' }).filter({ visible: true }).waitFor();
-    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('[aria-label="研究关键词"]')?.value === 'ChatGPT');
+    assert.equal(await page.getByRole('textbox',{name:'你想确认什么？'}).inputValue(),'了解产品使用场景');
+    assert.equal(await page.getByRole('textbox',{name:'研究关键词'}).inputValue(),'ChatGPT');
     assert.equal(await page.getByLabel('开始日期（UTC）').inputValue(), firstDay);
     assert.equal(await page.getByRole('checkbox', { name: 'Reddit', exact: true }).isChecked(), false);
     await page.goto(`${origin}/explore`);
@@ -400,7 +401,7 @@ test("browser: V3 explore shows separate platform results and reopens an explici
       await recalledQueryPage.goto(`${origin}/reports/new?studyId=absent-study-fixture`);
       await recalledQueryPage.getByRole('heading', { name: '无法读取研究快照' }).waitFor();
       assert.equal(await recalledQueryPage.getByRole('button', { name: '开始研究并生成报告' }).count(), 0);
-      await recalledQueryPage.goto(`${origin}/reports/new`);
+      await recalledQueryPage.goto(`${origin}/reports/new?template=commerce`);
       await recalledQueryPage.setViewportSize({ width: 390, height: 844 });
       const keyword = recalledQueryPage.getByRole('textbox', { name: '研究关键词' });
       await keyword.waitFor();
@@ -417,7 +418,7 @@ test("browser: V3 explore shows separate platform results and reopens an explici
       assert.ok(await recalledQueryPage.getByRole('button', { name: '确认资料方案' }).isDisabled());
       await recalledQueryPage.setViewportSize({ width: 1440, height: 900 });
     }
-    await recalledQueryPage.goto(`${origin}/reports/new`);
+    await recalledQueryPage.goto(`${origin}/reports/new?template=commerce`);
     await recalledQueryPage.getByRole("textbox", { name: "研究关键词" }).fill("ChatGPT");
     await recalledQueryPage.getByText('补充研究目标与分析深度', { exact: true }).click();
     await recalledQueryPage.getByRole('button', { name: '自定义', exact: true }).click();
@@ -655,6 +656,7 @@ test("browser: V3 explore shows separate platform results and reopens an explici
   await reusedScope.getByText("ChatGPT", { exact: true }).waitFor();
   assert.match(await reusedScope.innerText(), /X · [\d,]+ 条有效样本/);
   const limited = research.platformStudies.every(({ study }: { study: { sourceProfile: { analyzedDocuments: number } } }) => study.sourceProfile.analyzedDocuments < 20);
+  await page.getByRole('button',{name:/标准报告 · 设置统计章节/}).click();
   assert.equal(await page.getByLabel('报告详略').inputValue(), limited ? 'compact' : 'full');
   await page.getByRole('button', { name: '修改报告设置' }).click();
   assert.equal(await page.getByRole('textbox', { name: '研究关键词' }).isEditable(), false);

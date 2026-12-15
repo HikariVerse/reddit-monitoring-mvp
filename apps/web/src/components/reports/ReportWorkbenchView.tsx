@@ -1,3 +1,4 @@
+import { inferReportPurpose } from '../../../../../packages/contracts/src/report-purpose'
 import { useRef, useState } from 'react'
 import {
   ArrowRight, ArrowUpRight, BookOpen, Check, ChevronRight, CircleAlert, Clock3,
@@ -43,7 +44,10 @@ function Launcher({go}:{go:Navigate}){
   const input=useRef<HTMLInputElement>(null)
   const templates=scenes(t)
   const topic=question.trim()
-  const chosen=scene??infer(topic)
+  const intent=inferReportPurpose(topic)
+  const chosen=scene??(intent.kind==='digest'?'commerce':infer(topic))
+  const brief=chosen==='commerce'&&!scene
+  const questionOnly=/[?？]|^(什么|为什么|如何|哪些|买家|用户|是否|what |why |how |which )/i.test(topic)||!!intent.ambiguity||['returns','remedies','return_rate','digest'].includes(intent.kind)
   const template=templates.find(s=>s.id===chosen)!
   useAssistantSelection('/reports',{topic})
   return <section className="rh-launch">
@@ -55,7 +59,10 @@ function Launcher({go}:{go:Navigate}){
       event.preventDefault()
       if(!topic&&chosen!=='industry'){setError(true);input.current?.focus();return}
       const qs=new URLSearchParams({template:chosen})
-      if(topic)qs.set('topic',topic)
+      if(brief){
+        qs.set('delivery',intent.kind==='digest'?'results':'decision')
+        if(topic)qs.set(questionOnly?'question':'topic',topic)
+      }else if(topic)qs.set('topic',topic)
       go('/reports/new?'+qs)
     }}>
       <div className="rh-entry">
@@ -69,20 +76,20 @@ function Launcher({go}:{go:Navigate}){
       {error&&<p role="alert">{t('Enter a topic or choose an industry briefing to include all available channels.','请填写研究问题。想汇总全部可用频道，可以选择行业情报简报。')}</p>}
       <div className="rh-example">
         {!topic?<><span>{t('Examples','试试')}</span>{template.examples.map(example=><button key={example} type="button" onClick={()=>{setQuestion(example);setError(false);input.current?.focus()}}>{example}</button>)}</>:
-          <><span>{scene?t('Selected','已选择'):t('Suggested','自动匹配')} · {template.title}</span>
+          <><span>{brief ? intent.kind==='digest'?t('Results only','检索简报'):t('Evidence brief','问题短报') : (scene?t('Selected','已选择'):t('Suggested','自动匹配'))+' · '+template.title}</span>
           {scene&&<button type="button" onClick={()=>setScene(undefined)}>{t('Auto select','恢复自动匹配')}</button>}</>}
       </div>
       <div className="rh-templates" role="group" aria-label={t('Report template','选择报告模板')}>
-        {templates.map(s=><button type="button" key={s.id} aria-pressed={s.id===chosen} onClick={()=>{
+        {templates.map(s=><button type="button" key={s.id} aria-pressed={!brief&&s.id===chosen} onClick={()=>{
           setScene(s.id);setError(false);input.current?.focus({preventScroll:true})
         }}>
           <ReportThumbnail template={s.id} accent={s.tone}/>
           <span><b>{s.title}</b><small>{s.note}</small></span>
-          {s.id===chosen&&<Check className="rh-check" size={15} strokeWidth={2.3}/>}
+          {!brief&&s.id===chosen&&<Check className="rh-check" size={15} strokeWidth={2.3}/>}
         </button>)}
       </div>
     </form>
-    <p className="rh-next">{t('Review sources, samples and chapters in the next step. Nothing runs until you confirm.','下一步可核对资料来源、样本和章节，确认后才会生成报告。')}</p>
+    <p className="rh-next">{brief?t('Ask a question or choose a template for a full report.','提问可直接生成问题短报。需要完整统计和章节时，选择上方模板。'):t('Review sources, samples and chapters in the next step. Nothing runs until you confirm.','下一步可核对资料来源、样本和章节，确认后才会生成报告。')}</p>
   </section>
 }
 
