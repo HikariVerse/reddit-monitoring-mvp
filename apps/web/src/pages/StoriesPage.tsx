@@ -390,19 +390,23 @@ export function StoriesPage({
   );
 
   const toggleTermDrilldown = useCallback(
-    (term: string, label: string) => {
-      pushSearch((next) => {
-        const curr = next.get('storyTerm') ?? '';
-        if (curr.toLowerCase() === term.toLowerCase()) {
-          next.delete('storyTerm');
-          next.delete('storyTermLabel');
-        } else {
-          next.set('storyTerm', term);
-          next.set('storyTermLabel', label);
+    (term:string,label:string,window?:{from:string;to:string}) => {
+      pushSearch(next=>{
+        const same=next.get('storyTerm')===term && (next.get('storyFrom')??'')===(window?.from??'')
+          && (next.get('storyTo')??'')===(window?.to??'');
+        // The chart is computed on the base channel, not the previously drilled list.
+        stripDrilldownParams(next);
+        if(same) return;
+        next.set('storyTerm',term);
+        next.set('storyTermLabel',label);
+        if(window){
+          next.set('storyFrom',window.from);
+          next.set('storyTo',window.to);
+          next.set('storyBucketLabel',formatExactTime(window.from)+' – '+formatExactTime(window.to));
         }
       });
     },
-    [pushSearch],
+    [pushSearch,stripDrilldownParams],
   );
 
   const toggleTopicDrilldown = useCallback(
@@ -872,10 +876,14 @@ export function StoriesPage({
           {pages[0] && <div className="feed-range"><CalendarDays size={14} aria-hidden="true" />
             <span>{t('Shanghai time', '上海时间')}</span>
             <span className="feed-dates">
-              <time dateTime={pages[0].from}>{formatExactTime(pages[0].from)}</time>
-              <time dateTime={pages[0].to}>– {formatExactTime(pages[0].to)}</time>
+              <time dateTime={drillFrom||pages[0].from}>{formatExactTime(drillFrom||pages[0].from)}</time>
+              <time dateTime={drillTo||pages[0].to}>– {formatExactTime(drillTo||pages[0].to)}</time>
             </span>
           </div>}
+          {actor && briefingPath && <p className="text-xs text-muted-foreground" style={{margin:'6px 0 0'}}>
+            {t('Recheck all matching pages for this period. Schedules use a rolling window.',
+              '本次按筛选重查，包含后续页。定期简报按新时段查找事件。')}
+          </p>}
         </div>
         {actor && <button type="button" className="ds-btn ds-btn--brand"
           disabled={storiesQuery.isFetching || !briefingPath}

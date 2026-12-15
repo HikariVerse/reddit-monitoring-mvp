@@ -629,6 +629,10 @@ export function FeedV2View({ route, actor, modeView, channelScope, params, filte
           </div>
         </div>
 
+        {authenticated && pageIds.length>0 && <p className="m-0 text-xs text-muted-foreground">
+          {t('A one-time report keeps this page in order. A schedule looks up new events each time.',
+            '按本页生成会保留当前条目和顺序。定期简报每次按条件重新查找事件。')}
+        </p>}
         {modeView === 'stream' && streamQ.data && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 11.5, color: 'var(--muted)' }}>
             <span className="tag tag--line tabular-nums">

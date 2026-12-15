@@ -292,12 +292,12 @@ export function computeStoryInsights(
   let risingItems: StoryInsights["risingTerms"]["items"] = [];
   let comparabilityNote = "";
 
-  if (analyzedCount < 6 || textReadyCount < 4) {
+  if (analyzedCount < 6 || textReadyCount < 4 || currCountDocs < minHalf) {
     risingMode = "hidden";
-    comparabilityNote = lang === "zh" ? "当前样本量较少，尚不足以识别统计显著的升温词。" : "Sample size too small for rising-term detection.";
+    comparabilityNote = lang === "zh" ? "后半段或可分析文本不足，暂不比较前后两段。" : "Sample size too small for rising-term detection.";
   } else if (!hasComparableBaseline) {
     // Graceful degradation to emerging recent terms when historical half lacks baseline
-    const targetDocs = currCountDocs >= 3 ? currIndices : records.map((_, i) => i);
+    const targetDocs = currIndices;
     const recentDf = new Map<string, number>();
     for (const idx of targetDocs) {
       for (const tok of records[idx].tokenSet) recentDf.set(tok, (recentDf.get(tok) ?? 0) + 1);
@@ -309,21 +309,23 @@ export function computeStoryInsights(
       .slice(0, 5)
       .map(([term, c]) => {
         const rate = pct(c, targetDocs.length);
+        const previousCount=prevIndices.filter(index=>records[index].tokenSet.has(term)).length;
+        const previousRatePct=pct(previousCount,prevCountDocs);
         return {
           term,
           displayTerm: formatDisplayTerm(term),
           currentCount: c,
-          previousCount: 0,
+          previousCount,
           currentRatePct: rate,
-          previousRatePct: 0,
-          deltaPctPoints: rate,
-          isNew: true,
+          previousRatePct,
+          deltaPctPoints: Number((rate-previousRatePct).toFixed(1)),
+          isNew: false,
           sparkline: termSparkline(term),
         };
       });
     risingMode = risingItems.length > 0 ? "emerging" : "hidden";
     comparabilityNote = lang === "zh"
-      ? "历史对比基线样本不足，已退化为展示近期新出现关键词。"
+      ? "前半段样本不足，仅展示后半段关键词提及数。"
       : "Insufficient prior-half baseline; showing emerging terms instead.";
   } else {
     const prevDf = new Map<string, number>();
@@ -364,7 +366,7 @@ export function computeStoryInsights(
     risingMode = risingItems.length > 0 ? "rising" : "hidden";
     comparabilityNote =
       risingItems.length === 0
-        ? (lang === "zh" ? "前后半段词汇热度基本持平，暂无显著升温词。" : "Topic velocity is stable across both halves.")
+        ? (lang === "zh" ? "没有达到展示门槛的升温词。" : "Topic velocity is stable across both halves.")
         : nonComparableRatio > 0.35
           ? (lang === "zh" ? "以百分比增量排序（提示：部分新接入或非常驻来源可能影响基线）。" : "Ranked by percentage-point gain (some newly active sources present).")
           : (lang === "zh" ? `对比 ${splitAt.slice(5, 16).replace("T", " ")} 前后等长窗口的提及率变化（百分点）。` : `Mentions share shift across ${splitAt.slice(5, 16).replace("T", " ")} UTC.`);

@@ -80,7 +80,7 @@ interface ChannelInsightsPanelProps {
   scopeLabel: string;
   density: 'comfortable' | 'compact';
   activeDrilldown: ActiveInsightsDrilldown;
-  onSelectTerm: (term: string, label: string) => void;
+  onSelectTerm: (term: string, label: string, window?:{from:string;to:string}) => void;
   onSelectTopic: (topicId: string, label: string) => void;
   onSelectBucket: (fromIso: string, toIso: string, label: string) => void;
   onSelectComposition: (dimension: CompositionDimension, key: string, label: string) => void;
@@ -245,9 +245,10 @@ export function ChannelInsightsPanel({
       );
     }
 
+    const recent=activeDrilldown.bucketFrom===insights.risingTerms.splitAt && activeDrilldown.bucketTo===insights.to;
     if (id === 'hotKeywords') {
       const topItems = insights.hotKeywords.items.slice(0, 6).reverse();
-      const option = buildHotKeywordsOption(insights.hotKeywords.items, colors, activeDrilldown.term, lang);
+      const option = buildHotKeywordsOption(insights.hotKeywords.items, colors, recent?undefined:activeDrilldown.term, lang);
       return (
         <Card key={id} size="sm" className="ci-card" data-insight-panel="hotKeywords">
           <CardHeader className="ci-card-head">
@@ -276,7 +277,7 @@ export function ChannelInsightsPanel({
               }}
             />
             {dataOptions(t('Keyword mentions', '关键词提及数'), insights.hotKeywords.items.map(item => ({
-              key:item.term, name:item.displayTerm, count:item.eventCount, selected:item.term === activeDrilldown.term,
+              key:item.term, name:item.displayTerm, count:item.eventCount, selected:!recent && item.term === activeDrilldown.term,
               onChoose:() => onSelectTerm(item.term,item.displayTerm),
             })))}
           </CardContent>
@@ -356,33 +357,33 @@ export function ChannelInsightsPanel({
             <div className="ci-card-title-wrap">
               <Flame size={13} className="ci-icon" />
               <CardTitle className="ci-card-title">{insights.risingTerms.mode === 'emerging'
-                ? t('Recently observed terms', '近期新出现的词汇') : t('Rising terms', '正在升温的词汇')}</CardTitle>
+                ? t('Recently observed terms', '近期提及的词汇') : t('Rising terms', '正在升温的词汇')}</CardTitle>
               {decision.status === 'degraded' && (
                 <Badge variant="outline" className="ci-pill-badge">{t('Limited history', '历史不足')}</Badge>
               )}
             </div>
             <p className="ci-card-sub" title={insights.risingTerms.comparabilityNote}>
                {insights.risingTerms.mode === 'emerging'
-                ? t('No comparable prior period yet.', '上期样本不足，暂不计算升幅。')
-                : insights.risingTerms.comparabilityNote}
+                ? t('Second-half mentions. Too few earlier events to compare.', '后半段提及数。前半段样本不足，暂不比较。')
+                : t('Second-half mentions and change in share. Select to see matching events.','后半段提及数和占比变化，点击查看对应事件。')}
             </p>
           </CardHeader>
           <CardContent className="ci-card-body">
             <div className="ci-rising-list">
               {items.map((item) => {
                 const selected = Boolean(
-                  activeDrilldown.term && activeDrilldown.term.toLowerCase() === item.term.toLowerCase(),
+                  recent && activeDrilldown.term && activeDrilldown.term.toLowerCase() === item.term.toLowerCase(),
                 );
                 const deltaText = insights.risingTerms.mode === 'emerging' ? t('Recent', '近期') : item.isNew
                   ? t('New', '新上榜')
-                  : `${item.deltaPctPoints >= 0 ? '+' : ''}${item.deltaPctPoints.toFixed(1)}pp`;
+                  : t(`+${item.deltaPctPoints.toFixed(1)}pp`,`+${item.deltaPctPoints.toFixed(1)} 个百分点`);
                 return (
                   <button
                     key={item.term}
                     type="button"
                     aria-pressed={selected}
                     className={`ci-rising-row ${selected ? 'on' : ''}`}
-                    onClick={() => onSelectTerm(item.term, item.displayTerm)}
+                    onClick={() => onSelectTerm(item.term, item.displayTerm,{from:insights.risingTerms.splitAt,to:insights.to})}
                   >
                     <span className="ci-rising-term" title={item.displayTerm}>
                       {item.displayTerm}

@@ -1,3 +1,4 @@
+import { feedVersionParts } from "../../../packages/contracts/src/feed-scope";
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import { explorePlan } from "../../../packages/contracts/src/explore-plan";
@@ -157,6 +158,7 @@ export async function readBrief(pool: Pool, archive: ArchiveRuntimeFacade, actor
     });
     const windows=r.scopes.map(s=>({
       scopeId:s.id,source:s.sourceLabel,range:s.range,requested:s.requestedWindow,dataVersion:s.dataVersion,
+      selectionFingerprint:feedVersionParts(s.dataVersion)?.selection,
       matched:s.matchedCount,matchedStatus:s.matchedStatus,matchedUnit:s.matchedUnit,
       analyzed:s.analyzedCount,unit:s.analyzedUnit,sampling:s.samplingNote,
     }));
@@ -182,6 +184,7 @@ export async function readBrief(pool: Pool, archive: ArchiveRuntimeFacade, actor
     });
     const text=[r.title,url,r.summary,"版本 "+r.reportVersion+" · "+r.createdAt+" · "+r.mode,
       ...windows.map(w=>`${w.source} · ${range(w.range)} · 分析 ${w.analyzed} ${w.unit} · ${w.sampling}`),
+      ...windows.filter(w=>w.selectionFingerprint).map(w=>"资料指纹 "+w.selectionFingerprint+" · 资料版本 "+w.dataVersion),
       ...sections.flatMap(s=>[
         s.title,s.stateMessage,s.summary,s.method,s.denominator,
         ...s.findings.map(f=>`${f.kind} · ${f.title} ${f.text} ${f.evidenceIds.map(i=>"["+i+"]").join(" ")}`),

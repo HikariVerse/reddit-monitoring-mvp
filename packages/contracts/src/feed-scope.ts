@@ -15,6 +15,12 @@ function groupLabel(key?:string) {
   return key && Object.hasOwn(SOURCE_GROUPS,key) ? SOURCE_GROUPS[key as keyof typeof SOURCE_GROUPS].zh : key;
 }
 
+/** A card can acquire new engagement while keeping its ordered content selection. */
+export function feedVersionParts(version?:string) {
+  const match=/^feed:(latest|hot|digest|stream|hot-v2):[\dT:.Z-]+:([a-f0-9]{20})(?::metrics:([a-f0-9]{20}))?$/.exec(version??"");
+  return match ? {selection:match[2],metrics:match[3]} : null;
+}
+
 export type BulletinView = "latest" | "hot" | "digest";
 export interface BulletinScope {
   storyView: BulletinView;

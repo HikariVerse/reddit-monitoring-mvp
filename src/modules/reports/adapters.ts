@@ -286,7 +286,12 @@ export async function adaptStoriesAnalysis(
   });
 
   const hotItems = insights.hotKeywords.items;
-  const risingItems = insights.risingTerms.items;
+  const risingItems = insights.risingTerms.mode==="rising" ? insights.risingTerms.items : [];
+  const split=Date.parse(insights.risingTerms.splitAt);
+  const termHalf=(term:string,second:boolean)=>new Set([...keywordStoryKeys.get(term)??[]].filter(key=>{
+    const ts=win.metaByStoryKey.get(key)?.eventTimeMs;
+    return ts!==undefined && (second ? ts>=split : ts<split);
+  }));
   const topicItems = insights.topics.items;
   sectionsById.set("industry_topics", {
     id: "industry_topics",
@@ -302,7 +307,7 @@ export async function adaptStoriesAnalysis(
     sampleCount: effectiveStories.length,
     metrics: [
       { id: "M_HOT_TOP", label: "首要热词", value: hotItems[0]?.displayTerm ?? "—", formatted: hotItems[0]?.displayTerm ?? "—", unit: hotItems[0] ? `(${hotItems[0].eventCount}件)` : "" },
-      { id: "M_RISING_CNT", label: "明显升温词", value: risingItems.length, formatted: fmtInt(risingItems.length), unit: "个" },
+      { id: "M_RISING_CNT", label: "达到升温门槛的词", value: risingItems.length, formatted: fmtInt(risingItems.length), unit: "个" },
       { id: "M_TOPICS_CNT", label: "识别主题数", value: topicItems.length, formatted: fmtInt(topicItems.length), unit: "个" },
     ],
     charts: [
@@ -321,6 +326,17 @@ export async function adaptStoriesAnalysis(
             },
           ]
         : []),
+      ...(risingItems.length ? [{
+        id:"C_RISING_KW",title:"升温词在两个时段的提及事件数",kind:"bar" as const,unit:"件",
+        denominator:`前半段 ${insights.risingTerms.previousWindowCount} 个事件，后半段 ${insights.risingTerms.currentWindowCount} 个事件。分界 ${insights.risingTerms.splitAt}。`,
+        xLabels:risingItems.map(item=>item.displayTerm),
+        series:[false,true].map(second=>({
+          name:second?"后半段":"前半段",color:second?"#0f766e":"#64748b",
+          data:risingItems.map(item=>second?item.currentCount:item.previousCount),
+          pointEvidence:risingItems.map(item=>point("term:"+(second?"recent:":"earlier:")+item.term,
+            item.displayTerm+(second?" · 后半段":" · 前半段"),second?item.currentCount:item.previousCount,termHalf(item.term,second))),
+        })),
+      }] : []),
       ...(topicItems.length
         ? [
             {
@@ -345,8 +361,8 @@ export async function adaptStoriesAnalysis(
         : []),
     ],
     evidenceIds: eventEvidenceIds.slice(0, 8),
-    method: "热词按去重事件文档频率统计并做词干归并；升温词对比前后等长窗口提及率差（百分点）。",
-    warnings: risingItems.length === 0 ? ["前后窗口基线样本有限，暂未检测到显著升温词。"] : [],
+    method: "每个事件按词干去重计次。升温词按后半段与前半段的事件提及率差筛选，图中保留两段各自的事件数。",
+    warnings: risingItems.length === 0 ? [insights.risingTerms.comparabilityNote] : [],
   });
 
   const trendBuckets = insights.activityTrend.buckets;

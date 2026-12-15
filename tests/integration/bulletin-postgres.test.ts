@@ -1,3 +1,4 @@
+import { feedVersionParts } from "../../packages/contracts/src/feed-scope";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +15,7 @@ test("historical edition, insight filters and social card selections preserve au
   const origin = "http://bulletin.test";
   const credentials = {email:"owner@example.test", password:"fixture-password-123"};
   await bootstrapOwner(db.pool, credentials.password, credentials.email);
-  const app = await buildApp({pool:db.pool, origin, secureCookies:false, publicRead:true, publicRegistration:true, sessionSecret:"bulletin-test".repeat(5)});
+  const app = await buildApp({pool:db.pool, origin, secureCookies:false, publicRead:true, publicRegistration:true, rateLimitMax:500, sessionSecret:"bulletin-test".repeat(5)});
   await app.ready();
   t.after(() => app.close());
   const login = await app.inject({method:"POST", url:"/v1/auth/login", headers:{origin}, payload:credentials});
@@ -59,7 +60,7 @@ test("historical edition, insight filters and social card selections preserve au
     }
     assert.fail("bulletin report timed out");
   };
-  const {date, at, follow, title, linkTitle, linkSource} = await seedBulletin(db.pool);
+  const {date, at, follow, title, linkTitle, linkSource} = await seedBulletin(db.pool,{rising:true});
   const query = "?view=digest&channelScope=info&sourceGroup=tech-media&date=" + date;
   const list: StoryFeed = await get("/v1/content/stories" + query);
   assert.equal(list.totalCount, 2);
@@ -88,6 +89,17 @@ test("historical edition, insight filters and social card selections preserve au
   assert.equal(preview.samples[0].title, title);
   assert.deepEqual([preview.windowFrom,preview.windowTo], [at(24), at(0)]);
   const report = await run(filters, preview.dataVersion);
+  const risingRequest={...filters,sourceGroup:"ai-firsthand",feedSelection:{channelScope:"info",asOf:list.to}};
+  const risingScope=(await post(discover,risingRequest)).storiesChannel;
+  const risingReport=await run(risingRequest,risingScope.dataVersion);
+  const chart=(risingReport.sections as ReportSectionData[]).find(s=>s.id==="industry_topics")?.charts.find(c=>c.id==="C_RISING_KW");
+  assert.ok(chart);
+  const position=chart.xLabels.indexOf("aurora");
+  assert.ok(position>=0);
+  assert.deepEqual(chart.series.map(series=>series.data[position]),[1,3]);
+  const bindings=chart.series.map(series=>series.pointEvidence?.[position]?.savedEvidenceIds??[]);
+  assert.deepEqual(bindings.map(ids=>ids.length),[1,3]);
+  assert.equal(new Set(bindings.flat()).size,4);
   assert.equal(report.evidence[0].title, title);
   assert.equal(report.scopes[0].range.activeDays, 1);
   assert.deepEqual(report.scopes[0].requestedWindow, {from:at(24), to:at(0)});
@@ -158,6 +170,17 @@ test("historical edition, insight filters and social card selections preserve au
   await db.pool.query("UPDATE content SET metric_comments=51,metrics_updated_at=now() WHERE id=$1",[ids[1]]);
   const freshPage = (await post(discover,cards)).storiesChannel;
   assert.notEqual(freshPage.dataVersion,page.dataVersion);
+  const before=feedVersionParts(page.dataVersion),afterVersion=feedVersionParts(freshPage.dataVersion);
+  assert.ok(before && afterVersion && before.metrics && afterVersion.metrics);
+  assert.equal(before.selection,afterVersion.selection);
+  assert.notEqual(before.metrics,afterVersion.metrics);
+  const reordered=(await post(discover,{...cards,feedSelection:{...selection,cards:{...selection.cards,ids:[...selection.cards.ids].reverse()}}})).storiesChannel;
+  assert.notEqual(feedVersionParts(reordered.dataVersion)?.selection,before.selection);
+  const brief=await get("/v1/research/brief/report/"+socialReport.id+"?format=json");
+  assert.equal(brief.windows[0].selectionFingerprint,before.selection);
+  const exported=await app.inject({url:"/v1/reports/"+socialReport.id+"/export",headers});
+  assert.equal(exported.statusCode,200);
+  assert.ok(exported.body.includes(page.dataVersion));
   const fresh = await run(cards,page.dataVersion,false,freshPage.dataVersion);
   assert.match(fresh.scopes[0].samplingNote,/预检后互动数已变化/);
   assert.equal(fresh.evidence[1].engagement.replies,51);

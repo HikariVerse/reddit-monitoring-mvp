@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 import { buildApp } from "../../apps/api/src/app";
 import type { StoryFeed, StoryInsights } from "../../packages/contracts/src/content-stories";
 import { computeStoryInsights } from "../../src/modules/content/story-insights";
-import { readStoryWindow, selectStoryFeed, type StoryInsightMeta } from "../../src/modules/content/stories";
+import { readStoryWindow, selectStoryFeed, storyTerms, type StoryInsightMeta } from "../../src/modules/content/stories";
 import { evaluateChannelInsights } from "../../apps/web/src/components/stories/insightsPolicy";
 import { cleanTextForAnalysis, tokenizeText } from "../../src/shared/text/analysis";
 
@@ -84,6 +84,13 @@ function buildSyntheticWindow(
     metaByStoryKey,
   };
 }
+
+test("Story terms keep technical phrases but ignore editorial filler, truncated links and tracking fragments",()=>{
+  const {tokens}=storyTerms("Latest news announces AI agents 最新消息 www.publisher.example/hidden/utm… https:/badhost/path… site.com/truncated?track=abc 机器人");
+  assert.ok(tokens.includes("ai_agent"),tokens.join(","));
+  assert.ok(tokens.includes("机器人"));
+  assert.doesNotMatch(tokens.join(","),/latest|newsletter|news|publisher|hidden|badhost|path|site|track|最新|消息|truncated/);
+});
 
 test("Channel Insights: bilingual phrases, duplicate-in-doc dedup, rising terms, exclusive topics, and drilldown", () => {
   const fromMs = Date.UTC(2026, 10, 18, 0, 0, 0);

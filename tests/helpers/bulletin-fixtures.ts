@@ -4,7 +4,7 @@ import { transaction } from "../../src/storage/db";
 import { batchItem } from "./content-batch-fixtures";
 
 /** Previous edition, one follow-up across the boundary, an unrelated item, and a social page. */
-export async function seedBulletin(pool: Pool) {
+export async function seedBulletin(pool: Pool,options:{rising?:boolean}={}) {
   const hour = 3_600_000;
   const cutoff = Math.floor(Date.now() / 86_400_000) * 86_400_000 - 86_400_000;
   const at = (hours: number) => new Date(cutoff - hours * hour).toISOString();
@@ -46,6 +46,13 @@ export async function seedBulletin(pool: Pool) {
   await create("Energy notes", "T2", "astronomy", "abc23", 3, "Panel output in shade", true);
   const linkTitle = "SolarBright releases a revised pricing sheet";
   const linkSource = await create("Link news", "T2", "astronomy", "abc24", 8, linkTitle, true, true);
+  if(options.rising){
+    const titles=["Aurora telescope mirrors unveiled","Road bridges reach rural schools","Harvest survey in Poland","Public transport strike in Tokyo",
+      "Aurora batteries improve range","Aurora announces electric scooter","Aurora compiler lowers memory footprint","Peach crop arrives early"];
+    for(const [index,title] of titles.entries()) {
+      await create("Research desk "+index,"T1","ai-firsthand","announcement"+index,23-index*3,title);
+    }
+  }
   return {date, follow, at, title, linkTitle, linkSource};
 }
 

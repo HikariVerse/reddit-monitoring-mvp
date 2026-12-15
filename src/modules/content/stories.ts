@@ -291,6 +291,25 @@ export function diversifyStories(
   return result;
 }
 
+// Editorial metadata and URL path fragments otherwise become chart labels.
+// Keep this local to channel insights so product and research queries are unchanged.
+const editorialNoise=new Set([
+  'latest','news','newsletter','subscribe','subscription','unsubscribe','click','share','sharing','view','continue',
+  'publish','published','reporter','editor','copyright','downloadable','breaking','introduce','announce','according',
+  'update','release','launch','first','last','recent','recently','include','available','bring','look','tell','here',
+  'author','tags','source','headline','story','stories','read','follow','watch','views','via','utm','html','htm',
+  '最新消息','最新','新闻','文章','详情','点击','阅读','全文','订阅','关注','查看','分享','来源','作者','编辑','记者','原文',
+  '首次','近日','日前','宣布','推出','正式','更多','提供','介绍','带来','本次','据悉','报道','以下','其中',
+]);
+
+export function storyTerms(raw:string) {
+  const cleanText=cleanTextForAnalysis(raw,true).replace(
+    /(?:\bhttps?:\/{0,2}|\bwww\.|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|cn|co|dev|ai|app)\/|\b(?:utm_[a-z]+|utm\s+(?:source|medium|campaign))=)[^\s，。；！？]*/giu,' ',
+  ).trim();
+  const tokens=tokenizeText(cleanText,{preserveTechPhrases:true,maxTokensPerDoc:120}).filter(term=>!editorialNoise.has(term));
+  return {cleanText,tokens};
+}
+
 export async function readStoryWindow(
   pool: Pool | PoolClient,
   actor: Actor,
@@ -422,8 +441,7 @@ export async function readStoryWindow(
     };
     const combinedRaw = representative.excerpt?.startsWith(representative.title)
       ? representative.excerpt : [representative.title, representative.excerpt].filter(Boolean).join(" ");
-    const cleanText = cleanTextForAnalysis(combinedRaw, true);
-    const tokens = tokenizeText(cleanText, { preserveTechPhrases: true, maxTokensPerDoc: 120 });
+    const {cleanText,tokens}=storyTerms(combinedRaw);
     metaByStoryKey.set(story.storyKey, {
       storyKey: story.storyKey,
       sourceGroup: representative.sourceGroup,

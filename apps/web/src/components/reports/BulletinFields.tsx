@@ -1,6 +1,6 @@
 import { FormatRegistry } from '@sinclair/typebox';
 import type { ReportFeedSelection } from '../../../../../packages/contracts/src/reports';
-import { describeBulletin, type BulletinScope } from '../../../../../packages/contracts/src/feed-scope';
+import { describeBulletin, feedVersionParts, type BulletinScope } from '../../../../../packages/contracts/src/feed-scope';
 import type { ResourceDiscoveryResponse } from '../../api/reports';
 import { SOURCE_GROUPS } from '../../lib/sourceLabels';
 import './bulletin.css';
@@ -35,11 +35,12 @@ export function BulletinFields({scope, update, exit}: {
   const patch = (values: Partial<ReportFeedSelection>) => update({...scope,feedSelection:clearDrill(values)});
   return <section className="rw-bulletin" aria-label="简报资料范围">
     <header>
-      <strong>{cards ? '本页内容' : '事件范围'}</strong>
+      <strong>{cards ? '本页内容 · 固定条目' : '事件范围 · 按筛选重查'}</strong>
       {s && <button type="button" className="auth-link" onClick={exit}>改为按平台研究</button>}
     </header>
     <p>{describeBulletin(scope)}</p>
-    {cards ? <p>按个人草稿中保存的顺序重新核对可见条目。切换模板仍沿用本页，仅生成有资料的章节。</p> : <>
+    {cards ? <p>保留本页条目和顺序。预检时重新核对权限，失效条目不会用新推荐替补。</p> : <>
+      <p>按所选时段和条件重新查询整个事件列表，包含尚未翻到的事件。生成前可核对数量和样本。</p>
       <div className="rw-bulletin-fields">
         <label className="wb-field">简报周期
           <select className="wb-select" value={storyView} onChange={e => update({...scope,
@@ -95,6 +96,7 @@ export function BulletinFields({scope, update, exit}: {
 
 export function BulletinReview({discovery}: {discovery: ResourceDiscoveryResponse}) {
   const s = discovery.storiesChannel;
+  const version=feedVersionParts(s.dataVersion);
   const label = s.unit === '条' ? '条内容' : '个事件';
   return <section className="rw-bulletin" aria-label="简报资料核对">
     <header><strong>{s.label || discovery.recommendation.primaryLabel}</strong></header>
@@ -118,6 +120,9 @@ export function BulletinReview({discovery}: {discovery: ResourceDiscoveryRespons
       {!!s.topChannels.length && <footer>{s.topChannels.map(({channel,count}) =>
         <span key={channel}>{SOURCE_GROUPS[channel as keyof typeof SOURCE_GROUPS]?.zh ?? platforms[channel as keyof typeof platforms] ?? channel} {count}</span>
       )}</footer>}
+      {version && <p>资料指纹 <code>{version.selection}</code> · 可在报告的「范围与口径」和导出文件中核对。
+        {version.metrics && <> 互动数据另行记录，版本为 <code>{version.metrics}</code>。</>}
+      </p>}
       {s.dataVersion && <details><summary>资料版本</summary><code>{s.dataVersion}</code></details>}
     </>}
   </section>;

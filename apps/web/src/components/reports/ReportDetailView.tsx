@@ -1,3 +1,4 @@
+import { feedVersionParts } from '../../../../../packages/contracts/src/feed-scope';
 import { useSnapshotAccess } from '../../api/useSnapshotAccess';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -444,6 +445,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
               <ul>
                 {report.scopes.map(scope => <li key={scope.id}>{scope.sourceLabel} · {scope.analyzedCount.toLocaleString()} {scope.analyzedUnit}
                   {(scope.range.from || scope.range.to) && ` · ${formatReportWindow(scope.range)}`}
+                  {feedVersionParts(scope.dataVersion) && <div>{t("资料指纹","Selection fingerprint")} <code>{feedVersionParts(scope.dataVersion)?.selection}</code></div>}
                   {scope.requestedWindow && (scope.requestedWindow.from || scope.requestedWindow.to) && <div>研究窗口（截止不含） {formatReportWindow(scope.requestedWindow)}</div>}
                 </li>)}
               </ul>
