@@ -72,6 +72,7 @@ export interface ResourceDiscoveryResponse {
     undatedCount: number;
     dateRange: { earliest: string | null; latest: string | null };
     byPlatform: Array<{ platform: string; count: number; latest: string | null; recent: number; activeDays: number }>;
+    datedMatches?: Array<{platform:string;day:string;count:number}>;
     byKind: Array<{ kind: string; count: number }>;
     topCommunities: Array<{ community: string; count: number }>;
     batches: DiscoveredBatchCandidate[];
@@ -155,7 +156,9 @@ function buildPgDiscoveryFilter(req: ResourceDiscoverRequestType, parsed: Parsed
   if (req.from) filter.from = req.from;
   if (req.to) filter.to = req.to;
   if (req.platforms?.length) filter.platforms = req.platforms;
-  if (req.subreddits?.length) filter.communities = req.subreddits;
+  // Platform research applies subreddit restrictions to the Reddit child
+  // only. The combined preview must keep X and news in scope.
+  if (req.subreddits?.length && !req.platforms?.length) filter.communities = req.subreddits;
   if (req.languages?.length) filter.languages = req.languages;
   if (req.sourceGroup) filter.sourceGroup = req.sourceGroup;
   if (req.sourceIds?.length) filter.sourceIds = req.sourceIds;
@@ -186,6 +189,10 @@ async function discoverPgChannel(
   try {
     const filter = buildPgDiscoveryFilter(req, parsed);
     const compiled = compileContentFilter(actor, filter, undefined, {}, false, contentVisibility(actor));
+    if (req.subreddits?.length && req.platforms?.includes("reddit")) {
+      compiled.values.push(req.subreddits.map(s=>s.trim().replace(/^r\//i,"").toLowerCase()));
+      compiled.text += ` AND (p.code <> 'reddit' OR c.community_name = ANY($${compiled.values.length}::text[]))`;
+    }
     const fromTables = compiled.needsSearchDocument ? contentTables : contentSourceTables;
     const recentParameter = "$" + (compiled.values.length + 1);
 
@@ -198,6 +205,15 @@ async function discoverPgChannel(
       )
       SELECT
         (SELECT COUNT(*)::int FROM matched) AS total_count,
+        ${req.includeSamples===true ? `COALESCE((
+          SELECT jsonb_agg(jsonb_build_object('platform',platform,'day',day,'count',n) ORDER BY day)
+          FROM (
+            SELECT platform,day,count(*)::int AS n,row_number() OVER(PARTITION BY platform ORDER BY day DESC) AS position
+            FROM (SELECT platform,(created_at_source AT TIME ZONE 'UTC')::date AS day
+                  FROM matched WHERE created_at_source IS NOT NULL) dated
+            GROUP BY platform,day
+          ) ranked WHERE position<=90
+        ),'[]'::jsonb) AS dated_matches,` : ''}
         (SELECT COUNT(*) FILTER (WHERE created_at_source IS NULL)::int FROM matched) AS undated_count,
         (SELECT MIN(created_at_source) FROM matched) AS earliest,
         (SELECT MAX(created_at_source) FROM matched) AS latest,
@@ -218,6 +234,7 @@ async function discoverPgChannel(
       earliest: Date | null;
       latest: Date | null;
       by_platform: ResourceDiscoveryResponse["pgChannel"]["byPlatform"];
+      dated_matches?: ResourceDiscoveryResponse["pgChannel"]["datedMatches"];
       by_kind: Array<{ kind: string; count: number }>;
       top_communities: Array<{ community: string; count: number }>;
     }>(aggSql, [...compiled.values, recentFrom]);
@@ -320,10 +337,11 @@ async function discoverPgChannel(
           }>(
             `SELECT c.id, p.code AS platform, c.kind, c.title, LEFT(c.body_text, 320) AS body_text,
                     LEFT(c.clean_excerpt, 320) AS clean_excerpt, c.community_name, c.created_at_source, c.url,
-                    (SELECT cs.label FROM content_discovery d JOIN collection_source cs ON cs.id = d.collection_source_id WHERE d.content_id = c.id LIMIT 1) AS source_label
+                    (SELECT cs.label FROM content_discovery d JOIN collection_source cs ON cs.id = d.collection_source_id WHERE ${compiled.discovery} ORDER BY d.last_fetched_at DESC,cs.id LIMIT 1) AS source_label
              FROM ${fromTables}
              WHERE ${compiled.text}
-             ORDER BY COALESCE(c.metric_score, c.metric_likes, 0) DESC, COALESCE(c.created_at_source, c.first_seen_at) DESC NULLS LAST
+             ORDER BY row_number() OVER(PARTITION BY p.code ORDER BY COALESCE(c.metric_score, c.metric_likes, 0) DESC,
+                       COALESCE(c.created_at_source,c.first_seen_at) DESC NULLS LAST,c.id),p.code
              LIMIT 6`,
             compiled.values,
           )
@@ -429,6 +447,7 @@ async function discoverPgChannel(
         latest: agg?.latest ? agg.latest.toISOString() : null,
       },
       byPlatform: agg?.by_platform ?? [],
+      datedMatches: agg?.dated_matches,
       byKind: agg?.by_kind ?? [],
       topCommunities: agg?.top_communities ?? [],
       batches,
@@ -804,7 +823,9 @@ export async function discoverResearchResources(
       suggestedSearches.push({ role: "core", query: firstCore });
       if (firstRelated) suggestedSearches.push({ role: "related", query: firstRelated });
     }
-    platformAvailability.push({ platform, state, onlineMatches: onlineKnown ? online?.count ?? 0 : null,
+    platformAvailability.push({ platform, state,
+      datedMatches:pgChannel.datedMatches?.filter(row=>row.platform===platform).map(({day,count})=>({day,count})),
+      onlineMatches: onlineKnown ? online?.count ?? 0 : null,
       archiveThreads, latest, recentOnlineMatches: onlineKnown ? online?.recent ?? 0 : null,
       activeOnlineDays: onlineKnown ? online?.activeDays ?? 0 : null, note: notes[state], suggestedSearches });
   }

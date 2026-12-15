@@ -45,6 +45,7 @@ import { ExploreControlPanel } from './ExploreControlPanel';
 import { ExploreEvidenceModal } from './ExploreEvidenceModal';
 import { ExplorePanelCard } from './ExplorePanelCard';
 import { ExploreProgressPanel } from './ExploreProgressPanel';
+import { ExploreMaterialCheck } from './ExploreMaterialCheck';
 import { ExplorePeriods } from "./ExplorePeriods";
 import { ExploreReading, type TrialAction } from './ExploreReading';
 import { readingSources, composeReading } from './readingSources';
@@ -166,7 +167,7 @@ export function ExploreInsightsWorkspace({
         retrievalPlan: request.retrievalPlan, retrievalWidth: request.retrievalWidth, useModelTerms: request.useModelTerms,
         sourceIds: request.sourceIds, batchIds: request.batchIds, projectId: request.projectId, archiveRefId: request.archiveRefId,
         platforms: request.platforms, from: request.from, to: request.to, subreddits: request.subreddits,
-        verifyArchivePhrase: request.retrievalWidth === 'exact', includeSamples: false, includeCommentsCount: false });
+        verifyArchivePhrase: request.retrievalWidth === 'exact', includeSamples: true, includeCommentsCount: false });
       return { signature: JSON.stringify(request), value };
     },
     retry: false,
@@ -240,6 +241,7 @@ export function ExploreInsightsWorkspace({
     },
   });
 
+  const resultBar=useRef<HTMLDivElement>(null);
   const startTime=useRef(0);
   const [frame,setFrame]=useState<{id:string;ms:number}>();
   const analyzeMut = useMutation({
@@ -254,7 +256,10 @@ export function ExploreInsightsWorkspace({
       setDisplayedResult(study);
       const started=startTime.current;
       requestAnimationFrame(()=>requestAnimationFrame(()=>{
-        if(startTime.current===started) setFrame({id:study.studyId,ms:Math.round(performance.now()-started)});
+        if(startTime.current!==started)return;
+        setFrame({id:study.studyId,ms:Math.round(performance.now()-started)});
+        resultBar.current?.scrollIntoView({behavior:'instant',block:'start'});
+        resultBar.current?.focus({preventScroll:true});
       }));
       setActivePlatform(null);
       setEvidenceState(null);
@@ -489,8 +494,16 @@ export function ExploreInsightsWorkspace({
     previewMutation.reset();
   };
 
+  const returnToScope=()=>{
+    setPreview(undefined);
+    requestAnimationFrame(()=>{
+      const field=document.querySelector<HTMLButtonElement>('.explore-platform-card[aria-checked=true]');
+      field?.scrollIntoView({block:'center'});
+      field?.focus({preventScroll:true});
+    });
+  };
   const editScope = () => {
-    setEditResearch(true);
+    if(research)setEditResearch(true);
     requestAnimationFrame(() => {
       const field = document.querySelector<HTMLInputElement>('.explore-search-input');
       field?.scrollIntoView({ block: 'center' });
@@ -699,10 +712,13 @@ export function ExploreInsightsWorkspace({
 
       {/* Compact scope summary bar once analysis completes (AUD-P1-10: elevate results into first viewport) */}
       {result && !editResearch && !analyzeMut.isPending && (
-        <div className="explore-result-bar">
+        <div ref={resultBar} tabIndex={-1} className="explore-result-bar" role="region"
+          aria-label={t('Analysis results','分析结果')}>
           <div className="explore-query-main">
             <Search size={15} className="explore-query-icon" aria-hidden="true" />
             <span className="explore-query-text">{research?.query || result.query || t('Full scope', '全范围')}</span>
+            {!multi && <span className="em-admitted">{platformResult?.platform?t(EXPLORE_PLATFORMS[platformResult.platform][0],EXPLORE_PLATFORMS[platformResult.platform][1]):result.sourceProfile.sourceLabel}
+              {' · '}{result.sourceProfile.analyzedDocuments.toLocaleString()}{result.sourceProfile.sampleUnit==='article_event'?t(' events',' 个事件'):t(' core items',' 篇核心原文')}</span>}
             {lastScope?.analysisFocus && <Badge variant="outline"><FocusName value={lastScope.analysisFocus}/></Badge>}
             {lastScope?.retrievalPlan && <span>{t('Reviewed terms','自定义检索规则')}</span>}
             {multi && <span>{t('Original scope','原研究范围')} · {sources.filter(s=>s.study).length}/{sources.length} {t('sources ready','个平台已完成')}</span>}
@@ -802,6 +818,7 @@ export function ExploreInsightsWorkspace({
         sourceMode={resolvedSourceMode}
         onSourceModeChange={setSourceMode}
         platforms={platforms}
+        onPlatformSet={items=>setPlatforms(items)}
         onTogglePlatform={(platform) => setPlatforms((selected) => selected.includes(platform)
           ? selected.filter((value) => value !== platform) : [...selected, platform])}
         projects={projects}
@@ -854,29 +871,11 @@ export function ExploreInsightsWorkspace({
             {rulesCleared && <span role="status" className="text-xs text-text-secondary">{t('The topic changed. Review search terms again in advanced settings.', '主题已更改，已移除旧主题的检索规则。可在高级设置重新填写。')}</span>}
             {previewMutation.error && <Alert variant="destructive">{formatExploreError(t, previewMutation.error)}</Alert>}
             {preview?.signature === JSON.stringify(buildResearchRequest()) && (
-              <div id="explore-preflight" className="grid gap-2 rounded-md border border-border bg-muted/30 p-3 text-xs" role="status">
-                <strong>{t('Available material before sample selection', '可用资料预检 · 筛选与去重前')}</strong>
-                {preview.value.platforms?.length ? (
-                  <div className="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(180px,1fr))]">
-                    {preview.value.platforms.map(coverage => (
-                      <div key={coverage.platform} className="space-y-1">
-                        <div className="font-semibold">
-                          {t(EXPLORE_PLATFORMS[coverage.platform][0], EXPLORE_PLATFORMS[coverage.platform][1])}
-                          {' · '}{coverage.onlineMatches == null ? t('Online count unknown', '站内数量待核实')
-                            : t(`${coverage.onlineMatches.toLocaleString()} stored`, `站内命中 ${coverage.onlineMatches.toLocaleString()} 条`)}
-                        </div>
-                        {coverage.archiveThreads != null && <div>
-                          {preview.value.archiveChannel.status === 'candidate' ? t('Archive candidates', '归档候选') : t('Archive matches', '归档命中')}
-                          {' '}<b className="tabular-nums">{coverage.archiveThreads.toLocaleString()}</b> {t('threads','个讨论串')}
-                        </div>}
-                        {coverage.latest && <div>{t('Latest match', '最新匹配')} {coverage.latest.slice(0, 10)} UTC</div>}
-                        {coverage.state !== 'ready' && !(coverage.platform === 'reddit' && preview.value.archiveChannel.status === 'candidate') && <p className="m-0 text-text-secondary">{coverage.note}</p>}
-                      </div>
-                    ))}
-                  </div>
-                ) : <div>{t('Stored matches', '站内匹配')} {preview.value.pgChannel.status === 'exact' ? preview.value.pgChannel.matchedContentCount
-                  : preview.value.pgChannel.status === 'empty' ? '0' : t('Unknown', '待核实')}</div>}
-                {!preview.value.platforms?.length && <p className="m-0 text-text-secondary">{preview.value.recommendation.rationale}</p>}
+              <div id="explore-preflight" className="grid gap-3 rounded-md border border-border bg-muted/30 p-4 text-xs">
+                <strong role="status">{t('Available material before sample selection', '可用资料预检 · 筛选与去重前')}</strong>
+                <ExploreMaterialCheck key={preview.value.discoveryId} data={preview.value} locked={Boolean(archiveRefId)}
+                  only={platform=>{setPlatforms([platform]);returnToScope();}}
+                  changeDay={day=>{setFromDate(day);setToDate(day);setQueryWindowMode('fixed');returnToScope();}}/>
                 {platforms.includes('reddit') && preview.value.archiveChannel.status === 'candidate' &&
                   <p className="m-0 text-text-secondary">{t('Archive phrases are verified during analysis.', '分析时会逐条核对归档短语，实际命中可能更少。')}</p>}
                 {preview.value.parsedQuery.ambiguityWarnings.map((warning) => <p key={warning} className="m-0">{warning}</p>)}
@@ -921,10 +920,11 @@ export function ExploreInsightsWorkspace({
       )}
 
       {!result && !analyzeMut.isPending && (
-        <ExploreCapabilityPreview
+        <ExploreCapabilityPreview hasTopic={!!queryText.trim()}
           onSelectTemplate={(q, p) => {
-            updateTopic(q);
+            if(!queryText.trim())updateTopic(q);
             setPurpose(p);
+            editScope();
           }}
         />
       )}

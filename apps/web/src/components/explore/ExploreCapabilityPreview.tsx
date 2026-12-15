@@ -108,8 +108,9 @@ const PREVIEW_TILES: readonly {
 ];
 
 export function ExploreCapabilityPreview({
-  onSelectTemplate,
+  onSelectTemplate, hasTopic,
 }: {
+  hasTopic?:boolean;
   onSelectTemplate?: (query: string, purpose: string) => void;
 }) {
   const { t } = useI18n();
@@ -123,7 +124,7 @@ export function ExploreCapabilityPreview({
               <span>{t('Common research angles', '常见研究方向')}</span>
             </h2>
             <p className="explore-card-desc">
-              {t(
+              {hasTopic?t('Keep your topic and replace the research goal.', '保留已输入的主题，选择方向后替换研究目标。'):t(
                 'Pick an angle to fill a sample topic and goal, or type your own topic above.',
                 '选择一个研究方向，快速填入研究主题与目标。',
               )}

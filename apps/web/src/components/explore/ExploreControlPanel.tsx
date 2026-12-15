@@ -71,6 +71,7 @@ export interface ExploreControlPanelProps {
   sourceMode: ExploreSourceMode;
   onSourceModeChange: (mode: ExploreSourceMode) => void;
   platforms: readonly ExploreResearchPlatform[];
+  onPlatformSet?:(items:ExploreResearchPlatform[])=>void;
   onTogglePlatform: (platform: ExploreResearchPlatform) => void;
   projects: readonly { id: string; name: string }[];
   projectId: string;
@@ -121,7 +122,7 @@ export function ExploreControlPanel({
   sourceMode,
   onSourceModeChange,
   platforms,
-  onTogglePlatform,
+  onTogglePlatform,onPlatformSet,
   projects,
   projectId,
   onProjectIdChange,
@@ -187,7 +188,7 @@ export function ExploreControlPanel({
   const [goalDismissed, setGoalDismissed] = useState(false);
   const goalVisible = !goalDismissed && (goalOpen || purpose.trim().length > 0);
   const configSummary = sourceMode === 'platforms'
-    ? t(`${platforms.length} platforms · current setup`, `${platforms.length} 个平台 · 当前配置`)
+    ? t(`${platforms.length} platforms · limit ${sampleLimitText}`, `${platforms.length} 个平台 · 样本上限 ${sampleLimitText}`)
     : `${t(currentMeta.shortEn, currentMeta.shortZh)} · ${currentAvail.label}`;
   return (
     <>
@@ -345,13 +346,28 @@ export function ExploreControlPanel({
                   {t('Research platforms', '研究平台')}
                   <small>
                     {sourceMode === 'platforms'
-                      ? t('Multi-select · data sources for this study', '可多选 · 选择本次研究的数据来源')
+                      ? t('Stored totals before keyword and date filters', '站内总量，尚未按关键词和日期筛选')
                       : scopeLocked ? t('Limited to the selected study', '仅分析已选研究范围')
                       : t('Single source selected · change it in advanced settings', '已选单一来源 · 可在高级设置中更改')}
                   </small>
                 </h2>
               </div>
 
+              {sourceMode === 'platforms' && onPlatformSet && <div className="em-presets">
+                <span>{t('Select','快捷选择')}</span>
+                {([
+                  {name:t('All three','全部平台'),ids:['web','reddit','x']},
+                  {name:t('Social discussions','社区讨论'),ids:['reddit','x']},
+                  {name:t('News only','仅看资讯'),ids:['web']},
+                ] as {name:string;ids:ExploreResearchPlatform[]}[]).map(item=>
+                  <button type="button" key={item.name}
+                    disabled={isAnalyzing || (!!linkedArchive && !item.ids.includes('reddit'))}
+                    aria-pressed={item.ids.length===platforms.length && item.ids.every(id=>platforms.includes(id))}
+                    onClick={()=>onPlatformSet(item.ids)}>{item.name}</button>)}
+                <span>{platforms.includes('web') && platforms.length>1?
+                  t('News events and posts are counted separately.','资讯按事件归并，社区帖子分别计数。'):
+                  platforms[0]==='web'?t('Good for tracking events.','适合核对事件时间线。'):t('Check original feedback and offers.','适合回查用户反馈与报价。')}</span>
+              </div>}
               {sourceMode === 'platforms' ? (
                 <PlatformCards
                   platforms={platforms}

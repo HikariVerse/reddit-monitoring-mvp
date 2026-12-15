@@ -481,7 +481,14 @@ export function runBuiltinExploreAnalysis(
     const tokenizedDocs = keptIndices.map((i) => ({ clauses: tokenizeClauses(allDocs[i].focus) }));
     const docTokenSets = tokenizedDocs.map((d) => new Set(d.clauses.flat()));
     const indexToPos = new Map(keptIndices.map((docIdx, pos) => [docIdx, pos]));
-    const tfidfItems = n >= 2 ? extractTfIdfKeywords(tokenizedDocs, 20) : [];
+    // Capture membership from the scoring pass, including stem variants and
+    // clause boundaries. Re-searching the display label changes the population.
+    const lexicalRefs = new Map<string, ReturnType<typeof registerEvidence>>();
+    const capture = (size: number) => (term:string, positions:ReadonlySet<number>)=>{
+      lexicalRefs.set(size+":"+term,registerEvidence([...positions].map(pos=>keptIndices[pos]),
+        {role:"lexical",term,size,normalization:size===1?"canonical_stem":"within_clause"}));
+    };
+    const tfidfItems = n >= 2 ? extractTfIdfKeywords(tokenizedDocs, 20,capture(1)) : [];
     const sr04 = makeMetric(
       "SR04",
       "社区特征词与代表词汇",
@@ -494,6 +501,7 @@ export function runBuiltinExploreAnalysis(
           term: it.term,
           documents: it.docCount,
           tf: it.termCount,
+          evidence_ref:lexicalRefs.get("1:"+it.term),
           tfidf: it.avgScore ?? 0,
           share: n > 0 ? it.docCount / n : 0,
         })),
@@ -518,8 +526,8 @@ export function runBuiltinExploreAnalysis(
       diffGroups.length >= 2 ? "" : "至少需要 2 个含 ≥2 条文档的分组方可计算组间特有词",
       { comparisons: diffGroups },
     );
-    const bigrams = n >= 3 ? extractNgrams(tokenizedDocs, 2, 15) : [];
-    const trigrams = n >= 5 ? extractNgrams(tokenizedDocs, 3, 12) : [];
+    const bigrams = n >= 3 ? extractNgrams(tokenizedDocs, 2, 15,capture(2)) : [];
+    const trigrams = n >= 5 ? extractNgrams(tokenizedDocs, 3, 12,capture(3)) : [];
     const sr06 = makeMetric(
       "SR06",
       "多词搭配与名词短语",
@@ -528,8 +536,8 @@ export function runBuiltinExploreAnalysis(
       bigrams.length > 0 ? "ready" : "insufficient_data",
       bigrams.length > 0 ? "" : "当前样本暂未提取出重复多词搭配",
       {
-        bigrams: bigrams.map((b) => ({ phrase: b.term, documents: b.docCount, count: b.termCount })),
-        trigrams: trigrams.map((tr) => ({ phrase: tr.term, documents: tr.docCount, count: tr.termCount })),
+        bigrams: bigrams.map((b) => ({ phrase: b.term, term:b.term, documents: b.docCount, count: b.termCount, evidence_ref:lexicalRefs.get("2:"+b.term) })),
+        trigrams: trigrams.map((tr) => ({ phrase: tr.term, term:tr.term, documents: tr.docCount, count: tr.termCount, evidence_ref:lexicalRefs.get("3:"+tr.term) })),
       },
     );
 

@@ -455,6 +455,7 @@ export function extractNgrams(
   docs: readonly { tokens?: string[]; clauses: string[][] }[],
   n: 1 | 2 | 3,
   topN = 20,
+  onMembers?: (term:string, docs:ReadonlySet<number>)=>void,
 ): TermFrequencyItem[] {
   const totalDocs = docs.length;
   if (totalDocs === 0) return [];
@@ -496,7 +497,7 @@ export function extractNgrams(
         }
         for (const idx of set) dest.add(idx);
       }
-      return [...mergedDocs.entries()]
+      const ranked = [...mergedDocs.entries()]
         .map(([term, set]) => ({
           term,
           termCount: mergedTf.get(term) ?? set.size,
@@ -506,10 +507,12 @@ export function extractNgrams(
         .filter((item) => item.docCount >= 1)
         .sort((a, b) => b.docCount - a.docCount || b.termCount - a.termCount || a.term.localeCompare(b.term))
         .slice(0, topN);
+      if (onMembers) for (const {term} of ranked) onMembers(term, mergedDocs.get(term)!);
+      return ranked;
     }
   }
 
-  return [...docSetsMap.entries()]
+  const ranked = [...docSetsMap.entries()]
     .map(([term, set]) => ({
       term,
       termCount: tfMap.get(term) ?? set.size,
@@ -519,11 +522,14 @@ export function extractNgrams(
     .filter((item) => (n === 1 ? item.docCount >= 1 : item.docCount >= (totalDocs >= 10 ? 2 : 1)))
     .sort((a, b) => b.docCount - a.docCount || b.termCount - a.termCount || a.term.localeCompare(b.term))
     .slice(0, topN);
+  if (onMembers) for (const {term} of ranked) onMembers(term, docSetsMap.get(term)!);
+  return ranked;
 }
 
 export function extractTfIdfKeywords(
   docs: readonly { clauses: string[][] }[],
   topN = 20,
+  onMembers?: (term:string, docs:ReadonlySet<number>)=>void,
 ): TermFrequencyItem[] {
   const totalDocs = docs.length;
   if (totalDocs === 0) return [];
@@ -570,7 +576,7 @@ export function extractTfIdfKeywords(
     }
   }
 
-  return [...scoreSum.entries()]
+  const ranked = [...scoreSum.entries()]
     .map(([term, totalScore]) => {
       const docCount = dfSets.get(term)?.size ?? 1;
       return {
@@ -583,6 +589,8 @@ export function extractTfIdfKeywords(
     })
     .sort((a, b) => (b.avgScore ?? 0) - (a.avgScore ?? 0) || b.docCount - a.docCount)
     .slice(0, topN);
+  if (onMembers) for (const {term} of ranked) onMembers(term, dfSets.get(term)!);
+  return ranked;
 }
 
 export function computeTermCooccurrence(

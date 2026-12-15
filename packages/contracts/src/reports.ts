@@ -96,6 +96,7 @@ export interface ResearchPlatformAvailability {
   latest: string | null;
   recentOnlineMatches: number | null;
   activeOnlineDays: number | null;
+  datedMatches?: Array<{day:string;count:number}>;
   note: string;
   suggestedSearches: Array<{ role: "core" | "related"; query: string }>;
 }

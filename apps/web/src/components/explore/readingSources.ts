@@ -10,8 +10,12 @@ export function observedExpressions(study?: ExploreAnalyzeResponse | null) {
   const metrics=study?.panels.flatMap(p=>p.metrics) ?? [];
   const topics=metrics.find(m=>m.metric_id==='SR08')?.data.topics;
   const phrases=metrics.find(m=>m.metric_id==='SR06')?.data;
-  const terms=[metrics.find(m=>m.metric_id==='SR04')?.data.terms, phrases?.bigrams, phrases?.noun_phrases]
-    .flatMap(items=>Array.isArray(items)?items:[]) as {term:string;documents?:number;evidence_ref?:{id:string;member_count:number}}[];
+  const terms=[metrics.find(m=>m.metric_id==='SR04')?.data.terms, phrases?.bigrams, phrases?.trigrams, phrases?.noun_phrases]
+    .flatMap(items=>Array.isArray(items)?items:[])
+    .flatMap((item:{term?:unknown;phrase?:unknown;documents?:number;evidence_ref?:{id:string;member_count:number}}|null)=>{
+      const term=typeof item?.term==='string' ? item.term : item?.phrase;
+      return typeof term==='string' && term.trim() ? [{...item,term:term.trim()}] : [];
+    });
   // A cluster name only cites documents matching the phrase, never the whole cluster.
   return [...topicExpressions(Array.isArray(topics)?topics:[]).map(row=>({...row,term:row.phrase})),...terms];
 }

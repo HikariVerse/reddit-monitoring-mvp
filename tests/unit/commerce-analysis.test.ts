@@ -132,3 +132,23 @@ test("basic engine labels discussion-level sentiment and keeps unverified quotes
   assert.ok(Number(current.metric("PR24").documents) > 0);
   assert.ok(current.guidance.every(step => step.id !== "guide-negative-voice"));
 });
+
+test("built-in keyword and phrase evidence uses the exact scored input rows and clause boundaries",()=>{
+  const {metric,members}=analyze([
+    "Auraloop wireless headphones sound clear on trains.",
+    "These Auraloop wireless headphones have wireless headphones controls.",
+    "Auraloop supports wireless. Headphones are not included.",
+    "Auraloop portable speaker lasts six hours.",
+  ]);
+  type Phrase={term:string;documents:number;evidence_ref:{id:string;member_count:number}};
+  const terms=metric("SR04").terms as Phrase[];
+  const pairs=metric("SR06").bigrams as Phrase[];
+  assert.ok(terms.length && pairs.length);
+  for(const row of [...terms,...pairs]){
+    assert.equal(row.documents,row.evidence_ref.member_count,row.term);
+    assert.equal(members(row.evidence_ref).length,row.documents,row.term);
+  }
+  const pair=pairs.find(row=>row.term==="wireless headphone");
+  assert.ok(pair);
+  assert.deepEqual(members(pair.evidence_ref),[0,1]);
+});
