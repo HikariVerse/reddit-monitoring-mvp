@@ -182,7 +182,8 @@ export function quickLeads(subject: QuickSubject["id"], query: string, documents
     group.push(line);
     groups.set(key,group);
   }
-  return [...groups.entries()].sort(([,a],[,b])=>b.length-a.length ||
+  return [...groups.entries()].filter(([,lines])=>lines.some(line=>line.tags.length || line.topic===line.quote))
+    .sort(([,a],[,b])=>b.length-a.length ||
     Number(b.some(l=>l.question))-Number(a.some(l=>l.question)))
     .slice(0,5).map(([key,lines])=>{
       const references = lines.map(({documentId,quote})=>({documentId,quote}));

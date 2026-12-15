@@ -50,3 +50,28 @@ export interface QuickSearchResponse {
   documents: QuickDocument[];
   subjects: QuickSubject[];
 }
+
+export const StudySearchRequest = Type.Object({
+  studyId: Type.String({ minLength: 1, maxLength: 128 }),
+  fromDate: QuickSearchRequest.properties.fromDate,
+  toDate: QuickSearchRequest.properties.toDate,
+  platforms: QuickSearchRequest.properties.platforms,
+}, { additionalProperties: false });
+
+export type StudySearchRequest = Static<typeof StudySearchRequest>;
+export interface StudyDocument extends QuickDocument {
+  studyId: string;
+  evidenceId: string;
+  offset: number;
+  itemId: string;
+  documentId: string;
+}
+export interface StudySearchResponse extends QuickSearchResponse {
+  studyId: string;
+  /** Effective study population, before applying local filters. */
+  analyzedCount: number;
+  /** Distinct documents examined before applying local filters. */
+  examinedCount: number;
+  coverage: "full" | "sample" | "evidence";
+  documents: StudyDocument[];
+}

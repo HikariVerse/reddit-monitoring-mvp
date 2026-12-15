@@ -100,11 +100,12 @@ function subject(id: QuickSubject["id"], label: string, aliases: string[], hits:
     .sort((a,b) => b.documentIds.length - a.documentIds.length || b.sources.size - a.sources.size ||
       b.titles - a.titles || b.parts.length - a.parts.length)
     .slice(0, 10).map(({term, documentIds}) => ({term, documentIds}));
-  const leads = quickLeads(id, aliases[0], hits.map(hit => hit.preview), aliases);
+  const leads = quickLeads(id, aliases[0], hits.filter(hit=>hit.preview.text.trim() &&
+    hit.preview.text.trim()!==hit.preview.title.trim()).map(hit => hit.preview), aliases);
   return { id, label, documentIds: hits.map(hit => hit.doc.id), associations, leads };
 }
 
-function day(raw: string | undefined) {
+export function day(raw: string | undefined) {
   if (raw === undefined) return null;
   const time = Date.parse(raw + "T00:00:00Z");
   if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== raw) fail(422, "invalid_research_window");
@@ -146,10 +147,21 @@ export async function quickSearch(
     ORDER BY COALESCE(c.created_at_source,src.fetched) DESC, c.id DESC LIMIT ${sampleLimit + 1}
   `, compiled.values);
 
+  const documents = rows.slice(0, sampleLimit).map(row => ({
+    ...row, collectedAt: row.collectedAt.toISOString(), publishedAt: row.publishedAt?.toISOString() ?? null,
+  }));
+  const summarized = summarizeDocuments(query, documents, options.fullText);
+  return {query, fromDate, toDate, platforms, sampleLimit, hasMore: rows.length > sampleLimit, ...summarized};
+}
+
+// Shared extraction only. The caller supplies the complete, already authorized population.
+export function summarizeDocuments<T extends QuickDocument>(query: string, documents: T[], fullText = false) {
+  const apple = /^(?:apple|苹果)$/i.test(query);
+  const terms = apple ? ["apple", "苹果"] : [query];
   const ignored = new Set(terms.flatMap(term => [...words.segment(term)].map(part => part.segment.toLowerCase())));
   ignored.add(query.toLowerCase());
   if (apple) ignored.add("apples");
-  const hits = rows.slice(0, sampleLimit).map(row => {
+  const hits = documents.map(row => {
     const preview = (field: string) => {
       if (field.length <= 460) return field;
       const lower = field.toLowerCase();
@@ -159,10 +171,7 @@ export async function quickSearch(
     };
     const excerpt = preview(row.text);
     const headline = preview(row.title);
-    const doc: QuickDocument = {
-      ...row, title: options.fullText ? row.title : headline, text: options.fullText ? row.text : excerpt,
-      collectedAt: row.collectedAt.toISOString(), publishedAt: row.publishedAt?.toISOString() ?? null,
-    };
+    const doc = fullText ? row : { ...row, title: headline, text: excerpt };
     const context = headline + "\n" + excerpt;
     return { doc, preview: { id: doc.id, title: headline, text: excerpt }, context, mentions: mentions(context, ignored) };
   });
@@ -173,6 +182,5 @@ export async function quickSearch(
     subjects.push(subject("company", "苹果公司", terms, hits.filter(h => company.test(h.context) && !fruit.test(h.context))));
     subjects.push(subject("fruit", "水果", terms, hits.filter(h => fruit.test(h.context) && !company.test(h.context))));
   }
-  return {query, fromDate, toDate, platforms, sampleLimit, hasMore: rows.length > sampleLimit,
-    documents: hits.map(hit => hit.doc), subjects};
+  return { documents: hits.map(hit => hit.doc), subjects };
 }
