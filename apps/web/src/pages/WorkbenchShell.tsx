@@ -241,7 +241,7 @@ export function WorkbenchShell({
   const projects = useMemo(() => projectsQuery.data?.projects ?? [], [projectsQuery.data?.projects]);
   const sources = useMemo(() => sourcesQuery.data?.sources ?? [], [sourcesQuery.data?.sources]);
   const savedQueries = queriesQuery.data?.queries || [];
-  const annotations = annotationsQuery.data?.annotations || [];
+  const annotationCount = annotationsQuery.data?.total ?? 0;
   const savedAssetCount = assetsQuery.data?.assets?.length ?? 0;
   const budgets = useMemo(() => budgetsQuery.data?.budgets ?? [], [budgetsQuery.data?.budgets]);
   const recentReportRuns = useMemo(() => recentRunsQuery.data?.runs ?? [], [recentRunsQuery.data?.runs]);
@@ -896,8 +896,8 @@ export function WorkbenchShell({
                 >
                   <Bookmark size={17} className="nav-ic" aria-hidden="true" />
                   <span>{t('Bookmarks & Queries', '收藏与查询')}</span>
-                  {savedAssetCount + annotations.length + savedQueries.length > 0 && (
-                    <em className="ni-count">{savedAssetCount + annotations.length + savedQueries.length}</em>
+                  {savedAssetCount + annotationCount + savedQueries.length > 0 && (
+                    <em className="ni-count">{savedAssetCount + annotationCount + savedQueries.length}</em>
                   )}
                 </button>
                 <button

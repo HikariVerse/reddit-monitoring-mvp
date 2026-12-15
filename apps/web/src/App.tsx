@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageBoundary } from './components/PageBoundary';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Lock, RefreshCw } from 'lucide-react';
 import { formatApiError, useCapabilitiesQuery, useLogoutMutation, useSessionQuery } from './api/hooks';
@@ -483,6 +484,7 @@ function isPublicSitePath(pathname: string): boolean {
               onOpenWorkbench={handleEnterWorkbench}
               switchingAccount={logoutMut.isPending}
             >
+              <PageBoundary location={currentFullPath} lang={lang}>
               {(loc.pathname === '/' || loc.pathname === '/product') && (
                 <Suspense fallback={<PageFallback label={t('Loading product overview...', '正在加载产品介绍…')} />}>
                   <Homepage
@@ -546,6 +548,7 @@ function isPublicSitePath(pathname: string): boolean {
                   </div>
                 </div>
               )}
+              </PageBoundary>
             </PublicSiteShell>{drawer}
             </AssistantContext.Provider>
             {authOverlay}
@@ -575,6 +578,7 @@ function isPublicSitePath(pathname: string): boolean {
               onNavigate={navigate}
               onOpenAuth={openAuth}
             >
+              <PageBoundary location={currentFullPath} lang={lang}>
               {workbenchRoute === '/app/feed' && (
                 <StoriesPage
                   actor={actor}
@@ -704,6 +708,7 @@ function isPublicSitePath(pathname: string): boolean {
                   ? <ViewerForbiddenCard onNavigate={navigate} />
                   : <AiReviewQueuePage actor={actor} onNavigate={navigate} />
               )}
+              </PageBoundary>
             </WorkbenchShell>{drawer}
             </AssistantContext.Provider>
           </Suspense>
