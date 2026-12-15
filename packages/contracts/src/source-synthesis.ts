@@ -3,6 +3,7 @@ import { studyQuestion } from "./explore-intent";
 import { questionPanels } from "./explore-plan";
 import { attributePhraseMatch } from "./research-readings";
 import { priceCohortLabel } from "./price-presentation";
+import { queryMeanings, type QueryMeanings } from "./search-meanings";
 
 type Input = NonNullable<ExploreAnalyzeResponse["platformStudies"]>[number];
 type Platform = Input["platform"];
@@ -35,8 +36,26 @@ const titles = {attribute:"型号反馈",need:"选购条件",needCategory:"选�
 // These keys only suppress restatements of the retrieval scope. Never use them
 // to merge facts: two products from one catalog family can be very different.
 const subjectKey=(value:unknown)=>key(value).replace(/^["“]|["”]$/g,"").replace(/[\s_-]+/g,"");
-function scopeNames(study:NonNullable<Input["study"]>,brands:Row[]){
-  const anchors=new Set([study.query,...(study.retrieval?.coreTerms??[]),...(study.semanticContext?.coreAliases??[])]
+const demoMarker=/^(?:(?:模拟|演示|示例)(?:资料|数据|样本)?|demo|fixture|synthetic)$/u;
+const filler=/^(?:资料|数据|消息|最新|内容|原文|来源|讨论|关于|新闻|转载|news|about|update|latest|the|and|for|of)$/u;
+
+function informativePhrase(term:string,query:string,inScope:(part:string)=>boolean,forms?:QueryMeanings) {
+  const words=term.match(/[\p{L}\p{M}\p{N}]+/gu)??[];
+  if (!words.length || words.some(w=>demoMarker.test(w)) || subjectKey(words.join(""))===subjectKey(query)) return false;
+  const content=words.filter(w=>!filler.test(w));
+  if (!content.length || (!inScope(term) && content.every(inScope))) return false;
+  // An unsegmented study can contain unrelated senses of a headword.
+  // A shared attribute alone doesn't identify which one its evidence concerns.
+  if (forms) {
+    const text=words.join(" ").replace(/(\p{Script=Han}) (?=\p{Script=Han})/gu,"$1");
+    return forms.meanings.filter(m=>m.match.test(text)).length===1;
+  }
+  return true;
+}
+
+function scopeNames(study:NonNullable<Input["study"]>,brands:Row[],forms?:QueryMeanings){
+  const anchors=new Set([study.query,...(forms?.names??[]),...(forms?.variants??[]),
+    ...(study.retrieval?.coreTerms??[]),...(study.semanticContext?.coreAliases??[])]
     .map(subjectKey).filter(Boolean));
   const names=new Set(anchors);
   for(const row of brands){
@@ -96,7 +115,8 @@ function compareScopes(inputs:readonly Input[],question:string,audit?:ExploreAna
       return m && ["ready","exploratory"].includes(m.state) ? m.data : {};
     }
     const brands=news?[]:rows(data("MI05").brands);
-    const inScope=scopeNames(study,brands);
+    const forms=queryMeanings(study.query);
+    const inScope=scopeNames(study,brands,forms);
     function add(kind:Kind,panel:ExplorePanelId,parts:string[],summary:string,support:number,ref:unknown,direction?:number,match=parts,scenario?:string){
       if(parts.some(p=>!key(p)) || (kind!=="change" && support>profile.analyzedDocuments)||
          (!key(study!.query) && kind!=="change")) return;
@@ -132,7 +152,8 @@ function compareScopes(inputs:readonly Input[],question:string,audit?:ExploreAna
     for(const r of [...rows(terms.bigrams),...rows(terms.trigrams),...rows(terms.noun_phrases)]){
       const n=r.documents??r.df;
       const term=key(r.term);
-      if(positive(n) && n>=2 && term && (inScope(term) || (term.length>=3 && /\s|\p{Script=Han}/u.test(term))))
+      if(positive(n) && n>=2 && term && (inScope(term) || (term.length>=3 && /\s|\p{Script=Han}/u.test(term))) &&
+          informativePhrase(term,study.query,inScope,forms))
         add("phrase","P04",[String(r.term)],n+(news?" 个事件":" 条"),n,r.evidence_ref);
     }
     if(news) continue;
@@ -182,7 +203,7 @@ function compareScopes(inputs:readonly Input[],question:string,audit?:ExploreAna
         [r.target,r.specification,r.currency,r.market,r.publication_month,r.period].map(String));
     }
     for(const r of brands){
-      if(key(r.brand)&&positive(r.documents)&&r.documents>=2)
+      if(key(r.brand)&&positive(r.documents)&&r.documents>=2 && !(forms && inScope(String(r.brand))))
         add("brand","P13",[String(r.brand)],r.documents+" 条提及",r.documents,r.evidence_ref);
     }
   }

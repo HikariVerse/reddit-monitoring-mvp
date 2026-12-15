@@ -115,3 +115,41 @@ test("names and similar-looking strings never link different scopes or turn the 
   inputs[1].study.studyId=inputs[0].study.studyId;
   assert.equal(synthesizeSources(inputs)[0].status,"gap");
 });
+
+test("demonstration labels and query restatements do not displace a supported product phrase",()=>{
+  const inputs=pair("River","River");
+  for(const {study} of inputs) {
+    study.panels[0].metrics[0].data={};
+    study.panels[1].metrics[0].data={bigrams:[
+      phrase("模拟 / river",24),phrase("【演示资料】 River",22),phrase("DEMO River",21),
+      phrase("River / 新闻",18),phrase("river",17),phrase("River Pro",3),
+    ]};
+  }
+  const checks=synthesizeSources(inputs);
+  assert.deepEqual(checks.map(c=>c.title),["共同表达 · River Pro"]);
+  assert.ok(checks[0].signals.every(s=>s.evidenceId==="River Pro"&&s.support===3));
+});
+
+test("shared wording on a mixed subject needs a single identifiable meaning before overlap checks",async()=>{
+  for(const query of ["Apple","苹果"]){
+    const inputs=pair(query,"Apple");
+    for(const {study} of inputs){
+      // Older snapshots may only record the user's spelling.
+      study.retrieval!.coreTerms=[query];
+      study.panels[1].metrics[0].data={bigrams:[
+        phrase("模拟 / apple",23),phrase("苹果 / Apple",22),phrase("apples",20),
+        phrase("apple quality",15),phrase("价格 / 变化",11),phrase("iPhone / 果园",5),
+      ]};
+    }
+    assert.equal(synthesizeSources(inputs)[0].status,"gap");
+    let calls=0;
+    await verifySourceOverlap(inputs,undefined,async()=>{calls++;});
+    assert.equal(calls,0);
+    for(const {study} of inputs){
+      study.panels[1].metrics[0].data.trigrams=[phrase("iPhone battery replacement",4),phrase("苹果 / 冷藏 / 温度",3)];
+    }
+    const checks=synthesizeSources(inputs);
+    assert.deepEqual(checks.map(c=>c.signals[0].label),["iPhone battery replacement","苹果 / 冷藏 / 温度"]);
+    assert.ok(checks.every(c=>c.status==="context"));
+  }
+});
