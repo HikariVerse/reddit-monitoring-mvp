@@ -33,6 +33,14 @@
     header Cache-Control no-store
     respond 404
   }
+  @mcpDiscovery path /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource/api/v1/mcp
+  handle @mcpDiscovery {
+    reverse_proxy {$API_UPSTREAM:app:3000} {
+      header_up X-Forwarded-For {client_ip}
+      header_up -CF-Connecting-IP
+      header_up -Forwarded
+    }
+  }
   handle_path /api/* {
     header >Cache-Control no-store
     reverse_proxy {$API_UPSTREAM:app:3000} {

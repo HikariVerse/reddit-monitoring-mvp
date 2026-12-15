@@ -13,6 +13,8 @@ import { contentVisibility, loadEffectivePolicyForUser } from "../collection/ind
 import { AppError, fail } from "../../shared/errors";
 import { tokenHash } from "./sql";
 import { personalPrincipal } from "./personal-principal";
+import { checkMcpGrant, isWrite, McpScopes } from "./mcp-grants";
+import { oauthConfig, registerMcpOAuth } from "./mcp-oauth";
 import { getEffectiveEntitlements } from "./subscriptions";
 import { readResearchRun, saveResearchProject, startResearchReport } from "./research-actions";
 
@@ -89,7 +91,6 @@ const tools = [
   ["create_report", "report.create", "从现有快照生成纯数据报告，消耗一次报告和 MCP 写入额度。每次新建使用唯一 requestId，重试保持全部参数不变。不会采集或调用模型。", ["studyId","requestId"], ["title"]],
 ] as const;
 
-const isWrite = (scope: string) => scope === "project.save" || scope === "report.create";
 const fields: Record<string, {description: string; maxLength?: number; format?: string}> = {
   studyId: { description: "研究链接中 studyId 参数的值" },
   projectId: { description: "自己的私有项目 ID", format: "uuid" },
@@ -128,14 +129,15 @@ async function execute(pool: Pool, archive: ArchiveRuntimeFacade, actor: Actor, 
   })) };
 }
 
-async function authenticate(pool: Pool, authorization?: string): Promise<Actor> {
+async function authenticate(pool: Pool, resource: string | null, authorization?: string): Promise<Actor> {
   const token = /^Bearer (sift_[a-zA-Z0-9_-]{43})$/.exec(authorization ?? "")?.[1];
   if (!token) fail(401, "Personal MCP token required");
   const { rows: [row] } = await pool.query(
     `SELECT k.id,k.user_id,k.scopes,k.allowed_source_ids,u.email,u.role
      FROM personal_mcp_key k JOIN app_user u ON u.id=k.user_id
      WHERE k.token_hash=$1 AND k.expires_at>now() AND u.status='active'
-       AND k.credential_version=u.credential_version`, [tokenHash(token)]);
+       AND k.credential_version=u.credential_version
+       AND (k.oauth_client_id IS NULL OR k.oauth_resource=$2)`, [tokenHash(token),resource]);
   if (!row) fail(401, "Invalid or expired MCP token");
   const policy = await loadEffectivePolicyForUser(pool, row.user_id);
   if (row.role === "viewer" && !policy.exportEnabled) fail(403, "Export disabled");
@@ -160,12 +162,13 @@ const keyPath = "/v1/personal-mcp";
 const Create = Type.Object({
   label: Type.String({ minLength: 1, maxLength: 60, pattern: "\\S" }),
   days: Type.Integer({ minimum: 1, maximum: 90 }),
-  scopes: Type.Array(Type.Union([Type.Literal("feed"), Type.Literal("study"), Type.Literal("report"),
-    Type.Literal("project.save"), Type.Literal("report.create")]), { minItems: 1, maxItems: 5, uniqueItems: true }),
+  scopes: McpScopes,
   confirmWrites: Type.Optional(Type.Literal(true)),
 }, { additionalProperties: false });
 
 export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: ArchiveRuntimeFacade, origin: string) {
+  registerMcpOAuth(app,pool,origin);
+  const oauth = oauthConfig(origin);
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   api.get("/v1/research/recent-runs", {
     config: { auth: { access: "authenticated", browserOnly: true } },
@@ -184,10 +187,11 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
     req => news(pool, req.actor!));
   api.get(keyPath, { config: browser }, async req => {
     const { rows } = await pool.query(
-      `SELECT k.id,k.label,k.scopes,k.expires_at AS "expiresAt",k.last_write_at AS "lastWriteAt",
-              k.credential_version=u.credential_version AND k.expires_at>now() AS active
+      `SELECT k.id,k.label,k.scopes,k.expires_at AS "expiresAt",k.last_write_at AS "lastWriteAt",k.oauth_client_id AS "oauthClientId",
+              k.credential_version=u.credential_version AND k.expires_at>now()
+                AND (k.oauth_client_id IS NULL OR k.oauth_resource IS NOT DISTINCT FROM $2::text) AS active
        FROM personal_mcp_key k JOIN app_user u ON u.id=k.user_id WHERE k.user_id=$1 ORDER BY k.created_at DESC`,
-      [req.actor!.userId]);
+      [req.actor!.userId,oauth.enabled ? oauth.resource : null]);
     const plan = await getEffectiveEntitlements(pool, req.actor!.userId);
     return { keys: rows, writes: plan.features.mcpWrite, reportsRemaining: Math.max(0, plan.dailyReports-plan.reportsUsed) };
   });
@@ -195,23 +199,15 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
     reply.header("Cache-Control", "private, no-store");
     const actor = req.actor!;
     const { days, scopes, label } = req.body;
-    const write = scopes.some(isWrite);
-    if (write && (!req.body.confirmWrites || !scopes.includes("study") ||
-        (scopes.includes("report.create") && !scopes.includes("report")))) {
-      fail(400, "请先授权对应读取范围，并单独确认写入权限。");
-    }
-    if (write && !(await getEffectiveEntitlements(pool, actor.userId)).features.mcpWrite.limit)
-      fail(403, "当前账户未开放 MCP 写入。");
+    const {write,sources} = await checkMcpGrant(pool,actor,scopes,Boolean(req.body.confirmWrites));
     const token = "sift_" + randomBytes(32).toString("base64url");
-    const policy = await loadEffectivePolicyForUser(pool, actor.userId);
-    if (actor.role === "viewer" && !policy.exportEnabled) fail(403, "账户未开放导出");
     const { rows } = await pool.query(
       `INSERT INTO personal_mcp_key(id,user_id,credential_version,token_hash,label,scopes,expires_at,allowed_source_ids,write_confirmed_at)
        SELECT $1,u.id,u.credential_version,$2,$3,$4,now()+make_interval(days=>$5),$6,CASE WHEN $9 THEN now() END
        FROM app_user u JOIN app_session s ON s.user_id=u.id AND s.credential_version=u.credential_version
        WHERE u.id=$7 AND s.id=$8 AND u.status='active' AND s.client_kind='browser' RETURNING id`,
       [randomUUID(), tokenHash(token), label.trim(), scopes, days,
-        actor.role === "viewer" ? policy.allowedSourceIds?.filter(id => !actor.allowedSourceIds || actor.allowedSourceIds.includes(id)) ?? actor.allowedSourceIds : actor.allowedSourceIds,
+        sources,
         actor.userId, actor.sessionId, write]);
     if (!rows.length) fail(401, "Session expired");
     return { id: rows[0].id, token };
@@ -231,8 +227,12 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
   api.post("/v1/mcp", { config: { auth: { access: "authenticated", credentialSubmission: true } }, bodyLimit: 32768 },
     async (req, reply) => {
       reply.header("Cache-Control", "private, no-store");
-      if (req.headers.origin && req.headers.origin !== origin) fail(403, "Invalid origin");
-      const actor = await authenticate(pool, req.headers.authorization);
+      if (req.headers.origin !== undefined && req.headers.origin !== origin) fail(403, "Invalid origin");
+      const actor = await authenticate(pool, oauth.enabled ? oauth.resource : null, req.headers.authorization).catch(error=>{
+        if (error instanceof AppError && error.statusCode === 401 && oauth.enabled)
+          reply.header("WWW-Authenticate", `Bearer resource_metadata="${oauth.metadata}"`);
+        throw error;
+      });
       const msg = req.body;
       const jsonrpc = "2.0";
       const id = object(msg) && (typeof msg.id === "string" || Number.isSafeInteger(msg.id)) ? msg.id : null;

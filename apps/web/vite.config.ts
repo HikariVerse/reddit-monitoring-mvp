@@ -25,6 +25,10 @@ export default defineConfig({
   },
   server: {
     proxy: {
+      '^/\\.well-known/(oauth-authorization-server|oauth-protected-resource/api/v1/mcp)$': {
+        target: apiProxyTarget,
+        changeOrigin: true,
+      },
       '/api': {
         target: apiProxyTarget,
         changeOrigin: true,

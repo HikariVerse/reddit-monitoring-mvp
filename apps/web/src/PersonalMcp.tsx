@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Cable, ShieldCheck } from "lucide-react";
+import { OAuthClients, OAuthConsent } from "./McpOAuth";
+import { request, scopeLabels as labels } from "./lib/mcpClient";
 import "./styles/service-tools.css";
 
 type Key = {
@@ -9,26 +11,14 @@ type Key = {
   scopes: string[];
   active: boolean;
   expiresAt: string;
-  lastWriteAt: string | null;
+  lastWriteAt: string | null; oauthClientId: string | null;
 };
 type Connections = {
   keys: Key[];
   writes: { remaining: number; limit: number; reason: string | null };
   reportsRemaining: number;
 };
-const labels: Record<string,string> = {
-  feed: "资讯", study: "研究与证据", report: "报告与运行进度",
-  "project.save": "保存到私有项目", "report.create": "生成纯数据报告",
-};
 const path = "/api/v1/personal-mcp";
-
-async function request(url: string, init?: RequestInit) {
-  const res = await fetch(url, init);
-  if (res.status === 202) return;
-  const body = await res.json();
-  if (!res.ok || body.error) throw new Error(body.error?.message || "请求失败，请稍后重试。");
-  return body;
-}
 
 async function discover(endpoint: string, token: string) {
   const send = (method: string, id?: number, params?: object) => request(endpoint, {
@@ -43,6 +33,12 @@ async function discover(endpoint: string, token: string) {
 }
 
 export default function PersonalMcp() {
+  const ticket = new URLSearchParams(window.location.search).get("authorize");
+  if (ticket) return <OAuthConsent key={ticket} ticket={ticket}/>;
+  return <ConnectionsPage/>;
+}
+
+function ConnectionsPage() {
   const { data, refetch:refresh, isError } = useQuery<Connections>({
     queryKey:["personal-mcp"], queryFn:({signal})=>request(path,{signal,cache:"no-store"}),
     staleTime:0, gcTime:0, retry:false,
@@ -83,6 +79,7 @@ export default function PersonalMcp() {
     <header><h2><Cable size={23}/>个人 MCP 连接</h2><a href="/docs?guide=mcp">接入指南 ↗</a></header>
     <p>每个客户端使用独立凭据。默认只读，授权写入后客户端可以直接执行所选操作。请仅连接可信服务。</p>
     <label>服务地址 <input readOnly value={endpoint} onFocus={e=>e.target.select()}/></label>
+    <OAuthClients refreshKeys={()=>void refresh()}/>
     <details className="service-config"><summary>客户端配置示例 · Streamable HTTP</summary>
       <p>使用支持自定义请求头的客户端。若客户端单独提供 Bearer 令牌输入框，只填令牌。请勿将凭据粘贴到聊天、共享配置或报告中。</p>
       <pre>{JSON.stringify({url:endpoint,headers:{Authorization:"Bearer <个人令牌>"}},null,2)}</pre>
@@ -147,7 +144,7 @@ export default function PersonalMcp() {
     <header><h3>我的连接</h3><button className="ds-btn" disabled={busy} onClick={()=>void refresh()}>刷新用量与连接</button></header>
     {isError ? <p>读取连接失败，请刷新重试。</p>
       :!data ? "正在加载…" : !data.keys.length ? <p>还没有连接</p> : data.keys.map(k=><div className="service-entry" key={k.id}>
-      <div><strong>{k.label}</strong> · {k.scopes.map(s=>labels[s]).join("、")}
+      <div><strong>{k.label}</strong> · {k.oauthClientId ? "OAuth · " : ""}{k.scopes.map(s=>labels[s]).join("、")}
         <p>{k.active?"到期":"已失效"} {new Date(k.expiresAt).toLocaleString()}
           {k.lastWriteAt && " · 最近写入 "+new Date(k.lastWriteAt).toLocaleString()}</p>
       </div>
