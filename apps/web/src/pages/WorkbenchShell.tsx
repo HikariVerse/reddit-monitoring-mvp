@@ -1,5 +1,6 @@
 import '../styles/workbench-ui.css';
 import { planPath } from '../lib/assistant';
+import { AssistantHistory } from '../components/assistant/AssistantHistory';
 import { guideFor } from '../lib/fieldGuide';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -722,7 +723,7 @@ export function WorkbenchShell({
                     : activeDomain === 'settings'
                       ? t('Manage account access, quotas & appearance.', '管理账户、权限和工作台外观。')
                       : activeDomain === 'assistant'
-                        ? t('Check results and find workflows.', '查阅近期结果，了解操作步骤。')
+                        ? t('Read sources, follow research and generate reports.', '查阅原文、跟进研究任务和生成报告。')
                         : activeDomain === 'research'
                           ? t('Manage studies, reusable materials, bookmarks & task history.', '集中管理全部研究、可用资料、收藏查询与任务记录。')
                           : t('Browse curated stories, trending topics & daily digests.', '浏览精选资讯、热门话题、社媒动态与每日简报。')}
@@ -1024,20 +1025,8 @@ export function WorkbenchShell({
             </>
           )}
 
-          {activeDomain === 'assistant' && (
-            <div className="nav-group">
-              <p className="nav-label">{t('AI Assistant', '智能助手')}</p>
-              <button
-                type="button"
-                className={`nav-item ${route === '/assistant' ? 'is-active' : ''}`}
-                aria-current={route === '/assistant' ? 'page' : undefined}
-                onClick={() => navigateAndClose('/assistant')}
-              >
-                <AssistantBubbleIcon size={17} strokeWidth={1.75} className="nav-ic" />
-                <span>{t('Research assistant', '研究助手')}</span>
-
-              </button>
-            </div>
+          {activeDomain === 'assistant' && actor && (
+            <AssistantHistory english={lang==='en'} onSelect={()=>setMobileSideOpen(false)}/>
           )}
 
           {activeDomain === 'settings' && (

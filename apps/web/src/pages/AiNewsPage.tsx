@@ -1,3 +1,4 @@
+import { useAssistantSelection } from '../lib/assistantContext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, ChartNoAxesColumn, Newspaper, ShieldCheck } from 'lucide-react';
 import { eventLimit, useTimelineWindow } from '../components/ai/aiReading';
@@ -45,6 +46,10 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
 
   const vendorsQ = useAiVendorsQuery();
   const timeline = useTimelineWindow();
+  useAssistantSelection('/ai', {
+    vendor:selectedVendor,eventType:selectedEventType,eventStatus:selectedStatus,from:timeline.from,to:timeline.to,
+    q:searchQuery.trim(),event:activeEventId,
+  });
   const eventsQ = useAiEventsQuery({
     vendor: selectedVendor || undefined,
     eventType: selectedEventType || undefined,

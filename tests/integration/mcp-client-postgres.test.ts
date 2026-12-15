@@ -1,3 +1,4 @@
+import {researchSample} from '../helpers/research-sample';
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -7,10 +8,7 @@ import { buildApp } from "../../apps/api/src/app";
 import { bootstrapOwner, createSession, findActor } from "../../src/modules/access/sql";
 import { readResearchRun, saveResearchProject, startResearchReport } from "../../src/modules/access/research-actions";
 import type { ArchiveRuntimeFacade } from "../../src/modules/archive-analysis/index";
-import { commitContentBatch, prepareContentBatch } from "../../src/modules/content/index";
-import { transaction } from "../../src/storage/db";
 import { testDatabase } from "../helpers/database";
-import { batchItem } from "../helpers/content-batch-fixtures";
 
 test("official MCP client saves a study and generates a pure data report once with explicit permission", async t => {
   const db = await testDatabase();
@@ -26,21 +24,7 @@ test("official MCP client saves a study and generates a pure data report once wi
   const login = await app.inject({method:"POST",url:"/v1/auth/login",headers:{origin},payload:{email,password}});
   assert.equal(login.statusCode,200,login.body);
   const headers = {origin,cookie:login.headers["set-cookie"]!.toString().split(";")[0]};
-  const from = "2026-01-01T00:00:00.000Z", to = "2026-02-01T00:00:00.000Z", fetchedAt = "2026-03-01T00:00:00.000Z";
-  const sourceId = await transaction(db.pool, async client => {
-    const { rows:[source] } = await client.query(
-      `INSERT INTO collection_source(id,platform_id,primary_provider,label,target,content_kind,delivery_mode,created_at,updated_at)
-       SELECT gen_random_uuid(),id,'twitterapis','MCP fixture','{"type":"search","query":"Headphones"}','post','pull',$1,$1
-       FROM source WHERE code='x' RETURNING id,platform_id`,[fetchedAt]);
-    const externalId = "550000001";
-    const item = batchItem(source.id,{platform:"x",kind:"post",externalId,title:"Headphones for meetings",
-      text:"Headphones vary in comfort and battery life.",url:"https://x.com/i/status/"+externalId,
-      publishedAt:from,fetchedAt,platformDetails:{platform:"x",conversationId:externalId,isReply:false,isRepost:false,isQuote:false,sensitive:false}});
-    item.observation = {...item.observation,provider:"twitterapis",fetchedAt,sourceObservedAt:null,metrics:{}};
-    await commitContentBatch(client,{id:source.id,platformId:source.platform_id,platform:"x",provider:"twitterapis",contentKinds:["post"]},
-      prepareContentBatch([item]),fetchedAt);
-    return source.id;
-  });
+  const {sourceId,from,to}=await researchSample(db.pool);
   const analyze = async (query:string) => {
     const reply = await app.inject({method:"POST",url:"/v1/explore/analyze",headers,
       payload:{sourceMode:"x_api",query,from,to,cutoff:"2026-03-02T00:00:00Z",limit:25}});

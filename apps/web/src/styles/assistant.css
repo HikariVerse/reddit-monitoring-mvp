@@ -1,0 +1,80 @@
+.fg-work {max-width:960px;padding:16px 22px 20px}
+.fg-work .fg-chat {border-radius:14px}
+.fg-chat {grid-template-columns:minmax(0,1fr);isolation:isolate}
+.fg-chat header {gap:3px;padding:10px 18px;min-height:56px}
+.fg-chat header strong {font-size:15px}
+.fg-chat header strong svg,.ast-plan,.ast-model button,.ast-job button {color:var(--accent)}
+.fg-chat button:disabled {opacity:.55;cursor:default}
+.fg-chat :is(a,button,summary):focus-visible,.ast-history button:focus-visible {outline:2px solid var(--wb-purple,#1f7471);outline-offset:2px}
+.fg-chat :is(button[aria-pressed=true],button[aria-checked=true]) {background:var(--tint);color:var(--accent)}
+.fg-chat [role=alert] {font-size:13px;color:var(--danger,#a43837);line-height:1.6;margin:4px 0 10px}
+.fg-scroll {padding:18px 28px;overscroll-behavior:contain;scrollbar-gutter:stable}
+.fg-scroll .fg-context {font-size:12px;max-width:100%}
+.fg-scroll .fg-context svg {flex:none}
+.fg-scroll .fg-question {max-width:90%;line-height:1.65;white-space:pre-line}
+.fg-scroll .ast-prior {text-align:right;margin:-6px 0 14px}
+.ast-start {max-width:570px;margin:8vh auto 24px}
+.ast-start h2 {font-size:27px;letter-spacing:-.02em;line-height:1.35;text-wrap:balance}
+.ast-start p {margin:10px 0 24px;color:var(--muted);line-height:1.8}
+.ast-start .fg-link {font-size:14px;padding:14px 6px}
+.ast-turns {margin-top:24px}
+.ast-step {padding:14px 0;overflow-wrap:anywhere}
+.ast-step+.ast-step {border-top:1px solid var(--line);padding-top:20px}
+.ast-step p {margin:6px 0 12px;white-space:pre-line;line-height:1.8;max-width:74ch}
+.ast-step h3 {font-size:16px}
+.ast-step .fg-link {padding:11px 6px;font-size:14px}
+.ast-step .fg-link small {line-height:1.6;margin-top:4px;white-space:pre-line}
+.ast-step details p {font-size:13px}
+.ast-step .ast-abstract {font-size:14px;color:var(--ink)}
+.ast-model {padding:10px 0 12px;border-top:1px solid var(--line)}
+.ast-model button {padding:6px 0}
+.ast-model b {display:block;margin:14px 0 0}
+.ast-plan {padding:4px 0 12px}
+.ast-plan button {padding:4px 0;font-size:12px}
+.ast-plan button[aria-expanded=true] svg {transform:rotate(180deg)}
+.ast-plan ol {display:flex;flex-wrap:wrap;list-style:none;gap:6px 0;margin:6px 0 0;padding:0;font-size:12px;color:var(--muted);counter-reset:step}
+.ast-plan li {display:flex;align-items:center;gap:6px;counter-increment:step}
+.ast-plan li::before {content:counter(step);font-variant-numeric:tabular-nums;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;width:20px;height:20px;color:var(--accent)}
+.ast-plan li:not(:last-child)::after {content:"";width:16px;height:1px;background:var(--line);margin:0 6px 0 0}
+.ast-approval {background:var(--tint);padding:16px 18px;border-radius:12px;font-size:13px}
+.ast-approval button,.ast-job button {display:inline-flex;margin:4px 6px 2px 0}
+.ast-job strong {font-size:14px;margin-bottom:10px}
+.fg-composer {padding:12px 22px}
+.fg-composer .ast-prompts {margin-bottom:10px}
+.fg-composer .ast-prompts button {font-size:12px;line-height:1.6;padding:5px 10px}
+.fg-composer form {background:var(--paper);align-items:flex-end;gap:8px;padding:10px 10px 10px 14px}
+.fg-composer textarea {display:block;flex:1;min-width:0;border:0;resize:vertical;color:inherit;caret-color:var(--accent);font:inherit;line-height:1.6;background:none;outline:0;padding:2px;max-height:130px}
+.fg-composer textarea::placeholder {color:var(--muted);opacity:1}
+.fg-composer form .fg-main {padding:9px;border-radius:9px}
+.fg-composer footer {display:flex;align-items:center;gap:12px;margin-top:8px}
+.fg-composer footer small {text-align:left;margin:0;line-height:1.5;font-size:12px}
+.fg-composer .ast-toggle {font-size:12px;padding:4px 6px;flex:none;white-space:nowrap}
+.ast-toggle i {position:relative;width:26px;height:15px;border:1px solid var(--muted);background:var(--paper);border-radius:12px}
+.ast-toggle i::before {content:"";position:absolute;left:2px;top:2px;width:9px;height:9px;border-radius:50%;background:var(--muted)}
+.ast-toggle[aria-checked=true] i {background:var(--accent);border-color:var(--accent)}
+.ast-toggle[aria-checked=true] i::before {left:13px;background:var(--paper)}
+dialog.fg-drawer {width:min(488px,100vw)}
+.fg-drawer .ast-start {margin-top:38px}
+.fg-drawer .ast-start h2 {font-size:22px}
+.fg-drawer .fg-scroll {padding:18px 20px}
+.fg-drawer .fg-composer {padding:12px 16px}
+@media(prefers-reduced-motion:no-preference){
+ .ast-toggle i::before {transition:left .15s ease-out}
+ .ast-plan button svg {transition:transform .15s ease-out}
+}
+@media(max-width:760px){
+ .fg-work {padding:0}
+ .fg-work .fg-chat {border-radius:0;border-width:0}
+ .fg-chat .fg-scroll {padding:14px 16px}
+ .fg-chat .fg-composer {padding:10px 12px max(8px,env(safe-area-inset-bottom))}
+ .fg-composer footer {gap:6px}
+ .fg-composer footer small {font-size:11px}
+ .ast-start {margin-top:24px}
+ .ast-start h2 {font-size:22px}
+}
+@media(max-height:690px){
+ .fg-chat .ast-prompts {flex-wrap:nowrap;overflow:auto;scrollbar-width:thin}
+ .fg-chat .ast-prompts button {white-space:nowrap}
+ .fg-chat header {min-height:40px;padding:5px 10px}
+ .ast-start {margin-top:12px}
+}

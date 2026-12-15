@@ -1,95 +1,129 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { ArrowUp, ArrowUpRight, BookOpen, Expand, RefreshCw, Sparkles, X } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowUp, ArrowUpRight, BookOpen, Expand, History, Plus, Sparkles, X } from 'lucide-react'
+import { pageTarget, planTurn, type AgentTurn } from '../../../../packages/contracts/src/assistant'
 import { liveFetch } from '../api/client'
 import { formatApiError } from '../api/hooks'
+import { ToolResults } from '../components/assistant/ToolResults'
 import { guideFor } from '../lib/fieldGuide'
-import { makeTurn, objectFor, resolveTurn, type Turn } from '../lib/assistant'
 import '../styles/field.css'
+import '../styles/assistant.css'
 
 type Props = {
-  path:string; signedIn:boolean; turns:Turn[]; update:(t:Turn[])=>void
+  path:string; signedIn:boolean; threadId?:string; select:(id?:string)=>void
+  guest:AgentTurn[]; setGuest:(items:AgentTurn[])=>void
   go:(url:string)=>void; close?:()=>void
 }
-type Reading = {points:{text:string;sources:number[]}[];samples:{number:number;text:string}[]}
+type HistoryData={turns:AgentTurn[]}
 
-function Response({turn,go,signedIn}:{turn:Turn;go:Props['go'];signedIn:boolean}) {
-  const query=useQuery({
-    queryKey:['assistant',signedIn,turn],queryFn:({signal})=>resolveTurn(turn,signedIn,signal),
-    retry:false,gcTime:0,refetchOnMount:'always',refetchOnWindowFocus:'always',
-    refetchInterval:q=>q.state.data?.running&&!q.state.error?5000:false
-  })
-  const model=useMutation({
-    mutationFn:()=>liveFetch<Reading>('/assistant/interpret',{method:'POST',body:JSON.stringify({...objectFor(turn.path),question:turn.question})}),
-    retry:false,gcTime:0
-  })
-  const result=query.data
-  if(query.isFetching&&!result) return <p role="status">正在读取{guideFor(turn.path).name}相关资料…</p>
-  if(query.isError||!result)return <div role="alert"><p>{formatApiError(query.error)}</p><button onClick={()=>void query.refetch()}><RefreshCw size={14}/>重新读取</button></div>
-  return <div aria-live="polite">
-    <h3>{result.title}</h3><p>{result.body}</p>
-    {result.brief&&<>
-      <p>{result.brief.text.split('\n').slice(2).filter(line=>!/^\[.*?\].*https?:\/\//.test(line)).slice(0,4).join('\n')}</p>
-      <details><summary>查看完整简报</summary><p>{result.brief.text}</p></details>
-      <div className="fg-tip">
-        <button disabled={model.isPending} onClick={()=>model.mutate()}><Sparkles size={15}/>{model.isPending?'正在核验解读…':'按问题解读'}</button>
-        <small>将问题和最多 24 段简报发送给已配置的报告模型，可能产生用量。</small>
-        {model.isError&&<p role="alert">{formatApiError(model.error)}</p>}
-        {model.data&&<><b>模型解读 · 请对照摘录</b>{model.data.points.map((p,i)=><details key={i}>
-          <summary>{p.text} {p.sources.map(n=>'['+n+']').join(' ')}</summary>
-          {model.data.samples.filter(s=>p.sources.includes(s.number)).map(s=><p key={s.number}>[{s.number}] {s.text}</p>)}
-        </details>)}</>}
-      </div>
-    </>}
-    {result.links.map(({href,label,detail},i)=>{
-      const link=<><span>{label}{detail&&<small>{detail}</small>}</span><ArrowUpRight size={15}/></>
-      return /^https?:\/\//i.test(href)?<a className="fg-link" href={href} target="_blank" rel="noreferrer" key={i}>{link}</a>
-        : /^\/(?!\/)/.test(href)?<button key={i} className="fg-link" onClick={()=>go(href)}>{link}</button>:null
-    })}
-  </div>
-}
-
-export function AssistantPage({path,signedIn,turns,update,go,close}:Props) {
+export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,close}:Props) {
   const dialog=useRef<HTMLDialogElement>(null)
+  const scroll=useRef<HTMLDivElement>(null)
+  const cache=useQueryClient()
   const [draft,setDraft]=useState('')
-  const active=turns.at(-1)
+  const [model,setModel]=useState(false)
+  const [picked,setPicked]=useState<string>()
+  const [history,setHistory]=useState(false)
+  const thread=useQuery({
+    queryKey:['assistant-thread',threadId],enabled:signedIn&&!!threadId,gcTime:0,retry:false,refetchOnWindowFocus:'always',
+    queryFn:({signal})=>liveFetch<HistoryData>('/assistant/threads/'+threadId,{signal,cache:'no-store'}),
+  })
+  const turns=signedIn?(!thread.error&&thread.data?.turns||[]):guest
+  const current=turns.find(t=>t.id===picked)??turns.at(-1)
   const lesson=guideFor(path)
-  const target=objectFor(path)
-  const ask=(s:string)=>{
-    if(!s.trim())return
-    update([...turns.slice(-11),makeTurn(s.trim(),path)])
-    setDraft('')
+  const target=pageTarget(path)
+  const object=target.reportId||target.studyId||target.projectId
+  const awaiting=!!threadId&&thread.isPending
+  const replace=(turn:AgentTurn)=>{
+    cache.setQueryData<HistoryData>(['assistant-thread',turn.threadId],data=>{
+      const items=data?.turns??[]
+      const idx=items.findIndex(t=>t.id===turn.id)
+      if(idx<0)return {turns:[...items.slice(-49),turn]}
+      return {turns:items.map(t=>t.id!==turn.id?t:{...turn,receipts:{...t.receipts,...turn.receipts}})}
+    })
+  }
+  const ask=useMutation({
+    mutationFn:async({question,useModel}:{question:string;useModel:boolean})=>{
+      const id=crypto.randomUUID()
+      const payload={id,threadId:threadId??crypto.randomUUID(),path,question,useModel,previousId:current?.id}
+      if(!signedIn)return {...payload,createdAt:new Date().toISOString(),plan:planTurn(question,path),receipts:{}} as AgentTurn
+      return (await liveFetch<{turn:AgentTurn}>('/assistant/turns',{method:'POST',body:JSON.stringify(payload)})).turn
+    },
+    retry:false,gcTime:0,
+    onSuccess:(turn)=>{
+      if(!signedIn)setGuest([...guest.slice(-11),turn])
+      else{
+        replace(turn)
+        if(!threadId)select(turn.threadId)
+        void cache.invalidateQueries({queryKey:['assistant-threads']})
+        void cache.invalidateQueries({queryKey:['subscription']})
+      }
+      setPicked(turn.id)
+      setHistory(false)
+      setDraft('')
+      setModel(false)
+    },
+  })
+  const send=(s:string,useModel=false)=>{
+    if(!s.trim()||ask.isPending||awaiting)return
+    ask.mutate({question:s.trim(),useModel})
   }
   useEffect(()=>{
     const node=dialog.current
     if(node&&!node.open)node.showModal()
   },[])
-  const scroll=useRef<HTMLDivElement>(null)
-  useEffect(()=>{if(scroll.current)scroll.current.scrollTop=0},[active])
-  const prompts=[target?'读取本页简报':'本页能做什么？','资讯简报',...(signedIn?['最近报告','任务进度','我的项目']:[])]
-  if(['reports','projects','news','ai','explore'].includes(lesson.id))prompts.push('创建计划')
-  if(target?.kind==='study'||lesson.id==='projects')prompts.push('生成报告')
+  useEffect(()=>{if(scroll.current)scroll.current.scrollTop=0},[current?.id,history,ask.isPending])
+  const prompts=[object?'读取本页简报':'本页能做什么？']
+  if(target.evidenceId||object||current?.plan.studyId||current?.plan.reportIds?.length||current?.receipts.analyze)prompts.push('查看证据')
+  if(lesson.id==='ai')prompts.push('AI 动态')
+  else prompts.push('资讯简报')
+  if(signedIn) {
+    prompts.push('最近报告','任务进度')
+    if(['reports','projects','news','ai','explore'].includes(lesson.id))prompts.push('创建计划')
+    if(target.studyId||target.projectId||current?.receipts.analyze)prompts.push('保存到项目','生成报告')
+    else if(!object)prompts.push('我的项目')
+  }
+  const actions=object?['读取本页简报并列出证据','查看任务进度和剩余额度']:
+    !signedIn?['如何开展研究？','资讯简报','AI 发布动态']:
+    lesson.id==='ai'?['列出本页的官方来源','AI 动态并创建计划']:
+    ['调研「机械键盘」，保存到项目并生成报告','对比最近两份报告','查看我的自动化和剩余额度']
   const panel=<div className="fg-chat">
-    <header><strong><Sparkles size={17}/>研究助手</strong>
-      {turns.length>0&&<button onClick={()=>update([])}>清空</button>}
+    <header>
+      <strong><Sparkles size={17}/>{close?'研究助手':threadId?'研究会话':'新会话'}</strong>
+      {turns.length>1&&<button title="当前会话的问题" aria-label="当前会话的问题" aria-pressed={history} onClick={()=>setHistory(!history)}><History size={16}/>{turns.length}</button>}
+      {(turns.length>0||thread.isError)&&<button aria-label="另起会话" title="另起会话" disabled={ask.isPending} onClick={()=>{select();setHistory(false);setPicked(undefined);ask.reset()}}><Plus size={17}/></button>}
       {close&&<><button aria-label="展开完整会话" onClick={()=>go('/assistant')}><Expand size={16}/></button><button aria-label="关闭助手" onClick={close}><X size={18}/></button></>}
     </header>
     <div className="fg-scroll" ref={scroll}>
-      <button className="fg-context" onClick={()=>go('/docs?guide='+lesson.id)}><BookOpen size={14}/>{lesson.name}</button>
-      {!active?<><h2>{target?'先看这份资料的依据':'想从哪里开始？'}</h2>
-        <p>{lesson.task} 可以询问操作方法，或选择下方任务读取平台资料。</p></>:
-        <><div className="fg-question">{active.question}</div>
-        <Response key={JSON.stringify(active)} turn={active} go={go} signedIn={signedIn}/></>}
-      {turns.length>1&&<details><summary>之前的问题 · 按当前权限重新读取</summary>
-        {turns.slice(0,-1).reverse().map((t,i)=><button key={i} className="fg-link" onClick={()=>update([...turns.filter(x=>x!==t),t])}>{guideFor(t.path).name} · {t.question}</button>)}</details>}
+      <button className="fg-context" onClick={()=>go('/docs?guide='+lesson.id)}><BookOpen size={14}/>{lesson.name}{target.topic?' · '+target.topic.slice(0,48):''}</button>
+      {history&&turns.length>1?<div className="ast-turns"><h3>按当前权限重新读取</h3>
+        {[...turns].reverse().map(t=><button key={t.id} className="fg-link" onClick={()=>{setPicked(t.id);setHistory(false);ask.reset()}}><span>{t.question}<small>{guideFor(t.path).name} · {new Date(t.createdAt).toLocaleString()}</small></span><ArrowUpRight size={15}/></button>)}
+      </div>:awaiting?<p role="status">正在打开会话…</p>:thread.error?<div role="alert"><p>{formatApiError(thread.error)}</p><button onClick={()=>void thread.refetch()}>重新打开</button></div>:
+        ask.isPending?<><div className="fg-question">{ask.variables.question}</div><p role="status">{ask.variables.useModel?'正在向模型请求执行步骤…':'正在核对研究范围…'}</p></>:
+        !current?<div className="ast-start">
+          <h2>{object?'这份资料能支持什么判断？':'想研究什么？'}</h2>
+          <p>{object?'我可以读取已保存的结果，找出引用，或把研究整理成报告。':signedIn?'从已有资料开始。你可以一次提出多个要求，保存和生成前再确认。':'可以先了解产品用法或查看公开资讯。登录后可继续研究。'}</p>
+          <div>{actions.map(s=><button className="fg-link" key={s} onClick={()=>send(s)}><span>{s}</span><ArrowUpRight size={15}/></button>)}</div>
+        </div>:
+        <>
+          <div className="fg-question">{current.question}</div>
+          {current.path!==path&&<small className="ast-prior">这条回答来自{guideFor(current.path).name}。新问题会优先使用当前页面的资料。</small>}
+          <ToolResults key={current.id} turn={current} go={go} signedIn={signedIn} replace={replace}/>
+        </>}
     </div>
     <div className="fg-composer">
-      <div>{prompts.map(s=><button key={s} onClick={()=>ask(s)}>{s}</button>)}</div>
-      <form onSubmit={e=>{e.preventDefault();ask(draft)}}>
-        <input maxLength={180} value={draft} aria-label="问题" placeholder={target?'例如，样本中有哪些相反观点？':'搜索指南，或输入“资讯简报”'} onChange={e=>setDraft(e.target.value)}/>
-        <button className="fg-main" disabled={!draft.trim()} aria-label="发送"><ArrowUp size={18}/></button>
+      {ask.error&&<p role="alert">{formatApiError(ask.error)}{ask.variables.useModel&&<button onClick={()=>send(ask.variables.question)}>改用标准模式</button>}</p>}
+      <div className="ast-prompts">{prompts.map(s=><button key={s} disabled={ask.isPending||awaiting} onClick={()=>send(s)}>{s}</button>)}</div>
+      <form onSubmit={e=>{e.preventDefault();send(draft,model)}}>
+        <textarea rows={2} maxLength={600} value={draft} aria-label="问题" disabled={ask.isPending}
+          placeholder={object?'例如，列出前三条原文依据':'输入问题或任务，例如「搜索 旅行背包」'} onChange={e=>setDraft(e.target.value)}
+          onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send(draft,model)}}}/>
+        <button type="submit" className="fg-main" disabled={!draft.trim()||ask.isPending||awaiting} aria-label="发送"><ArrowUp size={18}/></button>
       </form>
-      <small>本次会话保留最近 12 个问题 · 仅在主动解读时调用模型</small>
+      {signedIn?<footer>
+        <button className="ast-toggle" role="switch" aria-checked={model} onClick={()=>setModel(!model)}><i/>模型规划</button>
+        <small>{model?'发送输入框中的问题和页面类型给模型，消耗 1 次助手额度。':'标准模式不调用模型。问题和任务记录随账户保存。'}</small>
+      </footer>:<small>访客仅在此窗口保留最近 12 个问题</small>}
     </div>
   </div>
   return close?<dialog className="fg-drawer" aria-label="研究助手" ref={dialog} onCancel={close} onClick={e=>{if(e.target===dialog.current)close()}}>{panel}</dialog>:<div className="fg-work">{panel}</div>

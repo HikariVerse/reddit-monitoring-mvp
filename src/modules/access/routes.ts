@@ -341,7 +341,7 @@ export async function accessRoutes(
       const catalog = await pool.query("SELECT plan_tier AS tier, report_limits AS limits FROM plan_collection_policy ORDER BY plan_tier");
       return {...plan,catalog:catalog.rows};
     });
-  api.post("/v1/access/subscription/preference", {
+  api.post("/v1/workspace/subscription-preference", {
     config: { auth: { access:"viewer_write",browserOnly:true },rateLimit:{max:10,timeWindow:"1 minute"} },
     schema:{body:Preference},
   }, async request=>changePreference(pool,request.actor!,request.body));

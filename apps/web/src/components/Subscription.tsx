@@ -9,7 +9,7 @@ import {date,describe,duration,fields,keys,labels,type Key,type Plan} from '../l
 function Preference({plan:p}:{plan:Plan}) {
   const cache=useQueryClient();
   const change=useMutation({
-    mutationFn:(action:'withdraw'|'request'|'end')=>liveFetch('/access/subscription/preference',{
+    mutationFn:(action:'withdraw'|'request'|'end')=>liveFetch('/workspace/subscription-preference',{
       method:'POST',body:JSON.stringify({action}),
     }),
     onSuccess:()=>cache.invalidateQueries({queryKey:['subscription']}),

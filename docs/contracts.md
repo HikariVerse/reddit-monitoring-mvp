@@ -15,7 +15,7 @@
 | 能力 | 入口与行为 |
 |---|---|
 | 研究助手 | 浏览器通过 `GET /v1/research/brief/{study或report}/{id}` 读取原始简报，通过 `GET /v1/research/recent-runs` 核查任务。显式点击解读后才提交 `POST /v1/assistant/interpret`。使用报告模型和证据复核，提取至多 24 段，返回受支持的观点和段落编号。问题列表仅保留在当前网页内存中。 |
-| 个人 MCP | 在 `/settings?tab=mcp` 选择只读范围与有效期。客户端用 Streamable HTTP 向 `/api/v1/mcp` 发送 Bearer 凭据。无状态服务支持 initialize、ping、tools/list 和 tools/call。feed 开放 news，report 开放 reports、report 和 report_runs，study 开放 study 和 evidence。每次请求取创建时来源与当前允许范围的交集。无 OAuth 或写操作。 |
+| [个人 MCP](personal-mcp.md) | 在 `/settings?tab=mcp` 创建个人凭据或预注册 OAuth 公共客户端。使用 Streamable HTTP 访问 `/api/v1/mcp`。默认只读。保存私有项目和生成纯数据报告需要单独授权，同时受实时来源、项目和用量约束。OAuth 使用授权码和 PKCE S256，令牌 1 小时有效，可随时吊销。 |
 | 周期任务 | 在 `/settings?tab=automation` 管理既有计划。时间预览调用 `POST /v1/reports/schedules/preview`，以服务器当前时间按指定时区计算三次触发。运行列表可按 scheduleId 过滤。固定资料窗口独立于调度去重时段。 |
 | 订阅与分组 | `GET /v1/access/subscription` 返回套餐基础值、有效权益与额度来源。每日额度按 UTC 当日创建的 report_run 条数计算。管理员可管理普通成员的分组和例外，只有 Owner 能调整套餐。组取较高上限及较短间隔，限时例外覆盖指定值，不授予来源和管理权限。 |
 | 信息流、资讯和监测 | `/v1/content/stories`、`/v1/feed/*` 与 `/v1/intelligence/*`。 `channelScope=info\|social\|all` 在支持端点与平台取交集。监测按对象和来源授权，使用预估、预算与取证窗口，趋势取真实观测或有效分桶。 |

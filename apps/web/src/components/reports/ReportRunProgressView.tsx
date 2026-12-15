@@ -102,7 +102,8 @@ export function ReportRunProgressView({
   const usage = run.llmUsage ?? {};
   const collectionItems = Array.isArray(sp.collectionItems) ? sp.collectionItems as Array<{ id: string; role: string; platform: string; target: string; status: string; insertedCount?: number; processedCount?: number; error?: string }> : [];
   const hasCollectionStep = Boolean(sp.collectionTarget || sp.collectionJobId || collectionItems.length || run.state === 'collecting');
-  const visibleStages = STAGE_ORDER.filter((s) => !s.optional || hasCollectionStep);
+  const visibleStages = STAGE_ORDER.filter((s) => (!s.optional || hasCollectionStep) && (!sp.analysisOnly || s.key!=='writing'))
+    .map(s=>sp.analysisOnly&&s.key==='ready'?{...s,label:'保存研究快照'}:s);
 
   return (
     <div className="ds-page" style={{ display: 'grid', gap: 16, maxWidth: 880 }}>
@@ -155,6 +156,8 @@ export function ReportRunProgressView({
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {typeof sp.studyId==='string' && run.state==='ready' && !run.reportId &&
+              <button className="ds-btn ds-btn--brand" onClick={()=>onNavigate('/explore?studyId='+encodeURIComponent(String(sp.studyId)))}>打开研究结果</button>}
             {run.reportId && (
               <button type="button" className="ds-btn" onClick={() => onNavigate(`/reports/${encodeURIComponent(run.reportId!)}`)}>
                 <FileBarChart size={14} />

@@ -55,9 +55,7 @@ import type { DeclarativeRouteAuth } from "../../../src/platform/route-auth";
 import { fail } from "../../../src/shared/errors";
 import { resolveRoutePolicy } from "./route-policy";
 import { registerPersonalMcp } from "../../../src/modules/access/personal-mcp";
-import { readBrief } from "../../../src/modules/access/personal-mcp";
-import { Type } from "@sinclair/typebox";
-import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
+import { registerAssistant } from "../../../src/modules/assistant/index";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -114,7 +112,7 @@ async function authorizeAuthenticatedRequest(
   // Public-ready endpoints still use a signed-in viewer's source restrictions.
   // Keep directory counts, ranked feeds and feedback scoped like the underlying stories.
   const route = request.routeOptions.url ?? "";
-  const needsSourceScope = /^\/v1\/(?:explore|projects|reports|workspace|research|archive|content|stories|sources)(?:\/|$)/.test(route)
+  const needsSourceScope = /^\/v1\/(?:assistant|explore|projects|reports|workspace|research|archive|content|stories|sources)(?:\/|$)/.test(route)
     || route === "/v1/public/sources" || /^\/v1\/feed\/(?:hot|stream|events)$/.test(route);
   if (actor !== PUBLIC_GUEST_ACTOR && actor.role === "viewer" && actor.clientKind === "browser" && needsSourceScope) {
     const { allowedSourceIds } = await loadEffectivePolicyForUser(options.pool, actor.userId);
@@ -255,10 +253,22 @@ export async function buildApp(options: {
     if (policy.browserOnlyAuthRoute && request.headers.authorization !== undefined) {
       fail(403, "Browser session required");
     }
+    // Native MCP clients have no browser Origin. These two endpoints authenticate
+    // only the submitted grant/token and must never resolve an ambient cookie.
+    if (policy.credentialSubmission && (route === '/v1/mcp/oauth/token' || route === '/v1/mcp/oauth/revoke')) {
+      if (method !== 'POST' || (request.headers.origin !== undefined && request.headers.origin !== origin)) {
+        fail(403, 'Invalid client origin');
+      }
+      if (request.headers['content-type']?.split(';',1)[0].trim().toLowerCase() !== 'application/x-www-form-urlencoded') {
+        fail(415, 'Expected application/x-www-form-urlencoded');
+      }
+      return;
+    }
     if (
       method !== "GET" &&
       method !== "HEAD" &&
       method !== "OPTIONS" &&
+      !(policy.credentialSubmission && route === '/v1/mcp' && request.headers.origin === undefined) &&
       request.headers.authorization === undefined &&
       request.headers.origin !== origin
     ) {
@@ -399,40 +409,7 @@ export async function buildApp(options: {
   });
   options.onArchiveRuntime?.(archiveRuntime);
   registerPersonalMcp(app, options.pool, archiveRuntime, origin);
-  const interpreting = new Set<string>();
-  app.withTypeProvider<TypeBoxTypeProvider>().post("/v1/assistant/interpret", {
-    config: { auth: { access: "viewer_write", browserOnly: true }, rateLimit: { max: 5, timeWindow: "1 minute" } },
-    schema: { body: Type.Object({
-      kind: Type.Union([Type.Literal("study"), Type.Literal("report")]),
-      id: Type.String({ minLength: 1, maxLength: 128 }),
-      question: Type.String({ minLength: 1, maxLength: 180, pattern: "\\S" }),
-    }, { additionalProperties: false }) },
-  }, async (request, reply) => {
-    reply.header("Cache-Control", "private, no-store");
-    const actor = await refreshResearchActor(request);
-    const { kind, id, question } = request.body;
-    if (interpreting.size >= 3 || interpreting.has(actor.userId)) fail(429, "请等待当前解读完成");
-    interpreting.add(actor.userId);
-    try {
-      const load = async () => readBrief(options.pool, archiveRuntime, await refreshResearchActor(request), origin, kind, id);
-      const brief = await load();
-      const config = readReportLlmConfig(await resolveReportLlm());
-      if (!config.enabled) fail(503, "报告模型尚未启用，可直接阅读简报");
-      const samples = brief.text.split("\n").slice(2).map(line => line.replace(/https?:\/\/\S+/g, "").trim())
-        .filter(line => line.length >= 10).slice(0, 24).map((line, i) => ({ number: i+1, text: line.slice(0, 480) }));
-      if (!samples.length) fail(422, "可用于解读的材料不足");
-      const result = await summarizeExploreEvidence({
-        language: "zh", topic: brief.title, purpose: question, samples,
-      }, { ...config, beforeRequest: async () => {
-        if ((await load()).text !== brief.text) fail(409, "资料已变更");
-      } });
-      if (!result?.points.length) fail(503, "未获得可核查的解读，请查看原始简报");
-      if ((await load()).text !== brief.text) fail(409, "资料已变更，请重新读取");
-      return { points: result.points, samples: samples.filter(s => result.points.some(p => p.sources.includes(s.number))) };
-    } finally {
-      interpreting.delete(actor.userId);
-    }
-  });
+  registerAssistant(app, {pool: options.pool, archive: archiveRuntime, origin, resolveReportLlm, refresh: refreshResearchActor});
   await registerProjectsModule(app, options.pool, providers, archiveRuntime.projectStudySummaries, async (client, actor, projectId, opts) => {
     await cleanupProjectReportsOnDelete(client, actor, projectId, opts.keepReports);
     await cleanupProjectAssetsOnDelete(client, actor, projectId, opts.keepAssets);

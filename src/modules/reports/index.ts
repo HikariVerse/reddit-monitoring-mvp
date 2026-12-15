@@ -4,6 +4,8 @@ export {
   probeReportLlm,
   readReportLlmConfig,
   summarizeExploreEvidence,
+  planAssistantActions,
+  type ReportLlmConfig,
   validateAndGroundNarrative,
   type ReportLlmConfigSource,
   type ReportLlmCredentialOverride,
@@ -14,6 +16,7 @@ export {
   startReportScheduler,
   tickDueReportSchedules,
   type ReportOrchestratorDeps,
+  startOrReuseReportRun,
 } from "./orchestrator";
 export { parseResearchQuery } from "../../shared/text/research-query";
 export { expandResearchTerms } from "./llm";
@@ -22,5 +25,6 @@ export {
   cleanupProjectReportsOnDelete,
   createPgExploreStudyStore,
   pruneExpiredExploreStudies,
+  listReports, getRunForActor,
 } from "./sql";
 export { defaultSectionsForTemplate, REPORT_MODULE_CATALOG } from "./types";

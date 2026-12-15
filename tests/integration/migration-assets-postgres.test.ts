@@ -127,6 +127,8 @@ test("PG16 upgrades applied 058 to the immutable batch migrations and safely rer
     "073_report_schedule_detach.sql", "074_workspace_research_assets.sql",
     "075_research_input_versions.sql", "076_inherit_news_lane.sql",
     "077_personal_mcp.sql", "078_subscription.sql", "079_report_mail.sql",
+    "080_report_delivery.sql", "081_mcp_research_writes.sql", "082_subscription_usage.sql", "083_assistant_threads.sql",
+    "084_personal_mcp_oauth.sql",
   ]);
   assert.deepEqual(await runMigrations({ pool: db.pool }), []);
   const after = await db.pool.query("SELECT filename,checksum FROM schema_migration ORDER BY filename");
@@ -184,6 +186,8 @@ test("PG16 upgrades main 060 to V2 without changing historical checksums or batc
     "073_report_schedule_detach.sql", "074_workspace_research_assets.sql",
     "075_research_input_versions.sql", "076_inherit_news_lane.sql",
     "077_personal_mcp.sql", "078_subscription.sql", "079_report_mail.sql",
+    "080_report_delivery.sql", "081_mcp_research_writes.sql", "082_subscription_usage.sql", "083_assistant_threads.sql",
+    "084_personal_mcp_oauth.sql",
   ]);
   const planLimits = (await db.pool.query("SELECT plan_tier, max_batch_limit FROM plan_collection_policy ORDER BY plan_tier")).rows;
   assert.deepEqual(planLimits, [

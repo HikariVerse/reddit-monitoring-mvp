@@ -139,6 +139,16 @@ test("browser: field guide, assistant handoff and personal tools", async (t) => 
   await page.getByLabel("展开完整会话").click();
   await page.getByText("打开指南 · 个人 MCP 接入").waitFor();
   await capture("assistant");
+  await page.getByRole("textbox",{name:"问题",exact:true}).fill("调研「机械键盘」，保存到项目并生成报告");
+  await page.getByRole("button",{name:"发送",exact:true}).click();
+  await page.getByRole("button",{name:"确认分析样本"}).waitFor();
+  assert.equal(await page.locator(".ast-plan li").count(),4);
+  await capture("steps");
+  await page.reload();
+  await page.locator(".ast-history .ast-record .nav-item").first().click();
+  await page.getByRole("button",{name:"确认分析样本"}).waitFor();
+  await page.getByRole("button",{name:"当前会话的问题"}).click();
+  await page.locator(".ast-turns").getByText("本页能做什么？").click();
   await page.getByText("前往操作",{exact:true}).click();
   await page.getByPlaceholder("例如 桌面助手").fill("test");
   await capture("mcp");
@@ -149,6 +159,66 @@ test("browser: field guide, assistant handoff and personal tools", async (t) => 
   page.once("dialog", d=>void d.accept());
   await page.getByText("吊销",{exact:true}).click();
   await page.getByText("还没有连接",{exact:true}).waitFor();
+  const grant = page.locator(".mcp-tools form").filter({has:page.getByPlaceholder("例如 桌面助手")});
+  await grant.getByPlaceholder("例如 桌面助手").fill("可写客户端");
+  const save = grant.getByLabel("保存到私有项目", {exact:true});
+  const create = grant.getByLabel("生成纯数据报告", {exact:true});
+  assert.ok(await save.isDisabled() && await create.isDisabled());
+  await grant.getByLabel("研究与证据").check();
+  await save.check();
+  assert.ok(await create.isDisabled());
+  await grant.getByLabel("报告与运行进度").check();
+  await create.check();
+  const consent = grant.getByLabel(/我允许此客户端直接执行/);
+  assert.ok(!await consent.isChecked());
+  const submit = grant.getByRole("button",{name:"创建含写入权限的凭据"});
+  await submit.click();
+  assert.equal(await consent.evaluate(el=>(el as HTMLInputElement).validity.valueMissing),true);
+  await consent.check();
+  await grant.getByLabel("研究与证据").uncheck();
+  assert.ok(!await save.isChecked() && !await create.isChecked());
+  await grant.getByLabel("研究与证据").check();
+  await save.check();
+  assert.ok(!await consent.isChecked());
+  await consent.check();
+  await submit.click();
+  await page.getByText("连接自检",{exact:true}).click();
+  const discovered = page.locator(".mcp-tools [role=status]");
+  await discovered.filter({hasText:"save_study"}).waitFor();
+  assert.doesNotMatch(await discovered.innerText(), /create_report/);
+  await page.getByText("已保存，隐藏凭据",{exact:true}).click();
+  assert.equal(await page.locator(".mcp-tools input[value^='Bearer ']").count(),0);
+  page.once("dialog", d=>void d.accept());
+  await page.getByText("吊销",{exact:true}).click();
+  await page.getByText("还没有连接",{exact:true}).waitFor();
+  const oauth = page.locator(".mcp-tools details").filter({hasText:"OAuth 授权码接入"});
+  await oauth.locator("summary").click();
+  const callback = origin+"/mcp-test-return";
+  await page.route(callback+"*",route=>route.fulfill({status:200,body:"ok",contentType:"text/plain"}));
+  await oauth.getByLabel("客户端名称").fill("个人回调验证");
+  await oauth.getByLabel("固定回调地址").fill(callback);
+  await oauth.getByLabel("研究与证据").check();
+  await oauth.getByLabel("保存到私有项目").check();
+  await oauth.getByText("登记 OAuth 客户端",{exact:true}).click();
+  const clientId = await oauth.getByLabel("客户端 ID").inputValue();
+  const authMetadata = await page.request.get(origin+"/.well-known/oauth-authorization-server");
+  assert.equal((await authMetadata.json()).issuer,origin);
+  const params = new URLSearchParams({client_id:clientId,resource:origin+"/api/v1/mcp",response_type:"code",
+    code_challenge:"a".repeat(43),code_challenge_method:"S256",state:"test-local-oauth",redirect_uri:callback,scope:"study project.save"});
+  await page.goto(origin+"/api/v1/mcp/oauth/authorize?"+params);
+  await page.getByRole("heading",{name:"确认 MCP 授权"}).waitFor();
+  await page.getByText("授权结果将返回 "+new URL(origin).host,{exact:true}).waitFor();
+  await capture("oauth");
+  await page.getByLabel(/我确认允许客户端直接执行/).check();
+  await page.getByRole("button",{name:"允许并返回客户端"}).click();
+  await page.waitForURL(callback+"*");
+  assert.equal(new URL(page.url()).searchParams.get("state"),"test-local-oauth");
+  assert.ok(new URL(page.url()).searchParams.get("code"));
+  await page.goto(origin+"/settings?tab=mcp");
+  await oauth.locator("summary").click();
+  page.once("dialog",d=>void d.accept());
+  await oauth.getByRole("button",{name:"移除并吊销"}).click();
+  await oauth.getByText("已移除客户端并吊销相关令牌。").waitFor();
   await page.getByRole("button",{name:"自动化中心",exact:true}).click();
   await page.getByText("新建周期报告").click();
   await page.getByText("预览执行时间").click();
@@ -182,6 +252,8 @@ test("browser: field guide, assistant handoff and personal tools", async (t) => 
   await page.getByText("读取本页简报",{exact:true}).click();
   await page.locator(".fg-chat").getByText(/三条引文来自两个测试来源/).first().waitFor();
   await capture("brief");
+  await page.locator(".fg-chat").getByText("查看证据",{exact:true}).click();
+  await page.locator(".fg-chat").getByText(/可检查的引文 0/).first().waitFor();
   await page.getByRole("button",{name:"任务进度",exact:true}).click();
   await page.locator(".fg-chat").getByText("报告任务进度",{exact:true}).waitFor();
   await page.locator(".fg-chat").getByText("创建计划",{exact:true}).click();
@@ -193,6 +265,11 @@ test("browser: field guide, assistant handoff and personal tools", async (t) => 
   await page.locator(".fg-map").waitFor();
   await capture("mobile");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator(".fg-root article header button").click();
+  await page.getByRole("button",{name:"本页能做什么？"}).click();
+  await page.locator(".fg-chat").getByText("前往操作",{exact:true}).waitFor();
+  await capture("assistant-mobile");
+  assert.ok(await page.locator(".fg-chat").evaluate(el=>el.scrollWidth<=el.clientWidth));
   assert.deepEqual(errors,[]);
 });
 
@@ -3317,4 +3394,156 @@ test("Archive intake links a project, opens Explore and resets the range on proj
     console.log("R4 legacy push: dry run clean, 1 post ingested, 201/200 stable batch receipt, 1 ledger skip, 1 project membership.");
   }
   assert.deepEqual(errors, []);
+});
+
+test("browser: request Pro, process request, inspect effective membership on desktop and mobile", async t=>{
+  const db=await testDatabase();
+  t.after(db.close);
+  const password="isolated-subscription-123",email="subscriber@example.test";
+  await bootstrapOwner(db.pool,password,email);
+  const port=await freePort();
+  const origin="http://127.0.0.1:"+port;
+  const app=await buildApp({pool:db.pool,providers:[],origin,secureCookies:false,sessionSecret:password.repeat(3)});
+  const address=await app.listen({host:"127.0.0.1",port:0});
+  t.after(()=>app.close());
+  await launchVite(t,address,port,origin);
+  const browser=await chromium.launch({executablePath:resolveChromiumPath()});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  page.setDefaultTimeout(12000);
+  const errors:string[]=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  assert.ok((await page.request.post(origin+"/api/v1/auth/login",{data:{email,password},headers:{origin}})).ok());
+  await page.goto(origin+"/settings?tab=quota");
+  await page.getByText("比较套餐基础权益").click();
+  await page.locator(".plan-compare").getByText("PRO",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"申请开通 Pro"}).click();
+  await page.getByRole("button",{name:"撤回申请"}).waitFor();
+  await page.goto(origin+"/settings?tab=members");
+  await page.getByText(/待处理申请 1/).click();
+  await page.getByRole("button",{name:/处理申请 · subscriber/}).click();
+  page.on("dialog",d=>void d.accept());
+  await page.getByRole("button",{name:/为 1 人续期 Pro/}).click();
+  await page.getByText(/成员订阅 · PRO/).waitFor();
+  await page.getByLabel("管理方式").selectOption("join");
+  await page.getByLabel("创建新组并加入").check();
+  await page.getByLabel("用户组名称",{exact:true}).fill("Studio");
+  await page.locator("input[name=dailyMcpWrites]").first().fill("80");
+  await page.getByRole("button",{name:/为 1 人加入用户组/}).click();
+  await page.locator(".account-meters").getByText("0 / 80").waitFor();
+  await page.goto(origin+"/settings?tab=quota");
+  await page.setViewportSize({width:390,height:840});
+  await page.getByText("查看计量规则与权益来源").click();
+  await page.getByText("Studio",{exact:true}).waitFor();
+  assert.ok(await page.locator(".account-usage").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  assert.deepEqual(errors,[]);
+});
+
+test("browser: long report tables, evidence filters, print and offline reading",async t=>{
+  const db=await testDatabase();
+  t.after(db.close);
+  const password="isolated-reader-fixture",email="reader@example.test";
+  await bootstrapOwner(db.pool,password,email);
+  const port=await freePort();
+  const origin="http://127.0.0.1:"+port;
+  const app=await buildApp({pool:db.pool,providers:[],origin,secureCookies:false,sessionSecret:password.repeat(3)});
+  const address=await app.listen({host:"127.0.0.1",port:0});
+  t.after(()=>app.close());
+  await launchVite(t,address,port,origin);
+  const browser=await chromium.launch({executablePath:resolveChromiumPath()});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:1280,height:850}});
+  const errors:string[]=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  page.setDefaultTimeout(10000);
+  assert.ok((await page.request.post(origin+"/api/v1/auth/login",{data:{email,password},headers:{origin}})).ok());
+  const items=["Alpha","Beta"].map((sourceLabel,i)=>({
+    id:"E"+i,title:"Source "+i,sourceLabel,platform:"web",documentId:String(i),excerpt:"Quote "+i,
+    scopeId:"s",moduleId:"data",publishedAt:null,url:null,reason:"test",
+    uses:[{evidenceId:"ref"+i,moduleId:"data",reason:"linked text",passage:"Quote "+i}]
+  }));
+  const pointEvidence=items.map((it,i)=>({label:it.title,studyId:"s",evidenceId:"ref"+i,total:1,snapshotOnly:true,savedEvidenceIds:[it.id]}));
+  const chart={id:"tab",title:"Quarterly data",kind:"table",series:[],xLabels:[],unit:"posts",evidenceIds:["E0","E1"],pointEvidence,
+    table:{columns:["RowID","Category","Title","Rate","Count","Reference"],rows:Array.from({length:125},(_,i)=>[
+      "R"+String(i).padStart(3,"0"),"Online","取样样本 "+i+" with a long title",i+"%",i,i===1?"https://example.test/"+"z".repeat(120):"End"+i,
+    ])}};
+  const finding={kind:"observation",title:"Finding",text:"Recorded claim",evidenceIds:["E0"],metricIds:[],scopeIds:["s"]};
+  const section={id:"data",title:"Sample",moduleId:"data",state:"ready",description:"",scopeId:"s",sampleCount:2,engineSource:"system",
+    stateMessage:"",metrics:[],charts:[chart],warnings:["Sample only","Sample only。"],method:"Counting",evidenceIds:["E0","E1"],
+    narrative:{heading:"Visible heading",summary:"Recorded claim",findings:[finding,finding],limitations:[]}};
+  const {rows:[saved]}=await db.pool.query(
+    `INSERT INTO report_document(owner_user_id,template,title,summary,evidence_json,sections_json,provenance_json)
+      SELECT id,'industry','Industry report','Overview',$1::jsonb,$2::jsonb,$3::jsonb FROM app_user WHERE email=$4 RETURNING id`,
+    [JSON.stringify(items),JSON.stringify([section]),JSON.stringify({language:"en",detailLevel:"compact"}),email]);
+  await page.goto(origin+"/reports/"+saved.id);
+  await page.locator('.rw-reader-toc nav a').first().click();
+  await page.locator('.rw-mode-toggle').last().click();
+  const onlineSort=page.locator('.rw-data th button').first();
+  await onlineSort.click();
+  await onlineSort.click();
+  assert.equal(await page.locator('.rw-data tbody tr').first().locator('td').first().innerText(),"R124");
+  await page.locator('.rw-data tbody tr').nth(123).getByRole('button').first().click();
+  await page.locator('.rw-evidence-panel').getByText('Quote 1',{exact:true}).waitFor();
+  await page.keyboard.press("Escape");
+  await onlineSort.click();
+  await page.setViewportSize({width:375,height:800});
+  await page.locator('.rw-section-tools button').first().click();
+  const combo=page.locator('.rw-source-pick select');
+  await combo.selectOption({index:2});
+  await page.getByText("1 / 2 snapshots",{exact:true}).waitFor();
+  assert.equal(await page.locator(".rw-evidence-panel").getByText("Quote 1",{exact:true}).count(),1);
+  assert.ok(await page.locator(".rw-evidence-panel").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.keyboard.press("Escape");
+  await page.locator('.rw-filter input').fill("not-present");
+  const online=await page.pdf({format:"A4",printBackground:true});
+  assert.ok(online.length>10000);
+  assert.equal(await page.locator(".rw-chapter").count(),0);
+  const html=await page.request.get(origin+"/api/v1/reports/"+saved.id+"/export");
+  assert.equal(html.status(),200);
+  await page.goto('about:blank');
+  await page.setContent(await html.text());
+  await page.locator('#toc-mobile-toggle').click();
+  await page.locator('[data-set-theme=dark]').click();
+  await page.locator('#toc-nav a').first().click();
+  assert.equal(await page.locator(".chart-card tbody tr").count(),125);
+  const offlineSort=page.locator('.chart-card th button').first();
+  await offlineSort.click();
+  await offlineSort.click();
+  await page.locator('.chart-card tbody tr').nth(123).getByRole('button').click();
+  await page.locator('#drawer-body .ev-passage').filter({hasText:'Quote 1'}).first().waitFor();
+  await page.keyboard.press("Escape");
+  await offlineSort.click();
+  await page.locator('.chart-hd button').first().click();
+  await page.locator('#drawer-source').selectOption({index:2});
+  assert.equal(await page.locator('#drawer-body .ev-item').count(),1);
+  await page.keyboard.press("Escape");
+  await page.locator('#report-search').fill('not-present');
+  const offline=await page.pdf({format:"A4",printBackground:true});
+  assert.ok(offline.length>10000);
+  if(process.env.REPORT_PRINT_OUTPUT){
+    await mkdir(process.env.REPORT_PRINT_OUTPUT,{recursive:true});
+    await writeFile(path.join(process.env.REPORT_PRINT_OUTPUT,"online.pdf"),online);
+    await writeFile(path.join(process.env.REPORT_PRINT_OUTPUT,"offline.pdf"),offline);
+  }
+  for(const [template,language,detailLevel] of [['commerce','zh','full'],['social','en','full'],['custom','zh','compact']]){
+    const {rows:[copy]}=await db.pool.query(
+      `INSERT INTO report_document(owner_user_id,template,title,summary,evidence_json,sections_json,provenance_json)
+        SELECT owner_user_id,$1,title,summary,evidence_json,sections_json,$2 FROM report_document WHERE id=$3 RETURNING id`,
+      [template,JSON.stringify({language,detailLevel}),saved.id]);
+    await page.goto(origin+"/reports/"+copy.id);
+    await page.locator('.rw-mode-toggle').nth(1).click();
+    await page.locator('.rw-filter input').fill("R124");
+    await page.locator('.rw-data tbody tr').last().waitFor();
+    assert.equal(await page.locator('.rw-chapter').getByText('Recorded claim',{exact:true}).count(),1);
+    assert.ok(await page.locator('.rw-reader-article').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    const exported=await page.request.get(origin+"/api/v1/reports/"+copy.id+"/export");
+    assert.equal(exported.status(),200);
+    await page.goto("about:blank");
+    await page.setContent(await exported.text());
+    await page.locator('#report-search').fill('R124');
+    await page.locator('.chart-card tbody tr').last().waitFor();
+    assert.equal(await page.locator('html').getAttribute('lang'),language==='en'?'en':'zh-CN');
+    assert.ok(await page.locator('.paper').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  }
+  assert.deepEqual(errors,[]);
 });

@@ -1,0 +1,13 @@
+.ast-history {min-width:0;color:var(--wb-text,var(--text));font-size:13px}
+.ast-history p {margin:12px 10px;color:var(--muted);line-height:1.6}
+.ast-history button {font:inherit;background:none;border:0;cursor:pointer;color:inherit;padding:8px;border-radius:8px}
+.ast-history button:hover {color:var(--wb-purple,#1f7471);background:var(--wb-tint,#e6f3f2)}
+.ast-history>button:first-child {color:var(--wb-purple,#1f7471);font-weight:600}
+.ast-history .ast-record {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;margin:3px 0}
+.ast-record .nav-item span {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:left}
+.ast-record svg {flex-shrink:0}
+.ast-record small {display:block;font-size:11px;margin-top:4px;font-weight:400}
+.ast-remove {color:var(--muted)}
+.ast-confirm {grid-column:1/-1;padding:4px 6px;background:var(--surface,#fff);border-radius:10px}
+.ast-confirm p {margin:6px 8px}
+.ast-confirm button:last-of-type {color:var(--danger,#a43837)}
