@@ -1,8 +1,8 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {ArrowLeft,ArrowUpRight,Bookmark,ChevronRight,FileText,SlidersHorizontal,X} from 'lucide-react';
 import type {SelectedReportScope} from '../../../../../packages/contracts/src/report-selection';
-import type {QuickDocument,QuickSearchRequest,QuickSearchResponse,QuickSubject} from '../../../../../packages/contracts/src/quick-search';
+import type {QuickDocument,QuickLead,QuickSearchRequest,QuickSearchResponse,QuickSubject} from '../../../../../packages/contracts/src/quick-search';
 import {liveFetch} from '@/api/client';
 import {useBookmarkMutation,useBookmarkStates,useContentDetailQuery,useSessionQuery} from '@/api/hooks';
 import {useI18n} from '@/i18n/translations';
@@ -71,11 +71,17 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
   const [term,setTerm]=useState<string|undefined>(restore?.term);
   const [savedOnly,setSavedOnly]=useState(false);
   const [page,setPage]=useState(0);
+  const [raw,setRaw]=useState(Boolean(restore && !restore.leadId));
+  const [expanded,expand]=useState(restore?.leadId);
+  const [more,showMore]=useState(Boolean(restore?.leadId));
+  const [selectedLead,setSelectedLead]=useState(restore?.leadId);
+  const origin=useRef<HTMLButtonElement|null>(null);
+  const [sourceLead,setSourceLead]=useState<QuickLead>();
   const [chosen,choose]=useState<string[]>(()=>{
     if(!restore)return [];
     const match=data.subjects.find(s=>s.id===restore.subject);
     if(!match)return [];
-    const ids=restore.term ? match.associations.find(a=>a.term===restore.term)?.documentIds : match.documentIds;
+    const ids=restore.leadId ? match.leads?.find(l=>l.id===restore.leadId)?.documentIds : restore.term ? match.associations.find(a=>a.term===restore.term)?.documentIds : match.documentIds;
     return restore.documentIds.filter(id=>ids?.includes(id) && match.documentIds.includes(id));
   });
   const [detail,open]=useState<string>();
@@ -84,37 +90,123 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
   const states=new Map(bookmarks.data?.map(s=>[s.content_id,s]));
   const subject=data.subjects.find(s=>s.id===subjectId) ?? data.subjects[0];
   if(!subject)return null;
-  const reset=()=>{setPage(0);open(undefined);choose([]);};
+  const clear=()=>{choose([]);setSelectedLead(undefined);};
+  const reset=()=>{setPage(0);open(undefined);clear();expand(undefined);setSourceLead(undefined);};
   const documents=data.documents.filter(d=>subject.documentIds.includes(d.id) && (!savedOnly || states.get(d.id)?.favorite));
   const allowed=new Set(documents.map(d=>d.id));
   const links=subject.associations.map(a=>({...a,documentIds:a.documentIds.filter(id=>allowed.has(id))})).filter(a=>a.documentIds.length);
+  // A legacy response may have only terms. Never turn a token into a finding.
+  const leads=savedOnly?[]:(subject.leads??[]).filter(l=>l.documentIds.length && l.documentIds.every(id=>allowed.has(id)) &&
+    l.evidence.some(e=>e.quote.trim() && l.documentIds.includes(e.documentId)));
+  const visible=more?leads:leads.slice(0,3);
+  const simulated=(doc:QuickDocument)=>doc.title.trimStart().startsWith('【模拟】');
+  const allSimulated=documents.length>0 && documents.every(simulated);
+  const selectedStory=leads.find(l=>l.id===selectedLead);
   const active=links.find(a=>a.term===term);
   const matches=active?documents.filter(d=>active.documentIds.includes(d.id)):documents;
-  const selected=chosen.filter(id=>matches.some(d=>d.id===id));
-  const current=matches.find(d=>d.id===detail);
+  const selected=chosen.filter(id=>selectedLead?selectedStory?.documentIds.includes(id):matches.some(d=>d.id===id));
+  const current=(sourceLead?documents:matches).find(d=>d.id===detail);
+  const showRaw=!leads.length||raw;
+  const check=(id:string,title:string,leadId?:string)=>{
+    const otherScope=leadId!==selectedLead && selected.length>0;
+    const collection=otherScope?[]:selected;
+    return <input type="checkbox" aria-label={t('Include in brief ','加入简报 ')+title} checked={collection.includes(id)}
+      title={otherScope?t('Clear your current selection first','请先清除另一组已选原文'):t('Select for brief','勾选加入简报')}
+      disabled={otherScope || collection.length>=48 && !collection.includes(id)}
+      onChange={e=>{
+        setSelectedLead(leadId);
+        choose(e.target.checked?[...collection,id]:collection.filter(i=>i!==id));
+      }}/>;
+  };
+  const save=(id:string,title:string)=>{
+    const mark=states.get(id);
+    const favorite=!!mark?.favorite;
+    return <button type="button" className="qx-save" aria-label={(favorite?t('Remove bookmark ','取消收藏 '):t('Bookmark ','收藏 '))+title}
+      aria-pressed={favorite} disabled={!bookmarks.isSuccess||mutation.isPending}
+      onClick={()=>mutation.mutate({contentId:id,revision:mark?.revision??0,favorite:!favorite})}>
+      <Bookmark size={16} fill={favorite?'currentColor':'none'}/>
+    </button>;
+  };
+  const brief=selected.length>0 && <div className="qx-selection">
+    <Button type="button" size="xs" onClick={()=>openSelectedReport({
+    request,subject:subject.id,...(selectedLead?{leadId:selectedLead}:{term:active?.term}),documentIds:selected,
+  },onNavigate)}><FileText/>{t('Brief selected items','从所选原文做简报')} · {selected.length}</Button>
+    <button type="button" className="qx-action" onClick={clear}>{t('Clear selection','清除勾选')}</button>
+    <small>{t('Select within one group at a time.','每份简报选自同一组原文。')}</small>
+  </div>;
   const pages=Math.ceil(matches.length/4);
   const index=Math.max(0,Math.min(page,pages-1));
   const saved=subject.documentIds.filter(id=>states.get(id)?.favorite).length;
   return <>
     <div className="qx-tabs" role="group" aria-label={t('Interpretation','查询对象')}>
       {data.subjects.map(item=><button type="button" key={item.id} aria-pressed={item.id===subject.id}
-        onClick={()=>{if(subject.id!==item.id){reset();setSubject(item.id);setTerm(undefined);}}}>
-        {item.id==='all'?t('Original results','原始结果'):item.id==='company'?t('Apple Inc.',item.label):item.id==='fruit'?t('Apple fruit',item.label):item.label}
+        onClick={()=>{if(subject.id!==item.id){reset();setRaw(false);setSubject(item.id);setTerm(undefined);}}}>
+        {item.id==='all'?t('Original results','原始结果'):item.label}
         <b>{item.documentIds.length}</b>
       </button>)}
       <button type="button" disabled={!bookmarks.isSuccess} aria-pressed={savedOnly}
-        onClick={()=>{reset();setSavedOnly(!savedOnly);setTerm(undefined);}}>
+        onClick={()=>{reset();setRaw(false);setSavedOnly(!savedOnly);setTerm(undefined);}}>
         <Bookmark size={13}/>{t('Saved','已收藏')} <b>{bookmarks.isSuccess?saved:'…'}</b>
       </button>
     </div>
     {bookmarks.isError && <p role="alert">{t('Bookmarks unavailable.','暂时无法读取收藏。')}</p>}
     {mutation.isError && <p role="alert">{t('Could not change bookmark. Check current state.','收藏状态更新失败，请核对最新状态。')}</p>}
-    {data.subjects.length>1 && <small className="qx-note">{t('Based on nearby words. Ambiguous items stay in Original results.','按标题和命中附近的词区分对象，含义不明或同时涉及两者的内容仅保留在原始结果。')}</small>}
-    <div className="qx-body">
+    {data.subjects.length>1 && !leads.length && <small className="qx-note">{t('Based on nearby words. Ambiguous items stay in Original results.','按标题和命中附近的词区分对象，含义不明或同时涉及两者的内容仅保留在原始结果。')}</small>}
+    {leads.length>0 && <section className="qx-leads" aria-label={t('Discussion leads','讨论线索')}>
+      <h3><span>{t('Discussion leads in these results','这批结果里的讨论线索')}
+        {allSimulated && <span className="qx-sim">{t('Sample data','模拟资料')}</span>}
+        </span>{data.subjects.length>1 && <small>{t('Ambiguous items stay in Original results.','含义不明的材料仅保留在原始结果')}</small>}
+      </h3>
+      {visible.map(lead=>{
+        const evidence=lead.documentIds.flatMap(id=>{
+          const document=documents.find(d=>d.id===id);
+          const quote=lead.evidence.find(e=>e.documentId===id)?.quote;
+          return document?[{document,quote:quote||document.title||document.text}]:[];
+        });
+        const all=expanded===lead.id;
+        return <section key={lead.id} className="qx-lead" data-lead={lead.id}>
+          <div>
+            <h4>{lead.title}</h4>
+            {lead.summary!==evidence[0]?.quote && <p>{lead.summary}</p>}
+            {evidence.length===1?<small>{t('Single source','单条原文')}</small>:
+              <button type="button" className="qx-action" aria-expanded={all}
+                onClick={()=>expand(all?undefined:lead.id)}>
+                {all?t('Collapse sources','收起支撑原文'):t('See all sources','展开支撑原文')} · {evidence.length}<ChevronRight size={14}/>
+              </button>}
+          </div>
+          <div>
+            {evidence.slice(0,all?undefined:1).map(({document:d,quote})=><div className="qx-quote" key={d.id} data-content-id={d.id}>
+              {check(d.id,d.title || quote,lead.id)}
+              <button type="button" className="qx-open" onClick={e=>{
+                origin.current=e.currentTarget;
+                setSourceLead(lead);open(d.id);
+              }}>
+                <span>{quote}</span>
+                <small><span>{!allSimulated && simulated(d) && <em className="qx-sim">{t('Sample data','模拟资料')}</em>}
+                  {platformName(d.platform)} · {(d.publishedAt??d.collectedAt).slice(0,10)}</span><b>{t('Read original','核对原文')} →</b></small>
+              </button>
+              {save(d.id,d.title||quote)}
+            </div>)}
+            {selectedLead===lead.id && brief}
+          </div>
+        </section>;
+      })}
+      <div className="flex flex-wrap items-center gap-x-5">
+      {leads.length>3 && <button type="button" className="qx-action qx-toggle" aria-expanded={more}
+        disabled={Boolean(selectedStory && leads.indexOf(selectedStory)>=3 && selected.length)}
+        onClick={()=>showMore(!more)}><ChevronRight size={14}/>
+        {more?t('Show less','收起其他线索'):t('More leads','其余讨论线索')+' · '+(leads.length-3)}
+      </button>}
+      <button type="button" className="qx-action qx-toggle" aria-expanded={raw}
+        disabled={!selectedLead && selected.length>0} onClick={()=>setRaw(!raw)}>
+        <ChevronRight size={14}/>{raw?t('Hide list','收起原始列表'):t('Originals and term counts','查看原始列表和词频')} · {documents.length}
+      </button></div>
+    </section>}
+    {showRaw && <div className="qx-body">
       <section className="qx-terms" aria-label={t('Associations','关联词')}>
-        <h3>{t('Co-occurring terms','关联词')}<small>{t('Items','篇数')}</small></h3>
+        <h3>{t('Co-occurring terms','同篇词频')}<small>{t('Items','篇数')}</small></h3>
         <div>{links.map(link=><button type="button" key={link.term} aria-pressed={link===active}
-          onClick={()=>{reset();setTerm(active===link?undefined:link.term);}}>
+          onClick={()=>{setPage(0);if(!selectedLead)clear();setTerm(active===link?undefined:link.term);}}>
           <span>{link.term}</span><b>{link.documentIds.length}</b><ChevronRight size={13}/>
           <i aria-hidden="true" style={{width:100*link.documentIds.length/documents.length+'%'}}/>
         </button>)}</div>
@@ -122,32 +214,22 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
       </section>
       <section className="qx-evidence" aria-label={t('Supporting documents','支撑原文')}>
         <h3 aria-live="polite">
-          <span>{active?<button type="button" className="qx-action" onClick={()=>{reset();setTerm(undefined);}}>{active.term}<X size={13}/></button>:subject.label}
+          <span>{active?<button type="button" className="qx-action" onClick={()=>{setPage(0);if(!selectedLead)clear();setTerm(undefined);}}>{active.term}<X size={13}/></button>:subject.label}
           {' · '}{matches.length}{t(' sources',' 篇原文')}</span>
-          {selected.length>0 && <Button type="button" size="xs" onClick={()=>openSelectedReport({
-            request,subject:subject.id,term:active?.term,documentIds:selected,
-          },onNavigate)}><FileText/>{t('Brief selected items','从所选原文做简报')} · {selected.length}</Button>}
+          {!selectedLead && brief}
         </h3>
         {!matches.length && <p>{savedOnly?t('No bookmarks in this selection. Turn off Saved to see all.','当前范围没有已收藏的原文。再次点击已收藏可返回。'):
           t('No matching context here. View the original results.','该对象暂未找到相关语境，可返回原始结果。')}</p>}
         {matches.slice(index*4,index*4+4).map(d=>{
-          const mark=states.get(d.id);
-          const favorite=!!mark?.favorite;
           const title=d.title || d.text.slice(0,72) || d.sourceLabel;
           return <article key={d.id} data-content-id={d.id}>
-            <input type="checkbox" aria-label={t('Include in brief ','加入简报 ')+title} checked={selected.includes(d.id)}
-              disabled={selected.length>=48 && !selected.includes(d.id)}
-              onChange={e=>choose(e.target.checked?[...selected,d.id]:selected.filter(id=>id!==d.id))}/>
-            <button type="button" className="qx-read" onClick={()=>open(d.id)}>
+            {check(d.id,title)}
+            <button type="button" className="qx-read" onClick={e=>{origin.current=e.currentTarget;setSourceLead(undefined);open(d.id);}}>
               <small>{platformName(d.platform)} · {d.sourceLabel} · {d.publishedAt?.slice(0,10) ?? (t('Collected ','收录 ')+d.collectedAt.slice(0,10))}</small>
               <strong><Mark text={title} term={active?.term}/></strong>
               {d.title && d.text!==d.title && <span><Mark text={d.text} term={active?.term}/></span>}
             </button>
-            <button type="button" className="qx-save" aria-label={(favorite?t('Remove bookmark ','取消收藏 '):t('Bookmark ','收藏 '))+title}
-              aria-pressed={favorite} disabled={!bookmarks.isSuccess||mutation.isPending}
-              onClick={()=>mutation.mutate({contentId:d.id,revision:mark?.revision??0,favorite:!favorite})}>
-              <Bookmark size={16} fill={favorite?'currentColor':'none'}/>
-            </button>
+            {save(d.id,title)}
           </article>;
         })}
         {pages>1 && <div className="qx-line">
@@ -156,12 +238,17 @@ function Matches({data,user,request,onNavigate,restore}:Props & {user:string;dat
           <Button type="button" size="xs" variant="ghost" disabled={index+1>=pages} onClick={()=>setPage(index+1)}>{t('Next','下一页')}</Button>
         </div>}
       </section>
-    </div>
-    {current && <DocumentReader key={current.id} item={current} term={active?.term} label={subject.label} close={()=>open(undefined)}/>}
+    </div>}
+    {current && <DocumentReader key={current.id} item={current}
+      term={sourceLead?sourceLead.evidence.find(e=>e.documentId===current.id)?.quote:active?.term}
+      label={subject.label} lead={sourceLead?.title} close={()=>{
+        open(undefined);
+        requestAnimationFrame(()=>origin.current?.focus({preventScroll:true}));
+      }}/>}
   </>;
 }
 
-function DocumentReader({item,term,label,close}:{item:QuickDocument;term?:string;label:string;close:()=>void}){
+function DocumentReader({item,term,label,lead,close}:{item:QuickDocument;lead?:string;term?:string;label:string;close:()=>void}){
   const {t}=useI18n();
   const detail=useContentDetailQuery(item.id);
   const doc=detail.data?.content;
@@ -169,7 +256,7 @@ function DocumentReader({item,term,label,close}:{item:QuickDocument;term?:string
   return <Dialog open onOpenChange={show=>{if(!show)close();}}>
     <DialogContent placement="right" className="qx-reader w-[640px] gap-3 p-5" aria-describedby={undefined}>
       <button className="qx-action" type="button" onClick={close}><ArrowLeft size={16}/>{t('Back to results','返回结果')}</button>
-      <small>{label}{term?' / '+term:''} · {item.sourceLabel} · {item.publishedAt?.slice(0,10) ?? (t('Collected ','收录 ')+item.collectedAt.slice(0,10))}</small>
+      <small>{label}{lead?' / '+lead:term?' / '+term:''} · {item.sourceLabel} · {item.publishedAt?.slice(0,10) ?? (t('Collected ','收录 ')+item.collectedAt.slice(0,10))}</small>
       <DialogTitle><Mark text={item.title || t('View original','查看原文')} term={term}/></DialogTitle>
       {detail.isError||doc?.availability==='removed'||doc?.availability==='deleted'?<p role="alert">{t('Original unavailable','当前无法访问原文。')}</p>:
         !doc?<p role="status">{t('Loading…','正在读取原文…')}</p>:<>

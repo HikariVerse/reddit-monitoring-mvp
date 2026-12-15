@@ -33,8 +33,10 @@ function BriefEditor({scope,selection,onNavigate}:Props & {scope:SelectedReportS
     }),
   });
   const create=useCreateReportRunMutation();
-  const label={all:'原始结果',company:'苹果公司',fruit:'水果'}[scope.subject];
-  const defaultTitle=[request.query,scope.subject==='all'?'':label,term].filter(Boolean).join(' · ').slice(0,180);
+  const subject=review.data?.subjects.find(s=>s.id===scope.subject);
+  const label=subject?.label ?? '所选范围';
+  const lead=subject?.leads?.find(l=>l.id===scope.leadId);
+  const defaultTitle=[request.query,scope.subject==='all'?'':label,lead?.title||term].filter(Boolean).join(' · ').slice(0,180);
   const [editedTitle,setTitle]=useState<string>();
   const [question,ask]=useState('');
   const [key,renew]=useState(selection);
@@ -43,8 +45,7 @@ function BriefEditor({scope,selection,onNavigate}:Props & {scope:SelectedReportS
   const decision=purpose && purpose.kind!=='digest';
   const title=editedTitle ?? defaultTitle+' · '+(decision?purpose.label:'检索简报');
   const response=review.data;
-  const subject=response?.subjects.find(s=>s.id===scope.subject);
-  const linked=term?subject?.associations.find(item=>item.term===term)?.documentIds:subject?.documentIds;
+  const linked=scope.leadId?lead?.documentIds:term?subject?.associations.find(item=>item.term===term)?.documentIds:subject?.documentIds;
   const verified=documentIds.flatMap(id=>{
     const doc=response?.documents.find(row=>row.id===id);
     return doc && linked?.includes(id) && subject?.documentIds.includes(id)?[doc]:[];
@@ -68,7 +69,7 @@ function BriefEditor({scope,selection,onNavigate}:Props & {scope:SelectedReportS
       <Button type="button" variant="ghost" size="sm" disabled={create.isPending}
         onClick={()=>onNavigate('/explore?selection='+encodeURIComponent(selection))}><ArrowLeft/>返回探索重选</Button>
       <h1 className="mb-2 mt-3 text-xl font-semibold">从所选原文做简报</h1>
-      <p className="break-words text-sm">{[request.query,label,term].filter(Boolean).join(' / ')} · {documentIds.length} 篇</p>
+      <p className="break-words text-sm">{[request.query,label,lead?.title||term].filter(Boolean).join(' / ')} · {documentIds.length} 篇</p>
       <p className="mt-1 text-xs text-text-secondary">
         {request.platforms?.map(p=>({x:'X',reddit:'Reddit',web:'资讯',bluesky:'Bluesky'}[p])).join('、') || '全部平台'}
         {' · '}{request.fromDate||request.toDate?(request.fromDate||'不限')+' 至 '+(request.toDate||'不限')+' UTC':'全部日期'}
