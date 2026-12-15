@@ -142,5 +142,62 @@ test("switch Apple contexts, review exact articles, bookmark and keep the select
   assert.equal(await company.getAttribute('aria-pressed'),'true');
   assert.equal(await terms.first().getAttribute('aria-pressed'),'true');
   assert.equal(analyses,0);
+  // Keep report submission local until the server supports selected-scope runs.
+  const submitted:Array<Record<string,unknown>>=[];
+  await page.route('**/v1/reports/runs',route=>{
+    if(route.request().method()!=='POST')return route.fallback();
+    submitted.push(route.request().postDataJSON());
+    return route.fulfill({status:409,json:{error:{message:'fixture',code:'conflict',requestId:'fixture',retryable:false}}});
+  });
+  await first.getByRole('checkbox').check();
+  const documentId=await first.getAttribute('data-content-id');
+  const activeTerm=await terms.first().locator('span').innerText();
+  await brief.click();
+  await page.getByRole('heading',{name:'已核对 1 篇原文'}).waitFor();
+  await shot('apple-brief-mobile');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  assert.ok(!page.url().includes(documentId!));
+  assert.ok(!page.url().includes('Apple'));
+  await page.setViewportSize({width:1320,height:910});
+  const submit=page.getByRole('button',{name:'生成检索简报'});
+  await page.getByLabel('简报标题').fill('选材复核');
+  await shot('apple-brief');
+  await submit.click();
+  await page.getByRole('alert').first().waitFor();
+  const digest=submitted[0];
+  assert.equal(digest.delivery,'results');
+  assert.equal(digest.title,'选材复核');
+  assert.equal(digest.skipLlm,true);
+  assert.equal(digest.useModelTerms,false);
+  assert.deepEqual(digest.selectedScope,{
+    request:{query:'Apple',fromDate:'2026-01-01',toDate:'2026-01-16',platforms:['web','reddit','x']},
+    subject:'company',term:activeTerm,documentIds:[documentId],
+  });
+  await page.getByLabel('研究问题（可选）').fill('退货');
+  await page.getByRole('button',{name:'什么问题导致了已观察到的退货？'}).click();
+  await page.getByRole('button',{name:'生成研究简报'}).click();
+  await page.getByRole('alert').first().waitFor();
+  assert.equal(submitted[1].delivery,'decision');
+  assert.notEqual(submitted[1].idempotencyKey,digest.idempotencyKey);
+  await page.getByRole('button',{name:'返回探索重选'}).click();
+  await brief.waitFor();
+  assert.equal(await company.getAttribute('aria-pressed'),'true');
+  assert.equal(await terms.first().getAttribute('aria-pressed'),'true');
+  assert.equal(await first.getByRole('checkbox').isChecked(),true);
+  await cards.nth(1).getByRole('checkbox').check();
+  await page.route('**/v1/explore/quick-search',async route=>{
+    const res=await route.fetch();
+    const payload:QuickSearchResponse=await res.json();
+    const selected=payload.subjects.find(s=>s.id==='company')!.associations.find(a=>a.term===activeTerm)!;
+    selected.documentIds=selected.documentIds.filter(id=>id!==documentId);
+    await route.fulfill({json:payload});
+  });
+  await brief.click();
+  await page.getByText(/有 1 篇已无法访问/).waitFor();
+  assert.equal(await submit.isDisabled(),true);
+  await page.reload();
+  await page.getByRole('heading',{name:'选材已过期'}).waitFor();
+  assert.equal(await submit.count(),0);
+  assert.equal(submitted.length,2);
   assert.deepEqual(errors,[]);
 });

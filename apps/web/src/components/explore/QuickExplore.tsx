@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {ArrowLeft,ArrowUpRight,Bookmark,ChevronRight,FileText,SlidersHorizontal,X} from 'lucide-react';
+import type {SelectedReportScope} from '../../../../../packages/contracts/src/report-selection';
 import type {QuickDocument,QuickSearchRequest,QuickSearchResponse,QuickSubject} from '../../../../../packages/contracts/src/quick-search';
 import {liveFetch} from '@/api/client';
 import {useBookmarkMutation,useBookmarkStates,useContentDetailQuery,useSessionQuery} from '@/api/hooks';
@@ -16,14 +17,14 @@ function Mark({text,term}:{text:string;term?:string}){
   const escaped=term.replace(/[.*+?^$(){}|[\]\\]/g,'\\$&');
   return text.split(new RegExp('('+escaped+')','iu')).map((part,i)=>i%2?<mark key={i}>{part}</mark>:part);
 }
-type Props={request:QuickSearchRequest;onNavigate:(path:string)=>void};
+type Props={restore?:SelectedReportScope;request:QuickSearchRequest;onNavigate:(path:string)=>void};
 const platformName=(p:string)=>p==='x'?'X':p==='reddit'?'Reddit':p==='web'?'Web':'Bluesky';
 
 export function QuickExplore(props:Props){
   // A changed search destroys the old selection immediately, before the debounce.
   return <Search key={JSON.stringify(props.request)} {...props}/>;
 }
-function Search({request,onNavigate}:Props){
+function Search({request,onNavigate,restore}:Props){
   const {t}=useI18n();
   const user=useSessionQuery().data?.user?.userId;
   const [ready,setReady]=useState(false);
@@ -56,19 +57,27 @@ function Search({request,onNavigate}:Props){
         {collapsed?t('Show matches','展开匹配'):t('Collapse','收起匹配')}</button>}
     </div>
     {data && user && !results.isError && <div hidden={collapsed}>
-      {data.documents.length?<Matches data={data} request={request} user={user} onNavigate={onNavigate}/>:
+      {data.documents.length?<Matches restore={restore && request.query===restore.request.query &&
+        request.fromDate===restore.request.fromDate && request.toDate===restore.request.toDate &&
+        request.platforms?.join()===restore.request.platforms?.join()?restore:undefined} data={data} request={request} user={user} onNavigate={onNavigate}/>:
         <p>{t('No stored matches. Check the spelling, dates or platforms.','站内没有匹配原文。可更换关键词、扩大日期或增加平台。')}</p>}
     </div>}
   </section>;
 }
 
-function Matches({data,user,request,onNavigate}:Props & {user:string;data:QuickSearchResponse}){
+function Matches({data,user,request,onNavigate,restore}:Props & {user:string;data:QuickSearchResponse}){
   const {t}=useI18n();
-  const [subjectId,setSubject]=useState<QuickSubject['id']>('all');
-  const [term,setTerm]=useState<string>();
+  const [subjectId,setSubject]=useState<QuickSubject['id']>(restore?.subject ?? 'all');
+  const [term,setTerm]=useState<string|undefined>(restore?.term);
   const [savedOnly,setSavedOnly]=useState(false);
   const [page,setPage]=useState(0);
-  const [chosen,choose]=useState<string[]>([]);
+  const [chosen,choose]=useState<string[]>(()=>{
+    if(!restore)return [];
+    const match=data.subjects.find(s=>s.id===restore.subject);
+    if(!match)return [];
+    const ids=restore.term ? match.associations.find(a=>a.term===restore.term)?.documentIds : match.documentIds;
+    return restore.documentIds.filter(id=>ids?.includes(id) && match.documentIds.includes(id));
+  });
   const [detail,open]=useState<string>();
   const bookmarks=useBookmarkStates(user,data.documents.map(d=>d.id));
   const mutation=useBookmarkMutation();

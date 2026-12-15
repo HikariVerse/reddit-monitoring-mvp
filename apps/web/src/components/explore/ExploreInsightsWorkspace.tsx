@@ -75,7 +75,9 @@ function rememberScope(studyId:string, platform:ExploreResearchPlatform|null, em
   window.history.replaceState(window.history.state,'',url);
 }
 
+import type {SelectedReportScope} from '../../../../../packages/contracts/src/report-selection';
 type WorkspaceProps = {
+  initialSelection?:SelectedReportScope;
   embedded?: boolean;
   initialProjectId?: string;
   initialArchiveRefId?: string;
@@ -102,6 +104,7 @@ export function ExploreInsightsWorkspace({
   initialIntersections,
   savedProjectStudy,
   initialRequest: suppliedRequest,
+  initialSelection,
   initialQuery,
   initialSavedQuery,
   initialPlatforms,
@@ -193,8 +196,8 @@ export function ExploreInsightsWorkspace({
   const archiveScope = archiveReferences.data?.references.find(ref => ref.id === archiveRefId)?.scope;
   const boundMonths = archiveScope?.months.join(', ');
   const [subredditsText, setSubredditsText] = useState(initialRequest?.subreddits?.join(', ') ?? '');
-  const [fromDate, setFromDate] = useState(savedWindow?.fromDate ?? initialRequest?.from?.slice(0, 10) ?? '');
-  const [toDate, setToDate] = useState(savedWindow?.toDate ?? (initialRequest?.to ? new Date(Date.parse(initialRequest.to) - 86_400_000).toISOString().slice(0, 10) : ''));
+  const [fromDate, setFromDate] = useState(initialSelection?.request.fromDate ?? savedWindow?.fromDate ?? initialRequest?.from?.slice(0, 10) ?? '');
+  const [toDate, setToDate] = useState(initialSelection?.request.toDate ?? savedWindow?.toDate ?? (initialRequest?.to ? new Date(Date.parse(initialRequest.to) - 86_400_000).toISOString().slice(0, 10) : ''));
   const [groupBy, setGroupBy] = useState<ExploreGroupBy>(initialRequest?.groupBy ?? 'group');
   const [profile, setProfile] = useState<ExploreProfile>(initialSavedQuery?.profile ?? initialRequest?.profile ?? 'fast');
   const [analysisFocus,setAnalysisFocus]=useState<ExploreAnalyzeRequest['analysisFocus']>(initialRequest?.analysisFocus);
@@ -820,7 +823,7 @@ export function ExploreInsightsWorkspace({
           resolvedSourceMode==='platforms' && platforms.length>0 && !subredditsText.trim() && !retrievalPlan &&
           !useModelTerms && !!queryText.trim() && queryText.trim().length<=200 &&
           !(fromDate && toDate && fromDate>toDate) && !preview && !previewMutation.isPending && !analyzeMut.isPending &&
-          <QuickExplore onNavigate={onNavigate} request={{query:queryText.trim(),platforms:[...platforms],
+          <QuickExplore restore={initialSelection} onNavigate={onNavigate} request={{query:queryText.trim(),platforms:[...platforms],
             fromDate:fromDate||undefined,toDate:toDate||undefined}}/>}
         purpose={purpose}
         onPurposeChange={setPurpose}
