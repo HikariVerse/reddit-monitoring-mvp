@@ -1,0 +1,44 @@
+import { Type, type Static } from "@sinclair/typebox";
+import { Platform, type ContentPlatform } from "./common";
+
+const Day = Type.String({ pattern: "^\\d{4}-\\d{2}-\\d{2}$" });
+
+export const QuickSearchRequest = Type.Object({
+  query: Type.String({ minLength: 1, maxLength: 200, pattern: "^[^\\u0000-\\u001f]*$" }),
+  fromDate: Type.Optional(Day),
+  toDate: Type.Optional(Day),
+  platforms: Type.Optional(Type.Array(Platform, { minItems: 1, maxItems: 4, uniqueItems: true })),
+}, { additionalProperties: false });
+
+export type QuickSearchRequest = Static<typeof QuickSearchRequest>;
+export interface QuickDocument {
+  id: string;
+  title: string;
+  text: string;
+  sourceId: string;
+  sourceLabel: string;
+  platform: ContentPlatform;
+  publishedAt: string | null;
+  collectedAt: string;
+  url: string | null;
+}
+export interface QuickAssociation {
+  term: string;
+  documentIds: string[];
+}
+export interface QuickSubject {
+  id: "all" | "company" | "fruit";
+  label: string;
+  documentIds: string[];
+  associations: QuickAssociation[];
+}
+export interface QuickSearchResponse {
+  query: string;
+  fromDate: string | null;
+  toDate: string | null;
+  platforms: ContentPlatform[];
+  sampleLimit: number;
+  hasMore: boolean;
+  documents: QuickDocument[];
+  subjects: QuickSubject[];
+}
