@@ -172,7 +172,27 @@ CONDITION = rx(r"\b(?:(?:wet|dry|muddy|rocky|flat|icy|rough) (?:roads?|trails?|p
                r"commuting|office|flights?|gaming|camping|hardwood|carpet)\b|雨天|湿滑路面|长跑|慢跑|越野|宽脚|扁平足|通勤|办公|露营")
 
 
-def model_relationships(text, hits):
+def model_relation(sentence, before, between):
+    """Require a directed transition before attributing a switch."""
+    negative = NEGATED.search(sentence)
+    planned = PLANNED.search(sentence)
+    if ((re.search(r"\b(?:switch\w*|mov\w*|migrat\w*|upgrad\w*) from (?:my |the )?$", before, re.I)
+         and re.fullmatch(r"\s+to (?:my |the )?", between, re.I))
+        or (re.search(r"\breplac(?:e[ds]?|ing) (?:my |the )?$", before, re.I)
+            and re.fullmatch(r"\s+with (?:my |the )?", between, re.I))
+        or (re.search(r"从\s*$", before) and CHANGE_ZH.fullmatch(between.strip()))):
+        return "switch", ("negated" if negative else "planned" if planned else
+                          "reported" if MOVEMENT.search(sentence) and re.search(r"\b(?:i|we)(?:'ve)?\s+(?:just |recently |have )?(?:switched|moved|migrated|upgraded|replaced)\b|我(?:已经|刚)?从", before, re.I)
+                          else "unconfirmed")
+    if (re.search(r"\bor\b|还是", between, re.I) or
+            re.search(r"\bbetween\b", before, re.I) and re.search(r"\band\b", between, re.I)):
+        return "choice", "negated" if negative else "considered"
+    if CONTRAST.search(between):
+        return "compare", "negated" if negative else "question" if re.search(r"[?？]", sentence) else "reported"
+    return "co_mention", "unconfirmed"
+
+
+def model_relationships(text, hits, *, detailed=False):
     """Keep model comparisons out of the brand network, including same-brand pairs."""
     result = []
     models = [hit for hit in hits if hit["model"]]
@@ -187,12 +207,20 @@ def model_relationships(text, hits):
         if left["model"] == right["model"] and left["canonical"] == right["canonical"]:
             continue
         between = text[left["end"]:right["start"]]
-        if not (CONTRAST.search(between) or re.search(r"\bor\b|还是", between, re.I)
+        if not detailed and not (CONTRAST.search(between) or re.search(r"\bor\b|还是", between, re.I)
                 or re.search(r"\bbetween\b", sentence, re.I) and re.search(r"\band\b", between, re.I)):
             continue
-        a, b = sorted(local, key=lambda item: (item["canonical"], item["model"]))
+        def without_brand(prefix, hit):
+            brand = next((h for h in hits if not h["model"] and h["canonical"] == hit["canonical"]
+                          and h["end"] <= hit["start"] and not text[h["end"]:hit["start"]].strip()), None)
+            return prefix[:brand["start"] - hit["start"]] if brand else prefix
+
+        relation, state = (model_relation(sentence, without_brand(text[start:left["start"]], left),
+                                          without_brand(between, right)) if detailed else
+                           ("compare", "negated" if NEGATED.search(sentence) else "reported"))
+        a, b = local if relation == "switch" else sorted(local, key=lambda item: (item["canonical"], item["model"]))
         result.append(dict(brand_a=a["canonical"], model_a=a["model"], brand_b=b["canonical"], model_b=b["model"],
-                           relation_type="compare", state="negated" if NEGATED.search(sentence) else "reported",
+                           relation_type=relation, state=state,
                            source=a, target=b, raw=sentence, start=start, end=end, coordinate_space="focus"))
     return result
 
@@ -309,7 +337,7 @@ def segments(text, hits=(), *, legacy=False):
         yield start + left, end, start, end, sentence
 
 
-def observations(text, parsed, domain, seeds, anchor, coordinates=(), original="", *, legacy=False):
+def observations(text, parsed, domain, seeds, anchor, coordinates=(), original="", *, legacy=False, detailed=False):
     hits = entities(text, domain, seeds, generations=not legacy)
     relations = relationships(text, hits, parsed)
     opinions, attributes = [], []
@@ -414,7 +442,7 @@ def observations(text, parsed, domain, seeds, anchor, coordinates=(), original="
             attributes.append({**base, "attribute": attr, "attribute_start": left + l,
                                "attribute_end": left + r, "state": "requested" if requested else "observed"})
     return {"mentions": hits, "attributes": attributes, "relations": relations, "opinions": opinions,
-            "model_relations": model_relationships(text, hits)}
+            "model_relations": model_relationships(text, hits, detailed=detailed)}
 
 def bind_study(study, signals, parsed):
     from .money_facts import extract
@@ -424,11 +452,12 @@ def bind_study(study, signals, parsed):
     for i, result in signals.items():
         text = study.rows[i]["focus"]
         row = study.rows[i]
+        detailed = getattr(study, "commerce_version", 1) == 2
         facts = observations(text, parsed.get(i, {}), domain, seeds, anchor,
                              row.get("focus_coordinates") or (), row.get("norm", ""),
-                             legacy=getattr(study, "legacy_targets", False))
+                             legacy=getattr(study, "legacy_targets", False), detailed=detailed)
         result["targets"] = facts
-        result["prices"] = extract(text, mentions=facts["mentions"], group=row["group"], day=row["day"], original=row.get("norm"),
+        result["prices"] = extract(text, detailed=detailed, mentions=facts["mentions"], group=row["group"], day=row["day"], original=row.get("norm"),
                                    category=study.config.seeds[0] if len(study.config.seeds) == 1 else None)
         if not any(stage["stage"] == "budget" for stage in result["purchase"]):
             result["purchase"].extend({**hit, "stage": "budget"} for hit in result["prices"] if hit["kind"] == "预算")
@@ -451,7 +480,7 @@ def target_claim(signals, predicate):
     if "model_a" in predicate:
         relevant = [rel for rel in matches["model_relations"]
                     if all(rel[k] == predicate[k] for k in ("brand_a", "brand_b", "model_a", "model_b"))
-                    and rel["state"] == predicate["relation_state"]]
+                    and rel["relation_type"] == predicate["relation"] and rel["state"] == predicate["relation_state"]]
     elif "brand_a" in predicate:
         relevant = [rel for rel in matches["relations"] if all(rel[k] == predicate[k] for k in ("brand_a", "brand_b"))
                     and rel["relation_type"] == predicate["relation"] and rel["state"] == predicate.get("relation_state", "reported")]
@@ -508,17 +537,26 @@ def unconfirmed_pairs(study, signals, ids):
             for (a, b, kind, state), docs in sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))[:20]]
 
 
+def thread_counts(study, members):
+    threads = [study.rows[i]["thread_id"] for i in set(members)]
+    return dict(known_threads=len({key for key in threads if key}),
+                missing_thread_documents=sum(not key for key in threads))
+
+
 def model_pairs(study, signals, ids):
     groups = {}
     for i in ids:
         for rel in signals[i]["targets"]["model_relations"]:
-            key = tuple(rel[k] for k in ("brand_a", "model_a", "brand_b", "model_b", "state"))
+            key = tuple(rel[k] for k in ("brand_a", "model_a", "brand_b", "model_b", "state", "relation_type"))
             groups.setdefault(key, set()).add(i)
     rows = []
-    for (a, ma, b, mb, state), members in sorted(groups.items(), key=lambda x: (-len(x[1]), x[0]))[:20]:
+    detailed = getattr(study, "commerce_version", 1) == 2
+    ordered = sorted(groups.items(), key=lambda x: (x[0][-1] == "co_mention", -len(x[1]), x[0]))
+    for (a, ma, b, mb, state, kind), members in (ordered if detailed else ordered[:20]):
         pair = dict(brand_a=a, model_a=ma, brand_b=b, model_b=mb)
-        rows.append(dict(**pair, relation_type="compare", state=state, documents=len(members),
-                         evidence_ref=study.evidence(members, **pair, relation="compare", relation_state=state)))
+        extra = thread_counts(study, members) if detailed else {}
+        rows.append(dict(**pair, **extra, relation_type=kind, state=state, documents=len(members),
+                         evidence_ref=study.evidence(members, **pair, relation=kind, relation_state=state)))
     return rows
 
 
@@ -554,11 +592,15 @@ def feedback_groups(study, signals, ids):
             mixed = values is None or len(values) > 3
             extra["experience"] = {"usedDocuments": len(used.get(key, ())),
                                    "mixedConditions": mixed, "conditions": [] if mixed else list(values)}
+        if getattr(study, "commerce_version", 1) == 2:
+            extra.update(thread_counts(study, members))
         rows.append({**labels, **extra, "documents": len(members), "threads": len(threads),
                      "examples": examples.get((brand, model, attr, direction), []),
                      "evidence_ref": study.evidence(members, role="model_feedback", **labels)})
     shown = sorted(rows, key=lambda row: (-row["threads"], -row["documents"], row["brand"], row["model"] or "",
-                                          row["attribute"], row["polarity"]))[:40]
+                                          row["attribute"], row["polarity"]))
+    if getattr(study, "commerce_version", 1) != 2:
+        shown = shown[:40]
     # Only count the model rows actually returned. One review may discuss several
     # models, or praise and criticise the same model in separate clauses.
     by_attribute = {}

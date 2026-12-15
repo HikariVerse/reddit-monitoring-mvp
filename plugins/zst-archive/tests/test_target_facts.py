@@ -183,6 +183,10 @@ def test_attribute_coverage_counts_the_union_of_displayed_model_reviews():
     data = feedback_groups(s, signals, [0, 1, 2])
     assert data["feedback_truncated"] and len(data["feedback"]) == 40
     assert data["feedback_coverage"][0]["documents"] == 1
+    s.commerce_version = 2
+    complete = feedback_groups(s, signals, [0, 1, 2])
+    assert not complete["feedback_truncated"] and len(complete["feedback"]) > 40
+    assert complete["feedback_coverage"][0]["documents"] == 3
 
 
 def test_usage_cue_and_intent_stay_on_their_own_model_and_predicate():

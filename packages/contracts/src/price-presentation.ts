@@ -11,7 +11,7 @@ export function priceAmountRoleLabel(role?: string, language: 'zh' | 'en' = 'zh'
   return labels[role ?? '']?.[language === 'zh' ? 0 : 1] ?? role ?? '';
 }
 
-export function priceCohortLabel(row: { cohort?: string; currency?: string; period?: string; target?: string; target_label?: string; kind?: string; amount_role?: string; market?: string; publication_month?: string; specification?: string }, language: 'zh' | 'en' = 'zh'): string {
+export function priceCohortLabel(row: { cohort?: string; currency?: string; period?: string; target?: string; target_label?: string; kind?: string; amount_role?: string; market?: string; publication_month?: string; specification?: string; isolated?: boolean }, language: 'zh' | 'en' = 'zh'): string {
   if (!row.currency && !row.target && !row.target_label) return row.cohort ?? '';
   const zh = language === "zh";
   const kindNames: Record<string, string> = { "标价": "List price", "预算": "Budget", "实付": "Reported payment", "订阅": "Subscription", "促销价": "Promotion", "折扣": "Discount" };
@@ -20,5 +20,6 @@ export function priceCohortLabel(row: { cohort?: string; currency?: string; peri
   const month = row.publication_month === "unknown" ? (zh ? "发布日期不明" : "Date unknown") : row.publication_month;
   const period = row.publication_month && row.period === "unspecified" && row.kind !== "订阅" ? "" : pricePeriodLabel(row.period, language);
   return [row.currency, row.target_label ?? row.target, row.specification === "unspecified" ? (zh ? "规格未确认" : "Specification unknown") : row.specification,
-    market, month, period, kind, priceAmountRoleLabel(row.amount_role, language)].filter(Boolean).join(" / ");
+    market, month, period, kind, priceAmountRoleLabel(row.amount_role, language),
+    row.isolated ? (zh ? '逐篇保留' : 'Single-document group') : ''].filter(Boolean).join(" / ");
 }

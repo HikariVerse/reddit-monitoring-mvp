@@ -736,7 +736,8 @@ def commercial(study, mid, ids, filters):
             "total_edges": len(pairs),
             "denominator": n,
             "layer": "direct_comparison_only",
-            **({"unconfirmed": target_facts.unconfirmed_pairs(study, sig, ids), "model_pairs": models} if attributed else {}),
+            **({"unconfirmed": target_facts.unconfirmed_pairs(study, sig, ids), "model_pairs": [row for row in models if row["relation_type"] == "compare"]} if attributed else {}),
+            **({"model_links": models} if attributed and getattr(study, "commerce_version", 1) == 2 else {}),
         }
 
     # --- MI13: Brand Co-occurrence Network (Lift & NPMI, strictly separated from MI14) ---

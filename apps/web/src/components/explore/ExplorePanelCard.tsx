@@ -7,6 +7,7 @@ import type {
   ExploreSourceProfile,
 } from '../../../../../packages/contracts/src/explore';
 import { useI18n } from '@/i18n/translations';
+import { modelLink } from '../../../../../packages/contracts/src/model-links';
 import { priceCohortLabel } from '../../../../../packages/contracts/src/price-presentation';
 import { topicExpressions, demandZh as DEMAND_LABELS } from '../../../../../packages/contracts/src/panel-comparisons';
 import { directSignals, intent } from '../../../../../packages/contracts/src/explore-intent';
@@ -196,7 +197,7 @@ export function ExplorePanelCard({
       : asList(findMetric(panel, 'MI24')?.data?.omitted_examples).length ? 'quotes' : signals?.anchor && !hasStages?'offers':'stages');
   const [priceCohortIndex, setPriceCohortIndex] = useState(0);
   const [brandMeasure, setBrandMeasure] = useState<'documents'|'sov_share'|'coverage_rate'>('documents');
-  const [p13Tab, setP13Tab] = useState<'sov' | 'compare' | 'cooccur' | 'models'>(hasRows('MI14','model_pairs') ? 'models' : hasRows('MI06','brands') || hasRows('MI05','brands') ? 'sov' : hasRows('MI14','pairs') ? 'compare' : 'cooccur');
+  const [p13Tab, setP13Tab] = useState<'sov' | 'compare' | 'cooccur' | 'models'>(hasRows('MI14','model_links') || hasRows('MI14','model_pairs') ? 'models' : hasRows('MI06','brands') || hasRows('MI05','brands') ? 'sov' : hasRows('MI14','pairs') ? 'compare' : 'cooccur');
   const [p14Tab, setP14Tab] = useState<'matrix' | 'attr' | 'scenario' | 'workaround' | 'feedback'>(() =>
     topic !== 'related' && hasRows('MI19','feedback') ? 'feedback' :
     topic !== 'related' && hasRows('MI19','cells') ? 'matrix'
@@ -961,6 +962,17 @@ export function ExplorePanelCard({
         : t('Unknown target','未记录评价对象');
       const prefix = `${target} · `;
       const negFullShare = totalDocs > 0 ? pctStr(negDocs / totalDocs) : '—';
+      const runtime = record(sl07?.data.runtime ?? sl09?.data.runtime);
+      const method = runtime?.available
+        ? [runtime.windowVersion === 2 ? '按对象取句' : '讨论语句',
+           (runtime.fallbackReason ? '回退至 ' : '')+'XLM-R '+(runtime.device === 'gpu' ? 'GPU' : 'CPU')+
+             (runtime.weightFile === 'model_int8.onnx' ? ' INT8' : runtime.weightFile === 'model_fp16.onnx' ? ' FP16' : ''),
+           '不同精度可能改变边界分类，跨次对比请核对引擎和原文',
+           '实际推断 '+asNum(runtime.scoredDocs)+' 段，用时 '+Math.round(asNum(runtime.elapsedMs))+' ms',
+           runtime.sessionLoadMs ? '模型首次加载 '+Math.round(asNum(runtime.sessionLoadMs))+' ms' : ''].filter(Boolean).join(' · ')
+        : runtime?.skippedReason === 'product_clauses' ? '商品分句规则'
+        : runtime?.device === 'rule_fallback' ? runtime.requested ? '本地模型不可用，已使用规则' : '规则分析' : '';
+      const skipped = asNum(runtime?.unassertedDocs);
       const option: EChartOption | null = labels.length > 0 ? {
         tooltip: { trigger: 'item', formatter: '{b}: {c} ({d}%)' },
         title: totalDocs > 0 ? {
@@ -998,7 +1010,8 @@ export function ExplorePanelCard({
         ],
         rows: labels.map((l) => ({ label: sentName(l.label), documents: l.documents, share: pctStr(l.share ?? l.documents/totalDocs) })),
         pointCount:labels.filter(l=>l.documents>0).length,
-        note:den>0 ? '负向在单向评价中占 '+negRate+'（'+negDocs+' / '+den+'），在全部样本中占 '+negFullShare+'（'+negDocs+' / '+totalDocs+'）' : undefined,
+        note:[den>0 ? '负向在单向评价中占 '+negRate+'（'+negDocs+' / '+den+'），在全部样本中占 '+negFullShare+'（'+negDocs+' / '+totalDocs+'）' : undefined,
+          method, skipped ? skipped+' 条缺少可归属的断言，暂不判定' : ''].filter(Boolean).join(' · '),
         summary: prefix + (totalDocs === 1
           ? t(`One item classified as ${sentName(labels[0].label)}. Check the source before interpreting it.`, `只有 1 条样本，系统归类为「${sentName(labels[0].label)}」。请核对原文，暂不判断整体口碑。`)
           : den > 0 && den < 5
@@ -1165,7 +1178,7 @@ export function ExplorePanelCard({
       }
       if (p12Tab === 'prices' || p12Tab==='distribution') {
         const cohorts = asList<{ cohort?: string; currency?: string; period?: string; target?: string; target_label?: string; kind?: string; amount_role?: string;
-          documents?:number; known_threads?:number; mentions?: number; observations?: number; min?: number; median?: number; max?: number; evidence_ref?: { id?: string };
+          documents?:number; known_threads?:number; missing_thread_documents?:number; mentions?: number; observations?: number; min?: number; median?: number; max?: number; evidence_ref?: { id?: string };
           buckets?: Array<{ lower: number; upper: number; inclusive_upper: boolean; mentions: number; evidence_ref?: { id?: string; member_count?:number } }> }>(
           mi24?.data?.cohorts,
         );
@@ -1197,6 +1210,7 @@ export function ExplorePanelCard({
             { key: 'cohort', label: t('Price group · Publication month', '金额组 · 发布月') },
             { key: 'documents', label: t('Items','原文篇数') },
             { key: 'known', label: t('Known threads','已知讨论串') },
+            { key: 'missing', label: t('No thread ID','缺串号篇数') },
             { key: 'mentions', label: t('Mentions', '提及次数') },
             { key: 'min', label: t('Min', '最低') },
             { key: 'median', label: t('Median', '中位数') },
@@ -1206,14 +1220,14 @@ export function ExplorePanelCard({
           note:cohorts.some(c=>(c.observations ?? c.mentions ?? 0)<3) ?
             t('Groups with fewer than three amounts do not establish a typical price.','不足 3 次金额提及的分组，不能据中位数估算典型价格。'):undefined,
           rows: cohorts.map((c) => ({
-            cohort: cohortLabel(c), documents:c.documents ?? '—', known:c.known_threads ?? '—',
+            cohort: cohortLabel(c), documents:c.documents ?? '—', known:c.known_threads ?? '—',missing:c.missing_thread_documents ?? '—',
             mentions: c.observations ?? c.mentions ?? '—',
             min: c.min ?? '—',
             median: c.median ?? '—',
             max: c.max ?? '—',
           })),
           summary: cohorts.length > 0
-            ? `共 ${cohorts.length} 个独立金额组，另有 ${omitted} 次金额未计入。按发布月份、币种和用途分组。预算只表示期望支出，不能与实付金额合并估算成交价。`
+            ? `共 ${cohorts.length} 个独立金额组，另有 ${omitted} 次金额未计入。按商品、规格、市场、发布月、币种和报价类型分组。预算只表示期望支出，不能与实付金额合并估算成交价。`
             : `有 ${asNum(pr24?.data?.documents)} 条价格讨论，暂未形成可比较的金额组。`,
           primaryEvidenceId: cohorts.length===1?extractEvidenceId(selected):undefined,
           rowEvidenceIds: cohorts.map((c) => extractEvidenceId(c)),
@@ -1250,17 +1264,18 @@ export function ExplorePanelCard({
       const mi13 = findMetric(panel, 'MI13');
 
       if (p13Tab === 'models') {
-        const pairs = asList(mi14?.data?.model_pairs);
+        const pairs = asList(mi14?.data?.model_links ?? mi14?.data?.model_pairs);
         return {
           option:null,
-          columns:[{key:'pair',label:t('Models','型号对')},{key:'state',label:t('Context','比较语境')},{key:'documents',label:t('Items','篇数')}],
+          columns:[{key:'pair',label:t('Models','型号对')},{key:'state',label:t('Context','关系与语境')},{key:'documents',label:t('Items','篇数')},
+            {key:'known',label:t('Known threads','已知讨论串')},{key:'missing',label:t('No thread ID','缺串号篇数')}],
           rows:pairs.map(p=>({
-            pair:[p.brand_a,p.model_a,'vs',p.brand_b,p.model_b].join(' '),
-            state:p.state==='negated' ? t('Negated','否定语境') : p.state==='reported' ? t('Compared','同句对照') : '—',
-            documents:p.documents,
+            pair:modelLink(p,lang).pair,state:modelLink(p,lang).context,
+            documents:p.documents,known:p.known_threads ?? '—',missing:p.missing_thread_documents ?? '—',
           })),
           rowEvidenceIds:pairs.map(extractEvidenceId),
-          summary:t('Same-sentence model comparisons may include alternatives and negations. They do not establish a preference.',
+          summary:mi14?.data?.model_links ? t('Arrows indicate a stated direction. Only self-reports describe a completed switch.',
+            '箭头仅标示原句方向。只有「换用 · 本人自述」描述已换用，备选和共提不能推断偏好。') : t('Same-sentence model comparisons may include alternatives and negations. They do not establish a preference.',
             '按同句出现的两个具体型号核查，包含同品牌备选和否定语境，未据此推断购买偏好。'),
         };
       }
@@ -1383,6 +1398,7 @@ export function ExplorePanelCard({
           const examples=asList(group.examples);
           return {
             product:[group.brand,group.model].filter(Boolean).join(' '),
+            known:group.known_threads ?? '—',missing:group.missing_thread_documents ?? '—',
             attribute:group.attribute, polarity:polarity[String(group.polarity)] ?? '—', documents:group.documents,
             excerpt:examples.map(e=>{
               const conditions=asList(e.conditions).map(x=>x.raw).filter(Boolean).join('、');
@@ -1394,6 +1410,7 @@ export function ExplorePanelCard({
           option:null,
           columns:[{key:'product',label:t('Brand / model','品牌 / 型号')},{key:'attribute',label:t('Attribute','属性')},
             {key:'polarity',label:t('Direction','评价')},{key:'documents',label:t('Items','篇数')},
+            {key:'known',label:t('Known threads','已知讨论串')},{key:'missing',label:t('No thread ID','缺串号篇数')},
             {key:'excerpt',label:t('Usage · conditions · excerpts','使用状态 · 同句条件 · 原文示例')}],
           rows:lines,rowEvidenceIds:feedback.map(extractEvidenceId),
           customBody:lines.length>1 ? <FeedbackMatrix rows={lines} refsByRow={feedback.map(extractEvidenceId)} open={onOpenEvidence}/> : undefined,
@@ -1754,7 +1771,7 @@ export function ExplorePanelCard({
       return (
         <>
         <ToggleGroup value={[p13Tab]} onValueChange={(v) => { const next = v[v.length - 1]; if (next === 'sov' || next === 'compare' || next === 'cooccur' || next === 'models') setP13Tab(next); }}>
-          {asList(findMetric(panel,'MI14')?.data?.model_pairs).length>0 && <ToggleGroupItem value="models">{t('Model comparisons','型号对照')}</ToggleGroupItem>}
+          {(hasRows('MI14','model_links') || hasRows('MI14','model_pairs')) && <ToggleGroupItem value="models">{t('Model comparisons','型号对照')}</ToggleGroupItem>}
           <ToggleGroupItem value="sov">{t('Brand SOV', '品牌份额')}</ToggleGroupItem>
           <ToggleGroupItem value="compare">{t('Direct Compare', '直接竞品对比')}</ToggleGroupItem>
           <ToggleGroupItem value="cooccur">{t('Co-occurrence', '共提网络')}</ToggleGroupItem>

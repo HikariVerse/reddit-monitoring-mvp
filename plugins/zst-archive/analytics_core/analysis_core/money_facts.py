@@ -93,7 +93,22 @@ def amount_role(left, right, role):
     return "未分类"
 
 
-def extract(text, *, mentions=(), group="", day=None, role="core", category=None, original=None):
+PACKAGE = re.compile(r"\b(?:pack of \d+|\d+\s*(?:pairs?|pieces?|units?|pcs)|single pair|two pairs?|three pairs?|"
+                     r"refurbished|pre[- ]owned|open[- ]box|second[- ]hand|used pair|brand new)\b|二手|翻新|全新|单件|\d+双", re.I)
+
+
+def offer_details(context):
+    # Keep simultaneous size, packaging and accessory qualifiers. A size such
+    # as UK 10 describes the shoe and does not identify the country of sale.
+    qualifiers = sorted({m.group().casefold() for pattern in (SPEC, BUNDLE, PACKAGE)
+                         for m in pattern.finditer(context)})
+    location = SPEC.sub(" ", context)
+    markets = [key for key, pattern in MARKETS.items() if re.search(pattern, location, re.I)]
+    return (" · ".join(qualifiers) or "unspecified",
+            markets[0] if len(markets) == 1 else "unknown", len(markets) > 1)
+
+
+def extract(text, *, detailed=False, mentions=(), group="", day=None, role="core", category=None, original=None):
     if not any(c.isdigit() for c in text):
         return []
     facts = []
@@ -171,6 +186,9 @@ def extract(text, *, mentions=(), group="", day=None, role="core", category=None
                 kind = "标价"
             spec = BUNDLE.search(context) or SPEC.search(context)
             specification = spec.group().casefold() if spec else "unspecified"
+            conflict = False
+            if detailed:
+                specification, market, conflict = offer_details(context)
             name, target = None, None
             if len(brands) == 1 and len(models) <= 1:
                 name = " ".join([*brands, *models])
@@ -178,7 +196,7 @@ def extract(text, *, mentions=(), group="", day=None, role="core", category=None
             elif not brands and category and not models:
                 name, target = category, "category:" + category.casefold()
             month = day[:7] if day else "unknown"
-            omitted = ("currency" if currency.startswith("unknown") else
+            omitted = ("market" if conflict else "currency" if currency.startswith("unknown") else
                        "role" if kind not in ("预算", "实付", "标价", "促销价", "订阅") else
                        "target" if not target else
                        "specification" if kind != "预算" and not target.startswith("model:") and

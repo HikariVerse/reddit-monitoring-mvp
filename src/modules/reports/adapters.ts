@@ -15,6 +15,7 @@ import { adaptCardPage, activityRange, savedPoint } from "./bulletin-page";
 import { getMonitorOverview, listMonitorPosts, listResearchTasks, runL2ResearchComparison } from "../intelligence/index";
 import { runL1ResearchOverview } from "../projects/index";
 import { contextualEvidenceText } from '../../shared/text/research-evidence';
+import { modelLink } from '../../../packages/contracts/src/model-links';
 import { priceCohortLabel, pricePeriodLabel, priceAmountRoleLabel } from '../../../packages/contracts/src/price-presentation';
 import type {
   AdaptedAnalysisBundle,
@@ -855,6 +856,13 @@ export async function adaptExploreAnalysis(
     const pairLbl = `${String(row.brand_a ?? "")} vs ${String(row.brand_b ?? "")}`;
     queueRef("brand_competition", row, `直接竞品对比代表原文（${pairLbl}）`, pairLbl, 2);
   }
+  const linked = findMetric(p13, "MI14")?.data;
+  const allModelLinks = asArray(linked?.model_links ?? linked?.model_pairs);
+  const modelLinks = allModelLinks.slice(0, 10);
+  for (const row of modelLinks) {
+    const {label} = modelLink(row);
+    queueRef("brand_competition", row, "型号关系原文（" + label + "）", label, 2);
+  }
   // P14 attribute sentiment / matrix / scenarios / workarounds evidence (PR07/MI19/PR13/OD16)
   for (const row of asArray(findMetric(p14, "PR07")?.data.attributes).slice(0, 3)) {
     queueRef("brand_attribute_matrix", row, `属性负面口碑代表原文（${String(row.attribute ?? "")}）`, String(row.attribute ?? ""), 2);
@@ -1644,7 +1652,7 @@ export async function adaptExploreAnalysis(
                   typeof c.median === "number" ? pricePrecision(c.median) : "—",
                   asNum(c.observations ?? c.n) > 1 && typeof c.min === "number" && typeof c.max === "number"
                     ? `${pricePrecision(c.min)}–${pricePrecision(c.max)}` : "—",
-                  typeof (c.known_threads ?? c.threads) === "number" ? fmtInt(asNum(c.known_threads ?? c.threads)) : "—",
+                  typeof c.known_threads === "number" ? fmtInt(c.known_threads) : "—",
                   typeof c.documents==="number" ? fmtInt(c.documents) : "—",
                 ]),
               },
@@ -1743,6 +1751,19 @@ export async function adaptExploreAnalysis(
             },
           ]
         : []),
+      ...(modelLinks.length ? [{
+        id: "C_P13_MODEL_LINKS",
+        title: "型号关系与语境（列出 " + modelLinks.length + " / " + allModelLinks.length + " 组，箭头仅标示原句方向）",
+        pointEvidence: pointsFor("brand_competition", modelLinks, row => modelLink(row).label),
+        kind: "table" as const, unit: "篇", xLabels: [], series: [],
+        table: {
+          columns: ["型号关系", "篇数", "已知讨论串", "缺串号篇数"],
+          rows: modelLinks.map(row => [modelLink(row).label, fmtInt(asNum(row.documents)),
+            typeof row.known_threads === "number" ? fmtInt(row.known_threads) : "—",
+            typeof row.missing_thread_documents === "number" ? fmtInt(row.missing_thread_documents) : "—"]),
+        },
+        evidenceIds: evidenceByModule.get("brand_competition") ?? [],
+      }] : []),
       ...(!compPairs.length && coEdges.length
         ? [
             {

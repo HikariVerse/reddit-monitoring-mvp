@@ -411,7 +411,7 @@ export function buildExplorePanelRules(
           const mi05 = panel.metrics.find((m) => m.metric_id === 'MI05');
           const mi14 = panel.metrics.find((m) => m.metric_id === 'MI14');
           const brands = Array.isArray(mi05?.data?.brands) ? (mi05.data.brands as Array<{ brand?: string; documents?: number; sov_share?: number }>) : [];
-          const pairs = [mi14?.data?.pairs,mi14?.data?.model_pairs].flatMap(v=>Array.isArray(v) ? v : []);
+          const pairs = [mi14?.data?.pairs,mi14?.data?.model_links ?? mi14?.data?.model_pairs].flatMap(v=>Array.isArray(v) ? v : []);
           if (brands.length <= 1 && pairs.length === 0) {
             return {
               autoState: 'compact',

@@ -27,6 +27,12 @@ const raw={
       buckets:[2,4,0,3].map((mentions,i)=>({lower:i*10,upper:i*10+10,inclusive_upper:i===3,mentions,
         evidence_ref:ref("p"+i,[1,3,0,2][i])})),evidence_ref:ref("price",6)},
       {currency:"EUR",kind:"标价",observations:2,documents:1,buckets:[]}]}}),
+    panel("P13",{MI14:{model_links:[
+      {brand_a:"Nike",model_a:"Vomero 18",brand_b:"Nike",model_b:"Pegasus 41",relation_type:"switch",state:"planned",
+        documents:2,known_threads:1,missing_thread_documents:1,evidence_ref:ref("planned",2)},
+      {brand_a:"Nike",model_a:"Pegasus 41",brand_b:"Nike",model_b:"Vomero 18",relation_type:"co_mention",state:"unconfirmed",
+        documents:1,known_threads:0,missing_thread_documents:1,evidence_ref:ref("mentions")},
+    ]}}),
     panel("P14",{MI19:{brands:["A","B"],attributes:["noise"],cells:[
       {brand:"A",attribute:"noise",documents:5,net_sentiment:.334,opinion_denominator:3,positive:2,negative:1,evidence_ref:ref("cellA",5)},
       {brand:"B",attribute:"noise",documents:2,net_sentiment:1,opinion_denominator:2,positive:2,negative:0,evidence_ref:ref("cellB",2)},
@@ -69,6 +75,11 @@ test("P04/06/07/12/14 use the same ordered populations online and in standalone 
   const ids=(id:string)=>get(id).pointEvidence?.map(p=>p?.evidenceId);
   assert.deepEqual(ids("C_P04_TERMS"),Array.from({length:15},(_,i)=>"term"+i));
   assert.equal(get("C_P04_TERMS").series[0].data[14],15);
+  assert.deepEqual(ids("C_P13_MODEL_LINKS"),["planned","mentions"]);
+  assert.deepEqual(get("C_P13_MODEL_LINKS").table?.rows,[
+    ["Nike Vomero 18 → Nike Pegasus 41 · 换用 · 计划中","2","1","1"],
+    ["Nike Pegasus 41 · Nike Vomero 18 · 仅共提 · 待核验","1","0","1"]
+  ]);
   assert.deepEqual(ids("C_P06_RHYTHM"),["sat"]);
   assert.deepEqual(ids("C_P06_CHANGE"),["change3","change0"]);
   assert.deepEqual(get("C_P06_CHANGE").table?.rows,[["B",1,6,5],["A",5,2,-3]]);

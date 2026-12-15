@@ -913,6 +913,7 @@ def price(study, mid, ids, filters):
             for role, records in sorted(by_role.items())], "denominator_evidence": study.evidence(ids, role="price_population")}
     seed_tokens = [s.strip().lower() for s in (getattr(study.config, "seeds", ()) or ()) if len(s.strip()) >= 2]
     grouped_prices = study.config.admission_version >= 5
+    detailed = grouped_prices and getattr(study, "commerce_version", 1) == 2
     observed = set()
     cohorts = defaultdict(list)
     omitted = []
@@ -948,6 +949,11 @@ def price(study, mid, ids, filters):
             key = (fact["currency"], fact["period"], target_id or "category_reference", fact_kind, role)
             if grouped_prices:
                 key += (fact["market"], fact["publication_month"], fact["specification"])
+                if detailed:
+                    # An unknown market, date or bundle is not a shared value.
+                    isolated = (fact["market"] == "unknown" or fact["publication_month"] == "unknown"
+                                or any(x in fact["specification"] for x in ("bundle", "套装", "含配件", "加赠")))
+                    key += (i if isolated else -1,)
                 if (i, key, amount) in observed:
                     continue
                 observed.add((i, key, amount))
@@ -978,8 +984,13 @@ def price(study, mid, ids, filters):
             kde = [{"value": float(point), "density": float(density)} for point, density in zip(
                 points, gaussian_kde(values)(points), strict=True)]
         threads = {study.rows[i]["thread_id"] or study.rows[i]["document_id"] for i in members} if grouped_prices else set()
+        extra = {}
+        if detailed:
+            from .target_facts import thread_counts
+            extra = thread_counts(study, members)
+            extra.update(threads=extra["known_threads"], isolated=key[8] != -1)
         output.append({**cohort, **stats.desc(values), "observations": len(values), "documents": len(set(members)),
-                       **({"threads": len(threads)} if grouped_prices else {}),
+                       **({"threads": len(threads)} if grouped_prices else {}), **extra,
                        "buckets": bucket_rows, "kde": kde, "evidence_ref": study.evidence(members, **cohort),
                        "examples": _examples(study, zip(members, records, strict=True))})
     return ("exploratory" if output else "insufficient_data", "" if output else
