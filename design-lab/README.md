@@ -12,14 +12,11 @@ npm run design-lab
 - 实验室历史令牌参考：[DESIGN.md](./DESIGN.md)
 - 正式生产构建 `npm run build:web` 不会打包 `design-lab/`。
 
-## 分支与 Design Lab 快速迭代工作流
+## 快速迭代
 
-1. **建立隔离实验分支（保留回滚基线）**：从当前目标主线切出独立设计分支（如 `git checkout -b feat/ui-<topic>`）并记录基线提交 SHA，确保主线随时可回滚。
-2. **启动 Design Lab 并快速迭代**：运行 `npm run design-lab`，直接修改 `apps/web/src/` 中的公共组件、页面布局、样式或图表；利用 Vite HMR 与右下角 **Design Lab 工具栏**切换角色（`owner`/`admin`/`viewer`/`guest`）、数据样本、边界预设（如 `?labQuota=zero_cap|unlimited|disabled|error|empty`）、主题与视口尺寸即时预览。
-3. **契约对齐与静态/单测验证**：迭代定稿后，若涉及接口字段消费，先与真实后端 DTO 对齐并同步更新 `design-lab/src/adapters/mockFetch.ts`；随后执行 `npm run typecheck && npm run build && npm run lint:web && npm run test:unit`。
-4. **合并回主线或安全回滚**：
-   - **合并**：确认验收无误后，将实验分支合并回目标主线并按需重建部署镜像（如 Docker `app`/`proxy`）。
-   - **回滚**：若方案需放弃或重来，直接切回第 1 步记录的基线分支/SHA 即可无损恢复。
+沙盒直接使用 `apps/web/src/` 正式源码。通过 HMR 和工具栏切换角色、主题、视口和样本。配额边界可用 `?labQuota=zero_cap|unlimited|disabled|error|empty` 预览。接口变化可对照真实 DTO 更新 `design-lab/src/adapters/mockFetch.ts`。
+
+模拟层简化了权限，例如多数 viewer 写请求会返回 403，而正式服务允许有权限的 viewer 创建个人项目。真实权限、持久化和费用行为以服务端为准。
 
 ## 三种实验模式
 
@@ -47,9 +44,3 @@ npm run design-lab
 
 - 报告新建向导、运行进度轮询、在线/离线 HTML 报告阅读与导出。
 - 真实采集任务执行、外部 LLM 调用与真实后端持久化写入（所有写入均在 `design-lab/src/adapters/mockFetch.ts` 内存中模拟，刷新页面即重置）。
-
-## 共享组件复用与合入正式系统说明
-
-- **零重复源码**：`design-lab/` 不复制业务页面与 UI 组件，而是通过 `design-lab/vite.config.ts` 的 `@` 别名直接引用 `apps/web/src/`；仅 `design-lab/src/adapters/mockFetch.ts` 与 `design-lab/src/data/` 属于沙盒专用模拟层。
-- **可迁移性实测**：已验证修改共享组件 `apps/web/src/components/ui/page-layout.tsx`（`PageContainer`）后，无需刷新页面即可通过 Vite HMR 同步反映在 `/workspace` 与 `/reports` 等多个沙盒页面。
-- **合入方式**：在沙盒中打磨确认后的 `apps/web/src/` 修改本身即处于正式前端源码目录，确认无误后通过 `npm run typecheck && npm run build:web` 验证，直接向主干提交或 cherry-pick 对应前端变更即可，无需任何代码转译。

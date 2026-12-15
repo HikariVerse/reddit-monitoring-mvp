@@ -2,44 +2,39 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-export function verificationScope(files, { event, full = false, forceBrowser = false, release: _release = false }) {
+export function verificationScope(files, { event, full = false, forceBrowser = false }) {
   const scope = {
-    api: false, web: false, postgres: false, browser: forceBrowser,
-    docker: event === "workflow_dispatch", workflow: false, archive: full,
+    api: full, web: full, postgres: full, browser: full || forceBrowser,
+    docker: event === "workflow_dispatch", workflow: full, archive: full,
+    lab: false, panels: false,
   };
-  const areas = new Set();
-
   for (const file of files) {
-    if (/^(README\.md|AGENTS\.md|\.github\/pull_request_template\.md)$|^docs\/|^\.github\/(CODEOWNERS$|ISSUE_TEMPLATE\/)/.test(file)) continue;
+    if (/\.(md|mdc|markdown)$/i.test(file) || /^docs\/|^\.github\/(CODEOWNERS$|ISSUE_TEMPLATE\/)/.test(file)) continue;
     if (/^\.github\/workflows\/|^scripts\/ci-scope\.(mjs|test\.mjs)$/.test(file)) {
       scope.workflow = true;
-      areas.add("shared");
     } else if (/^(Dockerfile|\.dockerignore|docker-compose\.yml|scripts\/verify-container-build\.sh)$|^deploy\//.test(file)) {
       scope.docker = true;
     } else if (file.startsWith("plugins/zst-archive/")) {
       scope.archive = true;
+      if (file.endsWith("/product-feedback-v4.json")) scope.api = true;
+    } else if (file.startsWith("design-lab/")) {
+      scope.lab = true;
+    } else if (file.startsWith("tests/browser/explore-panels/")) {
+      scope.panels = true;
     } else if (file.startsWith("tests/browser/")) {
       scope.browser = true;
-      scope.api = true; // Root typecheck includes browser test sources.
     } else if (file.startsWith("apps/web/") || file === "scripts/check-web-bundle.mjs") {
-      areas.add("web");
-    } else if (/^(src|apps\/api|data|tests)\//.test(file) ||
-               /^(eslint\.config\.mjs|\.dependency-cruiser\.cjs)$/.test(file)) {
-      areas.add("api");
+      scope.web = true;
+      if (event === "push" && !/\.css$/.test(file)) scope.browser = true;
+    } else if (/^tests\/unit\/|^scripts\/check-.*\.ts$|^(eslint\.config\.mjs|\.dependency-cruiser\.cjs)$/.test(file)) {
+      scope.api = true;
+    } else if (/^(src|apps\/api|data|tests)\//.test(file)) {
+      scope.api = scope.postgres = true;
     } else {
-      areas.add("shared"); // Locks, contracts, scripts, and new paths use shared build/typecheck checks.
+      scope.api = scope.web = scope.postgres = true;
     }
   }
-
-  if (full || (event === "push" && (areas.size || scope.browser || scope.docker))) {
-    scope.api = scope.web = scope.postgres = scope.browser = true;
-  } else if (areas.has("shared")) {
-    scope.api = scope.web = scope.postgres = true;
-  }
-  if (areas.has("api")) scope.api = scope.postgres = true;
-  if (areas.has("web")) scope.web = scope.browser = true;
-  if (full) scope.workflow = true;
-  return { ...scope, project: scope.api || scope.web || scope.postgres || scope.browser };
+  return { ...scope, project: scope.api || scope.web || scope.browser || scope.lab || scope.panels };
 }
 
 function git(...args) {
@@ -57,7 +52,7 @@ function main() {
   if (hasBase) git("merge-base", "--is-ancestor", base, "HEAD");
   const files = hasBase ? git("diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0").filter(Boolean) : [];
   const scope = verificationScope(files, {
-    event, full: !hasBase, release, forceBrowser: pr?.labels.some(({ name }) => name === "run-e2e"),
+    event, full: !hasBase, forceBrowser: pr?.labels.some(({ name }) => name === "run-e2e"),
   });
   const output = JSON.stringify(scope);
   console.log(output);

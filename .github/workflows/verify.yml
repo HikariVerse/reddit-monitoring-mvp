@@ -32,18 +32,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: package-lock.json
       - id: scope
         run: node scripts/ci-scope.mjs
       - name: Verify CI scope rules
         if: fromJSON(steps.scope.outputs.scope).workflow
         run: node --test scripts/ci-scope.test.mjs
-      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run lint:policy
         env:
           MIGRATION_BASE_SHA: ${{ steps.scope.outputs.base }}
-      - name: PR governance and blast-radius audit
+      - name: Check for focused tests
         if: github.event_name == 'pull_request'
         run: node scripts/check-governance-diff.mjs
         env:
@@ -100,7 +97,7 @@ jobs:
             package-lock.json
             apps/web/package-lock.json
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Dependency and SQL ownership boundaries
+      - name: Browser and credential boundaries
         if: fromJSON(needs.policy.outputs.scope).api || fromJSON(needs.policy.outputs.scope).web
         run: npm run lint:arch
       - name: API lint, types, contracts and unit tests
@@ -111,7 +108,10 @@ jobs:
           npm run check:openapi
           npm run test:unit
       - run: npm --prefix apps/web ci --ignore-scripts --no-audit --no-fund
-        if: fromJSON(needs.policy.outputs.scope).web || fromJSON(needs.policy.outputs.scope).browser
+        if: fromJSON(needs.policy.outputs.scope).web || fromJSON(needs.policy.outputs.scope).browser || fromJSON(needs.policy.outputs.scope).lab || fromJSON(needs.policy.outputs.scope).panels
+      - name: Compile the standalone Design Lab
+        if: fromJSON(needs.policy.outputs.scope).lab
+        run: node apps/web/node_modules/vite/bin/vite.js build --config design-lab/vite.config.ts --outDir "$RUNNER_TEMP/lab"
       - run: npm run lint:web
         if: fromJSON(needs.policy.outputs.scope).web
       - name: Typecheck and build Web, then verify the bundle boundary
@@ -128,36 +128,27 @@ jobs:
           npm run smoke:compiled
       - name: Resolve Playwright version
         id: pw
-        if: fromJSON(needs.policy.outputs.scope).browser
+        if: (fromJSON(needs.policy.outputs.scope).browser || fromJSON(needs.policy.outputs.scope).panels)
         run: echo "version=$(node -p "require('./node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Cache Playwright Chromium
         id: pw-cache
-        if: fromJSON(needs.policy.outputs.scope).browser
+        if: (fromJSON(needs.policy.outputs.scope).browser || fromJSON(needs.policy.outputs.scope).panels)
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - name: Install Chromium (cache miss)
-        if: fromJSON(needs.policy.outputs.scope).browser && steps.pw-cache.outputs.cache-hit != 'true'
+        if: (fromJSON(needs.policy.outputs.scope).browser || fromJSON(needs.policy.outputs.scope).panels) && steps.pw-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
       - name: Install Chromium system libs (cache hit)
-        if: fromJSON(needs.policy.outputs.scope).browser && steps.pw-cache.outputs.cache-hit == 'true'
+        if: (fromJSON(needs.policy.outputs.scope).browser || fromJSON(needs.policy.outputs.scope).panels) && steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
+      - name: Check synthetic Explore panel data and exports
+        if: fromJSON(needs.policy.outputs.scope).panels
+        run: node tests/browser/explore-panels/verify.mjs
       - name: Browser journeys against compiled runtime
         if: fromJSON(needs.policy.outputs.scope).browser
-        env:
-          CAPTURE_SOURCE_OPS: '1'
-          CAPTURE_PROJECT_INTAKE: '1'
         run: npm run test:browser
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: '!cancelled() && fromJSON(needs.policy.outputs.scope).browser'
-        with:
-          name: core-browser-evidence
-          if-no-files-found: ignore
-          path: |
-            output/validation/kernel/
-            output/validation/source-operations/
-            output/validation/project-intake/
 
   workflow:
     name: GitHub Actions workflow lint
@@ -197,9 +188,9 @@ jobs:
           persist-credentials: false
       - name: Build the standalone plugin and run real Parquet/FTS fixtures
         run: |
-          docker build -t r4-verify plugins/zst-archive
-          docker run --rm --user 0:0 --entrypoint sh -v "$PWD/plugins/zst-archive/tests:/tests:ro" r4-verify \
-            -ec 'pip install --no-cache-dir "pytest>=8,<10" && pytest -q -p no:cacheprovider /tests'
+          docker build --build-arg INSTALL_ANALYTICS=true -t r4-verify plugins/zst-archive
+          docker run --rm --user 0:0 --entrypoint sh -v "$PWD/plugins/zst-archive/tests:/opt/r4/tests:ro" r4-verify \
+            -ec 'pip install --no-cache-dir "pytest>=8,<10" && pytest -q -p no:cacheprovider /opt/r4/tests'
 
   ci-gate:
     name: CI Gate

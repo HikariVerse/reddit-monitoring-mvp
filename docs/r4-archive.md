@@ -43,4 +43,4 @@ R4 通过外置 DuckDB 只读访问分月 Parquet 与 SQLite FTS，并运行可�
 docker build -f plugins/zst-archive/Dockerfile --build-arg R4_RUNTIME_BASE=siftline-v3-archive:latest --build-arg REUSE_ANALYTICS_RUNTIME=true --build-arg INSTALL_ANALYTICS=true --build-arg INSTALL_BALANCED=true --build-arg INSTALL_GPU=true -t siftline-v3-archive:next plugins/zst-archive
 ```
 
-首次复用的基础镜像按本机实际库存指定。切换前检查原环境、数据/模型挂载与空闲任务；切换后核对源码哈希、协议1/2/3、归档版本及实际GPU/CPU。清理历史镜像不清理资料目录；验证数据库先归档、逐表核对及恢复验证后再退役。
+首次复用的基础镜像按本机实际库存指定。切换前检查原环境、数据/模型挂载与空闲任务；切换后核对源码哈希、[新研究准入与旧快照回放协议](contracts.md#研究版本)、归档版本及实际GPU/CPU。清理历史镜像不清理资料目录；验证数据库先归档、逐表核对及恢复验证后再退役。

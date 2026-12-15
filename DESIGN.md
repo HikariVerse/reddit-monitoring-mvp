@@ -204,12 +204,4 @@ components:
 
 ## 设计验证环境（Design Lab）
 
-`npm run design-lab` 提供纯前端沙盒，直接复用 `apps/web/src` 正式源码。V3.2 起沙盒要求：
-
-- 模拟层严格对齐正式契约：内容检索解析 `query` / `anyTerms` / `allTerms` / `exclusions` / `searchScope` / `platform(s)` / `kind(s)` / `sourceId(s)` / `community` / `tier` / `language(s)` / `from` / `to` / `sort` / `limit` / `cursor`；详情返回 `{ content }`，讨论树返回 `{ root, nodes, contextMissing, capped }`；`totalMatching` 按契约保持 `null`。
-- 不存在的原文返回 404 明确缺失状态，禁止回退到任意一条内容。
-- 实验室合成内容一律带 `__lab.synthetic` 标记，并在沙盒顶部显示横幅；合成证据与合成归纳必须自我标明。
-- 未实现的模拟 API 返回 501 `lab_unimplemented` 并在工具栏列出，不再静默返回 `{}`。
-- 角色差异真实生效（guest 401、viewer 只读 403）；任务覆盖等待 / 运行 / 完成 / 失败四态；每个项目具有可区分的资料子集。
-- 边界样本：真实脱敏样本、多平台、长标题与长文本、部分字段缺失、低样本量、空数据。
-- 视口预设覆盖 1920 / 1440 / 1280 / 1024 / 768 / 390；主题切换在完整工作台模式下真实生效。
+[Design Lab](design-lab/README.md) 复用正式源码，可预览布局、主题和边界样本。标明合成内容和模拟缺口。报告占位与简化的角色行为仅供预览。

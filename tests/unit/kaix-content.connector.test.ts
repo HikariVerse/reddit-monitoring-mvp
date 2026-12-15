@@ -398,7 +398,7 @@ test("ambiguous paid failures never retry and invalid bounds or missing durable 
   );
 });
 
-test("kaix classifies 402 actor-memory-limit-exceeded as retryable capacity start rejection and preserves INV-003 for 502/other 402", async () => {
+test("kaix classifies 402 actor-memory-limit-exceeded as retryable capacity start rejection and prevents automatic replay for 502/other 402", async () => {
   const mkResponse = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 

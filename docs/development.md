@@ -1,12 +1,12 @@
 # 开发、验证与运行
 
-## 分支与交付
+## 工作区与运行版本
 
-团队合并基线是 Euroish `main`，当前产品开发与验收使用 HikariVerse 的 `feat/r4-duckdb-explore`。见[当前基线](status.md)。开始前检查工作区和目标分支，集成时处理实际冲突并重验受影响行为。发布使用不可变 `vX.Y.Z` 标签及同一提交构建的镜像。生产运行版本要从部署记录和镜像 revision 复核。
+按当前任务选择工作区和目标分支。并行开发时留意既有改动、共享端口和数据卷。安装依赖会替换本地依赖目录，`build:api` 会清空根 `dist`。需要隔离时可用独立工作区或实例。切换分支不会备份未提交改动。
 
 ## 本机完整开发与验收
 
-当前工作站为 i5-13500H（12 核、16 线程）、约 64 GB 内存与 RTX 4060 8 GB。Docker/WSL 的资源配额独立，按实际可见资源与输入规模调整。重分析默认以可见逻辑线程减一分配共享预算，`BI_CPU_CORES` 可覆盖。采集 Worker 的 `WORKER_CONCURRENCY`、报告模型并发、DuckDB 查询和分析任务有各自预算，调优时一并观察主业务延迟、RAM 和显存。
+Docker/WSL 的资源配额独立，按实际可见资源与输入规模调整。重分析默认以可见逻辑线程减一分配共享预算，`BI_CPU_CORES` 可覆盖。采集 Worker 的 `WORKER_CONCURRENCY`、报告模型并发、DuckDB 查询和分析任务有各自预算，调优时一并观察主业务延迟、RAM 和显存。
 
 准备仓外私有环境文件。设置 `POSTGRES_PASSWORD`（URL 安全字符）、`SESSION_SECRET`（至少 32 字符，独立于归档凭证）、`APP_ORIGIN=https://localhost:8443`、`SITE_ADDRESS=https://localhost`、`HTTPS_PORT=8443`、`TLS_CONFIG=tls internal`。完整配置还需设置 `ARCHIVE_ROOT_HOST`（已有合规归档目录）和 `ARCHIVE_SERVICE_TOKEN`（至少 32 个可打印 ASCII 字符）。默认挂载本机 `output/` 的已有模型，也可用 `POTION_MODEL_HOST` 和 `ANALYTICS_MODEL_HOST` 指向别处。配置仅挂载目录，数据库使用对应 Compose 项目的卷。
 
@@ -18,7 +18,7 @@ curl.exe -kfsS https://localhost:8443/readyz
 
 上面使用 CPU 配置。NVIDIA 容器可用时，将 `-f deploy/local-gpu.compose.yml` 附在 CPU overlay 后，安装 GPU 推理后端并启用探测。使用相同项目名会更新该开发栈，调整环境前核对目标及其数据库卷。代理端口默认根据环境文件设置，完整配置另将 PG 绑定为 `127.0.0.1:55440`，可用 `LOCAL_POSTGRES_PORT` 调整。网页 API 使用 `/api/v1/*`，代理到 Fastify 的 `/v1/*`。
 
-归档来源注册、权限、模型、CPU/GPU 配置和回退见 [R4 操作](r4-archive.md)。现有 `output/docker-v2/` 是该工作站旧联调记录及当前可复用运行入口，保持原卷、端口与私有配置。新的仓库配置使用独立项目，按需显式迁移数据。智能报告 LLM 支持管理员在「运维管理 → AI 模型服务」（`/sources?tab=models`）中加密配置并即时生效（优先级：已启用数据库配置 → 完整部署环境变量 `REPORT_LLM_*` → 纯数据模式；停用后强制纯数据模式，不回退环境变量）。外部采集需要显式启用、受限配额与来源授权。
+归档来源注册、权限、模型、CPU/GPU 配置和回退见 [R4 操作](r4-archive.md)。智能报告 LLM 支持管理员在「运维管理 → AI 模型服务」（`/sources?tab=models`）中加密配置并即时生效（优先级：已启用数据库配置 → 完整部署环境变量 `REPORT_LLM_*` → 纯数据模式；停用后强制纯数据模式，不回退环境变量）。外部采集需要显式启用、受限配额与来源授权。
 
 ### 源码开发
 
@@ -35,32 +35,19 @@ npm --prefix apps/web run dev
 
 宿主 Vite 联调使用其实际 origin 作为 `APP_ORIGIN`，确需 HTTP 时仅在本地设置 `ALLOW_HTTP_DEV=true`。编译运行可使用 `npm run build:api` 后 `npm run start:api`。
 
-## 按风险验证
+## 可选验证入口
 
-| 变更 | 本地入口 |
-|---|---|
-| 文档、锚点、迁移兼容 | `npm run lint:policy` |
-| 单域业务、类型和依赖 | 对应 `lint:api` / `lint:web`、`npm run typecheck`、`npm run lint:arch`、`npm run test:unit` |
-| HTTP 接线、访问策略 | `npm run check:openapi`；按风险加 Fastify inject、隔离 PG 或浏览器角色测试 |
-| SQL、持久化、事务 | 用一次性本机 PG16，`TEST_SOURCE_DATABASE_URL` 指向回环地址的 `source_validation_*` 测试库，运行 `npm run test:postgres`；编译件用 `npm run smoke:compiled` |
-| 交互、前端产物 | 测受影响的真实入口；`npm run build:web`、`npm run check:web-bundle`，按风险加 `npm run test:browser` |
-| 归档、容器 | R4 用 `python -m pytest -p no:cacheprovider plugins/zst-archive/tests`；Compose 用相应组合 `config --quiet` 和隔离实例冒烟 |
+按实际影响选择或组合，低风险改动可直接检查。命令见 [package.json](../package.json)。
 
-[验证工作流](../.github/workflows/verify.yml)根据[变更范围](../scripts/ci-scope.mjs)选择任务，`CI Gate` 汇总结果。治理脚本阻断新增 `.only(`，高亮抑制和敏感路径变更供评审。CODEOWNERS 按路径匹配，批准要求由托管设置决定。PR 正文模板可自由使用。相关保护见[长期不变量](invariants.md)。
+- `lint:policy` 检查私密文件、链接与迁移，`lint:arch` 检查浏览器与服务端隔离及敏感数据访问。`typecheck`、`lint:api`、`lint:web` 和 `check:openapi` 可分别使用。
+- 单个用例文件可用 `node --import tsx --test <文件>`。涉及持久化的 `test:postgres` 或 `smoke:compiled` 使用一次性 PG16，`TEST_SOURCE_DATABASE_URL` 指向回环地址上的 `source_validation_*` 测试库。
+- 前端可检查实际页面、`build:web` 与 `check:web-bundle`，或选用[面板样例](../tests/browser/explore-panels/README.md)。`test:browser` 用于跨端流程。R4 可用 `python -m pytest -p no:cacheprovider <测试路径>`，分析依赖见 [R4 手册](r4-archive.md)。
+
+[CI](../.github/workflows/verify.yml)按[路径](../scripts/ci-scope.mjs)选择任务。需要完整浏览器流程时可在 PR 下一次更新前加 `run-e2e` 标签，或手动触发完整工作流。
 
 ## 轻量部署与运维
 
-### 本机 V3 单应用组与数据恢复
-
-2026-12-02 整理后，本机只保留 `siftline-v2` 这一套最新 SIFTLINE 应用组：API、Caddy、R4 和 PostgreSQL 四个服务。项目名沿用原值以保持端口、网络和数据卷；API/前端产品代码为 `13082b9`，R4 打包代码为 `dde01e6`。镜像的提交标签和 `latest` 指向同一份内容。OpenWebUI 及其他项目的数据卷独立保留。
-
-在线业务数据库为 `monitoring`，继续使用原 PostgreSQL 容器和卷。历史验证/恢复库先按来源完整归档至同库的私有 `siftline_history` schema，再逐表核对行数及内容 SHA-256；汇总备份在隔离 PostgreSQL 实际恢复，并复核原 35 份报告与归档内容后才退役旧库。历史测试账号、样本和报告保留来源，不合入业务 `public` 表。该私有归档不属于普通业务查询或用户可见资料池，也不授予 PUBLIC 访问权限。
-
-本机维护证据由 `output/validation/v3-takeover/docker-cleanup-current.json` 定位，包含来源清单、各源 dump、汇总 dump、恢复验证及清理回执。数据库 dump 和 globals 包含私有数据，保持本地受限保存，不提交 Git。原资料、Parquet 归档、模型、历史报告与交付文件保持原位，通过持久化挂载供最新服务使用，不写入镜像。
-
-当前四服务完整配置另以 DPAPI CurrentUser 加密保存。相同 Windows 用户、原卷/网络仍存在时，可在仓库根目录运行 `node output/validation/v3-takeover/latest-stack.cjs check` 校验恢复配置；确需重新建立服务时使用其 `up` 模式，固定当前镜像 ID、原环境和挂载。此次仅校验配置，未为测试而重建原业务容器。跨主机恢复需要另行安全迁移凭据和加密材料，并先验证数据库恢复。不要直接重放旧 `output/docker-v2/docker-compose.yml` 或历史清理脚本。
-
-本机 V3 已保留原业务环境升级至 `13082b9`，接续状态见[接管主线](plans/v3-takeover.md)。历史 `output/docker-v2` Compose 的镜像引用和环境项不足以代表当前运行配置。再次切换前核对实际镜像、会话密钥及凭据加密材料，并沿用已验证的完整环境与镜像替换流程；原 PG 容器和数据卷继续保留。首次隔离启动曾因随机替换会话加密材料而无法读取原凭据，保留原材料后验证通过。
+新建隔离栈与维护现有实例使用各自的环境。维护前核实实际镜像、网络、卷、挂载和凭据加密材料。`output/docker-v2/` 和 V3 固定镜像恢复记录仅对应历史实例，直接重放可能覆盖新版本。旧库的迁移校验按原始字节计算，构建前留意 LF 与 CRLF 差异，保留原始文件与台账。私有备份只在受限位置保存。
 
 基础 [Compose](../docker-compose.yml)描述在线 PostgreSQL、API 和 Caddy。资源受限时另叠加 [lightweight overlay](../deploy/lightweight.compose.yml)，通过 `DB_MEMORY_LIMIT`、`APP_MEMORY_LIMIT` 和 `PROXY_MEMORY_LIMIT` 调整。选用历史限额的环境使用该 overlay 继续部署。轻量栈保留原有 PostgreSQL 调参、代理内网和日志轮转。独立 R4 的部署和资源由[归档手册](r4-archive.md)管理。
 

@@ -1,18 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-/**
- * Enforces single-writer SQL table ownership and sensitive-credential read isolation
- * across `src/modules/<domain>/`.
- *
- * Rules:
- * 1. Every table has a single owning domain module for INSERT/UPDATE/DELETE statements.
- * 2. Business data tables may be read cross-module via SQL SELECT/JOIN when needed for clarity
- *    or performance; only credential/session/MFA secret tables remain read-isolated to their owner.
- */
-
-const SHARED_WRITE_ALLOWLIST: Record<string, { allowedModules: string[]; reason: string }> = {};
-
+// Static guard for credentials and identity changes. Ordinary business tables are unrestricted.
 const SENSITIVE_READ_OWNERS: Record<string, string> = {
   app_user_password: "access",
   app_session: "access",
@@ -23,29 +12,15 @@ const SENSITIVE_READ_OWNERS: Record<string, string> = {
   ai_provider_credential: "ai",
 };
 
-const EXPLICIT_OWNERS: Array<{ match: RegExp; owner: string }> = [
-  { match: /^app_[a-z0-9_]+$/, owner: "access" },
-  { match: /^doc_page$/, owner: "docs" },
-  { match: /^(?:content|content_discovery|content_observation|content_author_profile|public_content_search_document)$/, owner: "content" },
-  { match: /^(?:source|collection_source|collection_batch(?:_item)?|source_.+|plan_collection_policy|user_provider_usage)$/, owner: "collection" },
-  { match: /^monitor_project(?:_source|_batch)?$/, owner: "projects" },
-  { match: /^(?:content_saved_query|content_annotation|workspace_research_asset)$/, owner: "workspace" },
-  { match: /^feed_user_.+$/, owner: "feed" },
-  { match: /^monitor_project_archive$/, owner: "archive-analysis" },
-  { match: /^intel_.+$/, owner: "intelligence" },
-  { match: /^ai_.+$/, owner: "ai" },
-  { match: /^report_[a-z0-9_]+$/, owner: "reports" },
-];
+const SENSITIVE_WRITE_OWNERS: Record<string, string> = {
+  ...SENSITIVE_READ_OWNERS,
+  app_user: "access",
+  app_invite: "access",
+  app_audit_log: "access",
+};
 
-const SINGLE_WORD_TABLES = new Set(["content", "source"]);
 const SQL_WRITE_REGEX = /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:ONLY\s+)?(?:public\.)?([a-z][a-z0-9_]+)\b/gi;
 const SQL_READ_REGEX = /\b(?:FROM|JOIN)\s+(?:ONLY\s+)?(?:public\.)?([a-z][a-z0-9_]+)\b/gi;
-const IGNORE_IDENTIFIERS = new Set(["set", "where", "values", "only", "the", "a", "from", "table"]);
-
-function isTrackedIdentifier(ident: string) {
-  return !IGNORE_IDENTIFIERS.has(ident) && (SINGLE_WORD_TABLES.has(ident) || ident.includes("_"));
-}
-
 function stripNonSqlText(source: string): string {
   return source
     .replace(/^import\b[\s\S]*?from\s+["'][^"']+["'];?/gm, "")
@@ -65,117 +40,29 @@ function walkTs(dir: string): string[] {
   return out;
 }
 
-export function auditTableWriteOwnership(repoRoot: string): {
-  tablesChecked: number;
-  violations: string[];
-} {
-  const modulesDir = join(repoRoot, "src", "modules");
-  const writers = new Map<string, Map<string, Set<string>>>();
-
-  for (const file of walkTs(modulesDir)) {
-    const rel = relative(modulesDir, file).replace(/\\/g, "/");
-    const domain = rel.split("/")[0];
-    const source = stripNonSqlText(readFileSync(file, "utf8"));
-
-    for (const match of source.matchAll(SQL_WRITE_REGEX)) {
-      const table = match[1].toLowerCase();
-      if (!isTrackedIdentifier(table)) continue;
-      let domainMap = writers.get(table);
-      if (!domainMap) {
-        domainMap = new Map();
-        writers.set(table, domainMap);
-      }
-      let files = domainMap.get(domain);
-      if (!files) {
-        files = new Set();
-        domainMap.set(domain, files);
-      }
-      files.add(`src/modules/${rel}`);
-    }
-  }
-
+function auditSensitiveSql(root: string, action: "read" | "write") {
+  const modules = join(root, "src", "modules");
+  const pattern = action === "read" ? SQL_READ_REGEX : SQL_WRITE_REGEX;
+  const owners = action === "read" ? SENSITIVE_READ_OWNERS : SENSITIVE_WRITE_OWNERS;
+  const checked = new Set<string>();
   const violations: string[] = [];
-
-  for (const [table, domainMap] of [...writers.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const domains = [...domainMap.keys()].sort();
-    const allow = SHARED_WRITE_ALLOWLIST[table];
-    if (allow) {
-      for (const domain of domains) {
-        if (!allow.allowedModules.includes(domain)) {
-          violations.push(
-            `Table "${table}" written by unauthorized module "${domain}" (${[...(domainMap.get(domain) ?? [])].join(", ")}); allowed: ${allow.allowedModules.join(", ")}`,
-          );
-        }
+  for (const file of walkTs(modules)) {
+    const rel = relative(modules, file).replaceAll("\\", "/");
+    const domain = rel.split("/")[0];
+    for (const match of stripNonSqlText(readFileSync(file, "utf8")).matchAll(pattern)) {
+      const table = match[1].toLowerCase();
+      if (!Object.hasOwn(owners, table)) continue;
+      checked.add(table);
+      if (domain !== owners[table]) {
+        violations.push(`Unauthorized SQL ${action} on ${table} in src/modules/${rel} (owner: ${owners[table]})`);
       }
-      continue;
-    }
-
-    const rule = EXPLICIT_OWNERS.find((r) => r.match.test(table));
-    if (rule) {
-      const validOwners = rule.owner.split("|");
-      for (const domain of domains) {
-        if (!validOwners.includes(domain)) {
-          violations.push(
-            `Table "${table}" is owned by [${validOwners.join("|")}] but written by "${domain}" (${[...(domainMap.get(domain) ?? [])].join(", ")})`,
-          );
-        }
-      }
-    }
-
-    if (domains.length > 1) {
-      violations.push(
-        `Table "${table}" has multiple write-owner modules [${domains.join(", ")}]; route writes through the single owning module's index.ts facade.`,
-      );
     }
   }
-
-  return { tablesChecked: writers.size, violations };
+  return { tablesChecked: checked.size, violations };
 }
 
-export function auditTableReadOwnership(repoRoot: string): {
-  tablesChecked: number;
-  violations: string[];
-} {
-  const modulesDir = join(repoRoot, "src", "modules");
-  const readers = new Map<string, Map<string, Set<string>>>();
-
-  for (const file of walkTs(modulesDir)) {
-    const rel = relative(modulesDir, file).replace(/\\/g, "/");
-    const domain = rel.split("/")[0];
-    const source = stripNonSqlText(readFileSync(file, "utf8"));
-
-    for (const match of source.matchAll(SQL_READ_REGEX)) {
-      const table = match[1].toLowerCase();
-      if (!(table in SENSITIVE_READ_OWNERS)) continue;
-      let domainMap = readers.get(table);
-      if (!domainMap) {
-        domainMap = new Map();
-        readers.set(table, domainMap);
-      }
-      let files = domainMap.get(domain);
-      if (!files) {
-        files = new Set();
-        domainMap.set(domain, files);
-      }
-      files.add(`src/modules/${rel}`);
-    }
-  }
-
-  const violations: string[] = [];
-
-  for (const [table, domainMap] of [...readers.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const owner = SENSITIVE_READ_OWNERS[table];
-    for (const domain of [...domainMap.keys()].sort()) {
-      if (domain !== owner) {
-        violations.push(
-          `Sensitive table "${table}" is owned by [${owner}] and must not be read directly by "${domain}" (${[...(domainMap.get(domain) ?? [])].join(", ")})`,
-        );
-      }
-    }
-  }
-
-  return { tablesChecked: readers.size, violations };
-}
+export const auditTableWriteOwnership = (root: string) => auditSensitiveSql(root, "write");
+export const auditTableReadOwnership = (root: string) => auditSensitiveSql(root, "read");
 
 if (require.main === module) {
   const root = resolve(__dirname, "..");
@@ -188,6 +75,6 @@ if (require.main === module) {
     process.exit(1);
   }
   console.log(
-    `Table ownership check passed: ${writes.tablesChecked} written tables (single-writer) and ${reads.tablesChecked} sensitive credential tables (read-isolated) verified across src/modules/.`,
+    `Table ownership check passed: ${writes.tablesChecked} protected write targets and ${reads.tablesChecked} sensitive read targets verified across src/modules/.`,
   );
 }
