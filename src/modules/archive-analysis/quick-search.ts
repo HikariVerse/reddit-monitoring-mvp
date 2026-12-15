@@ -1,3 +1,4 @@
+import { quickLeads } from "./quick-leads";
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { ContentPlatform } from "../../../packages/contracts/src/common";
@@ -19,7 +20,7 @@ const stop = new Set(("模拟 模拟资料 资料 转载 详情 点击 阅读 �
 const words = new Intl.Segmenter("zh", { granularity: "word" });
 
 type Row = Omit<QuickDocument, "publishedAt" | "collectedAt"> & { publishedAt: Date | null; collectedAt: Date };
-type Hit = { doc: QuickDocument; context: string; mentions: ReturnType<typeof mentions> };
+type Hit = { doc: QuickDocument; preview: Pick<QuickDocument,"id"|"title"|"text">; context: string; mentions: ReturnType<typeof mentions> };
 
 type Candidate = QuickAssociation & { titles: number; sources: Set<string>; parts: string[] };
 
@@ -68,7 +69,7 @@ function mentions(context: string, ignored: Set<string>) {
   return selected;
 }
 
-function subject(id: QuickSubject["id"], label: string, hits: Hit[]): QuickSubject {
+function subject(id: QuickSubject["id"], label: string, aliases: string[], hits: Hit[]): QuickSubject {
   // Documents are counted once per term. Reposted copies alone cannot establish a recommendation.
   const terms = new Map<string, Candidate>();
   const distinct = new Set<string>();
@@ -99,7 +100,8 @@ function subject(id: QuickSubject["id"], label: string, hits: Hit[]): QuickSubje
     .sort((a,b) => b.documentIds.length - a.documentIds.length || b.sources.size - a.sources.size ||
       b.titles - a.titles || b.parts.length - a.parts.length)
     .slice(0, 10).map(({term, documentIds}) => ({term, documentIds}));
-  return { id, label, documentIds: hits.map(hit => hit.doc.id), associations };
+  const leads = quickLeads(id, aliases[0], hits.map(hit => hit.preview), aliases);
+  return { id, label, documentIds: hits.map(hit => hit.doc.id), associations, leads };
 }
 
 function day(raw: string | undefined) {
@@ -162,13 +164,14 @@ export async function quickSearch(
       collectedAt: row.collectedAt.toISOString(), publishedAt: row.publishedAt?.toISOString() ?? null,
     };
     const context = headline + "\n" + excerpt;
-    return { doc, context, mentions: mentions(context, ignored) };
+    return { doc, preview: { id: doc.id, title: headline, text: excerpt }, context, mentions: mentions(context, ignored) };
   });
-  const subjects = [subject("all", "全部结果", hits)];
+  // Equivalent bilingual searches should reopen the same lead under either spelling.
+  const subjects = [subject("all", "全部结果", terms, hits)];
   if (apple) {
     // Conflicting or absent context stays in the original result only.
-    subjects.push(subject("company", "苹果公司", hits.filter(h => company.test(h.context) && !fruit.test(h.context))));
-    subjects.push(subject("fruit", "水果", hits.filter(h => fruit.test(h.context) && !company.test(h.context))));
+    subjects.push(subject("company", "苹果公司", terms, hits.filter(h => company.test(h.context) && !fruit.test(h.context))));
+    subjects.push(subject("fruit", "水果", terms, hits.filter(h => fruit.test(h.context) && !company.test(h.context))));
   }
   return {query, fromDate, toDate, platforms, sampleLimit, hasMore: rows.length > sampleLimit,
     documents: hits.map(hit => hit.doc), subjects};

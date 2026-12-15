@@ -26,7 +26,15 @@ export interface QuickAssociation {
   term: string;
   documentIds: string[];
 }
+export interface QuickLead {
+  id: string;
+  title: string;
+  summary: string;
+  documentIds: string[];
+  evidence: { documentId: string; quote: string }[];
+}
 export interface QuickSubject {
+  leads: QuickLead[];
   id: "all" | "company" | "fruit";
   label: string;
   documentIds: string[];
