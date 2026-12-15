@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import {fork} from 'node:child_process';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {resolve} from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test, { type TestContext } from 'node:test';
 import type { ArchiveRuntimeFacade } from '../../src/modules/archive-analysis/index';
@@ -361,4 +365,142 @@ test('fixed membership reuses only the authorized study and cannot fall back to 
   await tickDueReportSchedules(deps);
   assert.equal((await pool.query('SELECT enabled FROM report_schedule WHERE id=$1',[scheduleId])).rows[0].enabled,false);
   assert.equal((await pool.query('SELECT id FROM report_run WHERE schedule_id=$1',[scheduleId])).rowCount,1);
+});
+
+test('two unattended processes share one slot and one local mail receipt; a restart never resends uncertain mail', {timeout:120_000}, async t=>{
+  const {db,app,url,id,runId,headers,email}=await fixture(t);
+  const {pool}=db;
+  process.env.REPORT_EMAIL_ENABLED='true';
+  process.env.AUTH_EMAIL_FROM='fixture@example.test';
+  process.env.RESEND_API_KEY='fixture-only';
+  await pool.query(`UPDATE app_user SET email_verified_at=now(),
+    plan_exception='{"dailyReports":50,"dailyEmails":10}',plan_exception_until=now()+interval '1 day' WHERE email=$1`,[email]);
+  const preview=(await app.inject({url:'/v1/reports/runs/'+runId+'/mail',headers})).json();
+  const grant=await app.inject({method:'POST',url:url+'/'+id+'/mail',headers,payload:{runId,confirm:preview.consentToken}});
+  assert.equal(grant.statusCode,200,grant.body);
+  const captured:{key:unknown;recipient:string[];subject:string}[]=[];
+  const sink=createServer(async(req,res)=>{
+    let body='';
+    for await(const part of req)body+=part;
+    const payload=JSON.parse(body);
+    captured.push({key:req.headers['idempotency-key'],recipient:payload.to,subject:payload.subject});
+    await delay(120);
+    res.setHeader('Content-Type','application/json');
+    res.end(JSON.stringify({id:'isolated-receipt'}));
+  });
+  sink.listen(0,'127.0.0.1');
+  await once(sink,'listening');
+  const port=String((sink.address() as {port:number}).port);
+  const errors:string[]=[];
+  const children=new Set<ReturnType<typeof fork>>();
+  const shutdown=async()=>{
+    await Promise.all([...children].map(async child=>{
+      if(child.exitCode===null && child.connected && child.signalCode===null){
+        const exited=once(child,'exit');
+        child.send('stop');
+        await exited;
+      }
+      children.delete(child);
+    }));
+  };
+  // Stop every child before the temporary DB is dropped.
+  const launch=async()=>{
+    const child=fork(resolve('tests/helpers/automation-replica.ts'),[],{
+      execArgv:['--import','tsx'],env:{
+        SystemRoot:process.env.SystemRoot,PATH:process.env.PATH,TEMP:process.env.TEMP,TMP:process.env.TMP,
+        NODE_ENV:'test',REPLICA_FIXTURE_DB:db.url,REPLICA_FIXTURE_PORT:port,
+        REPORT_EMAIL_ENABLED:'true',AUTH_EMAIL_FROM:'fixture@example.test',RESEND_API_KEY:'fixture-only',
+        REPORT_SCHEDULER_TICK_MS:'5000',
+      },
+    });
+    children.add(child);
+    child.on('message',m=>{if(typeof m==='object'&&m&&'error' in m)errors.push(String(m.error));});
+    assert.equal((await once(child,'message',{signal:AbortSignal.timeout(20000)}))[0],'ready');
+    return child;
+  };
+  try {
+    const pair=await Promise.all([launch(),launch()]);
+    await pool.query('UPDATE report_schedule SET next_run_at=now() WHERE id=$1',[id]);
+    const watch=(await app.inject({url:url+'/watch?planId='+id,headers})).json();
+    assert.equal(watch.waiting,1);
+    assert.equal(watch.upcoming[0].id,id);
+    assert.equal(watch.focus.id,id);
+    assert.equal((await app.inject({url:url+'/watch?planId=00000000-0000-4000-a000-000000000000',headers})).statusCode,404);
+    pair.forEach(child=>child.send('start'));
+    // No API requests or browser activity from here through restart.
+    const delivered=async()=>pool.query(`SELECT r.id,r.state,r.error_code,r.delivery_status,m.receipt
+      FROM report_run r LEFT JOIN report_mail m ON m.run_id=r.id
+      WHERE r.schedule_id=$1 AND r.id<>$2`,[id,runId]);
+    for(let i=0;i<200;i++){
+      if(['accepted','generation_failed','failed','unknown'].includes((await delivered()).rows[0]?.delivery_status))break;
+      await delay(100);
+    }
+    const results=await delivered();
+    assert.equal(results.rowCount,1,JSON.stringify(errors));
+    assert.equal(results.rows[0].receipt,'isolated-receipt',JSON.stringify([errors,results.rows]));
+    assert.equal(captured.length,1);
+    assert.deepEqual(captured[0].recipient,[email]);
+    assert.match(String(captured[0].key),/^report-[0-9a-f]{64}$/);
+    assert.equal(captured[0].subject.length>0,true);
+    await shutdown();
+
+    // Simulate a crash after transport handoff but before saving its receipt.
+    const sentId=results.rows[0].id;
+    await pool.query("UPDATE report_mail SET receipt=NULL,status='sending',updated_at=now()-interval '11 minutes' WHERE run_id=$1",[sentId]);
+    await pool.query("UPDATE report_run SET delivery_status='sending' WHERE id=$1",[sentId]);
+    const restarted=await launch();
+    restarted.send('start');
+    for(let i=0;i<100;i++){
+      if((await delivered()).rows[0]?.delivery_status==='unknown')break;
+      await delay(75);
+    }
+    assert.equal((await delivered()).rows[0]?.delivery_status,'unknown');
+    assert.equal(captured.length,1);
+    assert.deepEqual(errors,[]);
+  } finally {
+    await shutdown();
+    sink.closeAllConnections();
+    await new Promise<void>(done=>sink.close(()=>done()));
+  }
+});
+
+test('a surviving scheduler reclaims interrupted work after a peer releases its run lock', {timeout:90_000}, async t=>{
+  const {db,runId,deps}=await fixture(t);
+  const {pool}=db;
+  const peer=await pool.connect();
+  const prior=process.env.REPORT_SCHEDULER_TICK_MS;
+  process.env.REPORT_SCHEDULER_TICK_MS='5000';
+  let stop:()=>void=()=>{};
+  let released=false;
+  try {
+    const {rows:[copy]}=await peer.query(`INSERT INTO report_run(owner_user_id,template,title,scope_hash,plan_json,state,stage_label)
+      SELECT owner_user_id,template,title,scope_hash,plan_json,'preparing','interrupted' FROM report_run WHERE id=$1 RETURNING id`,[runId]);
+    await peer.query('SELECT pg_advisory_lock(hashtextextended($1,0))',['report-run:'+copy.id]);
+    const check=async()=>(await pool.query('SELECT state,report_id FROM report_run WHERE id=$1',[copy.id])).rows[0];
+    const realNow=Date.now;
+    let elapsed=0;
+    t.mock.method(Date,'now',()=>realNow()+elapsed);
+    stop=startReportScheduler(deps);
+    for(let i=0;i<100;i++){
+      if((await pool.query("SELECT 1 FROM report_scheduler_pulse WHERE lane='schedules'")).rowCount)break;
+      await delay(30);
+    }
+    await delay(250);
+    assert.equal((await check()).state,'preparing');
+    // Drop the simulated peer connection. The surviving scheduler stays online.
+    peer.release(true);
+    released=true;
+    elapsed=65_000;
+    for(let i=0;i<180;i++){
+      if((await check()).report_id)break;
+      await delay(100);
+    }
+    assert.ok((await check()).report_id);
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM report_document WHERE run_id=$1',[copy.id])).rows[0].n,1);
+  } finally {
+    stop();
+    if(!released)peer.release(true);
+    if(prior===undefined)delete process.env.REPORT_SCHEDULER_TICK_MS;
+    else process.env.REPORT_SCHEDULER_TICK_MS=prior;
+  }
 });

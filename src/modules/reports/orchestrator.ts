@@ -330,6 +330,9 @@ export async function executeReportRun(
   const { pool, archiveRuntime, providers } = deps;
   const { rows: [runRow] } = await pool.query<ReportRunRow>("SELECT * FROM report_run WHERE id = $1", [runId]);
   if (!runRow || runRow.report_id || runRow.state === "canceled") return;
+  // Recovery candidates can become terminal while waiting for the per-run
+  // advisory lock. Never restart a completed analysis or a failed paid action.
+  if (!options?.retryFrom && !["preparing","collecting","analyzing","writing","cancel_requested"].includes(runRow.state)) return;
   if (runRow.cancel_requested) {
     const job = runRow.step_progress_json?.collectionJobId;
     if (typeof job === "string") await cancelUnstartedResearchCollection(pool, job, runRow.owner_user_id);
@@ -1451,14 +1454,15 @@ export async function triggerReportScheduleOnce(
   // for the exact compare-and-swap; comparing the Date alone strands the slot.
   const dueSlot = !slotOverride ? (await pool.query<{ token: string }>(
     `SELECT next_run_at::text AS token FROM report_schedule
-     WHERE id=$1 AND enabled AND date_trunc('milliseconds',next_run_at)=$2`, [schedule.id, schedule.next_run_at],
+     WHERE id=$1 AND enabled AND date_trunc('milliseconds',next_run_at)=$2 AND revision=$3
+       AND (retry_after IS NULL OR retry_after<=now())`, [schedule.id, schedule.next_run_at, schedule.revision],
   )).rows[0]?.token : undefined;
   if (!slotOverride && !dueSlot) return { runId: null, status: 'skipped', skippedReason: 'schedule_slot_changed' };
   const actor = await hydrateActorByUserId(pool, schedule.owner_user_id);
   if (!actor) {
     await pool.query(
-      "UPDATE report_schedule SET enabled = FALSE, last_status = 'revoked', last_error = 'Owner account inactive', updated_at = NOW() WHERE id = $1",
-      [schedule.id],
+      "UPDATE report_schedule SET enabled = FALSE, last_status = 'revoked', last_error = 'Owner account inactive', updated_at = NOW() WHERE id = $1 AND revision=$2",
+      [schedule.id,schedule.revision],
     );
     return { runId: null, status: "revoked", skippedReason: "owner_inactive" };
   }
@@ -1475,10 +1479,11 @@ export async function triggerReportScheduleOnce(
     try {
       const project = await projectSources(pool, actor, schedule.project_id);
       if (schedule.config_json?.kind && schedule.config_json.kind !== "report" && !project.can_edit) fail(403, "project_not_writable");
-    } catch {
+    } catch (error) {
+      if (!(error instanceof AppError) || ![403,404].includes(error.statusCode)) throw error;
       await pool.query(
-        "UPDATE report_schedule SET enabled = FALSE, last_status = 'revoked', last_error = 'Project access revoked', updated_at = NOW() WHERE id = $1",
-        [schedule.id],
+        "UPDATE report_schedule SET enabled = FALSE, last_status = 'revoked', last_error = 'Project access revoked', updated_at = NOW() WHERE id = $1 AND revision=$2",
+        [schedule.id,schedule.revision],
       );
       return { runId: null, status: "revoked", skippedReason: "project_revoked" };
     }
@@ -1584,13 +1589,14 @@ export async function triggerReportScheduleOnce(
   });
   if (!slotOverride) {
     const nextRunAt = await computeNextRunAt(pool, schedule.cadence, schedule.interval_minutes, schedule.timezone, now);
-    await pool.query(
+    const advanced = await pool.query(
       `UPDATE report_schedule
        SET last_run_at = NOW(), last_run_id = $2, last_status = 'triggered', last_error = NULL,
            next_run_at = $3, retry_after = NULL, updated_at = NOW()
        WHERE id = $1 AND enabled AND next_run_at = $4 AND revision=$5`,
       [schedule.id, run.id, nextRunAt.toISOString(), dueSlot, schedule.revision],
     );
+    if (!advanced.rowCount) return {runId:run.id,status:"skipped",skippedReason:"schedule_slot_changed"};
   } else {
     await pool.query(
       `UPDATE report_schedule
@@ -1610,8 +1616,8 @@ export async function tickDueReportSchedules(deps: ReportOrchestratorDeps): Prom
   let count = 0;
   for (const sched of rows) {
     try {
-      await triggerReportScheduleOnce(deps, sched);
-      count++;
+      const result = await triggerReportScheduleOnce(deps, sched);
+      if (result.status === "triggered") count++;
     } catch (err) {
       deps.logError?.(err, `Report schedule ${sched.id} failed`);
       if (sched.config_json.primarySource==="explore_study" && err instanceof AppError && [403,404,410].includes(err.statusCode)) {
@@ -1632,10 +1638,18 @@ export async function tickDueReportSchedules(deps: ReportOrchestratorDeps): Prom
 
 export function startReportScheduler(deps: ReportOrchestratorDeps): () => void {
   const intervalMs = Math.max(5_000, Number(process.env.REPORT_SCHEDULER_TICK_MS) || 30_000);
-  void recoverInterruptedReportRuns(deps).catch((err) => deps.logError?.(err, "Failed recovering interrupted report runs"));
+  // A peer may disappear after this replica has already started. Periodically
+  // rescan durable in-flight runs; advisory locks skip work held by live peers.
+  let recoveryDue = 0;
   let busy = false;
   let delivering = false;
   const tick = () => {
+    if (Date.now() >= recoveryDue) {
+      recoveryDue = Infinity;
+      void recoverInterruptedReportRuns(deps)
+        .catch((err) => deps.logError?.(err, "Failed recovering interrupted report runs"))
+        .finally(() => { recoveryDue = Date.now() + 60_000; });
+    }
     // Collection waits can last minutes. Delivery has its own bounded lane.
     if (!delivering) {
       delivering = true;

@@ -41,6 +41,7 @@ import {
   listReportPage,
   listRuns,
   listSchedules,
+  formatSchedule,
   updateSchedule,
   upsertDraft,
   type ReportScheduleRow,
@@ -202,6 +203,31 @@ export async function registerReportsRoutes(
   });
 
   api.get("/v1/reports/schedules/health", {config: read}, () => schedulerHealth(pool));
+
+  api.get("/v1/reports/schedules/watch", {
+    config: read, schema: {querystring:Type.Object({planId:Type.Optional(Id)}, {additionalProperties:false})},
+  }, async request => {
+    const owner = request.actor!.userId;
+    const planId = request.query.planId;
+    const focus = planId && (await pool.query<ReportScheduleRow>(
+      `SELECT s.*,r.delivery_status AS last_delivery FROM report_schedule s
+       LEFT JOIN report_run r ON r.id=s.last_run_id AND r.owner_user_id=s.owner_user_id
+       WHERE s.owner_user_id=$1 AND s.id=$2`, [owner,planId],
+    )).rows[0];
+    if (planId && !focus) fail(404,"Report schedule not found");
+    // Use server time and the actual deferred execution date across all pages.
+    const {rows}=await pool.query<{id:string;name:string;timezone:string;due:Date;retry:boolean;
+      late:boolean;waiting:number;running:number}>(
+      `WITH active AS (
+         SELECT id,name,timezone,greatest(next_run_at,retry_after) AS due,retry_after IS NOT NULL AS retry
+         FROM report_schedule WHERE owner_user_id=$1 AND enabled
+       )
+       SELECT *,due<=now() AS late,count(*) OVER()::int AS running,
+         (count(*) FILTER (WHERE due<=now()) OVER())::int AS waiting
+       FROM active ORDER BY due,id LIMIT 3`,[owner]);
+    return {focus:focus?formatSchedule(focus):null,running:rows[0]?.running??0,waiting:rows[0]?.waiting??0,
+      upcoming:rows.map(({id,name,timezone,due,retry,late})=>({id,name,timezone,due,retry,late}))};
+  });
 
   api.post("/v1/reports/schedules/preview", {
     config: read,
