@@ -1,6 +1,8 @@
+import './styles/management.css';
+import { PageHeader } from '@/components/ui/page-layout';
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Cable, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { OAuthClients, OAuthConsent } from "./McpOAuth";
 import { request, scopeLabels as labels, scheduleNotice, writeScope } from "./lib/mcpClient";
 import "./styles/service-tools.css";
@@ -80,9 +82,12 @@ function ConnectionsPage() {
     </label>
   );
 
-  return <section className="ds-page service-tools mcp-tools">
-    <header><h2><Cable size={23}/>个人 MCP 连接</h2><a href="/docs?guide=mcp">接入指南 ↗</a></header>
-    <p>每个客户端使用独立凭据。默认只读，授权写入后客户端可以直接执行所选操作。请仅连接可信服务。</p>
+  return <section className="ds-page management-page service-tools mcp-tools">
+    <PageHeader
+      title="个人 MCP 连接"
+      description="每个客户端使用独立凭据。默认只读，授权写入后客户端可以直接执行所选操作。请仅连接可信服务。"
+      actions={<a href="/docs?guide=mcp">接入指南 ↗</a>}
+    />
     <label>服务地址 <input readOnly value={endpoint} onFocus={e=>e.target.select()}/></label>
     <OAuthClients refreshKeys={()=>void refresh()}/>
     <details className="service-config"><summary>客户端配置示例 · Streamable HTTP</summary>

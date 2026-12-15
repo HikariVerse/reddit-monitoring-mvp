@@ -77,6 +77,7 @@ export function ExploreSidebarNav({
       <div className="ex-inline-nav" role="navigation" aria-label={t('Analysis dimensions', '分析维度切换')}>
         <button
           type="button"
+          aria-current={isRecommendedView ? 'page' : undefined}
           className={isRecommendedView ? 'is-active' : ''}
           onClick={onSelectRecommended}
         >
@@ -86,12 +87,34 @@ export function ExploreSidebarNav({
           <button
             key={g.id}
             type="button"
-            className={activeTopic === g.id ? 'is-active' : ''}
+            aria-current={activeTopic === g.id && !focusPanel ? 'page' : undefined}
+            className={activeTopic === g.id && !focusPanel ? 'is-active' : ''}
             onClick={() => onChoose(g.id, undefined)}
           >
             {g.name}
           </button>
         ))}
+        <select
+          className="wb-select"
+          aria-label={t('Analysis panel', '分析面板')}
+          value={focusPanel ?? ''}
+          onChange={(event) => {
+            const panel = event.target.value as ExplorePanelId;
+            const group = groups.find((g) => g.items.includes(panel));
+            if (group) onChoose(group.id, panel);
+          }}
+        >
+          <option disabled value="">{t('Choose a panel', '选择具体面板')}</option>
+          {groups.map((g) => (
+            <optgroup key={g.id} label={g.name}>
+              {g.items.map((pid) => (
+                <option key={pid} value={pid}>
+                  {t(EXPLORE_PANEL_META[pid].titleEn, EXPLORE_SHORT_NAMES[pid])}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
       </div>
     );
   }
@@ -141,6 +164,7 @@ export function ExploreSidebarNav({
                 <button
                   type="button"
                   className={`ex-side-group-hd ${groupSelected ? 'is-active' : ''}`}
+                  aria-current={groupSelected ? 'page' : undefined}
                   onClick={() => onChoose(g.id, undefined)}
                   title={t(`View all in ${g.name}`, `查看「${g.name}」全部面板`)}
                 >

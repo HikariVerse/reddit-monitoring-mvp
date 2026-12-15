@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/ui/page-layout';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { inferReportPurpose } from '../../../../../packages/contracts/src/report-purpose';
 import { PurposeBrief } from './PurposeBrief';
@@ -57,7 +58,9 @@ import { FeedSelection, ReportCollectionPlanItem, ReportRunCreateInput } from '.
 import type { ReportRunCreateInputType } from '../../../../../packages/contracts/src/reports';
 import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/exploreSources';
 import { reportReadiness } from './reportReadiness';
+// ResearchScopeFields still shares platform and date controls with Explore.
 import '../../styles/explore.css';
+import './report-wizard.css';
 import { BulletinFields, BulletinReview } from './BulletinFields';
 import { describeBulletin, readBulletinPath } from '../../../../../packages/contracts/src/feed-scope';
 
@@ -815,20 +818,15 @@ export function ReportWizardView({
   }
 
   return (
-    <div className="ds-page" style={{ display: 'grid', gap: 16 }}>
-      {/* Wizard Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <div>
-          <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 4 }}>
-            <button type="button" className="ds-btn ds-btn--quiet" style={{ padding: 0, fontSize: 12 }} onClick={() => onNavigate('/reports')}>
-              ← 返回报告工作台
-            </button>
-          </div>
-          <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 20, fontWeight: 700, margin: 0 }}>
-            创建研究报告
-          </h1>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+    <div className="ds-page report-wizard">
+      <PageHeader
+        title="创建研究报告"
+        breadcrumbs={
+          <button type="button" className="rw-back" onClick={() => onNavigate('/reports')}>
+            ← 返回报告工作台
+          </button>
+        }
+        actions={<>
           {canBrief && <button type="button" className="ds-btn ds-btn--ghost" disabled={upsertDraftMut.isPending || createRunMut.isPending} onClick={()=>selectFormat('decision')}>改用问题短报</button>}
           <button type="button" className="ds-btn ds-btn--ghost" disabled={!modules.length || upsertDraftMut.isPending} onClick={() => void handleSaveDraft()}>
             <Save size={13} />
@@ -837,8 +835,8 @@ export function ReportWizardView({
           <button type="button" className="ds-btn ds-btn--quiet" onClick={() => onNavigate('/reports')}>
             取消
           </button>
-        </div>
-      </div>
+        </>}
+      />
 
       {modulesQuery.isError && <div className="wb-alert wb-alert--error" role="alert">
         章节与生成方式暂时无法加载。
@@ -877,7 +875,7 @@ export function ReportWizardView({
                 <button
                   type="button"
                   className={`rw-step-card ${isActive ? 'is-active' : ''} ${isDone ? 'is-done' : ''}`}
-                  style={{ '--step-accent': item.accent, '--step-tint': item.tint } as CSSProperties}
+                  style={{ '--step-accent': 'var(--ds-signal)', '--step-tint': 'var(--ds-selected)' } as CSSProperties}
                   disabled={!canClick && !isActive}
                   aria-current={isActive ? 'step' : undefined}
                   onClick={() => {
@@ -1149,7 +1147,7 @@ export function ReportWizardView({
                   <span>高级研究设置</span>
                 </button>
                 {showAdvanced && (
-                  <div style={{ display: 'grid', gap: 10, marginTop: 10, padding: 12, background: '#f8fafc', borderRadius: 8, border: '1px solid var(--line)' }}>
+                  <div style={{ display: 'grid', gap: 10, marginTop: 10, padding: 12, background: 'var(--ds-selected)', borderRadius: 8, border: '1px solid var(--line)' }}>
                     <div className="wb-grid-2">
                       <div className="wb-field">
                         <label htmlFor="report-advanced-source">资料范围方式</label>
@@ -1239,7 +1237,7 @@ export function ReportWizardView({
                   archiveQuery: englishQuery || discovery?.parsedQuery.englishExactQuery || undefined }}
                 onApply={(plan) => { setRetrievalPlan(plan); setDiscovery(null); setSelectedBatchIds([]); }} />}
               {!isBulletin && template !== 'industry' && !retrievalPlan && (
-                <div style={{ padding: 12, background: '#f8fafc', borderRadius: 8, border: '1px solid var(--line)', display: 'grid', gap: 8 }}>
+                <div style={{ padding: 12, background: 'var(--ds-selected)', borderRadius: 8, border: '1px solid var(--line)', display: 'grid', gap: 8 }}>
                   <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                     <div className="wb-field" style={{ flex: 1, minWidth: 220, margin: 0 }}>
                       <label>英文检索表达式（用于历史讨论归档，可直接编辑）</label>
@@ -1458,7 +1456,7 @@ export function ReportWizardView({
 
                   {/* Sample preview */}
                   {(discovery.archiveChannel.samples.length > 0 || discovery.pgChannel.samples.length > 0) && (
-                    <details style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '8px 12px', background: '#fafcfb' }}>
+                    <details style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '8px 12px', background: 'var(--ds-surface)' }}>
                       <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600 }}>
                         查看匹配代表性原文预览
                       </summary>
@@ -1706,7 +1704,7 @@ export function ReportWizardView({
                           padding: '7px 10px',
                           borderRadius: 6,
                           border: '1px solid var(--line)',
-                          background: checked ? '#f8fafc' : '#fff',
+                          background: checked ? 'var(--ds-selected)' : 'var(--ds-surface)',
                         }}
                       >
                         <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: mod.pinned ? 'default' : 'pointer', flex: 1 }}>

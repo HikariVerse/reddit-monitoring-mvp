@@ -1,0 +1,102 @@
+/* Share header rhythm without imposing a form width on operational tables. */
+.management-page > [data-slot="page-header"] {
+  margin-bottom: var(--space-after-title);
+  flex-wrap: wrap;
+}
+.ds-page.management-page.service-tools {
+  padding: 0;
+  width: 100%;
+  max-width: var(--page-standard);
+  gap: var(--space-after-title);
+}
+.management-page.service-tools > [data-slot="page-header"] {
+  margin-bottom: 0;
+  align-items: flex-start;
+}
+.management-page.service-tools > [data-slot="page-header"] p {
+  color: var(--ds-text-secondary);
+  margin-top: var(--space-1);
+}
+.management-page.service-tools .service-form { max-width: 1000px; }
+.management-page.service-tools .auto-editor { max-width: var(--page-form); }
+
+.management-page :is(.ds-card:not(.settings-danger-zone), .service-form, .service-entry, .service-metrics,
+  .auto-item, .auto-board, .auto-envelope, .auto-scenarios button),
+.rs-list-root .rs-surface,
+.ra-summary :is(.ra-card, .ra-lead) {
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-surface);
+  box-shadow: none;
+}
+.management-page .ds-card-title,
+.management-page.service-tools .service-form h2,
+.ra-summary .ra-top h2 {
+  font-size: var(--ds-text-section-title);
+  font-weight: 650;
+  line-height: 1.4;
+  margin: 0;
+}
+.management-page .ds-card-sub,
+.ra-summary :is(.ra-empty, .ra-placeholder, .ra-top p, .ra-lead p) {
+  font-size: var(--ds-text-small);
+  color: var(--ds-text-secondary);
+  line-height: 1.55;
+}
+.management-page .ds-card-title svg,
+.management-page .source-detail-stack a,
+.ra-summary :is(.ra-link, .ra-lead .ra-line, .ra-entry.ra-route),
+.rs-list-root .rs-tab-btn.is-active { color: var(--ds-signal-strong); }
+
+.management-page :is(.wb-select, .wb-input, .wb-textarea),
+.management-page.service-tools :is(input:not([type=checkbox]), select),
+.rs-list-root .rs-toolbar-inline :is(.rs-search-input, select) {
+  background-color: var(--ds-surface);
+  border-color: var(--ds-control-border);
+  border-radius: var(--ds-radius-control);
+  min-height: var(--control-h);
+  color: var(--ds-text);
+  font-size: var(--ds-text-body);
+}
+.management-page :is(.wb-input, .wb-select, .wb-textarea):focus {
+  border-color: var(--ds-signal);
+  outline: 2px solid var(--ds-selected);
+}
+.management-page .collection-source-row.is-selected,
+.management-page .auto-scenarios button:hover,
+.management-page .auto-toolbar button[aria-pressed=true],
+.ra-context nav [role=tab][aria-selected=true] {
+  border-color: var(--ds-signal);
+  color: var(--ds-signal-strong);
+  background: var(--ds-selected);
+}
+.management-page .collection-source-row { border-radius: var(--ds-radius-control); }
+.management-page :is(.state-chip, .tag--lilac, .auto-state:not(.active)) {
+  color: var(--ds-signal-strong);
+  background: var(--ds-selected);
+  border-radius: var(--ds-radius-chip);
+  font-size: var(--ds-text-meta);
+}
+.management-page .auto-scenarios button { padding: 16px; }
+.management-page .auto-history { background: var(--ds-selected); border-radius: var(--ds-radius-panel); }
+.management-page .auto-mail-state { padding-top: 10px; border-top: 1px solid var(--ds-border-soft); }
+.management-page .auto-scenarios button:focus-visible { outline: 2px solid var(--ds-signal); }
+.management-page .auto-scenarios button svg { color: var(--ds-signal); }
+.settings-page .ds-card-bd > h2 { margin-bottom: var(--space-2); }
+
+
+.rs-list-root .rs-tabs-bar { gap: 8px 16px; padding-block: 8px; }
+.rs-list-root .rs-toolbar-right { margin-left: auto; }
+.rs-list-root .rs-toolbar-inline {
+  order: 3;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 4px;
+}
+.rs-list-root .rs-search-wrap { flex: 1 1 240px; }
+.rs-list-root .rs-search-input { width: 100%; }
+.rs-list-root .rs-tab-btn.is-active::after { bottom: 0; }
+.ra-context > [data-slot="page-header"] { flex-wrap: wrap; overflow-wrap: anywhere; }
+.ra-context .page-actions { max-width: 100%; }
+.ra-summary .ra-lead { border-inline-start: 3px solid var(--ds-signal); }

@@ -1,3 +1,5 @@
+import '../styles/management.css';
+import { PageHeader } from '@/components/ui/page-layout';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { kaixCollectionBudget, providerResourceReservation, viewerCollectionDemand } from '../../../../packages/contracts/src/collection-budget';
 import '../styles/collection.css';
@@ -445,7 +447,7 @@ export function SourcesPage({
   </div>;
 
   return (
-    <div className="ds-page collection-page">
+    <div className="ds-page collection-page management-page">
       <div className="crumb">
         <button type="button" onClick={() => onNavigate('/sources?tab=sources&domain=research')}>
           {t('Operations Admin', '运维管理')}
@@ -454,17 +456,12 @@ export function SourcesPage({
         <b>{pageTitle}</b>
       </div>
 
-      <div className="page-head">
-        <div>
-          <div className="page-title-row">
-            <h1 className="page-title">{pageTitle}</h1>
-            {tab === 'sources' && <span className="state-chip">{domainSources.length} {t('sources', '个来源')}</span>}
-          </div>
-          <p className="page-desc">{pageDescription}</p>
-        </div>
-
-        <div className="page-actions">
-          {canWrite && tab === 'sources' && (
+      <PageHeader
+        title={pageTitle}
+        meta={tab === 'sources' && <span className="state-chip">{domainSources.length} {t('sources', '个来源')}</span>}
+        description={pageDescription}
+        actions={
+          canWrite && tab === 'sources' && (
             <>
               <button type="button" className="ds-btn" onClick={() => { setCreateChannel(undefined); setCreatePreset(undefined); setSourceEditor('create'); }}>
                 <Plus size={14} />
@@ -474,9 +471,9 @@ export function SourcesPage({
                 <Upload size={13} /> {feedDomain ? t('Import OPML', '导入 OPML') : t('Import sources', '批量导入来源')}
               </button>
             </>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
 
       {canWrite && (tab==='providers'||tab==='models'||tab==='budgets') &&
         <AccessDestinations active={tab} admin onNavigate={onNavigate}/>}

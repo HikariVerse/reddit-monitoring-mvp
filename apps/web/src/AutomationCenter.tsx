@@ -1,3 +1,5 @@
+import './styles/management.css';
+import { PageHeader } from '@/components/ui/page-layout';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { readBulletinPath,describeBulletin } from '../../../packages/contracts/src/feed-scope';
@@ -14,7 +16,7 @@ import { reportsApi, useReportSchedulesQuery, useReportRunsQuery, useCreateRepor
 import { automationPath, useWatch, WatchBoard, StartPlans, browserZone, shortClock } from './components/AutomationWatch';
 import './styles/service-tools.css'
 import './styles/automation.css';
-import { CalendarClock, Check, ChevronLeft, ChevronRight, Clock3, Mail, MailCheck, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Clock3, Mail, MailCheck, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 type Props = { search?: string; onNavigate: (path: string) => void };
 const row = {display:'flex', flexWrap:'wrap', alignItems:'center', gap:10} as const;
 const button = 'ds-btn ds-btn--ghost';
@@ -316,13 +318,12 @@ function Center({search,onNavigate}:Props) {
     if (edit==='new') {setQuery('');setQ('');setOffset(0);setStatus('all');}
     setHistory(p.id);
   }
-  return <main className="ds-page service-tools automation-page">
-    <header>
-      <div><h2><CalendarClock size={23}/>自动化中心</h2>
-        <p>安排报告、分析与采集，查看每次运行和邮件结果。<a href="/docs?guide=automation">使用指南 ↗</a></p>
-      </div>
-      {!edit && <button disabled={busy} className="ds-btn ds-btn--primary" onClick={()=>openEditor('new')}><Plus size={15}/>新建周期报告</button>}
-    </header>
+  return <main className="ds-page management-page service-tools automation-page">
+    <PageHeader
+      title="自动化中心"
+      description={<>安排报告、分析与采集，查看每次运行和邮件结果。<a href="/docs?guide=automation">使用指南 ↗</a></>}
+      actions={!edit && <button disabled={busy} className="ds-btn ds-btn--primary" onClick={()=>openEditor('new')}><Plus size={15}/>新建周期报告</button>}
+    />
 
     {edit?<Editor key={edit==='new'?'new':edit.id} plan={edit==='new'?undefined:edit} params={params}
       close={()=>edit==='new' && !focusId && params.toString()!=='tab=automation'?onNavigate(automationPath):setEdit(null)} saved={saved}/>:<>

@@ -1,3 +1,4 @@
+import '../styles/management.css';
 import { useAssistantSelection } from '../lib/assistantContext';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog';

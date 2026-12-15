@@ -1,0 +1,30 @@
+.report-wizard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-after-title);
+}
+.report-wizard > [data-slot="page-header"] { flex-wrap: wrap; }
+.report-wizard .rw-step-card {
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-surface);
+}
+.report-wizard .rw-step-card.is-active {
+  border-color: var(--ds-signal);
+  background: var(--ds-selected);
+  box-shadow: none;
+}
+.report-wizard .rw-step-card.is-done { background: var(--ds-surface); }
+.report-wizard :is(.wb-select, .wb-input, .wb-textarea) {
+  border-radius: var(--ds-radius-control);
+  border-color: var(--ds-control-border);
+  background-color: var(--ds-surface);
+  color: var(--ds-text);
+}
+.report-wizard .rw-back {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ds-text-muted);
+  cursor: pointer;
+}
+.report-wizard .rw-back:hover { color: var(--ds-signal); }

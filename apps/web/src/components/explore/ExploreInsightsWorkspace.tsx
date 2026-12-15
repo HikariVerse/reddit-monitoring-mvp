@@ -32,8 +32,6 @@ import type { ResearchRetrievalPlan } from '../../../../../packages/contracts/sr
 import { ResearchTermEditor } from '../research/ResearchTermEditor';
 import { useArchiveReferences, useProjectsQuery } from '@/api/hooks';
 import { useI18n } from '@/i18n/translations';
-import { AdaptiveLayerLayout } from '../research/AdaptivePanelLayout';
-import { resolvePanelGroup, usePanelPreferences } from '../research/panelRegistry';
 import { Alert } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
@@ -50,7 +48,7 @@ import { ExplorePeriods } from "./ExplorePeriods";
 import { StudyDates } from './StudyLeads';
 import { readingSources, composeReading } from './readingSources';
 import { ExploreResearchSummary } from './ExploreResearchSummary';
-import { buildExplorePanelRules, EXPLORE_PANEL_META, EXPLORE_SCENARIO_LIST, EXPLORE_SHORT_NAMES, type ExploreTopicId } from './explorePanelMeta';
+import { EXPLORE_PANEL_META, EXPLORE_SCENARIO_LIST, EXPLORE_SHORT_NAMES, type ExploreTopicId } from './explorePanelMeta';
 import { EXPLORE_PLATFORMS, EXPLORE_SOURCE_OPTIONS, formatExploreError, type ExploreResearchPlatform } from './exploreSources';
 import { useAssistantSelection } from '../../lib/assistantContext';
 
@@ -379,8 +377,8 @@ export function ExploreInsightsWorkspace({
   const recommended = topicRecommendation.panels.length ? topicRecommendation.panels : preferred.length ? preferred : sequence.focus ? relevant.filter(pid=>pid===sequence.focus) : relevant.slice(0,1);
   const panelChoices = scenario ? scenario.panels.filter(pid=>panelMap[pid]) : recommended;
   const selectedPanel = panelChoices.find(pid=>pid===focusPanel);
-  const featured = selectedPanel ? [selectedPanel] : recommended;
-  const detailsVisible = Boolean(scenario && !selectedPanel);
+  const featured = selectedPanel ? [selectedPanel] : panelChoices;
+  const viewingGroup = Boolean(scenario && !selectedPanel);
 
   const roleLabels: Record<string, string> = {
     core: t('Core', '核心'), adjacent: t('Adjacent use', '邻接场景'), promotion: t('Promotion', '促销'),
@@ -388,15 +386,6 @@ export function ExploreInsightsWorkspace({
     background: t('Background', '背景'), rejected: t('Rejected or duplicate', '排除或重复'), unknown: t('Unconfirmed', '未判定'),
   };
   const roleRows = Object.entries(result?.semanticContext?.roles ?? {}).filter(([,ref]) => ref.member_count > 0);
-
-  const scenarioRules = useMemo(() => buildExplorePanelRules(activeScenario ?? 'overview'), [activeScenario]);
-  const layerPanelIds = useMemo(() => scenarioRules.map((r) => r.id), [scenarioRules]);
-  const { overrides, setOverride, clearOverride, resetLayer } = usePanelPreferences(
-    `explore-${result?.studyId ?? 'default'}`,
-    layerPanelIds,
-  );
-
-  const resolvedGroup = resolvePanelGroup(scenarioRules, panelMap, overrides, t);
 
   const parseSampleLimit = (raw: string): number => {
     const n = Number.parseInt(raw.trim(), 10);
@@ -964,7 +953,9 @@ export function ExploreInsightsWorkspace({
                 setActiveScenario(topic);
                 setFocusPanel(panel);
                 requestAnimationFrame(() => {
-                  document.getElementById('explore-panel-focus')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  // Keep the inline selector above the sticky study summary in projects.
+                  const target = embedded ? '.ex-inline-nav' : '#explore-panel-focus';
+                  document.querySelector(target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 });
               }}
             />
@@ -1146,13 +1137,13 @@ export function ExploreInsightsWorkspace({
                 </Card>
               )}
 
-              {!detailsVisible && !featured.length && (
+              {!featured.length && (
                 <p className="explore-reading-gap">
                   {t('No supported panels for this source yet. Switch platform above or edit scope.', '当前来源暂无可展示的图表，请切换上方平台或修改条件。')}
                 </p>
               )}
 
-              {!detailsVisible && featured.length > 0 && (() => {
+              {featured.length > 0 && (() => {
                 const wideSet = computeBentoWideSet(featured);
                 return (
                   <div className={`ex-bento-grid ${featured.length > 1 ? 'is-multi' : ''}`}>
@@ -1164,6 +1155,7 @@ export function ExploreInsightsWorkspace({
                       >
                         <ExplorePanelCard
                           panel={panelMap[pid]!}
+                          topic={viewingGroup ? activeScenario : undefined}
                           query={result.query}
                           sourceProfile={result.sourceProfile}
                           generatedAt={result.generatedAt}
@@ -1180,40 +1172,7 @@ export function ExploreInsightsWorkspace({
                 );
               })()}
 
-              {detailsVisible && (
-                <AdaptiveLayerLayout
-                  group={resolvedGroup}
-                  onSetOverride={setOverride}
-                  onClearOverride={clearOverride}
-                  onResetAll={resetLayer}
-                  renderFullPanel={(evPanel, headerExtras) => {
-                    const pid = evPanel.id.replace('explore.', '') as ExplorePanelId;
-                    const panelData = panelMap[pid];
-                    if (!panelData) return null;
-                    return (
-                      <ExplorePanelCard
-                        key={`${result.studyId}:${activeScenario}:${pid}`}
-                        panel={panelData}
-                        topic={activeScenario}
-                        question={plan?.question}
-                        calendar={panelMap.P01?.metrics.find((m) => m.metric_id === 'SL01')?.data}
-                        query={result.query}
-                        sourceProfile={result.sourceProfile}
-                        generatedAt={result.generatedAt}
-                        studyId={result.studyId}
-                        projectId={resultProjectId}
-                        headerExtras={headerExtras}
-                        onOpenEvidence={(evidenceId, title) =>
-                          setEvidenceState({ studyId: result.studyId, evidenceId, title })
-                        }
-                        onRefineQuery={pid === 'P04' ? handleRefineWithTerm : undefined}
-                      />
-                    );
-                  }}
-                />
-              )}
-
-              {(detailsVisible ? activeScenario === 'needs' : featured.some((pid) => pid === 'P10' || pid === 'P11' || pid === 'P14')) &&
+              {(viewingGroup ? activeScenario === 'needs' : featured.some((pid) => pid === 'P10' || pid === 'P11' || pid === 'P14')) &&
                 Boolean(result.semanticContext?.opportunityMetrics?.length) && (
                   <details className="explore-related">
                     <summary>{t('Related sample · separate population', '关联样本 · 独立统计')} · {result.semanticContext?.opportunityDocuments ?? '—'}</summary>
@@ -1246,9 +1205,9 @@ export function ExploreInsightsWorkspace({
             <div className="ex-footer-tools">
               {result.sourceProfile.analyzedDocuments > 0 && (
                 <ExploreResearchSummary
-                  key={result.studyId + ':' + (detailsVisible ? activeScenario : featured.join('-'))}
+                  key={result.studyId + ':' + (viewingGroup ? activeScenario : featured.join('-'))}
                   studyId={result.studyId}
-                  panelIds={detailsVisible ? scenario?.panels : featured.length ? featured : undefined}
+                  panelIds={viewingGroup ? scenario?.panels : featured.length ? featured : undefined}
                   title={t('AI Qualitative Summary', 'AI 归纳当前视图') + ' · ' + activeSourceName}
                 />
               )}

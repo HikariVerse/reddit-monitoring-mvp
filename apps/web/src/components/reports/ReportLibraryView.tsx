@@ -96,14 +96,14 @@ function Library({state:s,go}:{state:LibraryState;go:Navigate}){
   });
 
   return <>
-    <header className="rl-head">
+    <header className="rl-head rl-library-head">
       <div>
         <h2 ref={heading} tabIndex={-1}>{s.projectId?t('Project reports','本项目研究报告'):t('My research reports','我的研究报告')}</h2>
         <p>{t('Choose two reports to compare measures and review the evidence.','勾选两份报告，可对照研究范围、指标和原始证据。')}</p>
       </div>
       <div>
         <button className="rl-link" type="button" onClick={()=>go('/docs?guide=reports')}><BookOpen size={15}/>{t('Guide','使用指南')}</button>
-        <button className="ds-btn ds-btn--brand" type="button" onClick={()=>go(create)}><Plus size={16}/>{t('New report','新建报告')}</button>
+        <button className="ds-btn" type="button" onClick={()=>go(create)}><Plus size={16}/>{t('New report','新建报告')}</button>
       </div>
     </header>
     {!s.projectId&&<Drafts go={go}/>}

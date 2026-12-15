@@ -1,3 +1,4 @@
+import { PageHeader } from '@/components/ui/page-layout';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { archiveSearchPath } from '../lib/archiveRoutes';
@@ -94,16 +95,18 @@ export function ProjectContextHeader({
 
   return (
     <div className="ra-context">
-      <div className="page-head" style={{ marginBottom: 0 }}>
-        <div>
-          <div className="page-title-row">
-            <h1 className="page-title">{project.name}</h1>
+      <PageHeader
+        title={project.name}
+        meta={
+          <>
             <Badge variant="secondary">{origin.label}</Badge>
             <Badge variant="outline">
               {project.visibility === 'shared' || project.is_shared ? t('Shared', '团队共享') : t('Private', '个人私有')}
             </Badge>
-          </div>
-          <p className="page-desc">
+          </>
+        }
+        description={
+          <>
             {project.research_goal || project.description || ''}
             {activeTab!=='summary' && <>{project.research_goal || project.description ? ' · ' : ''}
             {project.study_snapshot ? t(
@@ -112,13 +115,12 @@ export function ProjectContextHeader({
             ) : project.dataset_mode === 'batch'
               ? t(`${batchCount} active datasets · ${sampleCount.toLocaleString()} items`, `${batchCount} 份启用资料 · ${sampleCount.toLocaleString()} 条样本`)
               : t(`${project.source_ids.length} bound sources`, `${project.source_ids.length} 个绑定来源`)}</>}
-          </p>
-        </div>
-
-        <div className="page-actions" data-ov-pop>
+          </>
+        }
+        actions={<div className="page-actions" data-ov-pop>
           {(activeTab!=='overview' || !project.study_snapshot) && <button
             type="button"
-            className="ds-btn ds-btn--brand"
+            className="ds-btn"
             onClick={() => onNavigate(`/reports/new?projectId=${pid}${project.study_snapshot ? `&studyId=${encodeURIComponent(project.study_snapshot.studyId)}` : ''}`)}
           >
             <FileText size={13} />
@@ -137,8 +139,8 @@ export function ProjectContextHeader({
           {!canWrite && forkPublishSlot}
           <button className="ds-btn ds-btn--ghost" type="button" aria-expanded={more}
             onClick={()=>{setMore(!more);setShareCopied(false);}}>{t('More','更多操作')} {more?'−':'+'}</button>
-        </div>
-      </div>
+        </div>}
+      />
       {more && <div className="ra-more" role="group" aria-label={t('Project actions','项目操作')}>
         <button className="ds-btn ds-btn--ghost" type="button" onClick={async()=>{
           try {

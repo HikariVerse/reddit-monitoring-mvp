@@ -1,3 +1,5 @@
+import '../styles/management.css';
+import { PageHeader } from '@/components/ui/page-layout';
 import { Subscription } from '../components/Subscription';
 import { SubscriptionAdmin } from '../components/SubscriptionAdmin';
 import { useState } from 'react';
@@ -95,9 +97,9 @@ function ActiveAccountColumn({
                 ? actor.allowedSourceIds.join(', ') || t('No sources granted', '暂未授权来源')
                 : t('All sources allowed by your role', '角色权限内的全部来源')],
             ].map(([k, v]) => (
-              <div key={k} className="toggle-line" style={{ borderBottom: '1px solid #f4f6ef' }}>
+              <div key={k} className="toggle-line" style={{ borderBottom: '1px solid var(--ds-border-soft)' }}>
                 <span>{k}</span>
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--muted)' }}>{v}</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--ds-text-meta)', color: 'var(--muted)' }}>{v}</span>
               </div>
             ))}
           </div>
@@ -124,7 +126,7 @@ function ActiveAccountColumn({
       {sessionMfaActive && <MfaSecurityCard />}
       <section className="ds-card" style={{ marginTop: 12 }}>
         <div className="ds-card-bd">
-          <h2>{t('Email verification & password', '账户邮箱验证与密码安全')}</h2>
+          <h2 className="ds-card-title">{t('Email verification & password', '账户邮箱验证与密码安全')}</h2>
           {siteKey ? (
             <AccountEmailStart siteKey={siteKey} purpose="verify" />
           ) : (
@@ -209,7 +211,7 @@ function RbacMatrixCard({ actorRole, t }: { actorRole: Actor['role']; t: (en: st
           ['admin', t('Full operational writes & budgets, cannot issue admin invite', '除邀请 admin 外与 owner 等价，可建源、配额与项目管理')],
           ['viewer', t('Read-only across projects/sources/content; full personal workspace', '来源 / 项目 / 内容只读；个人工作区（查询/批注）完全可读写')],
         ] as const).map(([r, desc]) => (
-          <div key={r} className="toggle-line" style={{ borderBottom: '1px solid #f4f6ef', alignItems: 'flex-start' }}>
+          <div key={r} className="toggle-line" style={{ borderBottom: '1px solid var(--ds-border-soft)', alignItems: 'flex-start' }}>
             <span>
               <b style={{ color: 'var(--ink)' }}>{r}</b>
               <small>{desc}</small>
@@ -277,7 +279,7 @@ function BrandSettingsTab({ lang, t }: { lang: string; t: (en: string, zh: strin
               ].map(([hex, labelName]) => (
                 <div key={labelName} style={{ width: 64 }}>
                   <div style={{ height: 36, borderRadius: 5, background: hex, border: '1px solid rgba(0,0,0,0.1)' }} />
-                  <div style={{ fontSize: 10, color: 'var(--faint)', marginTop: 3 }}>{labelName}</div>
+                  <div style={{ fontSize: 'var(--ds-text-meta)', color: 'var(--faint)', marginTop: 3 }}>{labelName}</div>
                 </div>
               ))}
             </div>
@@ -323,7 +325,7 @@ export function SettingsPage({
   const [diagOutput, setDiagOutput] = useState<string | null>(null);
 
   return (
-    <div className="ds-page">
+    <div className="ds-page management-page settings-page">
       <div className="crumb">
         <button type="button" onClick={() => onNavigate?.('/settings?tab=account')}>
           {t('Account & Settings', '账户与设置')}
@@ -332,11 +334,8 @@ export function SettingsPage({
         <b>{tabLabel}</b>
       </div>
 
-      <div className="page-head">
-        <div>
-          <div className="page-title-row">
-            <h1 className="page-title">
-              {tab === 'quota'
+      <PageHeader
+        title={tab === 'quota'
                 ? t('My Entitlements & Usage', '我的权益与用量')
                 : tab === 'members'
                   ? t('Team Members & Access', '团队成员与权限')
@@ -345,11 +344,8 @@ export function SettingsPage({
                     : tab === 'brand'
                       ? t('Brand Mark & Skin Studio', '品牌标志与皮肤外观')
                       : t('Account & Session Security', '账户与会话安全')}
-            </h1>
-            <span className="tag tag--lilac">{actor.role}</span>
-          </div>
-          <p className="page-desc">
-            {tab === 'quota'
+        meta={<span className="tag tag--lilac">{actor.role}</span>}
+        description={tab === 'quota'
               ? t(
                   'Personal request/resource usage, UTC reset schedule, and active collection entitlements.',
                   '个人请求与资源用量、UTC 重置时间及当前生效的采集权益。',
@@ -373,11 +369,7 @@ export function SettingsPage({
                         'Current browser session, MFA status, role boundaries, and sign-out controls.',
                         '当前浏览器会话、MFA 多因素状态、角色权限边界与退出登录。',
                       )}
-          </p>
-        </div>
-        {/* 「退出登录」是会话级破坏性动作，不放在页面头与普通操作并列；
-            已移至「当前会话身份」卡片内的独立区域。 */}
-      </div>
+      />
 
       <DiagBanner msg={diagOutput} />
       {(tab==='keys' || tab==='quota') && <AccessDestinations active={tab} admin={canManage} onNavigate={onNavigate}/>}
