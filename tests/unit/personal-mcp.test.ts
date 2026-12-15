@@ -41,7 +41,7 @@ test("MCP discovery, report ownership, current source restrictions, export polic
   assert.equal((await send("initialize")).json().result.serverInfo.name,"siftline");
   assert.equal((await send("tools/list",{},"A".repeat(43))).statusCode,401);
   assert.equal((await send("tools/list",{},token,"https://untrusted.invalid")).statusCode,403);
-  assert.deepEqual((await send("tools/list")).json().result.tools.map((tool:{name:string})=>tool.name),["reports","report","report_runs"]);
+  assert.deepEqual((await send("tools/list")).json().result.tools.map((tool:{name:string})=>tool.name),["reports","report","report_runs","report_run"]);
   assert.equal((await send("tools/call",{name:"news"})).json().error.code,-32602);
   const read = () => send("tools/call",{name:"report",arguments:{id}});
   const first = await read();

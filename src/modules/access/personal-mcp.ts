@@ -12,6 +12,9 @@ import { readFeedStream } from "../feed/sql";
 import { contentVisibility, loadEffectivePolicyForUser } from "../collection/index";
 import { AppError, fail } from "../../shared/errors";
 import { tokenHash } from "./sql";
+import { personalPrincipal } from "./personal-principal";
+import { getEffectiveEntitlements } from "./subscriptions";
+import { readResearchRun, saveResearchProject, startResearchReport } from "./research-actions";
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const studyKey = /^[a-zA-Z0-9_-]{1,128}$/;
@@ -79,13 +82,38 @@ const tools = [
   ["reports", "report", "列出最近十份可访问报告", [], []],
   ["report", "report", "按报告 ID 读取摘要、限制及引用", ["id"], []],
   ["report_runs", "report", "查询最近十次可读报告任务的阶段、状态与结果入口", [], []],
+  ["report_run", "report", "按任务 ID 获取当前进度，完成后用 reportId 调用 report 读取结果", ["runId"], []],
   ["study", "study", "按研究 ID 读取研究发现和引用", ["id"], []],
   ["evidence", "study", "按研究 ID 和引用 ID 核查最多五条证据", ["id", "evidenceId"], []],
+  ["save_study", "project.save", "保存到自己的私有项目。省略 projectId 时复用已绑定项目或新建私有项目。重复调用不会移动或重命名项目。", ["studyId"], ["projectId", "name"]],
+  ["create_report", "report.create", "从现有快照生成纯数据报告，消耗一次报告和 MCP 写入额度。每次新建使用唯一 requestId，重试保持全部参数不变。不会采集或调用模型。", ["studyId","requestId"], ["title"]],
 ] as const;
+
+const isWrite = (scope: string) => scope === "project.save" || scope === "report.create";
+const fields: Record<string, {description: string; maxLength?: number; format?: string}> = {
+  studyId: { description: "研究链接中 studyId 参数的值" },
+  projectId: { description: "自己的私有项目 ID", format: "uuid" },
+  runId: { description: "create_report 返回的 runId 或 report_runs 中的 id", format: "uuid" },
+  name: { description: "新建私有项目的名称", maxLength: 80 },
+  requestId: { description: "此客户端生成的幂等请求标识，例如 UUID" },
+  title: { description: "报告标题", maxLength: 200 },
+};
 
 async function execute(pool: Pool, archive: ArchiveRuntimeFacade, actor: Actor, origin: string,
   name: string, args: Record<string, string>) {
   const { id, evidenceId, topic } = args;
+  if (name === "save_study") {
+    const saved = await saveResearchProject(pool, archive, actor, {
+      studyId:args.studyId, projectId:args.projectId, name:args.name,
+    });
+    return { ...saved, url: origin + "/explore?studyId=" + encodeURIComponent(saved.studyId) };
+  }
+  if (name === "create_report" || name === "report_run") {
+    const run = name === "create_report"
+      ? await startResearchReport(pool, archive, actor, {studyId:args.studyId, requestId:args.requestId, title:args.title})
+      : await readResearchRun(pool, archive, actor, args.runId);
+    return { ...run, url: origin + (run.reportId ? "/reports/" + run.reportId : "/reports/runs/" + run.runId) };
+  }
   if (name === "news") return news(pool, actor, topic);
   if (name === "report_runs") return recentRuns(pool, archive, actor, origin);
   if (name === "reports") return { reports: (await listReports(pool, actor, { limit: 10 }, archive))
@@ -112,10 +140,10 @@ async function authenticate(pool: Pool, authorization?: string): Promise<Actor> 
   const policy = await loadEffectivePolicyForUser(pool, row.user_id);
   if (row.role === "viewer" && !policy.exportEnabled) fail(403, "Export disabled");
   const current = row.role === "viewer" ? policy.allowedSourceIds : null;
-  return { userId: row.user_id, sessionId: row.id, email: row.email, role: row.role,
+  return personalPrincipal({ userId: row.user_id, sessionId: row.id, email: row.email, role: row.role,
     scopes: row.scopes, clientKind: "machine", planTier: policy.planTier,
     allowedSourceIds: current === null ? row.allowed_source_ids : current.filter(id =>
-      row.allowed_source_ids === null || row.allowed_source_ids.includes(id)) };
+      row.allowed_source_ids === null || row.allowed_source_ids.includes(id)) });
 }
 
 async function recentRuns(pool: Pool, archive: ArchiveRuntimeFacade, actor: Actor, origin: string) {
@@ -132,8 +160,9 @@ const keyPath = "/v1/personal-mcp";
 const Create = Type.Object({
   label: Type.String({ minLength: 1, maxLength: 60, pattern: "\\S" }),
   days: Type.Integer({ minimum: 1, maximum: 90 }),
-  scopes: Type.Array(Type.Union([Type.Literal("feed"), Type.Literal("study"), Type.Literal("report")]),
-    { minItems: 1, maxItems: 3, uniqueItems: true }),
+  scopes: Type.Array(Type.Union([Type.Literal("feed"), Type.Literal("study"), Type.Literal("report"),
+    Type.Literal("project.save"), Type.Literal("report.create")]), { minItems: 1, maxItems: 5, uniqueItems: true }),
+  confirmWrites: Type.Optional(Type.Literal(true)),
 }, { additionalProperties: false });
 
 export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: ArchiveRuntimeFacade, origin: string) {
@@ -155,24 +184,35 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
     req => news(pool, req.actor!));
   api.get(keyPath, { config: browser }, async req => {
     const { rows } = await pool.query(
-      `SELECT k.id,k.label,k.scopes,k.expires_at AS "expiresAt",k.credential_version=u.credential_version AND k.expires_at>now() AS active
+      `SELECT k.id,k.label,k.scopes,k.expires_at AS "expiresAt",k.last_write_at AS "lastWriteAt",
+              k.credential_version=u.credential_version AND k.expires_at>now() AS active
        FROM personal_mcp_key k JOIN app_user u ON u.id=k.user_id WHERE k.user_id=$1 ORDER BY k.created_at DESC`,
       [req.actor!.userId]);
-    return { keys: rows };
+    const plan = await getEffectiveEntitlements(pool, req.actor!.userId);
+    return { keys: rows, writes: plan.features.mcpWrite, reportsRemaining: Math.max(0, plan.dailyReports-plan.reportsUsed) };
   });
   api.post(keyPath, { config: browser, schema: { body: Create } }, async (req,reply) => {
     reply.header("Cache-Control", "private, no-store");
     const actor = req.actor!;
     const { days, scopes, label } = req.body;
+    const write = scopes.some(isWrite);
+    if (write && (!req.body.confirmWrites || !scopes.includes("study") ||
+        (scopes.includes("report.create") && !scopes.includes("report")))) {
+      fail(400, "请先授权对应读取范围，并单独确认写入权限。");
+    }
+    if (write && !(await getEffectiveEntitlements(pool, actor.userId)).features.mcpWrite.limit)
+      fail(403, "当前账户未开放 MCP 写入。");
     const token = "sift_" + randomBytes(32).toString("base64url");
     const policy = await loadEffectivePolicyForUser(pool, actor.userId);
     if (actor.role === "viewer" && !policy.exportEnabled) fail(403, "账户未开放导出");
     const { rows } = await pool.query(
-      `INSERT INTO personal_mcp_key(id,user_id,credential_version,token_hash,label,scopes,expires_at,allowed_source_ids)
-       SELECT $1,u.id,u.credential_version,$2,$3,$4,now()+make_interval(days=>$5),$6
+      `INSERT INTO personal_mcp_key(id,user_id,credential_version,token_hash,label,scopes,expires_at,allowed_source_ids,write_confirmed_at)
+       SELECT $1,u.id,u.credential_version,$2,$3,$4,now()+make_interval(days=>$5),$6,CASE WHEN $9 THEN now() END
        FROM app_user u JOIN app_session s ON s.user_id=u.id AND s.credential_version=u.credential_version
        WHERE u.id=$7 AND s.id=$8 AND u.status='active' AND s.client_kind='browser' RETURNING id`,
-      [randomUUID(), tokenHash(token), label.trim(), scopes, days, actor.allowedSourceIds, actor.userId, actor.sessionId]);
+      [randomUUID(), tokenHash(token), label.trim(), scopes, days,
+        actor.role === "viewer" ? policy.allowedSourceIds?.filter(id => !actor.allowedSourceIds || actor.allowedSourceIds.includes(id)) ?? actor.allowedSourceIds : actor.allowedSourceIds,
+        actor.userId, actor.sessionId, write]);
     if (!rows.length) fail(401, "Session expired");
     return { id: rows[0].id, token };
   });
@@ -183,6 +223,11 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
   });
 
   // Stateless Streamable HTTP. Credential submission bypasses session parsing. Authenticate every message below.
+  // A client may probe GET for a server-initiated event stream. This server only responds to POST.
+  api.get("/v1/mcp", {
+    config: { auth: { access: "authenticated" } },
+    onRequest: async (_, reply) => reply.header("Allow", "POST").code(405).send(),
+  }, async (_, reply) => reply.code(405).send());
   api.post("/v1/mcp", { config: { auth: { access: "authenticated", credentialSubmission: true } }, bodyLimit: 32768 },
     async (req, reply) => {
       reply.header("Cache-Control", "private, no-store");
@@ -203,23 +248,29 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
       });
       if (msg.method === "ping") return ok({});
       const allowed = tools.filter(([, scope]) => actor.scopes.includes(scope));
-      if (msg.method === "tools/list") return ok({ tools: allowed.map(([name, , description, required, optional]) => ({
-        name, description, annotations: { readOnlyHint: true },
+      if (msg.method === "tools/list") return ok({ tools: allowed.map(([name, scope, description, required, optional]) => ({
+        name, description, annotations: { readOnlyHint: !isWrite(scope), destructiveHint: false, idempotentHint: true, openWorldHint: false },
         inputSchema: { type: "object", required, additionalProperties: false,
-          properties: Object.fromEntries([...required, ...optional].map(k => [k, { type: "string", maxLength: 128 }])) },
+          properties: Object.fromEntries([...required, ...optional].map(k => [k, { type: "string", minLength: 1, maxLength: 128, ...fields[k] }])) },
       })) });
       if (msg.method !== "tools/call") return error(-32601, "Method not found");
       const tool = allowed.find(([name]) => name === params.name);
       const args = params.arguments ?? {};
       if (!tool || !object(args) || tool[3].some(k => !Object.hasOwn(args, k))
         || Object.entries(args).some(([key, value]) => ![...tool[3], ...tool[4]].some(k => k === key)
-          || typeof value !== "string" || !value.trim() || value.length > 128)) return error(-32602, "Invalid tool or arguments");
+          || typeof value !== "string" || !value.trim() || value.length > (fields[key]?.maxLength ?? 128))) return error(-32602, "Invalid tool or arguments");
       try {
         const data = await execute(pool, archive, actor, origin, tool[0], args as Record<string, string>);
-        return ok({ content: [{ type: "text", text: JSON.stringify(data) }] });
+        return ok({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
       } catch (e) {
-        if (!(e instanceof AppError) || e.statusCode >= 500) throw e;
-        return ok({ isError: true, content: [{ type: "text", text: "内容不可用或权限已变更" }] });
+        if (!(e instanceof AppError)) throw e;
+        const text = e.statusCode === 409 ? "请求与已存在的任务或项目冲突，请核对原请求参数。"
+          : e.statusCode === 429 ? e.message
+          : e.statusCode === 400 ? "参数无效，请核对 ID、标题与项目名称。"
+          : e.statusCode === 422 ? "研究没有可用于报告的样本。"
+          : e.statusCode >= 500 ? "暂时无法完成，请使用相同参数重试。"
+          : "内容不可用或权限已变更";
+        return ok({ isError: true, content: [{ type: "text", text }] });
       }
     });
 }

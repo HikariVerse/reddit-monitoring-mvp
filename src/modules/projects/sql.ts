@@ -6,6 +6,7 @@ import type { Filter } from "../../../packages/contracts/src/content";
 import type { ProjectForkInput, ProjectInput, ProjectPublishInput } from "../../../packages/contracts/src/projects";
 import { fail } from "../../shared/errors";
 import { transaction } from "../../storage/db";
+import { isPersonalPrincipal } from "../access/personal-principal";
 import {
   allSourcesExist,
   batchMembership,
@@ -114,7 +115,8 @@ export async function listProjects(pool: Pool | PoolClient, actor: Actor, id?: s
     ) rp ON true
     WHERE ($1::uuid[] IS NULL OR s.source_ids <@ $1)
       AND ($2::uuid IS NULL OR p.id=$2)
-      AND ($5::boolean OR p.dataset_mode <> 'batch')
+      AND ($5::boolean OR p.dataset_mode <> 'batch' OR
+           ($6::boolean AND $2::uuid IS NOT NULL AND p.owner_user_id=$4 AND p.visibility='private'))
       AND (
         NOT $3::boolean
         OR p.owner_user_id = $4::uuid
@@ -122,7 +124,7 @@ export async function listProjects(pool: Pool | PoolClient, actor: Actor, id?: s
       )
     ORDER BY p.updated_at DESC`, [
     actor.allowedSourceIds, id ?? null, isViewer, actor.userId ?? null,
-    actor.clientKind === "browser",
+    actor.clientKind === "browser", isPersonalPrincipal(actor),
   ]);
   const authorizedBatches = await loadAuthorizedBatches(pool, actor, [...new Set(rows.flatMap(row => row.batch_ids))]);
   const authorizedById = new Map(authorizedBatches.map(batch => [batch.batchId, batch]));
