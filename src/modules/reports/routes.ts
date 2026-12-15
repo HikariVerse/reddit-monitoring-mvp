@@ -28,6 +28,7 @@ import {
   type ReportOrchestratorDeps,
 } from "./orchestrator";
 import {
+  validateScheduleConfig,
   createSchedule,
   computeNextRunAt,
   deleteDraft,
@@ -43,6 +44,7 @@ import {
   upsertDraft,
   type ReportScheduleRow,
 } from "./sql";
+import { schedulerHealth, scheduleWindow } from "./schedule-clock";
 import { reportMail, authorizeReportMail, revokeReportMail } from "./report-mail";
 import { REPORT_MODULE_CATALOG } from "./types";
 
@@ -187,9 +189,16 @@ export async function registerReportsRoutes(
     request => reportMail(orchDeps, request.actor!, request.params.id, request.body.confirm));
 
   // 6. Periodic Report Schedules
+  api.get("/v1/reports/schedules/health", {config: read}, () => schedulerHealth(pool));
+
   api.post("/v1/reports/schedules/preview", {
     config: read,
     schema: {body: Type.Object({
+      scheduleId: Type.Optional(Id),
+      windowMode: Type.Optional(Type.String({pattern:"^(fixed|rolling|period|cumulative)$"})),
+      windowStart: Type.Optional(Type.String({maxLength:64})),
+      windowEnd: Type.Optional(Type.String({maxLength:64})),
+      windowHours: Type.Optional(Type.Integer({minimum:1,maximum:8760})),
       cadence: ReportScheduleCadence,
       timezone: Type.String({minLength:1,maxLength:64}),
       intervalMinutes: Type.Optional(Type.Integer({minimum:1, maximum:43200})),
@@ -197,9 +206,24 @@ export async function registerReportsRoutes(
   }, async request => {
     const {cadence, timezone, intervalMinutes} = request.body;
     if (cadence==="custom_interval" && !intervalMinutes) fail(422,"schedule_interval_required");
-    const times: Date[] = [];
-    for(let i=0;i<3;i++) times.push(await computeNextRunAt(pool,cadence,intervalMinutes,timezone,times.at(-1)));
-    return {times};
+    const {scheduleId,windowMode,windowStart,windowEnd,windowHours} = request.body;
+    validateScheduleConfig({windowMode,windowStart,windowEnd});
+    const current = scheduleId && (await pool.query<ReportScheduleRow>(
+      "SELECT * FROM report_schedule WHERE id=$1 AND owner_user_id=$2", [scheduleId, request.actor!.userId],
+    )).rows[0];
+    if (scheduleId && !current) fail(404, "Report schedule not found");
+    const preserved = !!current && current.enabled && current.timezone===timezone && current.cadence===cadence &&
+      (cadence!=="custom_interval" || current.interval_minutes===intervalMinutes);
+    const times: Date[] = preserved && current ? [current.next_run_at] : [];
+    while(times.length<3) {
+      const after = times.at(-1);
+      times.push(await computeNextRunAt(pool,cadence,intervalMinutes,timezone,
+        after && after.getTime() > Date.now() ? after : new Date()));
+    }
+    const clock = {cadence, timezone, interval_minutes:intervalMinutes ?? null, window_hours:windowHours ?? 24,
+      created_at: current ? current.created_at : new Date(), config_json:{windowMode,windowStart,windowEnd}};
+    const windows = await Promise.all(times.map(end => scheduleWindow(pool,clock,end)));
+    return {times,windows,preserved};
   });
   api.get("/v1/reports/schedules", { config: read, schema: { querystring: Type.Object({
     projectId: Type.Optional(Id),

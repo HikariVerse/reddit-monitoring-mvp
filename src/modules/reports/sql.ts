@@ -119,6 +119,7 @@ export interface ReportScheduleRow {
   window_hours: number;
   enabled: boolean;
   next_run_at: Date;
+  retry_after?: Date | null;
   last_run_at: Date | null;
   last_run_id: string | null;
   last_status: string | null;
@@ -1001,7 +1002,7 @@ async function editSchedule(pool: PoolClient, actor: Actor, id: string, patch: R
      SET name = $3, cadence = $4, interval_minutes = $5, timezone = $6, window_hours = $7,
          last_error = CASE WHEN $8 AND last_status='plan_paused' THEN NULL ELSE last_error END,
          last_status = CASE WHEN $8 AND last_status='plan_paused' THEN NULL ELSE last_status END,
-         enabled = $8, config_json = $9::jsonb, max_daily_tokens = $10, next_run_at = $11, updated_at = NOW()
+         retry_after = NULL, enabled = $8, config_json = $9::jsonb, max_daily_tokens = $10, next_run_at = $11, updated_at = NOW()
      WHERE id = $1 AND owner_user_id = $2
      RETURNING *`,
     [
@@ -1044,6 +1045,7 @@ export function formatSchedule(row: ReportScheduleRow) {
     windowHours: row.window_hours,
     enabled: row.enabled,
     nextRunAt: row.next_run_at.toISOString(),
+    retryAfter: row.retry_after?.toISOString() ?? null,
     lastRunAt: row.last_run_at ? row.last_run_at.toISOString() : null,
     lastRunId: row.last_run_id,
     lastStatus: row.last_status,

@@ -1,3 +1,4 @@
+import { recordCompletedTick, scheduleWindow } from "./schedule-clock";
 import { createHash, randomUUID } from "node:crypto";
 import { sharedModelBudget, recoverModelHolds } from './token-budget';
 import { isDeepStrictEqual } from "node:util";
@@ -1518,9 +1519,9 @@ export async function triggerReportScheduleOnce(
         await pool.query(
           `UPDATE report_schedule
            SET last_status = 'token_budget_exceeded', last_error = 'Daily token budget reached',
-               next_run_at = $2, updated_at = NOW()
-           WHERE id = $1 AND enabled AND next_run_at = $3`,
-          [schedule.id, nextRunAt.toISOString(), dueSlot],
+               next_run_at = $2, retry_after = NULL, updated_at = NOW()
+           WHERE id = $1 AND enabled AND next_run_at = $3 AND revision=$4`,
+          [schedule.id, nextRunAt.toISOString(), dueSlot, schedule.revision],
         );
       } else {
         await pool.query(
@@ -1533,26 +1534,7 @@ export async function triggerReportScheduleOnce(
       return { runId: null, status: "skipped", skippedReason: "daily_token_budget_exceeded" };
     }
   }
-  const windowTo = cfg.windowMode === "fixed" ? new Date(String(cfg.windowEnd)).toISOString() : slotTime;
-  let windowStart = new Date(end.getTime() - schedule.window_hours * 3_600_000);
-  if (cfg.windowMode === "fixed") windowStart = new Date(String(cfg.windowStart));
-  if (cfg.windowMode === "cumulative") {
-    const start = typeof cfg.windowStart === "string" ? Date.parse(cfg.windowStart) : schedule.created_at.getTime();
-    if (!Number.isFinite(start) || start >= end.getTime()) fail(422, "invalid_schedule_window_start");
-    windowStart = new Date(start);
-  } else if (cfg.windowMode === "period") {
-    const cadence = { daily: "1 day", weekly: "7 days", monthly: "1 month" };
-    if (schedule.cadence === "custom_interval") {
-      windowStart = new Date(end.getTime() - (schedule.interval_minutes ?? 5) * 60_000);
-    } else {
-      const { rows: [bounds] } = await pool.query<{ from: Date }>(
-        `SELECT (($1::timestamptz AT TIME ZONE z.name) - $3::interval) AT TIME ZONE z.name AS "from"
-         FROM pg_timezone_names z WHERE z.name = $2`, [end, schedule.timezone, cadence[schedule.cadence]],
-      );
-      if (!bounds) fail(422, "invalid_schedule_timezone");
-      windowStart = bounds.from;
-    }
-  }
+  const window = await scheduleWindow(pool, schedule, end);
   const runInput: ReportRunCreateInputType = {
     template: schedule.template,
     title: `${schedule.name} · ${slotTime.slice(0, 16).replace("T", " ")} UTC`,
@@ -1576,8 +1558,7 @@ export async function triggerReportScheduleOnce(
     groupBy: cfg.groupBy as ReportRunCreateInputType['groupBy'],
     accelMode: cfg.accelMode as ReportRunCreateInputType['accelMode'],
     useV2Sentiment: typeof cfg.useV2Sentiment === 'boolean' ? cfg.useV2Sentiment : undefined,
-    from: windowStart.toISOString(),
-    to: windowTo,
+    ...window,
     sections: Array.isArray(cfg.sections) ? (cfg.sections as string[]) : undefined,
     sampleLimit: typeof cfg.sampleLimit === "number" ? cfg.sampleLimit : 1000,
     platforms: Array.isArray(cfg.platforms) ? (cfg.platforms as ReportRunCreateInputType["platforms"]) : undefined,
@@ -1596,9 +1577,9 @@ export async function triggerReportScheduleOnce(
     await pool.query(
       `UPDATE report_schedule
        SET last_run_at = NOW(), last_run_id = $2, last_status = 'triggered', last_error = NULL,
-           next_run_at = $3, updated_at = NOW()
-       WHERE id = $1 AND enabled AND next_run_at = $4`,
-      [schedule.id, run.id, nextRunAt.toISOString(), dueSlot],
+           next_run_at = $3, retry_after = NULL, updated_at = NOW()
+       WHERE id = $1 AND enabled AND next_run_at = $4 AND revision=$5`,
+      [schedule.id, run.id, nextRunAt.toISOString(), dueSlot, schedule.revision],
     );
   } else {
     await pool.query(
@@ -1613,7 +1594,7 @@ export async function triggerReportScheduleOnce(
 export async function tickDueReportSchedules(deps: ReportOrchestratorDeps): Promise<number> {
   const { rows } = await deps.pool.query<ReportScheduleRow>(
     `SELECT * FROM report_schedule
-     WHERE enabled = TRUE AND next_run_at <= NOW()
+     WHERE enabled = TRUE AND next_run_at <= NOW() AND (retry_after IS NULL OR retry_after <= NOW())
      ORDER BY next_run_at ASC LIMIT 5`,
   );
   let count = 0;
@@ -1624,7 +1605,7 @@ export async function tickDueReportSchedules(deps: ReportOrchestratorDeps): Prom
     } catch (err) {
       deps.logError?.(err, `Report schedule ${sched.id} failed`);
       await deps.pool.query(
-        "UPDATE report_schedule SET last_status = 'error', last_error = $2, next_run_at = NOW() + INTERVAL '15 minutes', updated_at = NOW() WHERE id = $1 AND enabled AND revision=$3 AND date_trunc('milliseconds',next_run_at)=$4",
+        "UPDATE report_schedule SET last_status = 'error', last_error = $2, retry_after = NOW() + INTERVAL '15 minutes', updated_at = NOW() WHERE id = $1 AND enabled AND revision=$3 AND date_trunc('milliseconds',next_run_at)=$4",
         [sched.id, err instanceof Error ? err.message : "schedule_error", sched.revision, sched.next_run_at],
       );
     }
@@ -1637,22 +1618,26 @@ export function startReportScheduler(deps: ReportOrchestratorDeps): () => void {
   void recoverInterruptedReportRuns(deps).catch((err) => deps.logError?.(err, "Failed recovering interrupted report runs"));
   let busy = false;
   let delivering = false;
-  const timer = setInterval(() => {
+  const tick = () => {
     // Collection waits can last minutes. Delivery has its own bounded lane.
     if (!delivering) {
       delivering = true;
       void tickReportMail(deps)
+        .then(() => recordCompletedTick(deps.pool, "delivery", intervalMs))
         .catch(err => deps.logError?.(err, "Report delivery tick failed"))
         .finally(() => { delivering = false; });
     }
     if (busy) return;
     busy = true;
     void tickDueReportSchedules(deps)
+      .then(() => recordCompletedTick(deps.pool, "schedules", intervalMs))
       .catch((err) => deps.logError?.(err, "Report scheduler tick failed"))
       .finally(() => {
         busy = false;
       });
-  }, intervalMs);
+  };
+  tick();
+  const timer = setInterval(tick, intervalMs);
   timer.unref();
   return () => clearInterval(timer);
 }

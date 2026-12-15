@@ -405,6 +405,7 @@ export interface ReportScheduleDto {
   windowHours: number;
   enabled: boolean;
   nextRunAt: string;
+  retryAfter?: string | null;
   lastRunAt: string | null;
   lastRunId: string | null;
   lastStatus: string | null;

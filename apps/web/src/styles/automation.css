@@ -61,3 +61,7 @@
   .auto-actions .ds-btn--quiet {margin-left:0}
 }
 .automation-page .ds-btn--primary svg {color:currentColor}
+.auto-health{display:flex;gap:8px 20px;flex-wrap:wrap;font-size:13px;line-height:1.6;color:var(--text-secondary);padding:8px 0}
+.auto-health p{margin:0;flex-basis:100%}
+.auto-health span:before{content:"";width:7px;height:7px;margin-right:7px;display:inline-block;border-radius:50%;background:#cc8125}
+.auto-health span[data-fresh=true]:before{background:#178860}

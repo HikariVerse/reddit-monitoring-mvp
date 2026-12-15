@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { readBulletinPath,describeBulletin } from '../../../packages/contracts/src/feed-scope';
 import type { ReportFeedSelection } from '../../../packages/contracts/src/reports';
 import { liveFetch } from './api/client';
@@ -40,23 +40,26 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
   const [zone,setZone] = useState(plan?.timezone || 'Asia/Shanghai');
   const [freq,setFreq] = useState<Plan['cadence']>(plan?.cadence || 'daily');
   const [interval,setIntervalMinutes]=useState(plan?.intervalMinutes??1440);
-  const timing = useMutation({mutationFn:()=>liveFetch<{times:string[]}>('/reports/schedules/preview',{
-    method:'POST',body:JSON.stringify({timezone:zone,cadence:freq,intervalMinutes:freq==='custom_interval'?interval:undefined})
-  })});
   const [selection,setSelection] = useState<ReportFeedSelection|undefined>(()=>
     plan ? cfg.feedSelection as ReportFeedSelection|undefined : readBulletinPath(params).feedSelection);
   const [hours,setHours] = useState(plan?.windowHours ?? (Number(param('hours')) || 24));
   const [mode,setMode] = useState(String(cfg.windowMode ?? (source!=='monitor' && param('from') && param('to')?'fixed':'rolling')));
   const [from,setFrom] = useState(String(cfg.windowStart ?? param('from')));
   const [to,setTo] = useState(String(cfg.windowEnd ?? param('to')));
+  const bounds = {windowMode:mode,windowHours:hours,
+    windowStart:mode==='fixed'?from:mode==='cumulative' && cfg.windowMode==='cumulative'?cfg.windowStart:undefined,
+    windowEnd:mode==='fixed'?to:undefined};
+  const timing = useMutation({mutationFn:()=>liveFetch<{times:string[];windows:{from:string;to:string}[];preserved:boolean}>('/reports/schedules/preview',{
+    method:'POST',body:JSON.stringify({scheduleId:plan?.id,...bounds,timezone:zone,cadence:freq,intervalMinutes:freq==='custom_interval'?interval:undefined})
+  })});
   const create = useCreateReportScheduleMutation();
   const update = useUpdateReportScheduleMutation();
   const busy = create.isPending || update.isPending;
-  const preview = useMutation({mutationFn:()=>reportsApi.discoverResources({
+  const preview = useMutation({mutationFn:(window?:{from:string;to:string})=>reportsApi.discoverResources({
     topic,projectId,template,useModelTerms:false,includeSamples:true,
     ...(source==='stories'?{feedSelection:selection??{},storyView:hot?'hot':'latest',sourceGroup:group || undefined}:{}),
-    from:mode==='fixed'?from:new Date(Date.now()-hours*3600000).toISOString(),
-    to:mode==='fixed'?to:new Date().toISOString(),
+    ...(window??{from:mode==='fixed'?from:new Date(Date.now()-hours*3600000).toISOString(),
+      to:mode==='fixed'?to:new Date().toISOString()}),
   })});
   const stories = preview.data?.storiesChannel;
   const pg = preview.data?.pgChannel;
@@ -70,7 +73,7 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
       ...(freq==='custom_interval'&&interval!==plan?.intervalMinutes?{intervalMinutes:interval}:{}),
       ...(freq!==plan?.cadence?{cadence:freq}:{}),...(zone!==plan?.timezone?{timezone:zone}:{}),
       config:{...cfg,...(!plan?{kind:'report',primarySource:source,skipLlm:true,useModelTerms:false}:{}),
-        ...(!collection?{topic:topic.trim(),windowMode:mode,...(mode==='fixed'?{windowStart:from,windowEnd:to}:{}),
+        ...(!collection?{topic:topic.trim(),windowMode:mode,windowStart:bounds.windowStart,windowEnd:bounds.windowEnd,
           ...(source==='stories'?{feedSelection:selection,sourceGroup:group.trim(),storyView:hot?'hot':'latest'}:{})}:{})}};
     if(plan) update.mutate({id:plan.id,body:{...body,ifRevision:plan.revision}},{onSuccess:r=>saved(r.schedule)});
     else create.mutate({...body,cadence:freq,template,projectId,monitorId,enabled:false},
@@ -115,16 +118,24 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
     <div style={row}>
       <button type="button" className={button} disabled={timing.isPending} onClick={()=>timing.mutate()}>预览执行时间</button>
       {!collection && ['stories','project'].includes(source) && ['rolling','fixed'].includes(mode) &&
-        <button type="button" className={button} disabled={preview.isPending} onClick={()=>preview.mutate()}>预览当前资料</button>}
+        <button type="button" className={button} disabled={preview.isPending} onClick={()=>preview.mutate(undefined)}>预览当前资料</button>}
       <button className="ds-btn ds-btn--primary" disabled={busy}>{plan?'保存修改':'保存为暂停计划'}</button>
       <button type="button" className={button} disabled={busy} onClick={close}>取消</button>
     </div>
     {timing.data&&<div className="service-config" role="status">
-      <strong>假设现在启用 · {zone}</strong>
-      <ol>{timing.data.times.map(time=><li key={time}>{local(time,zone)}</li>)}</ol>
-      <p>按准时触发估算。暂停期间不会执行，已运行计划未调整频率或时区时沿用原定时间。</p>
+      <strong>{timing.data.preserved?'沿用当前排期':'假设现在启用'} · {zone}</strong>
+      <ol>{timing.data.times.map((time,i)=>{
+        const window = timing.data!.windows[i];
+        return <li key={time}>{local(time,zone)}
+          {!collection && source!=='monitor' && <div>资料范围 · {local(window.from,zone)} 至 {local(window.to,zone)}</div>}
+        </li>;
+      })}</ol>
+      <p>按准时触发估算。暂停期间不会执行。{!collection && (mode==='fixed'?'固定起止时间，每次重新检索。迟到、下架或权限变化会改变结果。':'每次按当期时间范围重新检索。')}</p>
+      {!collection && ['stories','project'].includes(source) &&
+        <button type="button" className={button} disabled={preview.isPending} onClick={()=>preview.mutate(timing.data.windows[0])}>查看下次范围内已有资料</button>}
     </div>}
     {timing.error&&<div role="alert">{formatApiError(timing.error)}</div>}
+    {preview.data && preview.variables && <p>下次范围内当前已收录的样本，执行前仍可能有新内容。</p>}
     {preview.isPending && '正在查找样本…'}
     {stories && source==='stories' && <div>{stories.status==='unavailable'?'资料不可用':stories.eventCount+' 个事件 · '+stories.independentSourceCount+' 个来源'}
       {stories.samples.map(s=><p key={s.storyKey}>{s.title} · {s.sourceLabel} {s.publishedAt}</p>)}</div>}
@@ -154,6 +165,21 @@ const deliveryNames: Record<string,string> = {
 };
 const pageSize = 8;
 
+type Pulse = {lastSuccess:string|null;fresh:boolean};
+function WorkerStatus() {
+  const health = useQuery({
+    queryKey:['reportSchedulerHealth'], refetchInterval:30_000,
+    queryFn:()=>liveFetch<{schedules:Pulse;delivery:Pulse}>('/reports/schedules/health'),
+  });
+  if (health.error) return <p role="status">暂时无法确认调度状态，请稍后刷新。</p>;
+  if (!health.data) return null;
+  const {schedules,delivery} = health.data;
+  const describe=(pulse:Pulse)=>pulse.fresh?'在线':pulse.lastSuccess?'上次完成于 '+new Date(pulse.lastSuccess).toLocaleString():'尚无运行记录';
+  return <aside className="auto-health" data-ready={schedules.fresh && delivery.fresh} role="status">
+    <span data-fresh={schedules.fresh}>调度 · {describe(schedules)}</span><span data-fresh={delivery.fresh}>邮件检查 · {describe(delivery)}</span>
+    {(!schedules.fresh || !delivery.fresh) && <p>后台检查可能延迟。请确认 API 服务持续运行，保持浏览器打开无法代替后台调度。</p>}
+  </aside>;
+}
 function Center({search,onNavigate}:Props) {
   const params = new URLSearchParams(search);
   const [status,setStatus] = useState<ScheduleStatus>('all');
@@ -222,6 +248,7 @@ function Center({search,onNavigate}:Props) {
       </div>
       {!edit && <button disabled={busy} className="ds-btn ds-btn--primary" onClick={()=>openEditor('new')}><Plus size={15}/>新建周期报告</button>}
     </header>
+    <WorkerStatus/>
     {edit?<Editor key={edit==='new'?'new':edit.id} plan={edit==='new'?undefined:edit} params={params}
       close={()=>setEdit(null)} saved={saved}/>:<>
       <div className="auto-toolbar">
@@ -259,7 +286,7 @@ function Center({search,onNavigate}:Props) {
                   {p.cadence==='custom_interval' && ' '+p.intervalMinutes+' 分钟'} · {p.timezone}</p>
               </div>
               <div>
-                <strong><Clock3 size={14}/>{p.enabled?'下次 '+local(p.nextRunAt,p.timezone):'已停止调度'}</strong>
+                <strong><Clock3 size={14}/>{p.enabled?p.retryAfter?'重试 '+local(p.retryAfter,p.timezone):'下次 '+local(p.nextRunAt,p.timezone):'已停止调度'}</strong>
                 <p>{p.lastRunAt?'上次 '+local(p.lastRunAt,p.timezone):'尚未执行'} {p.lastStatus&&states[p.lastStatus]}</p>
               </div>
             </div>
@@ -334,7 +361,7 @@ function MailPreview({runId,plan}:{runId:string;plan:Plan}) {
       :liveFetch('/reports/schedules/'+plan.id+'/mail',{method:'POST',body:JSON.stringify({runId,confirm:data?.consentToken})}),
     onSuccess:(_,kind)=>{
       setConfirmed(false);
-      if(kind==='once') preview.mutate();
+      if(kind==='once') preview.mutate(undefined);
       void client.invalidateQueries({queryKey:['reportSchedules']});
       void client.invalidateQueries({queryKey:['reportRuns']});
       void client.invalidateQueries({queryKey:['subscription']});
@@ -344,7 +371,7 @@ function MailPreview({runId,plan}:{runId:string;plan:Plan}) {
     <button className={button} disabled={preview.isPending || action.isPending} onClick={()=>{
       action.reset();
       setConfirmed(false);
-      if(data)preview.reset();else preview.mutate();
+      if(data)preview.reset();else preview.mutate(undefined);
     }}><Mail size={14}/>{data?'关闭邮件预览':'邮件预览与授权'}</button>
     {preview.isPending && <p>正在核对报告和收件地址…</p>}
     {(preview.error || action.error) && <div role="alert">{formatApiError(preview.error||action.error)}</div>}

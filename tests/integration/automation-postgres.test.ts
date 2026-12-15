@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import test, { type TestContext } from 'node:test';
 import type { ArchiveRuntimeFacade } from '../../src/modules/archive-analysis/index';
-import { tickDueReportSchedules } from '../../src/modules/reports/orchestrator';
+import { startReportScheduler, tickDueReportSchedules } from '../../src/modules/reports/orchestrator';
 import { tickReportMail } from '../../src/modules/reports/report-mail';
 import { mailQuality } from '../../src/modules/reports/report-mail';
 import { buildApp } from '../../apps/api/src/app';
@@ -245,4 +245,36 @@ test('user-scoped summaries count all matches and return a stable page after the
   assert.equal(all.counts.all,56);
   assert.equal(all.schedules[0].name,'Fixture 2');
   assert.equal((await app.inject({url:url+'?limit=500',headers})).statusCode,400);
+});
+
+test('scheduler exposes fresh lane pulses, previews the retained DST slot and defers retry without changing the slot', {timeout:90_000}, async t => {
+  const {db,app,headers,id,url,deps} = await fixture(t);
+  const health = async () => (await app.inject({url:url+'/health',headers})).json();
+  assert.equal((await health()).delivery.fresh,false);
+  const stop = startReportScheduler(deps);
+  t.after(stop);
+  for(let i=0;i<100;i++){
+    const data = await health();
+    if(data.schedules.fresh && data.delivery.fresh)break;
+    await delay(30);
+  }
+  stop();
+  assert.equal((await health()).schedules.fresh,true);
+  await db.pool.query("UPDATE report_scheduler_pulse SET stale_at=now()-interval '1 second' WHERE lane='delivery'");
+  assert.equal((await health()).delivery.fresh,false);
+  const slot = '2026-03-08T12:00:00.000Z';
+  await db.pool.query("UPDATE report_schedule SET timezone='America/New_York',next_run_at=$1,enabled=true WHERE id=$2",[slot,id]);
+  const preview = await app.inject({method:'POST',url:url+'/preview',headers,payload:{
+    scheduleId:id,timezone:'America/New_York',cadence:'daily',windowMode:'period',
+  }});
+  assert.equal(preview.statusCode,200,preview.body);
+  assert.equal(preview.json().preserved,true);
+  assert.deepEqual(preview.json().windows[0],{from:'2026-03-07T13:00:00.000Z',to:slot});
+  await db.pool.query("UPDATE report_schedule SET config_json=config_json||'{\"windowMode\":\"fixed\",\"windowStart\":\"bad\"}'::jsonb WHERE id=$1",[id]);
+  await tickDueReportSchedules(deps);
+  const {rows:[failed]} = await db.pool.query("SELECT next_run_at,last_status,retry_after>now() AS deferred FROM report_schedule WHERE id=$1",[id]);
+  assert.equal(failed.last_status,'error');
+  assert.equal(failed.deferred,true);
+  assert.equal(failed.next_run_at.toISOString(),slot);
+  assert.equal(await tickDueReportSchedules(deps),0);
 });
