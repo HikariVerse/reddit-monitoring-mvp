@@ -335,6 +335,7 @@ export interface ReportRunDto {
   draftId: string | null;
   scheduleId: string | null;
   scheduleSlot: string | null;
+  deliveryStatus?: string | null;
   template: ReportTemplateType;
   title: string;
   projectId: string | null;
@@ -386,7 +387,12 @@ export interface ReportDetailDto extends ReportSummaryDto {
   provenance: Record<string, unknown>;
 }
 
+export type ScheduleStatus = 'all'|'running'|'paused'|'attention'|'mail';
+export type ScheduleFilters = {status:ScheduleStatus; q:string; limit:number; offset:number};
 export interface ReportScheduleDto {
+  revision: string;
+  mailAuthorizedAt: string | null;
+  lastDelivery: string | null;
   id: string;
   projectId: string | null;
   monitorId: string | null;
@@ -472,9 +478,12 @@ export const reportsApi = {
   exportUrl(id: string) {
     return `/api/v1/reports/${encodeURIComponent(id)}/export`;
   },
-  listSchedules(projectId?: string) {
-    const qs = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
-    return liveFetch<{ schedules: ReportScheduleDto[] }>(`/reports/schedules${qs}`);
+  listSchedules(projectId?: string, filters?: ScheduleFilters) {
+    const qs = new URLSearchParams();
+    if (projectId) qs.set('projectId', projectId);
+    if (filters) for (const [key,value] of Object.entries(filters)) qs.set(key, String(value));
+    return liveFetch<{ schedules: ReportScheduleDto[]; total:number; counts: Record<ScheduleStatus,number> }>(
+      '/reports/schedules'+(qs.size ? '?'+qs : ''));
   },
   createSchedule(body: ReportScheduleCreateInputType) {
     return liveFetch<{ schedule: ReportScheduleDto }>('/reports/schedules', {
@@ -536,7 +545,7 @@ export function useReportRunsQuery(params?: { projectId?: string; scheduleId?: s
     enabled,
     refetchInterval: (q) => {
       const list = q.state.data?.runs ?? [];
-      return list.some((r) => ['preparing', 'collecting', 'analyzing', 'writing', 'cancel_requested'].includes(r.state))
+      return list.some((r) => ['pending','sending'].includes(r.deliveryStatus ?? '') || ['preparing', 'collecting', 'analyzing', 'writing', 'cancel_requested'].includes(r.state))
         ? 2500
         : false;
     },
@@ -606,10 +615,11 @@ export function useDeleteReportMutation() {
   });
 }
 
-export function useReportSchedulesQuery(projectId?: string, enabled = true) {
+export function useReportSchedulesQuery(projectId?: string, enabled = true, filters?: ScheduleFilters) {
   return useQuery({
-    queryKey: ['reportSchedules', projectId],
-    queryFn: () => reportsApi.listSchedules(projectId),
+    queryKey: ['reportSchedules', projectId, filters],
+    queryFn: () => reportsApi.listSchedules(projectId, filters),
+    refetchInterval: filters ? 30000 : false,
     enabled,
   });
 }

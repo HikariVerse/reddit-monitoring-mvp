@@ -312,6 +312,7 @@ export const ReportScheduleCreateInput = Type.Object(
 
 export const ReportSchedulePatchInput = Type.Object(
   {
+    ifRevision: Type.Optional(Type.String({pattern:"^[0-9]{1,19}$"})),
     name: Type.Optional(Type.String({ minLength: 1, maxLength: 160 })),
     cadence: Type.Optional(ReportScheduleCadence),
     intervalMinutes: Type.Optional(Type.Union([Type.Integer({ minimum: 1, maximum: 43200 }), Type.Null()])),

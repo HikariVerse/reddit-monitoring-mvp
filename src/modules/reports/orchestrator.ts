@@ -13,9 +13,11 @@ import type { ContentProvider } from "../../connectors/shared/content-provider.i
 import { fail } from "../../shared/errors";
 import { notifyChannel } from "../../platform/pg-notify";
 import { transaction } from "../../storage/db";
-import { getUserRoleStatus, getEffectiveEntitlements, scheduleBlock } from "../access/index";
+import { hydrateActorByUserId } from "./report-actor";
+import { tickReportMail, bindScheduleRun } from "./report-mail";
+import { getEffectiveEntitlements, scheduleBlock } from "../access/index";
 import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
-import { cancelUnstartedResearchCollection, collectionDiagnostic, enqueueOnDemandCollection, loadEffectivePolicyForUser } from "../collection/index";
+import { cancelUnstartedResearchCollection, collectionDiagnostic, enqueueOnDemandCollection } from "../collection/index";
 import { attachBatchToProject, projectSources, writeProject } from "../projects/index";
 import {
   adaptExploreAnalysis,
@@ -102,22 +104,6 @@ export interface ReportOrchestratorDeps {
   providers?: ContentProvider[];
   resolveReportLlm?: ReportLlmCredentialResolver;
   logError?: (err: unknown, msg: string) => void;
-}
-
-async function hydrateActorByUserId(pool: Pool, userId: string): Promise<Actor | null> {
-  const user = await getUserRoleStatus(pool, userId);
-  if (!user || user.status !== "active") return null;
-  const policy = user.role === "viewer" ? await loadEffectivePolicyForUser(pool, userId) : null;
-  return {
-    sessionId: "00000000-0000-0000-0000-000000000000",
-    userId: user.id,
-    email: "",
-    role: user.role as Actor["role"],
-    planTier: policy?.planTier ?? "free",
-    clientKind: "browser",
-    scopes: ["read", "export", "collect", "projects:write"],
-    allowedSourceIds: policy ? policy.allowedSourceIds : null,
-  };
 }
 
 async function updateRunState(
@@ -666,15 +652,24 @@ export async function executeReportRun(
     }
 
     if (analysisOnly) {
-      if (!projectId || !archiveRuntime) fail(503, "scheduled_analysis_unavailable");
-      await updateRunState(pool, runId, { state: "analyzing", stageLabel: "正在更新项目研究结果" });
+      const standalone = !runRow.schedule_id && !projectId;
+      if ((!projectId && !standalone) || !archiveRuntime) fail(503, "scheduled_analysis_unavailable");
+      const granted = runRow.plan_json.grantedSources;
+      if (standalone && Array.isArray(granted)) {
+        actor.allowedSourceIds = granted.filter((id): id is string =>
+          typeof id === 'string' && (!actor.allowedSourceIds || actor.allowedSourceIds.includes(id)));
+        if (!actor.allowedSourceIds.length) fail(403, "run_source_revoked");
+      }
+      progress.analysisOnly = true;
+      await updateRunState(pool, runId, { state: "analyzing", stageLabel: standalone ? "正在分析已有资料" : "正在更新项目研究结果", stepProgress: progress });
       const primary = plan.primarySource;
       const sourceMode = primary === "project" ? "project_content" : primary === "stories" ? "info_stream"
         : primary === "archive" || primary === "reddit_pool" || primary === "pg_content"
           ? primary === "pg_content" ? "live_content" : primary : "platforms";
       const study = await archiveRuntime.runExplore(actor, {
         query: plan.topic, purpose: plan.question ?? plan.focus, sourceMode,
-        projectId: sourceMode === "project_content" ? projectId : undefined,
+        projectId: sourceMode === "project_content" ? projectId ?? undefined : undefined,
+        sourceIds: plan.sourceIds, batchIds: plan.batchIds,
         from: plan.from, to: plan.to, cutoff: runRow.created_at.toISOString(),
         platforms: plan.platforms, subreddits: plan.subreddits, profile: plan.profile,
         retrievalPlan: plan.retrievalPlan, retrievalWidth: plan.retrievalWidth, useModelTerms: plan.useModelTerms,
@@ -688,14 +683,18 @@ export async function executeReportRun(
       const n = study.sourceProfile.analyzedDocuments;
       if (n === 0) {
         await updateRunState(pool, runId, {
-          state: "needs_action", stageLabel: "本周期暂无有效样本", errorCode: "research_no_usable_material", stepProgress: progress,
+          state: "needs_action", stageLabel: standalone ? "当前范围没有有效样本，请调整关键词或时间范围" : "本周期暂无有效样本", errorCode: "research_no_usable_material", stepProgress: progress,
         });
         return;
       }
       const refreshedActor = await hydrateActorByUserId(pool, runRow.owner_user_id);
       if (!refreshedActor) fail(403, "actor_revoked");
-      await archiveRuntime.saveStudyToProject(refreshedActor, study.studyId, projectId);
-      await updateRunState(pool, runId, { state: "ready", stageLabel: "本周期分析已更新", finishedAt: true,
+      if (projectId) await archiveRuntime.saveStudyToProject(refreshedActor, study.studyId, projectId);
+      else {
+        await archiveRuntime.loadStudy(refreshedActor, study.studyId);
+        await archiveRuntime.retainStudy(refreshedActor, study.studyId);
+      }
+      await updateRunState(pool, runId, { state: "ready", stageLabel: standalone ? "研究快照已就绪" : "本周期分析已更新", finishedAt: true,
         dataVersion: study.dataVersion, stepProgress: { ...progress, studyId: study.studyId, analyzedDocuments: n } });
       return;
     }
@@ -1197,6 +1196,8 @@ export async function startOrReuseReportRun(
   if (input.expectedFeedVersion && !input.feedSelection) fail(422, "feed_scope_required");
   if (input.tracking && input.mode !== "continuous") fail(400, "continuous_tracking_not_enabled");
   const collection = validateReportCollectionItems(input);
+  const storedPlan = JSON.parse(JSON.stringify({...input, executionKind:extra?.executionKind,
+    ...(extra?.executionKind==="analysis" && !extra.scheduleId ? {grantedSources:actor.allowedSourceIds} : {})}));
   const findExisting = async () => {
     const { rows: [existing] } = await pool.query<ReportRunRow>(
       `SELECT * FROM report_run
@@ -1206,7 +1207,7 @@ export async function startOrReuseReportRun(
     );
     if (!existing) return null;
     const sameSlot = extra?.scheduleId && extra.scheduleSlot && existing.schedule_id === extra.scheduleId && existing.schedule_slot === extra.scheduleSlot;
-    if (!sameSlot && !isDeepStrictEqual(existing.plan_json, JSON.parse(JSON.stringify(input)))) {
+    if (!sameSlot && !isDeepStrictEqual(existing.plan_json, storedPlan)) {
       fail(409, "report_idempotency_key_conflict");
     }
     return formatRunForActor(pool, actor, existing, deps.archiveRuntime);
@@ -1275,7 +1276,7 @@ export async function startOrReuseReportRun(
       input.title.trim(),
       input.projectId ?? null,
       scopeHash,
-      JSON.stringify({ ...input, executionKind: extra?.executionKind }), input.draftRevision ?? null,
+      JSON.stringify(storedPlan), input.draftRevision ?? null,
     ],
     );
     if (result.rows.length) await extra?.onInserted?.(client, runId);
@@ -1579,7 +1580,9 @@ export async function triggerReportScheduleOnce(
     collectionAction,
   };
 
-  const run = await startOrReuseReportRun(deps, actor, runInput, { scheduleId: schedule.id, scheduleSlot: slot, executionKind: kind });
+  const run = await startOrReuseReportRun(deps, actor, runInput, { scheduleId: schedule.id, scheduleSlot: slot, executionKind: kind,
+    onInserted: (client, runId) => bindScheduleRun(client, runId, schedule, dueSlot),
+  });
   if (!slotOverride) {
     const nextRunAt = await computeNextRunAt(pool, schedule.cadence, schedule.interval_minutes, schedule.timezone, now);
     await pool.query(
@@ -1613,8 +1616,8 @@ export async function tickDueReportSchedules(deps: ReportOrchestratorDeps): Prom
     } catch (err) {
       deps.logError?.(err, `Report schedule ${sched.id} failed`);
       await deps.pool.query(
-        "UPDATE report_schedule SET last_status = 'error', last_error = $2, next_run_at = NOW() + INTERVAL '15 minutes', updated_at = NOW() WHERE id = $1",
-        [sched.id, err instanceof Error ? err.message : "schedule_error"],
+        "UPDATE report_schedule SET last_status = 'error', last_error = $2, next_run_at = NOW() + INTERVAL '15 minutes', updated_at = NOW() WHERE id = $1 AND enabled AND revision=$3 AND date_trunc('milliseconds',next_run_at)=$4",
+        [sched.id, err instanceof Error ? err.message : "schedule_error", sched.revision, sched.next_run_at],
       );
     }
   }
@@ -1625,7 +1628,15 @@ export function startReportScheduler(deps: ReportOrchestratorDeps): () => void {
   const intervalMs = Math.max(5_000, Number(process.env.REPORT_SCHEDULER_TICK_MS) || 30_000);
   void recoverInterruptedReportRuns(deps).catch((err) => deps.logError?.(err, "Failed recovering interrupted report runs"));
   let busy = false;
+  let delivering = false;
   const timer = setInterval(() => {
+    // Collection waits can last minutes. Delivery has its own bounded lane.
+    if (!delivering) {
+      delivering = true;
+      void tickReportMail(deps)
+        .catch(err => deps.logError?.(err, "Report delivery tick failed"))
+        .finally(() => { delivering = false; });
+    }
     if (busy) return;
     busy = true;
     void tickDueReportSchedules(deps)

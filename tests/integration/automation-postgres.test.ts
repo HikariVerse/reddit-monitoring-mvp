@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import type { ArchiveRuntimeFacade } from '../../src/modules/archive-analysis/index';
+import { tickDueReportSchedules } from '../../src/modules/reports/orchestrator';
+import { tickReportMail } from '../../src/modules/reports/report-mail';
 import { mailQuality } from '../../src/modules/reports/report-mail';
 import { buildApp } from '../../apps/api/src/app';
 import { bootstrapOwner } from '../../src/modules/access/sql';
@@ -17,7 +20,16 @@ test('mail does not treat empty, undated, future or stale evidence as fresh', ()
   assert.equal(mailQuality(1, now - 8 * 86400000, now), 'stale');
 });
 
-test('fixed window report, scoped history, verified email consent and duplicate suppression', { timeout: 130_000 }, async (t) => {
+async function fixture(t: TestContext) {
+  const env = {...process.env};
+  t.after(() => {
+    for(const key of ['REPORT_EMAIL_ENABLED','AUTH_EMAIL_FROM','RESEND_API_KEY']) {
+      if (env[key] === undefined) delete process.env[key];
+      else process.env[key] = env[key];
+    }
+  });
+  delete process.env.REPORT_EMAIL_ENABLED;
+  let archiveRuntime: ArchiveRuntimeFacade | undefined;
   const db = await testDatabase(); t.after(db.close);
   const started = Date.now(), email = 'periodic@v3.test', password = 'isolated-periodic-validation', origin = 'http://periodic-v3.test';
   await bootstrapOwner(db.pool, password, email);
@@ -32,7 +44,7 @@ test('fixed window report, scoped history, verified email consent and duplicate 
     await commitContentBatch(client, { id: source.id, platformId: source.platform_id, platform: 'x', provider: 'twitterapis', contentKinds: ['post'] }, prepareContentBatch([item]), fetchedAt);
   });
   await add('555008001', new Date(started - 48 * 3600_000).toISOString(), new Date(started - 3600_000).toISOString());
-  const app = await buildApp({ pool: db.pool, origin, providers: [], secureCookies: false, sessionSecret: 'isolated-periodic-session'.repeat(3) }); t.after(() => app.close());
+  const app = await buildApp({ pool: db.pool, origin, providers: [], onArchiveRuntime: runtime => { archiveRuntime=runtime; }, secureCookies: false, sessionSecret: 'isolated-periodic-session'.repeat(3) }); t.after(() => app.close());
   const login = await app.inject({ method: 'POST', url: '/v1/auth/login', headers: { origin }, payload: { email, password } }); assert.equal(login.statusCode, 200);
   const headers = { origin, cookie: login.headers['set-cookie']!.toString().split(';')[0] };
   const windowStart = new Date(started-96*3600000).toISOString(), windowEnd = new Date(started).toISOString();
@@ -56,6 +68,11 @@ test('fixed window report, scoped history, verified email consent and duplicate 
   const history = await app.inject({url:'/v1/reports/runs?scheduleId='+id,headers});
   assert.equal(history.json().runs.length,1);
   assert.ok(history.json().runs[0].reportId,history.body);
+  return {db, app, email, headers, runId, id, url, deps:{pool:db.pool,archiveRuntime,providers:[]}};
+}
+
+test('fixed window report, scoped history, verified email consent and duplicate suppression', { timeout: 130_000 }, async (t) => {
+  const {db, app, email, headers, runId} = await fixture(t);
   const mail = '/v1/reports/runs/'+runId+'/mail';
   const preview = await app.inject({url:mail,headers});
   assert.equal(preview.statusCode,200,preview.body);
@@ -78,4 +95,154 @@ test('fixed window report, scoped history, verified email consent and duplicate 
   assert.equal(sends[0].statusCode,200,sends[0].body);
   assert.equal(calls,1);
   assert.equal((await app.inject({url:mail,headers})).json().record.receipt,'fake-accepted');
+});
+
+test('opt-in is scoped to verified account, report revision and future natural slots', {timeout:90000}, async t => {
+  const {app, db, email, headers, runId, id, url, deps} = await fixture(t);
+  const {pool} = db;
+  const plan = url+'/'+id;
+  const preview = async () => (await app.inject({url:'/v1/reports/runs/'+runId+'/mail',headers})).json();
+  const authorize = (confirm:string) => app.inject({method:'POST',url:plan+'/mail',headers,payload:{confirm,runId}});
+  let calls = 0, transport = 'accept';
+  t.mock.method(globalThis, 'fetch', async (_url:string, init:RequestInit) => {
+    calls++;
+    assert.deepEqual(JSON.parse(String(init.body)).to,[email]);
+    if (transport === 'timeout') throw new Error('simulated timeout');
+    if (transport === 'fail') return Response.json({error:'fixture failure'},{status:422});
+    return Response.json({id:'receipt-'+calls});
+  });
+  process.env.REPORT_EMAIL_ENABLED='true';
+  process.env.AUTH_EMAIL_FROM='test@example.test';
+  process.env.RESEND_API_KEY='test';
+  assert.equal((await preview()).consentToken,null);
+  await pool.query(`UPDATE app_user SET email_verified_at=now(),
+    plan_exception='{"dailyReports":50,"dailyEmails":10}', plan_exception_until=now()+interval '1 day' WHERE email=$1`, [email]);
+
+  const snapshot = (await preview()).consentToken;
+  await pool.query('UPDATE report_document SET report_version=report_version+1 WHERE run_id=$1',[runId]);
+  assert.equal((await authorize(snapshot)).statusCode,409);
+  const old = (await preview()).consentToken;
+  assert.ok(old);
+  await pool.query('UPDATE app_user SET email_verified_at=clock_timestamp() WHERE email=$1',[email]);
+  assert.equal((await authorize(old)).statusCode,409);
+  const token = (await preview()).consentToken;
+  const optIn = await authorize(token);
+  assert.equal(optIn.statusCode,200,optIn.body);
+  assert.equal((await authorize(token)).statusCode,409);
+  assert.equal((await preview()).authorized,true);
+  assert.equal(await tickReportMail(deps),0);
+  assert.equal(calls,0);
+  const natural = async () => {
+    await pool.query('UPDATE report_schedule SET next_run_at=now() WHERE id=$1',[id]);
+    assert.equal(await tickDueReportSchedules(deps),1);
+    for(let i=0;i<120;i++){
+      const run = (await pool.query(`SELECT r.id,r.state,r.delivery_status,r.report_id FROM report_schedule s
+        JOIN report_run r ON r.id=s.last_run_id WHERE s.id=$1`, [id])).rows[0];
+      if (run?.report_id) {
+        assert.equal(run.delivery_status,'pending');
+        return run.id as string;
+      }
+      await delay(60);
+    }
+    assert.fail('scheduled fixture did not produce report');
+  };
+  const state = async (run:string) => (await pool.query('SELECT delivery_status FROM report_run WHERE id=$1',[run])).rows[0].delivery_status;
+  const first = await natural();
+  await Promise.all([tickReportMail(deps),tickReportMail(deps)]);
+  assert.equal(await state(first),'accepted');
+  assert.equal(calls,1);
+  const repeated = await natural();
+  await tickReportMail(deps);
+  assert.equal(await state(repeated),'unchanged');
+  assert.equal(calls,1);
+  const stale = await natural();
+  await pool.query(`UPDATE report_document SET evidence_json=jsonb_set(evidence_json,'{0,publishedAt}','"2000-01-01T00:00:00Z"') WHERE run_id=$1`, [stale]);
+  await tickReportMail(deps);
+  assert.equal(await state(stale),'stale');
+
+  const blocked = await natural();
+  await pool.query(`UPDATE app_user SET plan_exception=plan_exception || '{"dailyEmails":0}' WHERE email=$1`, [email]);
+  await pool.query(`UPDATE report_document SET evidence_json=jsonb_set(evidence_json,'{0,documentId}','"quota-fixture"') WHERE run_id=$1`, [blocked]);
+  await tickReportMail(deps);
+  assert.equal(await state(blocked),'plan_blocked');
+  await pool.query(`UPDATE app_user SET plan_exception=plan_exception || '{"dailyEmails":10}' WHERE email=$1`, [email]);
+
+  const revoked = await natural();
+  assert.equal((await app.inject({url:plan+'/mail',method:'DELETE',headers})).statusCode,200);
+  await tickReportMail(deps);
+  assert.equal(await state(revoked),'revoked');
+  assert.equal((await authorize(token)).statusCode,409);
+  assert.equal((await authorize((await preview()).consentToken)).statusCode,200);
+  const changed = await natural();
+  await pool.query('UPDATE app_user SET email_verified_at=clock_timestamp() WHERE email=$1',[email]);
+  await tickReportMail(deps);
+  assert.equal(await state(changed),'address_changed');
+  assert.equal((await preview()).authorized,false);
+  assert.equal(calls,1);
+
+  assert.equal((await authorize((await preview()).consentToken)).statusCode,200);
+  const noAccess = await natural();
+  await pool.query('UPDATE report_document SET deleted_at=now() WHERE run_id=$1',[noAccess]);
+  await tickReportMail(deps);
+  assert.equal(await state(noAccess),'access_denied');
+  assert.equal(calls,1);
+
+  for(const [mode, expected] of [['fail','failed'], ['timeout','unknown']]){
+    const next = await natural();
+    transport = mode;
+    await pool.query(`UPDATE report_document SET evidence_json=jsonb_set(evidence_json,'{0,documentId}',to_jsonb($2::text)) WHERE run_id=$1`, [next,mode]);
+    await tickReportMail(deps);
+    assert.equal(await state(next),expected);
+    assert.equal(await tickReportMail(deps),0);
+  }
+  assert.equal(calls,3);
+  assert.equal((await pool.query("SELECT count(*)::int n FROM subscription_usage WHERE feature='email'")).rows[0].n,3);
+  const failedGeneration = await natural();
+  await pool.query("UPDATE report_run SET state='failed' WHERE id=$1",[failedGeneration]);
+  await tickReportMail(deps);
+  assert.equal(await state(failedGeneration),'generation_failed');
+  const expired = await natural();
+  await pool.query("UPDATE report_run SET created_at=now()-interval '25 hours' WHERE id=$1",[expired]);
+  await tickReportMail(deps);
+  assert.equal(await state(expired),'expired');
+  const empty = await natural();
+  await pool.query("UPDATE report_run SET state='needs_action',error_code='research_no_usable_material' WHERE id=$1",[empty]);
+  await tickReportMail(deps);
+  assert.equal(await state(empty),'empty');
+
+  const paused = await natural();
+  const toggle = (enabled:boolean)=>app.inject({url:plan,method:'PATCH',headers,payload:{enabled}});
+  assert.equal((await toggle(false)).statusCode,200);
+  assert.equal((await toggle(true)).statusCode,200);
+  await tickReportMail(deps);
+  assert.equal(await state(paused),'revoked');
+  assert.equal((await preview()).authorized,false);
+  assert.equal((await authorize((await preview()).consentToken)).statusCode,200);
+
+  const pending = await natural();
+  const patch = (name:string) => app.inject({url:plan,method:'PATCH',headers,payload:{name,ifRevision:'1'}});
+  assert.equal((await patch('Changed scope')).statusCode,200);
+  assert.equal((await patch('Stale tab')).statusCode,409);
+  await tickReportMail(deps);
+  assert.equal(await state(pending),'revoked');
+  assert.equal((await preview()).consentToken,null);
+  assert.equal((await preview()).authorized,false);
+  assert.equal(calls,3);
+});
+
+test('user-scoped summaries count all matches and return a stable page after the fiftieth schedule',async t => {
+  const {db, app, headers, url, id} = await fixture(t);
+  await db.pool.query(`INSERT INTO report_schedule (owner_user_id,template,cadence,next_run_at,name,enabled,last_error)
+    SELECT owner_user_id,template,cadence,next_run_at, 'Fixture '||n,false,CASE WHEN n=2 THEN 'requires attention' END
+    FROM report_schedule CROSS JOIN generate_series(1,55) n WHERE id=$1`, [id]);
+  const page = await app.inject({url:url+'?q=fixture&status=paused&offset=50&limit=10',headers});
+  assert.equal(page.statusCode,200,page.body);
+  assert.equal(page.json().schedules.length,5);
+  assert.equal(page.json().counts.paused,55);
+  assert.equal(page.json().counts.attention,1);
+  const all = (await app.inject({url:url+'?status=attention',headers})).json();
+  assert.equal(all.total,1);
+  assert.equal(all.counts.all,56);
+  assert.equal(all.schedules[0].name,'Fixture 2');
+  assert.equal((await app.inject({url:url+'?limit=500',headers})).statusCode,400);
 });

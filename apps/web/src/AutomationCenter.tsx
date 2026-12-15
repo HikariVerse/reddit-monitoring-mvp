@@ -1,16 +1,16 @@
-import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { liveFetch } from './api/client';
 import { formatApiError } from './api/hooks';
 import { reportsApi, useReportSchedulesQuery, useReportRunsQuery, useCreateReportScheduleMutation,
   useUpdateReportScheduleMutation, useDeleteReportScheduleMutation, useTriggerReportScheduleMutation,
-  type ReportScheduleDto as Plan } from './api/reports';
+  type ScheduleStatus, type ReportScheduleDto as Plan } from './api/reports';
 
 import './styles/service-tools.css'
-import { CalendarClock } from 'lucide-react'
+import './styles/automation.css';
+import { CalendarClock, Check, ChevronLeft, ChevronRight, Clock3, Mail, MailCheck, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 type Props = { search?: string; onNavigate: (path: string) => void };
 const row = {display:'flex', flexWrap:'wrap', alignItems:'center', gap:10} as const;
-const grid = {display:'grid', gap:14, padding:18} as const;
 const button = 'ds-btn ds-btn--ghost';
 const cadence = {daily:'每日 08:00', weekly:'每周', monthly:'每月', custom_interval:'自定义间隔'};
 const states:Record<string,string>={triggered:'已触发',revoked:'权限变更',plan_paused:'权益限制，已暂停',
@@ -22,61 +22,6 @@ function local(date:string, timeZone:string) {
 
 export default function AutomationCenter({search=window.location.search,onNavigate}: Props) {
   return <Center key={search} search={search} onNavigate={onNavigate}/>;
-}
-
-function Center({search,onNavigate}:Props) {
-  const params = new URLSearchParams(search);
-  const list = useReportSchedulesQuery();
-  const remove = useDeleteReportScheduleMutation();
-  const run = useTriggerReportScheduleMutation();
-  const update = useUpdateReportScheduleMutation();
-  const [edit,setEdit] = useState<Plan|'new'|null>(['topic','source','monitorId','projectId','sourceGroup'].some(k=>params.has(k))?'new':null);
-  const [history,setHistory] = useState('');
-  const [notice,setNotice] = useState('');
-  return <main className="ds-page service-tools">
-    <header style={{...row,justifyContent:'space-between'}}>
-      <div><h2><CalendarClock size={23}/>自动化中心</h2><p>管理周期报告、分析和采集。<a href="/docs?guide=automation">了解运行与投递 ↗</a></p></div>
-      {!edit&&<button className="ds-btn ds-btn--primary" onClick={()=>setEdit('new')}>新建周期报告</button>}
-    </header>
-    {!edit && list.data && <div className="service-metrics">
-      <span>运行中<b>{list.data.schedules.filter(p=>p.enabled).length}</b></span>
-      <span>已暂停<b>{list.data.schedules.filter(p=>!p.enabled).length}</b></span>
-      <span>需要检查<b>{list.data.schedules.filter(p=>p.lastError||p.lastStatus==='project_removed').length}</b></span>
-    </div>}
-    {edit && <Editor key={edit==='new'?'new':edit.id} plan={edit==='new'?undefined:edit} params={params}
-      close={()=>setEdit(null)} saved={p=>{setNotice(p.name+' 已保存');setEdit(null);setHistory(p.id);}}/>}
-    {notice && <div role="status">{notice}</div>}
-    {(list.error || update.error) && <div role="alert">{formatApiError(list.error || update.error)}</div>}
-    {(remove.error || run.error) && <div role="alert">{formatApiError(remove.error || run.error)}</div>}
-    {list.isLoading?'正在加载计划…':!edit&&list.data?.schedules.length===0?<div className="service-form"><strong>先从一份每日简报开始</strong><p>选择资讯主题和时区，预览近期样本。新计划默认暂停，确认时间后再恢复。</p>
-        <div style={row}><button className={button} onClick={()=>onNavigate('/settings?tab=automation&source=ai_events')}>AI 一手资讯</button><button className={button} onClick={()=>onNavigate('/settings?tab=automation&source=stories&storyView=hot')}>资讯热点</button></div></div>:null}
-    {list.data?.schedules.map(p=><section key={p.id} className="ds-card" style={grid}>
-      <div style={{...row,justifyContent:'space-between'}}>
-        <div style={row}><strong>{p.name}</strong><span className="tag">{p.enabled?'运行中':'已暂停'}</span>
-          {p.config.kind==='collection'?'采集':p.config.kind==='analysis'?'分析':'报告'} · {cadence[p.cadence]}
-          {p.cadence==='custom_interval' && ' '+p.intervalMinutes+' 分钟'}</div>
-        <div style={row}>
-          <button className={button} onClick={()=>setHistory(history===p.id?'':p.id)}>{history===p.id?'收起':'运行历史'}</button>
-          <button className={button} disabled={p.lastStatus==='project_removed'} onClick={()=>setEdit(p)}>编辑与预览</button>
-          <button className={button} disabled={run.isPending || p.lastStatus==='project_removed'}
-            onClick={()=>{
-              if(window.confirm('立即执行「'+p.name+'」一次？将按原有配置运行，可能消耗采集或模型额度。'))
-                run.mutate(p.id,{onSuccess:r=>{if(r.runId)onNavigate('/reports/runs/'+r.runId);else setHistory(p.id)}});
-            }}>执行一次</button>
-          <button className={button} disabled={update.isPending || p.lastStatus==='project_removed'}
-            onClick={()=>{if(p.enabled || window.confirm('恢复后将按原有配置执行，可能消耗额度。确认恢复？')) update.mutate({id:p.id,body:{enabled:!p.enabled}});}}>
-            {p.enabled?'暂停':'恢复'}</button>
-          <button className={button} disabled={remove.isPending} onClick={()=>{
-            if(window.confirm('确定删除周期计划「'+p.name+'」？此操作无法撤销。'))
-              remove.mutate(p.id,{onSuccess:()=>{if(edit&&edit!=='new'&&edit.id===p.id)setEdit(null);setNotice('已删除「'+p.name+'」')}});
-          }}>删除</button>
-        </div>
-      </div>
-      <div style={{color:'var(--muted)'}}>{p.enabled?'下次 '+local(p.nextRunAt,p.timezone)+' · ':''}{p.timezone}
-        {p.lastRunAt?'　上次 '+local(p.lastRunAt,p.timezone):'　尚未执行'} {p.lastStatus&&states[p.lastStatus]} {p.lastError}</div>
-      {history===p.id && <History plan={p} onNavigate={onNavigate}/>}
-    </section>)}
-  </main>;
 }
 
 function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;close:()=>void;saved:(p:Plan)=>void}) {
@@ -114,19 +59,23 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
   const collection = cfg.kind==='collection';
   return <form className="service-form" onChange={()=>{preview.reset();timing.reset()}} onSubmit={e=>{
     e.preventDefault();
-    if (plan?.enabled && !window.confirm('此计划正在运行，修改将影响后续执行，可能消耗额度。保存？')) return;
+    if (plan?.enabled && !window.confirm(plan.mailAuthorizedAt
+      ? '修改计划会停止自动邮件。保存后，请在新报告中重新授权。确认保存？'
+      : '此计划正在运行，修改将影响后续执行，可能消耗额度。保存？')) return;
     const body = {name:name.trim(),windowHours:hours,
       ...(freq==='custom_interval'&&interval!==plan?.intervalMinutes?{intervalMinutes:interval}:{}),
       ...(freq!==plan?.cadence?{cadence:freq}:{}),...(zone!==plan?.timezone?{timezone:zone}:{}),
       config:{...cfg,...(!plan?{kind:'report',primarySource:source,skipLlm:true,useModelTerms:false}:{}),
         ...(!collection?{topic:topic.trim(),windowMode:mode,...(mode==='fixed'?{windowStart:from,windowEnd:to}:{}),
           ...(source==='stories'?{sourceGroup:group.trim(),storyView:hot?'hot':'latest'}:{})}:{})}};
-    if(plan) update.mutate({id:plan.id,body},{onSuccess:r=>saved(r.schedule)});
+    if(plan) update.mutate({id:plan.id,body:{...body,ifRevision:plan.revision}},{onSuccess:r=>saved(r.schedule)});
     else create.mutate({...body,cadence:freq,template,projectId,monitorId,enabled:false},
       {onSuccess:r=>saved(r.schedule)});
   }}>
     <h3>{plan?'编辑计划':'新建周期报告'}</h3>{!plan&&<p>保存后暂停，恢复后生效。默认不调用模型写作。</p>}
-    <div>来源 · {source==='stories'?'资讯':source} {projectId} {monitorId}</div>
+    {plan && <p>{plan.enabled?'运行中':'已暂停'} · 版本 {plan.revision}
+      {plan.mailAuthorizedAt && ' · 修改计划会撤回邮件授权'}</p>}
+    <div>来源 · {sourceNames[source] || source} {projectId} {monitorId}</div>
     {source==='monitor' && <div>按现有监测器的目标筛选，从执行时刻按整天向上取整回溯。</div>}
     <div className="wb-grid-2">
       <label className="wb-field">计划名称<input className="wb-input" required pattern=".*\S.*" maxLength={160} value={name} onChange={e=>setName(e.target.value)}/></label>
@@ -158,7 +107,7 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
       {!collection && ['stories','project'].includes(source) && ['rolling','fixed'].includes(mode) &&
         <button type="button" className={button} disabled={preview.isPending} onClick={()=>preview.mutate()}>预览当前资料</button>}
       <button className="ds-btn ds-btn--primary" disabled={busy}>{plan?'保存修改':'保存为暂停计划'}</button>
-      <button type="button" className={button} onClick={close}>取消</button>
+      <button type="button" className={button} disabled={busy} onClick={close}>取消</button>
     </div>
     {timing.data&&<div className="service-config" role="status">
       <strong>假设现在启用 · {zone}</strong>
@@ -175,38 +124,251 @@ function Editor({plan,params,close,saved}:{plan?:Plan;params:URLSearchParams;clo
   </form>;
 }
 
+
+const sourceNames: Record<string,string> = {
+  stories:'资讯', project:'项目资料', monitor:'持续监测', platforms:'多平台', archive:'归档', pg_content:'在线资料',
+};
+const statusNames: Record<ScheduleStatus,string> = {
+  all:'全部计划', running:'运行中', paused:'已暂停', mail:'自动邮件', attention:'需要检查',
+};
+const deliveryNames: Record<string,string> = {
+  pending:'等待结果与权限检查', sending:'正在提交', accepted:'邮件服务已受理，送达待确认',
+  revoked:'授权已撤回，未发送', address_changed:'邮箱验证已变更，请重新授权',
+  template_changed:'邮件模板已更新，请重新预览并授权', expired:'任务已超过 24 小时，未发送',
+  empty:'没有可用资料，未发送', stale:'最新引用超过 7 天，未发送', undated:'无法核实引用日期，未发送',
+  unchanged:'没有新增引用，已跳过', duplicate:'已处理，未重复提交', canceled:'任务已取消',
+  quota:'今日邮件额度已用完', plan_blocked:'当前权益不支持投递', disabled:'邮件服务未开启',
+  access_denied:'报告不可用或无权导出', check_failed:'多次核查未通过，未发送',
+  generation_failed:'报告未生成，未发送', failed:'邮件服务拒绝了本次投递',
+  unknown:'投递结果未知，已停止自动重发',
+};
+const pageSize = 8;
+
+function Center({search,onNavigate}:Props) {
+  const params = new URLSearchParams(search);
+  const [status,setStatus] = useState<ScheduleStatus>('all');
+  const [query,setQuery] = useState('');
+  const [q,setQ] = useState('');
+  const [offset,setOffset] = useState(0);
+  const list = useReportSchedulesQuery(undefined,true,{status,q,offset,limit:pageSize});
+  const remove = useDeleteReportScheduleMutation();
+  const run = useTriggerReportScheduleMutation();
+  const update = useUpdateReportScheduleMutation();
+  const [edit,setEdit] = useState<Plan|'new'|null>(['topic','source','monitorId','projectId','sourceGroup'].some(k=>params.has(k))?'new':null);
+  const [history,setHistory] = useState('');
+  const [notice,setNotice] = useState('');
+  const client = useQueryClient();
+  const revoke = useMutation({
+    mutationFn:(id:string)=>liveFetch('/reports/schedules/'+id+'/mail',{method:'DELETE'}),
+    onSuccess:()=>{
+      setNotice('已撤回自动邮件授权。已提交至邮件服务的邮件无法撤回。');
+      setHistory('');
+      void client.invalidateQueries({queryKey:['reportSchedules']});
+    },
+  });
+  const rows = list.data?.schedules ?? [];
+  const total = list.data?.total ?? 0;
+  const busy = revoke.isPending || update.isPending || remove.isPending || run.isPending;
+  const error = list.error || update.error || run.error || revoke.error || remove.error;
+  useEffect(()=>{
+    const timer = window.setTimeout(()=>{
+      setQ(query.trim());
+      setOffset(0);
+    },250);
+    return ()=>window.clearTimeout(timer);
+  },[query]);
+  useEffect(()=>{
+    if (list.data && offset>0 && offset>=list.data.total)
+      setOffset(Math.max(0,Math.ceil(list.data.total/pageSize)-1)*pageSize);
+  },[offset,list.data]);
+  function openEditor(value:Plan|'new') {
+    setEdit(value);
+    setNotice('');
+    window.scrollTo({top:0});
+  }
+  function toggle(plan:Plan) {
+    if (!plan.enabled && !window.confirm('恢复后将按原配置执行，可能消耗额度。确认恢复？')) return;
+    if (plan.enabled && plan.mailAuthorizedAt && !window.confirm('暂停会同时撤回自动邮件授权。确认暂停？')) return;
+    update.mutate({id:plan.id,body:{enabled:!plan.enabled,ifRevision:plan.revision}},
+      {onSuccess:()=>{setHistory('');setNotice(plan.name+(plan.enabled?' 已暂停':' 已恢复'));}});
+  }
+  function trigger(plan:Plan) {
+    if (!window.confirm('立即执行「'+plan.name+'」一次？可能消耗采集或模型额度。本次不会自动发信。')) return;
+    run.mutate(plan.id,{onSuccess:r=>{
+      setHistory(plan.id);
+      setNotice(r.runId?'已创建一次性运行，可在下方查看进度。':'本次未执行，请检查计划状态。');
+    }});
+  }
+  function saved(p:Plan) {
+    setNotice(p.name+' 已保存'+(!p.enabled?'，目前已暂停。':'。'));
+    setEdit(null);
+    if (edit==='new') {setQuery('');setQ('');setOffset(0);setStatus('all');}
+    setHistory(p.id);
+  }
+  return <main className="ds-page service-tools automation-page">
+    <header>
+      <div><h2><CalendarClock size={23}/>自动化中心</h2>
+        <p>安排报告、分析与采集，查看每次运行和邮件结果。<a href="/docs?guide=automation">使用指南 ↗</a></p>
+      </div>
+      {!edit && <button disabled={busy} className="ds-btn ds-btn--primary" onClick={()=>openEditor('new')}><Plus size={15}/>新建周期报告</button>}
+    </header>
+    {edit?<Editor key={edit==='new'?'new':edit.id} plan={edit==='new'?undefined:edit} params={params}
+      close={()=>setEdit(null)} saved={saved}/>:<>
+      <div className="auto-toolbar">
+        <nav aria-label="按计划状态筛选">
+          {(Object.keys(statusNames) as ScheduleStatus[]).map(key=>
+            <button key={key} aria-pressed={key===status} onClick={()=>{setStatus(key);setOffset(0);setHistory('');}}>
+              {statusNames[key]} <span>{list.data?.counts[key] ?? '–'}</span>
+            </button>)}
+        </nav>
+        <label className="auto-search"><Search size={16}/><input type="search" aria-label="搜索计划"
+          value={query} maxLength={300} placeholder="计划、主题或来源组" onChange={e=>setQuery(e.target.value)}/></label>
+      </div>
+      {notice && <div role="status">{notice}</div>}
+      {error && <div role="alert">{formatApiError(error)}</div>}
+      {list.isLoading?'正在加载计划…':!list.error&&!rows.length&&<div className="service-form">
+        {q || status!=='all' ? <>
+          <strong>没有符合条件的计划</strong>
+          <button className={button} onClick={()=>{setQuery('');setQ('');setStatus('all');setOffset(0);}}>清除筛选</button>
+        </>:<>
+          <strong>先从一份每日简报开始</strong><p>选择资讯主题和时区，预览近期样本。新计划默认暂停，确认时间后再恢复。</p>
+          <div style={row}><button className={button} onClick={()=>onNavigate('/settings?tab=automation&source=ai_events')}>AI 一手资讯</button>
+            <button className={button} onClick={()=>onNavigate('/settings?tab=automation&source=stories&storyView=hot')}>资讯热点</button></div>
+        </>}
+      </div>}
+      <div className="auto-list">
+        {rows.map(p=>{
+          const report = !p.config.kind || p.config.kind==='report';
+          const open = p.id===history;
+          const detached = p.lastStatus==='project_removed';
+          return <section className="auto-item" key={p.id} aria-label={p.name}>
+            <div className="auto-head">
+              <div>
+                <h3>{p.name}<span className={p.enabled?'auto-state active':'auto-state'}>{p.enabled?'运行中':'已暂停'}</span></h3>
+                <p>{report?'报告':p.config.kind==='collection'?'采集':'分析'} · {cadence[p.cadence]}
+                  {p.cadence==='custom_interval' && ' '+p.intervalMinutes+' 分钟'} · {p.timezone}</p>
+              </div>
+              <div>
+                <strong><Clock3 size={14}/>{p.enabled?'下次 '+local(p.nextRunAt,p.timezone):'已停止调度'}</strong>
+                <p>{p.lastRunAt?'上次 '+local(p.lastRunAt,p.timezone):'尚未执行'} {p.lastStatus&&states[p.lastStatus]}</p>
+              </div>
+            </div>
+            {p.lastError && <div role="alert">{p.lastError}</div>}
+            <div className="auto-actions">
+              <button className={button} aria-expanded={open} onClick={()=>setHistory(open?'':p.id)}>
+                {open?'收起历史':report?'运行与邮件':'运行历史'}</button>
+              <button className={button} disabled={busy||detached} onClick={()=>openEditor(p)}><Pencil size={13}/>编辑与预览</button>
+              <button className={button} disabled={busy||detached} onClick={()=>trigger(p)}>执行一次</button>
+              <button className={button} disabled={busy||detached} onClick={()=>toggle(p)}>{p.enabled?'暂停':'恢复'}</button>
+              <button className="ds-btn ds-btn--quiet" aria-label={'删除 '+p.name} disabled={busy} onClick={()=>{
+                if(window.confirm('确定删除周期计划「'+p.name+'」？此操作无法撤销。'))
+                  remove.mutate(p.id,{onSuccess:()=>setNotice('已删除「'+p.name+'」')});
+              }}><Trash2 size={15}/></button>
+            </div>
+            {report && <div className="auto-mail-state">
+              {p.mailAuthorizedAt?<><MailCheck size={15}/>已授权自动邮件
+                <button disabled={busy} onClick={()=>revoke.mutate(p.id)}>撤回授权</button></>:<><Mail size={15}/>未授权自动邮件</>}
+              {p.lastDelivery && <span>最近运行 · {deliveryNames[p.lastDelivery]}</span>}
+            </div>}
+            {open && <History plan={p} onNavigate={onNavigate}/>}
+          </section>;
+        })}
+      </div>
+      {total>pageSize && <nav className="auto-pagination" aria-label="计划分页">
+        <button className={button} disabled={!offset} onClick={()=>setOffset(offset-pageSize)}><ChevronLeft size={15}/>上一页</button>
+        <span>{offset+1}–{Math.min(total,offset+pageSize)} / {total}</span>
+        <button className={button} disabled={offset+pageSize>=total} onClick={()=>setOffset(offset+pageSize)}>下一页<ChevronRight size={15}/></button>
+      </nav>}
+    </>}
+  </main>;
+}
+
+
 function History({plan,onNavigate}:Props & {plan:Plan}) {
   const runs = useReportRunsQuery({scheduleId:plan.id,limit:50});
   if (runs.error) return <div role="alert">{formatApiError(runs.error)}</div>;
-  return <div style={{display:'grid',gap:10}}>
+  const canMail = !plan.config.kind || plan.config.kind==='report';
+  return <div className="auto-history">
+    <strong>最近 50 次运行</strong>
+    {canMail && !plan.mailAuthorizedAt && <p>如需自动投递，先启用计划，再打开当前版本报告的邮件预览。可以先执行一次获取样本。</p>}
     {runs.isLoading?'正在读取…':!runs.data?.runs.length?'暂无运行记录':null}
-    {runs.data?.runs.map(r=><div key={r.id}>
+    {runs.data?.runs.map(r=><div key={r.id} className="auto-run">
       <div style={row}>
-        <span>{local(r.createdAt,plan.timezone)} · {r.errorCode==='research_no_usable_material'?'无可用资料':r.state==='failed'?'生成失败':r.stageLabel}</span>
+        <strong>{local(r.createdAt,plan.timezone)}</strong>
+        <span>{r.scheduleSlot?.includes(':manual:')?'手动':'定时'} · {r.errorCode==='research_no_usable_material'?'无可用资料':r.state==='failed'?'生成失败':r.stageLabel}</span>
         <button className={button} onClick={()=>onNavigate('/reports/runs/'+r.id)}>运行详情</button>
         {r.reportId && r.dataAccess==='available' && <button className={button} onClick={()=>onNavigate('/reports/'+r.reportId)}>阅读报告</button>}
       </div>
-      {r.reportId && r.dataAccess==='available' && <Mail runId={r.id}/>}
+      {r.deliveryStatus && <p>邮件 · {deliveryNames[r.deliveryStatus]}</p>}
+      {r.reportId && r.dataAccess==='available' && canMail && <MailPreview key={r.id+plan.revision+plan.mailAuthorizedAt+plan.enabled}
+        runId={r.id} plan={plan}/>}
     </div>)}
   </div>;
 }
 
-type Preview = {subject:string;text:string;to:string|null;quality:'ready'|'stale'|'empty'|'undated';token:string;enabled:boolean;
-  record:null|{status:'sending'|'failed'|'unknown'|'accepted';receipt:string|null;report_version:number}};
-function Mail({runId}:{runId:string}) {
-  const mail = useMutation({mutationFn:(confirm?:string)=>liveFetch<Preview>('/reports/runs/'+runId+'/mail',
-    confirm?{method:'POST',body:JSON.stringify({confirm})}:{})});
-  const data = mail.data;
-  return <div>
-    <button className={button} disabled={mail.isPending} onClick={()=>data?mail.reset():mail.mutate(undefined)}>{data?'关闭预览':'本地邮件预览与回执'}</button>
-    {mail.error && <div role="alert">{formatApiError(mail.error)}</div>}
-    {data && <article style={{...grid,overflowWrap:'anywhere'}}>
-      <strong>{data.subject}</strong>
-      <div style={{whiteSpace:'pre-wrap'}}>{data.text}</div>
-      <div>{{ready:'资料日期在近七天内',stale:'资料超过七天，已阻止投递',empty:'无可用内容',undated:'资料日期不明'}[data.quality]}</div>
-      {data.record?<div>v{data.record.report_version} · {{accepted:'邮件服务已受理，送达待确认',sending:'提交中',failed:'投递失败',unknown:'投递结果未知，请勿重复提交'}[data.record.status]} {data.record.receipt}</div>:
-        !data.enabled?'未开启邮件投递，仅本地预览':!data.to?'请先验证账户邮箱':data.quality==='ready' &&
-        <button className={button} onClick={()=>{if(window.confirm('确认将本次摘要发送到 '+data.to+'？'))mail.mutate(data.token);}}>发送至 {data.to}</button>}
-    </article>}
+type Preview = {
+  subject:string; text:string; to:string|null; quality:'ready'|'stale'|'empty'|'undated'; token:string; enabled:boolean;
+  consentToken:string|null; authorized:boolean; currentRevision:boolean; templateVersion:number;
+  quota:{remaining:number;limit:number;available:boolean;reason:string|null};
+  record:null|{status:string;receipt:string|null;report_version:number;template_version:number;updated_at:string};
+};
+function MailPreview({runId,plan}:{runId:string;plan:Plan}) {
+  const client = useQueryClient();
+  const [confirmed,setConfirmed] = useState(false);
+  const path = '/reports/runs/'+runId+'/mail';
+  const preview = useMutation({mutationFn:()=>liveFetch<Preview>(path)});
+  const data = preview.data;
+  const action = useMutation({
+    mutationFn:(kind:'once'|'future')=>kind==='once'
+      ?liveFetch(path,{method:'POST',body:JSON.stringify({confirm:data?.token})})
+      :liveFetch('/reports/schedules/'+plan.id+'/mail',{method:'POST',body:JSON.stringify({runId,confirm:data?.consentToken})}),
+    onSuccess:(_,kind)=>{
+      setConfirmed(false);
+      if(kind==='once') preview.mutate();
+      void client.invalidateQueries({queryKey:['reportSchedules']});
+      void client.invalidateQueries({queryKey:['reportRuns']});
+      void client.invalidateQueries({queryKey:['subscription']});
+    },
+  });
+  return <div className="auto-mail">
+    <button className={button} disabled={preview.isPending || action.isPending} onClick={()=>{
+      action.reset();
+      setConfirmed(false);
+      if(data)preview.reset();else preview.mutate();
+    }}><Mail size={14}/>{data?'关闭邮件预览':'邮件预览与授权'}</button>
+    {preview.isPending && <p>正在核对报告和收件地址…</p>}
+    {(preview.error || action.error) && <div role="alert">{formatApiError(preview.error||action.error)}</div>}
+    {data && <div className="auto-envelope">
+      <article>
+        <p>本地预览 · 模板 v{data.templateVersion}</p>
+        <h3>{data.subject}</h3>
+        <div style={{whiteSpace:'pre-wrap'}}>{data.text}</div>
+      </article>
+      <aside>
+        <strong>{data.to?'本人已验证邮箱':'未验证邮箱'}</strong>
+        {data.to && <div>{data.to}</div>}
+        <p>{data.quality==='ready'?'最近 7 天内有引用':deliveryNames[data.quality]}</p>
+        <p>今日邮件剩余 {data.quota.remaining} / {data.quota.limit} 次，按提交次数计。</p>
+        {data.record && <div role="status">报告 v{data.record.report_version} · 模板 v{data.record.template_version}
+          <br/>{deliveryNames[data.record.status]}<br/>{local(data.record.updated_at,plan.timezone)}
+          {data.record.receipt && <div>回执 {data.record.receipt}</div>}</div>}
+        {!data.enabled?<p>未开启邮件服务，仅可预览。</p>:!data.to?<p>请先验证本人邮箱。</p>:<>
+          {data.quota.reason && <p>{data.quota.reason}</p>}
+          {!data.record && data.quality==='ready' && <button className={button} disabled={action.isPending || !data.quota.available}
+            onClick={()=>{if(window.confirm('仅将本次摘要发送至 '+data.to+'？')) action.mutate('once');}}>仅发送本次</button>}
+          {data.authorized?<p><Check size={14}/> 后续定时运行已授权，可在计划上撤回。</p>:
+            !data.currentRevision?<p>请用当前版本计划生成的报告授权。</p>:
+            !plan.enabled?<p>启用计划后可授权自动邮件。</p>:
+            data.consentToken && !!data.quota.limit && <div className="auto-consent">
+              <strong>后续定时邮件</strong>
+              <p>只发送有新增引用且资料未过期的摘要。手动运行和本次预览不会自动发送。可随时撤回，暂停或修改计划也会撤回授权。</p>
+              <label><input type="checkbox" checked={confirmed} disabled={action.isPending}
+                onChange={e=>setConfirmed(e.target.checked)}/> 我同意「{plan.name}」将后续摘要发送至 {data.to}</label>
+              <button className="ds-btn ds-btn--primary" disabled={!confirmed || action.isPending}
+                onClick={()=>action.mutate('future')}>授权自动邮件</button>
+            </div>}
+        </>}
+      </aside>
+    </div>}
   </div>;
 }

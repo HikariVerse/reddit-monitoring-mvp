@@ -137,8 +137,9 @@ export async function pruneAccountEmail(pool: Pool) {
   );
 }
 
-export async function verifiedAccountEmail(pool: Pool, userId: string): Promise<string | null> {
-  const result = await pool.query<{email: string}>(
-    "SELECT email FROM app_user WHERE id=$1 AND status='active' AND email_verified_at IS NOT NULL", [userId]);
-  return result.rows[0]?.email ?? null;
+export async function verifiedAccountEmail(db: Pool | PoolClient, userId: string) {
+  const { rows: [user] } = await db.query<{email: string; stamp: string}>(
+    `SELECT email, extract(epoch FROM email_verified_at)::text AS stamp FROM app_user
+     WHERE id=$1 AND status='active' AND email_verified_at IS NOT NULL`, [userId]);
+  return user ?? null;
 }

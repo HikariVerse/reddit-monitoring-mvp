@@ -44,6 +44,9 @@ export interface ReportDraftRow {
 }
 
 export interface ReportRunRow {
+  schedule_revision: string | null;
+  delivery_status: string | null;
+  mail_grant: string | null;
   id: string;
   owner_user_id: string;
   draft_id: string | null;
@@ -97,6 +100,12 @@ export interface ReportDocumentRow {
 }
 
 export interface ReportScheduleRow {
+  revision: string;
+  mail_authorized_at: Date | null;
+  mail_nonce: string | null;
+  mail_template_version: number | null;
+  mail_binding: string | null;
+  last_delivery?: string | null;
   id: string;
   owner_user_id: string;
   project_id: string | null;
@@ -589,6 +598,7 @@ export function formatRun(row: ReportRunRow) {
     draftId: row.draft_id,
     scheduleId: row.schedule_id,
     scheduleSlot: row.schedule_slot,
+    deliveryStatus: row.delivery_status,
     template: row.template,
     title: row.title,
     projectId: row.project_id,
@@ -847,15 +857,38 @@ export async function computeNextRunAt(
   return row.next_at;
 }
 
-export async function listSchedules(pool: Pool, actor: Actor, projectId?: string) {
-  const { rows } = await pool.query<ReportScheduleRow>(
-    `SELECT * FROM report_schedule
-     WHERE owner_user_id = $1
-       AND ($2::uuid IS NULL OR project_id = $2)
-     ORDER BY created_at DESC LIMIT 50`,
-    [actor.userId, projectId ?? null],
+type ScheduleCounts = { all: number; running: number; paused: number; attention: number; mail: number };
+
+export async function listSchedules(pool: Pool, actor: Actor, options: {
+  projectId?: string; q?: string; status?: string; limit?: number; offset?: number;
+} = {}) {
+  const {projectId, q, status = "all", limit = 50, offset = 0} = options;
+  // The summary and page share one snapshot. An out-of-range page still returns
+  // counts so the client can recover after an edit or concurrent deletion.
+  const { rows } = await pool.query<ReportScheduleRow & {counts: ScheduleCounts; total: number}>(
+    `WITH owned AS (
+       SELECT s.*, r.delivery_status AS last_delivery,
+         (s.last_error IS NOT NULL OR s.last_status='project_removed' OR r.state IN ('failed','needs_action')
+          OR r.delivery_status IN ('address_changed','template_changed','expired','disabled','plan_blocked','quota',
+                                    'unknown','failed','check_failed','access_denied','generation_failed')) AS attention
+       FROM report_schedule s LEFT JOIN report_run r ON r.id=s.last_run_id AND r.owner_user_id=s.owner_user_id
+       WHERE s.owner_user_id=$1 AND ($2::uuid IS NULL OR s.project_id=$2)
+         AND ($3::text='' OR strpos(lower(concat_ws(' ',s.name,s.config_json->>'topic',s.config_json->>'sourceGroup')), lower($3))>0)
+     ), filtered AS (
+       SELECT * FROM owned WHERE CASE $4 WHEN 'running' THEN enabled WHEN 'paused' THEN NOT enabled
+         WHEN 'attention' THEN attention WHEN 'mail' THEN mail_authorized_at IS NOT NULL ELSE true END
+     ), summary AS (
+       SELECT json_build_object('all', count(*), 'running', count(*) FILTER (WHERE enabled),
+           'paused', count(*) FILTER (WHERE NOT enabled), 'attention', count(*) FILTER (WHERE attention),
+           'mail', count(*) FILTER (WHERE mail_authorized_at IS NOT NULL)) AS counts,
+         (SELECT count(*)::int FROM filtered) AS total FROM owned
+     )
+     SELECT p.*, summary.counts, summary.total FROM summary
+     LEFT JOIN (SELECT * FROM filtered ORDER BY created_at DESC,id DESC LIMIT $5 OFFSET $6) p ON true
+     ORDER BY p.created_at DESC,p.id DESC`,
+    [actor.userId, projectId ?? null, q?.trim() ?? "", status, limit, offset],
   );
-  return rows.map(formatSchedule);
+  return { schedules: rows.filter(row => row.id).map(formatSchedule), counts: rows[0].counts, total: rows[0].total };
 }
 
 function assertScheduleGuardrails(
@@ -883,6 +916,7 @@ export async function createSchedule(pool: Pool | PoolClient, actor: Actor, inpu
 }
 
 async function insertSchedule(pool: PoolClient, actor: Actor, input: ReportScheduleCreateInputType, scheduleId: string) {
+  if (!input.name.trim()) fail(422,"请填写计划名称");
   const { kind } = validateScheduleConfig(input.config, input.projectId);
   assertScheduleGuardrails(actor, input.cadence, input.intervalMinutes, kind);
   if (input.projectId) {
@@ -939,7 +973,9 @@ async function editSchedule(pool: PoolClient, actor: Actor, id: string, patch: R
   );
   if (!existing.rows[0]) fail(404, "Report schedule not found");
   const cur = existing.rows[0];
+  if (patch.ifRevision && patch.ifRevision !== cur.revision) fail(409, "计划已在其他页面修改，请重新打开后再编辑。");
   if (cur.last_status === "project_removed" && patch.enabled) fail(409, "research_schedule_project_removed");
+  if (patch.name !== undefined && !patch.name.trim()) fail(422,"请填写计划名称");
   const config = patch.config ?? cur.config_json;
   const { kind } = validateScheduleConfig(config, cur.project_id);
   const nextCadence = patch.cadence ?? cur.cadence;
@@ -989,6 +1025,9 @@ export async function deleteSchedule(pool: Pool, actor: Actor, id: string) {
 
 export function formatSchedule(row: ReportScheduleRow) {
   return {
+    revision: row.revision,
+    mailAuthorizedAt: row.mail_authorized_at?.toISOString() ?? null,
+    lastDelivery: row.last_delivery ?? null,
     id: row.id,
     projectId: row.project_id,
     monitorId: row.monitor_id,

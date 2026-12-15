@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { createServer } from "node:net";
+import { resolve } from "node:path";
+import test from "node:test";
+import { chromium } from "playwright";
+import { buildApp } from "../../apps/api/src/app";
+import { bootstrapOwner } from "../../src/modules/access/sql";
+import { testDatabase } from "../helpers/database";
+
+test("automation: preview, consent, mobile withdrawal, edit and filter", {timeout: 90000}, async t => {
+  const db = await testDatabase();
+  t.after(db.close);
+  const email = "preview@example.test";
+  const password = "isolated-automation-preview";
+  await bootstrapOwner(db.pool, password, email);
+  const {rows: [owner]} = await db.pool.query("UPDATE app_user SET email_verified_at=now() WHERE email=$1 RETURNING id", [email]);
+  const {rows: [schedule]} = await db.pool.query(
+    `INSERT INTO report_schedule(owner_user_id, name, template, cadence, next_run_at, config_json)
+       VALUES ($1,'北美户外电源动态','industry','daily',date_trunc('day',now())+interval '1 day',
+         '{"topic":"Power station","primarySource":"stories","skipLlm":true}') RETURNING id`, [owner.id]);
+  const {rows: [run]} = await db.pool.query(
+    `INSERT INTO report_run(owner_user_id,schedule_id,schedule_revision,template,title,scope_hash,state,stage_label)
+       VALUES ($1,$2,1,'industry','北美户外电源动态','fixture','pure_data_ready','已生成报告') RETURNING id`, [owner.id,schedule.id]);
+  const {rows: [report]} = await db.pool.query(
+    `INSERT INTO report_document(owner_user_id,run_id,schedule_id,template,title,summary,evidence_json,scope_json)
+       VALUES ($1,$2,$3,'industry','北美户外电源动态','本期关注露营供电与低温续航。',$4::jsonb,
+         '{"scopes":[{"sourceLabel":"行业资讯","sourceKind":"stories","analyzedCount":1,"analyzedUnit":"个事件","range":{"from":null,"to":null}}]}') RETURNING id`,
+    [owner.id,run.id,schedule.id,JSON.stringify([{id:'E-01',documentId:'fixture',title:'便携电源的低温续航测试',
+      sourceLabel:'露营装备周刊',publishedAt:new Date().toISOString(),platform:'web',url:null}])]);
+  await db.pool.query("UPDATE report_run SET report_id=$2 WHERE id=$1",[run.id,report.id]);
+  await db.pool.query("UPDATE report_schedule SET last_run_at=now(),last_run_id=$2 WHERE id=$1",[schedule.id,run.id]);
+
+  const socket = createServer().listen(0, "127.0.0.1");
+  await once(socket,"listening");
+  const port = (socket.address() as {port:number}).port;
+  await new Promise<void>(resolveClose => socket.close(()=>resolveClose()));
+  const origin = "http://127.0.0.1:"+port;
+  const app = await buildApp({pool:db.pool,origin,providers:[],secureCookies:false,sessionSecret:"isolated-browser".repeat(3)});
+  const address = await app.listen({host:"127.0.0.1",port:0});
+  t.after(()=>app.close());
+  const vite = await import("../../apps/web/node_modules/vite/dist/node/index.js");
+  const server = await vite.createServer({root:resolve("apps/web"),server:{
+    host:"127.0.0.1",port,strictPort:true,hmr:false,proxy:{
+      "/api":{target:address,changeOrigin:true,rewrite:path=>path.replace(/^\/api/,"")},
+    },
+  }});
+  t.after(()=>server.close());
+  await server.listen();
+  const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ||
+    (existsSync(chromium.executablePath()) ? undefined : [
+      "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    ].find(file=>existsSync(file)))});
+  t.after(()=>browser.close());
+  const page = await browser.newPage({viewport:{width:1280,height:900}});
+  const errors: string[] = [];
+  page.on("pageerror",error=>errors.push(error.message));
+  page.setDefaultTimeout(15000);
+  const screenshot = async (name:string) => {
+    if(process.env.AUTOMATION_SCREENSHOTS) await page.screenshot({path:"output/playwright/automation/"+name+".png",animations:"disabled",fullPage:true});
+  };
+  assert.ok((await page.request.post(origin+"/api/v1/auth/login",{data:{email,password},headers:{origin}})).ok());
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis,"fetch",(input: Parameters<typeof fetch>[0],init?:RequestInit)=>{
+    const url = new URL(input instanceof Request ? input.url : input);
+    if(url.hostname!=="127.0.0.1") throw new Error("external requests disabled");
+    return realFetch(input,init);
+  });
+  process.env.REPORT_EMAIL_ENABLED="true";
+  process.env.AUTH_EMAIL_FROM="test@example.test";
+  process.env.RESEND_API_KEY="fixture-only";
+  await page.goto(origin+"/settings?tab=automation");
+  await page.getByRole("button",{name:"运行与邮件"}).click();
+  await page.getByRole("button",{name:"邮件预览与授权"}).click();
+  const authorize = page.getByRole("button",{name:"授权自动邮件",exact:true});
+  await authorize.waitFor();
+  assert.equal(await authorize.isDisabled(),true);
+  await page.getByText("最近 7 天内有引用").waitFor();
+  await page.setViewportSize({width:1280,height:1200});
+  await screenshot("preview");
+  await page.getByLabel(/我同意「北美户外电源动态」/).check();
+  await authorize.click();
+  await page.getByRole("button",{name:"撤回授权",exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:844});
+  await screenshot("authorized-mobile");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.getByRole("button",{name:"撤回授权",exact:true}).click();
+  await page.getByText(/已撤回自动邮件授权/).waitFor();
+  await page.getByRole("button",{name:"编辑与预览"}).click();
+  await page.getByLabel("计划名称").fill("户外趋势周报");
+  await page.getByLabel("运行频率").selectOption("weekly");
+  page.once("dialog",dialog=>void dialog.accept());
+  await page.getByRole("button",{name:"保存修改"}).click();
+  await page.getByText(/户外趋势周报 已保存/).waitFor();
+  await page.getByLabel("搜索计划").fill("无匹配内容");
+  await page.getByText("没有符合条件的计划").waitFor();
+  await page.getByRole("button",{name:"清除筛选"}).click();
+  await page.getByRole("heading",{name:/户外趋势周报/}).waitFor();
+  assert.deepEqual(errors,[]);
+  assert.equal((await db.pool.query("SELECT 1 FROM report_mail")).rowCount,0);
+});

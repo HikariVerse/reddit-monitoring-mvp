@@ -42,7 +42,7 @@ import {
   upsertDraft,
   type ReportScheduleRow,
 } from "./sql";
-import { reportMail } from "./report-mail";
+import { reportMail, authorizeReportMail, revokeReportMail } from "./report-mail";
 import { REPORT_MODULE_CATALOG } from "./types";
 
 export async function registerReportsRoutes(
@@ -195,10 +195,19 @@ export async function registerReportsRoutes(
     for(let i=0;i<3;i++) times.push(await computeNextRunAt(pool,cadence,intervalMinutes,timezone,times.at(-1)));
     return {times};
   });
-  api.get("/v1/reports/schedules", { config: read }, async (request) => {
-    const q = request.query as { projectId?: string };
-    return { schedules: await listSchedules(pool, request.actor!, q.projectId || undefined) };
-  });
+  api.get("/v1/reports/schedules", { config: read, schema: { querystring: Type.Object({
+    projectId: Type.Optional(Id),
+    q: Type.Optional(Type.String({maxLength:300})),
+    status: Type.Optional(Type.String({pattern:"^(all|running|paused|attention|mail)$"})),
+    limit: Type.Optional(Type.Integer({minimum:1,maximum:100})),
+    offset: Type.Optional(Type.Integer({minimum:0,maximum:2147483647})),
+  }) } }, request => listSchedules(pool, request.actor!, request.query));
+
+  api.post("/v1/reports/schedules/:id/mail", { config: write, schema: { params: ParamsId,
+    body: Type.Object({runId: Id, confirm: Type.String({pattern: "^[a-f0-9]{64}$"})}, {additionalProperties:false}) } },
+    request => authorizeReportMail(orchDeps, request.actor!, request.params.id, request.body.runId, request.body.confirm));
+  api.delete("/v1/reports/schedules/:id/mail", { config: write, schema: { params: ParamsId } },
+    request => revokeReportMail(pool, request.actor!, request.params.id));
 
   api.post(
     "/v1/reports/schedules",
