@@ -553,7 +553,7 @@ export const apiClient = {
     return liveFetch(`/workspace/queries/${id}`, { method: 'DELETE' });
   },
 
-  async getAnnotations(): Promise<{ annotations: AnnotationSummary[] }> {
+  async getAnnotations(): Promise<{ annotations: AnnotationSummary[]; total:number }> {
     return liveFetch('/workspace/annotations');
   },
 

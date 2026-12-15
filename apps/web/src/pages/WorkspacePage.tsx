@@ -1,7 +1,8 @@
+import { BookmarkList } from '../components/research/BookmarkList';
 import { Card } from '../components/ui/card';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowUpRight, Bookmark, ChevronRight, Heart, List, NotebookPen, Plus, Star, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Bookmark, List, NotebookPen, Plus, Trash2 } from 'lucide-react';
 import { liveFetch } from '../api/client';
 import {
   useAnnotationsListQuery,
@@ -36,8 +37,11 @@ export function WorkspacePage({
   });
   const deleteQueryMut = useDeleteSavedQueryMutation();
 
-  const queries = queriesQuery.data?.queries || [];
-  const matchingQueries = queries.filter((sq) => `${sq.name} ${sq.query.query ?? ''} ${sq.query.kind === 'research' ? sq.query.purpose : ''}`.toLowerCase().includes(querySearch.toLowerCase()));
+  const queries = queriesQuery.isError ? [] : queriesQuery.data?.queries || [];
+  const matchingQueries=queries.filter(({name,query})=>[
+    name,query.query,...(query.kind==='research'?[query.purpose,...query.platforms]:
+      [query.signal,query.platform,...(query.anyTerms??[]),...(query.allTerms??[])]),
+  ].filter(Boolean).join(' ').toLowerCase().includes(querySearch.trim().toLowerCase()));
   const annotations = annotationsQuery.data?.annotations || [];
   const assets = assetsQuery.data?.assets || [];
 
@@ -63,8 +67,6 @@ export function WorkspacePage({
     onRunSavedQuery(out.toString());
   };
 
-  const favoriteCount = annotations.filter((a) => a.favorite).length;
-  const noteCount = annotations.filter((a) => Boolean(a.note && a.note.trim())).length;
 
   return (
     <PageContainer className="ds-page">
@@ -105,7 +107,7 @@ export function WorkspacePage({
         {([
           { key: 'assets' as const, icon: <Bookmark size={16} />, count: assets.length, en: 'Findings & evidence', zh: '研究发现与证据' },
           { key: 'queries' as const, icon: <List size={16} />, count: queries.length, en: 'Saved queries', zh: '已保存查询' },
-          { key: 'annotations' as const, icon: <NotebookPen size={16} />, count: annotations.length, en: 'Annotations & notes', zh: '内容收藏与笔记' },
+          { key: 'annotations' as const, icon: <NotebookPen size={16} />, count: annotationsQuery.data?.total ?? annotations.length, en: 'Annotations & notes', zh: '内容收藏与笔记' },
         ]).map((card) => (
           <button
             key={card.key}
@@ -166,14 +168,14 @@ export function WorkspacePage({
           )}
           {matchingQueries.map((sq) => (
             <div key={sq.id} className="query-card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10,overflowWrap:'anywhere' }}>
                 <h4 style={{ fontSize: 13, fontWeight: 620, margin: 0 }}>{sq.name}</h4>
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)' }}>rev {sq.revision}</span>
+                <span className="shrink-0 text-xs text-muted-foreground">{sq.query.kind==='research'?t('Study','研究查询'):t('Filter','内容筛选')}</span>
               </div>
 
               {sq.query.kind === 'research' && sq.query.purpose && <p className="m-0 line-clamp-2 text-xs text-text-secondary">{sq.query.purpose}</p>}
               <div className="qc-chips">
-                {sq.query.query && <span className="t">q: {sq.query.query}</span>}
+                {sq.query.query && <span className="t">{sq.query.query}</span>}
                 {sq.query.kind === 'research' ? (
                   <><span>{sq.query.platforms.map((platform) => platform === 'web' ? t('News', '资讯信息流') : platform === 'x' ? 'X' : 'Reddit').join(' · ')}</span>
                     <span>{sq.query.timeWindow?.mode === 'relative'
@@ -181,17 +183,17 @@ export function WorkspacePage({
                       : `${sq.query.fromDate || '…'} – ${sq.query.toDate || '…'} UTC`}</span></>
                 ) : <>
                 {sq.query.anyTerms?.map((term) => (
-                  <span key={term} className="t">OR: {term}</span>
+                  <span key={term} className="t">{t('Any','任一')} · {term}</span>
                 ))}
                 {sq.query.allTerms?.map((term) => (
-                  <span key={term}>AND: {term}</span>
+                  <span key={term}>{t('All','全部')} · {term}</span>
                 ))}
-                {sq.query.signal && <span>signal: {sq.query.signal}</span>}
+                {sq.query.signal && <span>{t('Signal','信号')} · {sq.query.signal}</span>}
                 {sq.query.platform && <span>{sq.query.platform}</span>}
                 </>}
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid #f3f5ee', paddingTop: 9, fontSize: 10, color: 'var(--faint)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap:'wrap',gap:8, alignItems: 'center', borderTop: '1px solid #f3f5ee', paddingTop: 9, fontSize: 10, color: 'var(--faint)' }}>
                 <span>{sq.updated_at.slice(0, 10)}</span>
                 <div style={{ display: 'flex', gap: 10 }}>
                   <button
@@ -249,96 +251,7 @@ export function WorkspacePage({
           )}
         </div>
       ) : (
-        <div className="ds-grid">
-          <div className="c8">
-            <div className="ds-card">
-              <div className="ds-card-hd">
-                <div>
-                  <div className="ds-card-title">
-                    <Heart size={14} color="var(--wb-purple)" />
-                    <span>{t('Annotations & Starred Evidence', '批注与收藏列表')}</span>
-                  </div>
-                  <div className="ds-card-sub">{t('Optimistic lock protected up to 2,000 chars', '批注上限 2,000 字符 · 乐观锁并发校验')}</div>
-                </div>
-                <span className="tag tag--line">{annotations.length} {t('items', '条')}</span>
-              </div>
-
-              <div className="ds-card-bd" style={{ paddingTop: 4 }}>
-                {annotations.length === 0 ? (
-                  <div style={{ padding: 28, textAlign: 'center', fontSize: 12, color: 'var(--muted)' }}>
-                    {t('No annotations yet. Open any content item to star or write research notes.', '暂无批注记录，可在内容详情抽屉中标星收藏或编写研判笔记。')}
-                  </div>
-                ) : (
-                  annotations.map((ann) => (
-                    <div key={ann.content_id} className="note-row">
-                      <Star
-                        size={15}
-                        fill={ann.favorite ? '#eab308' : 'none'}
-                        color={ann.favorite ? '#c99b1d' : '#c9d0c4'}
-                        style={{ flexShrink: 0 }}
-                      />
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <h4 style={{ fontSize: 12.5, fontWeight: 600, margin: 0, color: 'var(--ink)' }}>
-                          {ann.title || ann.body_text?.slice(0, 70) || ann.external_id}
-                        </h4>
-                        <p style={{ fontSize: 11, color: 'var(--muted)', lineHeight: 1.55, marginTop: 3 }}>
-                          {ann.note || <em>{t('Starred without written note.', '仅标星收藏，无文字批注。')}</em>}
-                        </p>
-                        <div style={{ fontSize: 'var(--ds-text-meta)', color: 'var(--ds-text-muted)', marginTop: 4, display: 'flex', gap: 8 }}>
-                          <span>{ann.external_id}</span>
-                          <span>·</span>
-                          <span>revision {ann.revision}</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="icon-square"
-                        style={{ width: 28, height: 28 }}
-                        onClick={() => onOpenContentDetail(ann.content_id)}
-                        title={t('Open content drawer', '查看原帖抽屉')}
-                      >
-                        <ChevronRight size={13} />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="c4">
-            <Card className="ds-card" style={{ height: '100%' }}>
-              <div className="ds-card-hd">
-                <div>
-                  <div className="ds-card-title">{t('Research Summary', '研究记录概览')}</div>
-                  <div className="ds-card-sub">{t('Direct counts from your workspace', '当前工作区真实统计口径')}</div>
-                </div>
-              </div>
-              <div className="ds-card-bd">
-                <div style={{ display: 'grid', gap: 10, fontSize: 12, color: 'var(--muted)' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: 'var(--surface-2, #f7f9f4)', borderRadius: 6 }}>
-                    <span>{t('Total annotated items', '已保存批注条目')}</span>
-                    <b className="tabular-nums" style={{ color: 'var(--ink)' }}>{annotations.length}</b>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: 'var(--surface-2, #f7f9f4)', borderRadius: 6 }}>
-                    <span>{t('Bookmarked evidence', '标星收藏证据')}</span>
-                    <b className="tabular-nums" style={{ color: 'var(--ink)' }}>{favoriteCount}</b>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: 'var(--surface-2, #f7f9f4)', borderRadius: 6 }}>
-                    <span>{t('Items with written notes', '含文字笔记条目')}</span>
-                    <b className="tabular-nums" style={{ color: 'var(--ink)' }}>{noteCount}</b>
-                  </div>
-                </div>
-              </div>
-              <div className="ds-card-ft">
-                <span>{t('No estimated completion ratio', '仅展示真实记录条数')}</span>
-                <button type="button" onClick={() => (onNavigate ? onNavigate('/content') : onRunSavedQuery(''))}>
-                  {t('Continue →', '继续研判 →')}
-                </button>
-              </div>
-            </Card>
-          </div>
-        </div>
+        <BookmarkList onOpen={onOpenContentDetail}/>
       )}
       </div>
       </Card>

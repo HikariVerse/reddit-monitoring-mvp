@@ -88,6 +88,7 @@ export const FeedCard = Type.Object({
   }),
   viewerState: Type.Object({
     bookmarked: Type.Boolean(),
+    revision: Type.Optional(Type.Integer({minimum:0})),
     useful: Type.Boolean(),
   }),
 });

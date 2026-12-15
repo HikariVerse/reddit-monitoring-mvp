@@ -203,6 +203,7 @@ export function useAnnotationsListQuery(enabled: boolean) {
   return useQuery({
     queryKey: ['annotations'],
     queryFn: () => apiClient.getAnnotations(),
+    gcTime:0,refetchOnMount:'always',refetchOnWindowFocus:'always',
     enabled,
   });
 }
@@ -211,6 +212,7 @@ export function useAnnotationQuery(contentId: string | null) {
   return useQuery({
     queryKey: ['annotation', contentId],
     queryFn: () => apiClient.getAnnotation(contentId!),
+    gcTime:0,refetchOnMount:'always',refetchOnWindowFocus:'always',
     enabled: Boolean(contentId),
   });
 }
@@ -555,6 +557,36 @@ function updateFeedCardState(
   qc.setQueriesData<FeedStreamResponseDto>({queryKey:['feedStream']},old=>old && ({...old,items:old.items.map(update)}));
 }
 
+export function useBookmarkMutation() {
+  const qc=useQueryClient();
+  return useMutation({
+    mutationFn:async ({contentId,revision,favorite,sourceId}:{
+      contentId:string;revision?:number;favorite:boolean;sourceId?:string;
+    })=>{
+      if(favorite && sourceId && revision!==undefined) {
+        await apiClient.recordFeedEvents([{contentId,eventType:'bookmark',meta:{sourceId,annotationRevision:String(revision)}}]);
+        return {revision:revision+1};
+      }
+      const {annotation}=await apiClient.getAnnotation(contentId);
+      const current=annotation?.revision ?? 0;
+      if(revision!==undefined && current!==revision) throw new Error('annotation_changed');
+      if ((annotation?.favorite??false)===favorite) return {revision:current};
+      return apiClient.putAnnotation(contentId,{favorite,revision:current,note:annotation?.note??''});
+    },
+    onSuccess:({revision},{contentId,favorite})=>updateFeedCardState(qc,contentId,{bookmarked:favorite,revision}),
+    onError:async (_err,{contentId})=>{
+      try {
+        const {annotation}=await apiClient.getAnnotation(contentId);
+        updateFeedCardState(qc,contentId,{bookmarked:annotation?.favorite??false,revision:annotation?.revision??0});
+      } catch { /* A withdrawn source cannot be read back. */ }
+    },
+    onSettled:(_data,_error,{contentId})=>Promise.all([
+      qc.invalidateQueries({queryKey:['annotations']}),
+      qc.invalidateQueries({queryKey:['annotation',contentId]}),
+    ]).then(()=>undefined),
+  });
+}
+
 export function useSaveAnnotationMutation() {
   const qc = useQueryClient();
   return useMutation({
@@ -571,8 +603,8 @@ export function useSaveAnnotationMutation() {
         revision: annotation?.revision ?? 0,
       });
     },
-    onSuccess: (_result, { contentId, edit }) => {
-      updateFeedCardState(qc,contentId,{bookmarked:edit?.favorite ?? true});
+    onSuccess: (result, { contentId, edit }) => {
+      updateFeedCardState(qc,contentId,{bookmarked:edit?.favorite ?? true,revision:result.revision});
       return Promise.all([
         qc.invalidateQueries({ queryKey: ['annotation', contentId] }),
         qc.invalidateQueries({ queryKey: ['annotations'] }),

@@ -8,7 +8,7 @@ import { ResearchFilter } from "../../../packages/contracts/src/content";
 import { SavedResearchQuery } from "../../../packages/contracts/src/explore";
 import { ResearchAssetInput } from "../../../packages/contracts/src/workspace";
 import { AppError, fail } from "../../shared/errors";
-import { compileContentFilter, type ContentVisibilityResolver } from "../content/index";
+import { compileContentFilter, loadAnnotatedContentByIds, type ContentVisibilityResolver } from "../content/index";
 import { listAnnotations, listSavedQueries, saveQuery, updateAnnotation } from "./sql";
 import { listResearchAssets, saveResearchAsset, type AssetResearchRuntime } from "./research-assets";
 import { assertProjectWritable } from "../projects/index";
@@ -107,22 +107,32 @@ export async function workspaceRoutes(
     },
   );
 
-  api.get("/v1/workspace/annotations", { config: readAuth }, async (request) => ({
-    annotations: await listAnnotations(pool, request.actor!, resolveContentVisibility),
-  }));
+  api.get("/v1/workspace/annotations", {
+    config:readAuth,
+    schema:{querystring:Type.Object({
+      q:Type.Optional(Type.String({maxLength:256})),
+      filter:Type.Optional(Type.Union([Type.Literal("all"),Type.Literal("favorite"),Type.Literal("notes"),Type.Literal("history")])),
+      limit:Type.Optional(Type.Integer({minimum:1,maximum:100})),
+      offset:Type.Optional(Type.Integer({minimum:0,maximum:1000000})),
+    },{additionalProperties:false})},
+  }, async (request,reply)=>{
+    reply.header("Cache-Control","private, no-store");
+    return listAnnotations(pool,request.actor!,resolveContentVisibility,request.query);
+  });
 
   api.get(
     "/v1/workspace/annotations/:id",
     { config: readAuth, schema: { params: ParamsId } },
-    async (request) => ({
-      annotation:
-        (
-          await pool.query(
-            "SELECT favorite,note,revision FROM content_annotation WHERE user_id=$1 AND content_id=$2",
-            [request.actor!.userId, request.params.id],
-          )
-        ).rows[0] ?? null,
-    }),
+    async (request,reply) => {
+      reply.header("Cache-Control","private, no-store");
+      const {rows:[annotation]}=await pool.query(
+        "SELECT favorite,note,revision FROM content_annotation WHERE user_id=$1 AND content_id=$2",
+        [request.actor!.userId,request.params.id]);
+      if (!annotation) return {annotation:null};
+      const visible=await loadAnnotatedContentByIds(pool,request.actor!,[request.params.id],resolveContentVisibility);
+      if (!visible.size) fail(404,"Content not found");
+      return {annotation};
+    },
   );
 
   api.put(

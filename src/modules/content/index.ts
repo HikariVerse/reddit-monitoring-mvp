@@ -61,3 +61,4 @@ export { readStoryWindow, selectStoryFeed, storyDrilldown } from "./stories";
 export { groupStories } from "./story-groups";
 export { computeStoryInsights } from "./story-insights";
 export type { BatchMembership, ContentVisibilityResolver } from "./search";
+export { linkHeadlineJoin } from "./link-headline";

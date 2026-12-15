@@ -94,7 +94,7 @@ export async function loadAnnotatedContentByIds(
     await db.query<{ id: string; title: string | null; body_text: string | null; external_id: string }>(
       `SELECT c.id, COALESCE(NULLIF(btrim(c.title),''),link_preview.headline) AS title, c.body_text, c.external_id
        FROM content c JOIN source p ON p.id=c.source_id ${linkHeadlineJoin}
-       WHERE ${compiled.text} AND c.id=ANY($${compiled.values.length}::uuid[])`,
+       WHERE ${compiled.text} AND c.availability NOT IN ('deleted','removed') AND c.id=ANY($${compiled.values.length}::uuid[])`,
       compiled.values,
     )
   ).rows;

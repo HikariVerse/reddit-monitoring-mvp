@@ -976,7 +976,7 @@ export interface FeedCardDto {
   intentTag: 'discussion' | 'question' | 'comparison' | 'pain' | 'launch' | 'news' | null;
   publishedAt: string | null;
   reason: { channel: 'affinity' | 'hot' | 'explore' | 'rising' | 'following'; label: string };
-  viewerState: { bookmarked: boolean; useful: boolean };
+  viewerState: { bookmarked: boolean; useful: boolean; revision?: number };
 }
 
 export interface FeedStreamResponseDto {

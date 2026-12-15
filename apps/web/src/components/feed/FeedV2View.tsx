@@ -23,6 +23,7 @@ import {
   useFeedPreferencesQuery,
   useFeedStreamQuery,
   useRecordFeedEventsMutation,
+  useBookmarkMutation,
   useResetFeedPreferencesMutation,
   useUpdateFeedPreferencesMutation,
 } from '../../api/hooks';
@@ -103,6 +104,7 @@ function FeedCardItem({
   sparkline,
   authenticated,
   onFeedback,
+  bookmarkBusy,
   onOpenDetail,
   onRegisterVisible,
 }: {
@@ -111,6 +113,7 @@ function FeedCardItem({
   corroborationCount?: number;
   sparkline?: number[];
   authenticated: boolean;
+  bookmarkBusy:boolean;
   onFeedback: (card: FeedCardDto, eventType: FeedEventType) => void;
   onOpenDetail?: (card: FeedCardDto) => void;
   onRegisterVisible: (el: HTMLElement | null, id: string) => void;
@@ -276,7 +279,8 @@ function FeedCardItem({
             type="button"
             className={`ds-btn ${card.viewerState.bookmarked ? '' : 'ds-btn--ghost'}`}
             style={{ height: 26, padding: '0 8px', fontSize: 11 }}
-            disabled={card.viewerState.bookmarked}
+            disabled={bookmarkBusy}
+            title={card.viewerState.bookmarked?t('Remove bookmark and keep notes','取消收藏并保留笔记'):undefined}
             aria-pressed={card.viewerState.bookmarked}
             onClick={() => onFeedback(card, 'bookmark')}
           >
@@ -385,6 +389,7 @@ export function FeedV2View({ route, actor, modeView, channelScope, params, filte
   const prefsQ = useFeedPreferencesQuery(authenticated);
   const updatePrefsMut = useUpdateFeedPreferencesMutation();
   const resetPrefsMut = useResetFeedPreferencesMutation();
+  const bookmark=useBookmarkMutation();
   const recordEventMut = useRecordFeedEventsMutation();
 
   // Report true viewport impressions only after a card intersects >= 60% for >= 500ms.
@@ -462,11 +467,18 @@ export function FeedV2View({ route, actor, modeView, channelScope, params, filte
       return;
     }
     setActionMsg(null);
+    if(eventType==='bookmark'){
+      const favorite=!card.viewerState.bookmarked;
+      bookmark.mutate({contentId:card.id,revision:card.viewerState.revision??0,favorite,sourceId:card.source.id},{
+        onSuccess:()=>setActionMsg(favorite?t('Bookmark saved.','已收藏到我的研究。'):t('Bookmark removed. Notes retained.','已取消收藏，笔记会保留。')),
+        onError:()=>setActionMsg(t('Not saved. Check the latest bookmark and your access.','未保存，请核对最新收藏状态和资料权限。')),
+      });
+      return;
+    }
     recordEventMut.mutate(
       [{ contentId: card.id, eventType, meta:{sourceId:card.source.id} }],
       {
         onSuccess: () => {
-          if (eventType === 'bookmark') setActionMsg(t('Saved to your workspace.', '已收藏到我的研究。'));
           if (eventType === 'useful') setActionMsg(t('Marked as useful.', '已记录这条内容有用。'));
           if (eventType === 'dismiss') setActionMsg(t('Dismissed card and updated affinity.', '已标记不感兴趣并调整推荐权重。'));
           if (eventType === 'mute_source') setActionMsg(t(`Muted ${card.source.label}.`, `已静音来源 ${card.source.label}。`));
@@ -774,6 +786,7 @@ export function FeedV2View({ route, actor, modeView, channelScope, params, filte
                 key={card.id}
                 card={card}
                 authenticated={authenticated}
+                bookmarkBusy={bookmark.isPending}
                 onFeedback={handleFeedback}
                 onOpenDetail={onOpenDetail}
                 onRegisterVisible={registerVisibleEl}
@@ -818,6 +831,7 @@ export function FeedV2View({ route, actor, modeView, channelScope, params, filte
                 corroborationCount={entry.corroborationCount}
                 sparkline={entry.sparkline}
                 authenticated={authenticated}
+                bookmarkBusy={bookmark.isPending}
                 onFeedback={handleFeedback}
                 onOpenDetail={onOpenDetail}
                 onRegisterVisible={registerVisibleEl}

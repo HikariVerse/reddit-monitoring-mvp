@@ -108,20 +108,20 @@ async function loadUserFeedState(pool: Pool, actor: Actor): Promise<LoadedFeedSt
 }
 
 async function loadViewerBookmarkState(pool: Pool, actor: Actor, contentIds: readonly string[]) {
-  const out = new Map<string, { bookmarked: boolean; useful: boolean }>();
+  const out = new Map<string, { bookmarked: boolean; useful: boolean; revision:number }>();
   if (!isAuthenticatedUser(actor) || !contentIds.length) return out;
-  const { rows } = await pool.query<{ content_id: string; bookmarked: boolean; useful: boolean }>(
-    `SELECT saved.content_id, BOOL_OR(saved.bookmarked) AS bookmarked, BOOL_OR(saved.useful) AS useful
+  const { rows } = await pool.query<{ content_id: string; bookmarked: boolean; useful: boolean; revision:number }>(
+    `SELECT saved.content_id, BOOL_OR(saved.bookmarked) AS bookmarked, BOOL_OR(saved.useful) AS useful, MAX(saved.revision) AS revision
      FROM (
-       SELECT content_id,favorite AS bookmarked,false AS useful FROM content_annotation
+       SELECT content_id,favorite AS bookmarked,false AS useful,revision FROM content_annotation
          WHERE user_id=$1 AND content_id=ANY($2::uuid[])
        UNION ALL
-       SELECT content_id,false,true FROM feed_user_event
+       SELECT content_id,false,true,0 FROM feed_user_event
          WHERE user_id=$1 AND content_id=ANY($2::uuid[]) AND event_type='useful'
      ) saved GROUP BY saved.content_id`,
     [actor.userId, contentIds],
   );
-  for (const r of rows) out.set(r.content_id, { bookmarked: Boolean(r.bookmarked), useful: Boolean(r.useful) });
+  for (const r of rows) out.set(r.content_id, { bookmarked: Boolean(r.bookmarked), useful: Boolean(r.useful),revision:r.revision });
   return out;
 }
 
@@ -327,8 +327,18 @@ export async function recordFeedEvents(
   const uniqueContentIds = [...new Set(body.events.map((e) => e.contentId))];
   const sourceHints: Record<string,string> = {};
   const toBookmark = new Set<string>();
+  const expected:Record<string,number>={};
   for (const event of body.events) {
-    if (event.eventType === "bookmark") toBookmark.add(event.contentId);
+    if (event.eventType === "bookmark") {
+      toBookmark.add(event.contentId);
+      const rev=event.meta?.annotationRevision;
+      if (rev!==undefined) {
+        const key=event.contentId.toLowerCase();
+        if (!/^\d{1,10}$/.test(rev) || Number(rev)>2147483647 ||
+          (expected[key]!==undefined && expected[key]!==Number(rev))) fail(422,"invalid_annotation_revision");
+        expected[key]=Number(rev);
+      }
+    }
     const id = event.meta?.sourceId;
     if (!id) continue;
     if (sourceHints[event.contentId] && sourceHints[event.contentId] !== id) fail(422,"inconsistent_feedback_source");
@@ -339,7 +349,7 @@ export async function recordFeedEvents(
       client, actor, uniqueContentIds, resolveContentVisibility?.(actor, { publicOnly: true }), sourceHints,
     );
     if (dimsMap.size !== uniqueContentIds.length) fail(404, "Content not found");
-    if (toBookmark.size) await bookmarkFeedContent(client, actor, [...toBookmark], resolveContentVisibility);
+    if (toBookmark.size) await bookmarkFeedContent(client, actor, [...toBookmark], resolveContentVisibility,expected);
     await client.query(
       `INSERT INTO feed_user_seen(user_id, content_id, seen_at)
        SELECT $1, id, NOW() FROM UNNEST($2::uuid[]) AS seen(id) ORDER BY id

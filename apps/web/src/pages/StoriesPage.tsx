@@ -17,7 +17,7 @@ import {
   useAnnotationsListQuery,
   useInfiniteStoriesQuery,
   usePublicSourcesQuery,
-  useSaveAnnotationMutation,
+  useBookmarkMutation,
   useStoryInsightsQuery,
 } from '../api/hooks';
 import {
@@ -176,7 +176,7 @@ export function StoriesPage({
     () => new Set(annotations?.filter((item) => item.favorite).map((item) => item.content_id)),
     [annotations],
   );
-  const { mutateAsync: saveBookmark, isPending: isSavingBookmark } = useSaveAnnotationMutation();
+  const { mutateAsync: saveBookmark, isPending: isSavingBookmark } = useBookmarkMutation();
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const publicSourcesQuery = usePublicSourcesQuery(true);
@@ -479,13 +479,16 @@ export function StoriesPage({
         return;
       }
       try {
-        await saveBookmark({ contentId });
-        setStatusNotice(t('Bookmarked to Workspace.', '已收藏到我的研究。'));
+        const current=annotations?.find(a=>a.content_id===contentId);
+        await saveBookmark({ contentId,revision:current?.revision,favorite:!current?.favorite });
+        setStatusNotice(current?.favorite ? t('Bookmark removed. Notes retained.','已取消收藏，笔记会保留。') :
+          t('Bookmarked to Workspace.', '已收藏到我的研究。'));
       } catch (err) {
-        setStatusNotice(formatApiError(err));
+        setStatusNotice(err instanceof Error && err.message==='annotation_changed'
+          ? t('Changed in another tab. Check the latest bookmark before trying again.','其他窗口已修改，核对最新收藏状态后再操作。') : formatApiError(err));
       }
     },
-    [actor, onOpenAuth, saveBookmark, t, setStatusNotice],
+    [annotations,actor, onOpenAuth, saveBookmark, t, setStatusNotice],
   );
 
   // Keyboard navigation: j/k step articles, m toggles related details
@@ -1055,7 +1058,9 @@ export function StoriesPage({
                   <button
                     type="button"
                     className={`story-act-btn ${saved ? 'is-saved' : ''}`}
-                    disabled={saved || isSavingBookmark}
+                    disabled={isSavingBookmark}
+                    aria-pressed={saved}
+                    title={saved?t('Remove bookmark and keep notes','取消收藏并保留笔记'):undefined}
                     onClick={() => void handleBookmark(item.id)}
                   >
                     <Bookmark size={13} />
