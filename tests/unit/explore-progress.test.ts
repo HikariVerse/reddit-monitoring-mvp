@@ -8,7 +8,7 @@ import {
   ExploreProgressResponse, type ExploreAnalyzeRequest, type ExploreAnalyzeResponse,
   type ExploreSourceProgress,
 } from "../../packages/contracts/src/explore";
-import { readExploreProgress, startExploreProgress } from "../../src/modules/archive-analysis/explore-progress";
+import { cancelExploreProgress, readExploreProgress, startExploreProgress } from "../../src/modules/archive-analysis/explore-progress";
 import {
   executeExploreAnalysis, executeExploreEvidence, registerExploreRoutes,
   type ExploreArchiveBridge, type ExploreStudyStore,
@@ -202,6 +202,29 @@ test("failed sources remain unavailable alongside a completed empty source and i
   assert.equal(failed.stage,"unavailable");
   assert.ok(failed.percent < 100);
   assert.ok(failed.sources?.every(s=>s.stage==="unavailable"));
+});
+
+test("cancel aborts queued analysis without retrying, switching engines or persisting a fallback",async t=>{
+  const {pool,bridge,saved}=fixture();
+  const runId="queued-attempt";
+  const queued=gate();
+  let attempts=0;
+  t.mock.method(globalThis,"fetch",async()=>{
+    attempts++;
+    queued.open();
+    return Response.json({code:"archive_busy"},{status:503});
+  });
+  const analysis=executeExploreAnalysis(pool,bridge,owner,{runId,query:'shoes',sourceMode:'x_api'});
+  await queued.ready;
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(cancelExploreProgress('other',runId),false);
+  assert.equal(cancelExploreProgress(owner.userId,runId),true);
+  await assert.rejects(analysis,/explore_cancelled/);
+  const status=await readExploreProgress(runtime,owner.userId,runId);
+  assert.equal(status.activity,'cancelled');
+  assert.equal(status.studyId,undefined);
+  assert.equal(attempts,1);
+  assert.equal(saved.size,0);
 });
 
 test("concurrent polls share one worker read, and a reused run ID discards its previous in-flight reply", async t => {

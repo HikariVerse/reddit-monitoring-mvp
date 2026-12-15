@@ -229,11 +229,19 @@ def _load_cached_study(study_id: str) -> Any | None:
         return study
 
 
-def _run_panels(study: Any, panel_ids: tuple[str, ...] = PANEL_IDS, run_id: str | None = None) -> list[dict[str, Any]]:
+def _checkpoint(check_client, callback=None, *args):
+    if check_client is not None:
+        check_client()
+    if callback is not None:
+        callback(*args)
+
+
+def _run_panels(study: Any, panel_ids: tuple[str, ...] = PANEL_IDS, run_id: str | None = None, check_client=None) -> list[dict[str, Any]]:
     results = []
     completed: list[str] = []
     total = max(1, len(panel_ids))
     for idx, pid in enumerate(panel_ids):
+        _checkpoint(check_client)
         pct = 50 + int((idx / total) * 45)
         _update_progress(
             run_id,
@@ -421,7 +429,7 @@ def _rank_observed_terms(study, panels, request):
         return
 
 
-def _research_context(study, request):
+def _research_context(study, request, panel_ids=PANEL_IDS):
     if not isinstance(request, dict) or not request.get("query"):
         return None
     core = set(study.core)
@@ -456,7 +464,7 @@ def _research_context(study, request):
     contextual_admission = study.config.admission_version >= 2
     if contextual_admission:
         result['coreAliases'] = list(getattr(study, 'core_aliases', ()))
-    if not study.encoder or not candidates or (target_roles and request.get("width") == "exact"):
+    if not ("P10" in panel_ids or "P14" in panel_ids) or not study.encoder or not candidates or (target_roles and request.get("width") == "exact"):
         return result
     if len(core) < 3 and not roles:
         result["state"] = "insufficient_anchors"
@@ -642,7 +650,7 @@ def _admission_trial(study, term: str, *, sampled=False, matched_posts=None, sec
             "secondaryTerms": (secondary or {}).get("terms", [])}
 
 
-def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
+def analyze_documents_payload(payload: dict[str, Any], *, check_client=None) -> dict[str, Any]:
     """Run potion-analysis-core over canonical InputDocument records supplied by the API."""
     t0 = time.perf_counter()
     run_id = str(payload.get("runId") or "") or None
@@ -713,14 +721,16 @@ def analyze_documents_payload(payload: dict[str, Any]) -> dict[str, Any]:
     study = Study.ingest(docs, data_version=data_version, config=config, coverage_days=coverage_days,
                          encoder=None if payload.get("trialTerm") else _get_encoder(),
                          admission_context=payload.get('researchContext'),
-                         progress=(lambda activity: _ingest_progress(run_id, activity)) if run_id else None)
+                         progress=(lambda activity: _checkpoint(check_client, _ingest_progress, run_id, activity)) if run_id or check_client else None)
     if payload.get("trialTerm"):
         return _admission_trial(study, str(payload["trialTerm"])[:80], target=payload.get("trialTarget"),
                                 attributes=payload.get("trialAttributes"))
     _update_progress(run_id, stage="computing_panels", stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始计算分析面板", percent=50, rawDocuments=len(docs), analyzedDocuments=len(study.core))
-    panels = _run_panels(study, panel_ids, run_id=run_id)
+    panels = _run_panels(study, panel_ids, run_id=run_id, check_client=check_client)
+    _checkpoint(check_client)
     _rank_observed_terms(study, panels, payload.get("researchContext"))
-    semantic_context = _research_context(study, payload.get("researchContext"))
+    semantic_context = _research_context(study, payload.get("researchContext"), panel_ids)
+    _checkpoint(check_client)
     _cache_study(study)
     _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
 
@@ -888,6 +898,8 @@ def analyze_archive_scope(
     trial_term: str | None = None,
     trial_target: str | None = None,
     trial_attributes: list[str] | None = None,
+    requested_panels: list[str] | None = None,
+    check_client=None,
 ) -> dict[str, Any]:
     """Query open-corpus-v1 via DuckDB + FTS5 and run V2 analytics over matched documents."""
     t0 = time.perf_counter()
@@ -895,6 +907,7 @@ def analyze_archive_scope(
     from analysis_core import Config, InputDocument, Study
     import v2_runtime
 
+    panel_ids = tuple(p for p in PANEL_IDS if p in requested_panels) if requested_panels else PANEL_IDS
     eff_accel = v2_runtime.get_accel_mode(accel_mode)
     online_version = None if online_documents is None else sha256(
         json.dumps(online_documents, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -920,6 +933,7 @@ def analyze_archive_scope(
             secondary_recall,
             legacy_ledger_dates,
             admission_version,
+            panel_ids,
         ],
         ensure_ascii=False,
     )
@@ -947,7 +961,7 @@ def analyze_archive_scope(
     )
     selection = select_archive_for_analysis(
         packages, spec, config=duckdb_config,
-        progress=(lambda activity, count: _archive_progress(run_id, activity, count)) if run_id else None,
+        progress=(lambda activity, count: _checkpoint(check_client, _archive_progress, run_id, activity, count)) if run_id or check_client else None,
     )
     total_matched = int(selection.stats.get("totalMatched") or len(selection.posts))
     retrieval_by_day = selection.stats.get("retrievalByDay") or []
@@ -1085,7 +1099,7 @@ def analyze_archive_scope(
                      stageLabel="正在整理待核对的样本", rawDocuments=len(docs))
     study = Study.ingest(
         docs,
-        progress=(lambda activity: _ingest_progress(run_id, activity)) if run_id else None,
+        progress=(lambda activity: _checkpoint(check_client, _ingest_progress, run_id, activity)) if run_id or check_client else None,
         data_version=data_version,
         config=config,
         coverage_days=merged_coverage or None,
@@ -1101,14 +1115,16 @@ def analyze_archive_scope(
     _update_progress(
         run_id,
         stage="computing_panels",
-        stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始运行 {len(PANEL_IDS)} 项分析",
+        stageLabel=f"去重完成（保留 {len(study.core)} 条有效样本），开始运行 {len(panel_ids)} 项分析",
         percent=50,
         rawDocuments=len(docs),
         analyzedDocuments=len(study.core),
     )
-    panels = _run_panels(study, PANEL_IDS, run_id=run_id)
+    panels = _run_panels(study, panel_ids, run_id=run_id, check_client=check_client)
+    _checkpoint(check_client)
     _rank_observed_terms(study, panels, research_context)
-    semantic_context = _research_context(study, research_context)
+    semantic_context = _research_context(study, research_context, panel_ids)
+    _checkpoint(check_client)
     _cache_study(study)
     _update_progress(run_id, stage="completed", stageLabel="分析完成", percent=100, analyzedDocuments=len(study.core))
 

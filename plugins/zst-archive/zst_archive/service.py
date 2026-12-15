@@ -11,6 +11,7 @@ import logging
 import multiprocessing
 import os
 import re
+import select
 import socket
 import sqlite3
 import tempfile
@@ -493,6 +494,12 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             self.server.slots.release()
 
+    def _check_client(self):
+        # Abort only at safe boundaries. The handler's finally block releases
+        # the slot and the active DuckDB lease before another task can start.
+        if select.select([self.connection], [], [], 0)[0] and not self.connection.recv(1, socket.MSG_PEEK):
+            raise ConnectionAbortedError("analytics caller disconnected")
+
     def _handle_analytics(self, operation, data):
         if not isinstance(data, dict):
             self._respond(400, {"code": "invalid_request"})
@@ -534,7 +541,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             if operation == "analyze/documents":
-                result = analyze_documents_payload(data)
+                result = analyze_documents_payload(data, check_client=self._check_client)
                 self._respond(200, result)
                 return
             # analyze/archive
@@ -573,6 +580,8 @@ class Handler(BaseHTTPRequestHandler):
                     trial_target=data.get("trialTarget") if isinstance(data.get("trialTarget"),str) else None,
                     trial_attributes=data.get("trialAttributes") if isinstance(data.get("trialAttributes"),list) else None,
                     legacy_ledger_dates=data.get("legacyLedgerDates") is True,
+                    requested_panels=data.get("panels") if isinstance(data.get("panels"), list) else None,
+                    check_client=self._check_client,
                     admission_version=data['admissionVersion'] if data.get('admissionVersion') in (2, 3, 4, 5) else 1,
                 )
             self._respond(200, result)
@@ -588,7 +597,7 @@ class Handler(BaseHTTPRequestHandler):
         except duckdb.OutOfMemoryException:
             logging.warning("Explore analytics DuckDB OOM")
             self._respond(503, {"code": "query_resource_limit"})
-        except BrokenPipeError:
+        except ConnectionError:
             logging.warning("Explore analytics client disconnected before response completed")
         except Exception as error:
             logging.warning("Explore analytics failed: %s", error)

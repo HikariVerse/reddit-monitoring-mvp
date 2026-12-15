@@ -29,9 +29,26 @@ export class ExploreProgress {
   private state = initial();
   private delegated = false;
   private inFlight?: Promise<void>;
+  studyId?: string;
+  private readonly timing:NonNullable<Progress["timing"]> = {};
+
+  record(key:keyof NonNullable<Progress["timing"]>, start:number) {
+    this.timing[key]=(this.timing[key]??0)+Math.max(0,Date.now()-start);
+  }
+
+  constructor(private readonly controller = new AbortController()) {}
+  get signal() { return this.controller.signal; }
+
+  cancel() {
+    if (terminal(this.state) || this.state.stage==='finalizing') return false;
+    this.controller.abort();
+    this.finish();
+    for (const child of this.children.values()) child.finish();
+    return true;
+  }
 
   source(platform: Platform) {
-    const child = new ExploreProgress();
+    const child = new ExploreProgress(this.controller);
     this.children.set(platform, child);
     return child;
   }
@@ -45,11 +62,13 @@ export class ExploreProgress {
   }
 
   finish(result?: ExploreAnalyzeResponse) {
+    if (terminal(this.state)) return;
     if (!result) {
-      this.update({ delegatedToPython:false, stage:"unavailable", activity:"unavailable",
-        stageLabel:"此来源暂不可用", currentPanel:null });
+      this.update({ delegatedToPython:false, stage:"unavailable", activity:this.signal.aborted?"cancelled":"unavailable",
+        stageLabel:this.signal.aborted?"已取消":"此来源暂不可用", currentPanel:null });
       return;
     }
+    this.studyId=result.studyId;
     if (!this.children.size && result.platformStudies?.length) {
       for (const {platform, study} of result.platformStudies) {
         const lane = this.source(platform);
@@ -95,7 +114,7 @@ export class ExploreProgress {
     const sources = await Promise.all([...this.children].map(async ([platform,child])=>({
       platform, ...await child.snapshot(bridge),
     })));
-    const state = { ...this.state, elapsedMs:terminal(this.state) ? this.state.elapsedMs : Date.now()-this.started };
+    const state = { ...this.state, timing:{...this.timing}, elapsedMs:terminal(this.state) ? this.state.elapsedMs : Date.now()-this.started };
     if (!sources.length) return state;
     if (terminal(state) || state.stage === "finalizing") return {...state,sources};
     // Each source has equal weight. Reserve the last 5% for cross-checks and persistence.
@@ -126,5 +145,9 @@ export async function readExploreProgress(bridge:Runtime, actorId:string, runId:
   const job = runs.get(key);
   const snapshot = job ? await job.snapshot(bridge) : initial();
   if (runs.get(key) !== job) return {runId, ...initial()};
-  return {runId, ...snapshot};
+  return {runId, ...snapshot, tracked:!!job, ...(job?.studyId?{studyId:job.studyId}:{})};
+}
+
+export function cancelExploreProgress(actorId:string,runId:string) {
+  return runs.get(runKey(actorId,runId))?.cancel() ?? false;
 }

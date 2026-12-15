@@ -113,6 +113,18 @@ test("V3 study is temporary until saved and a reused result produces one immutab
   assert.equal(study.sourceProfile.rawDocuments, 1);
   assert.equal(study.sourceProfile.analyzedDocuments, 1);
   assert.equal(study.sourceProfile.timeRange.from, "2026-01-01");
+  const focused = async (analysisFocus:string, refresh=false) => {
+    const response=await app.inject({method:'POST',url:'/v1/explore/analyze',headers:owner,
+      payload:{sourceMode:'x_api',query:'Headphones',from,to,limit:25,analysisFocus,refresh,useModelTerms:false}});
+    assert.equal(response.statusCode,200,response.body);
+    return response.json<ExploreAnalyzeResponse>();
+  };
+  const prices=await focused('price');
+  assert.deepEqual(prices.panels.map(p=>p.panel_id),['P01','P02','P10','P12']);
+  assert.deepEqual((await focused('events')).panels.map(p=>p.panel_id),['P01','P02','P07','P08']);
+  assert.equal((await focused('price')).studyId,prices.studyId);
+  assert.notEqual((await focused('feedback')).studyId,prices.studyId);
+  assert.equal((await app.inject({url:'/v1/explore/studies/'+prices.studyId,headers:viewer})).statusCode,404);
   assert.equal(await count("monitor_project"), initialProjects);
   const studyPath = `/v1/explore/studies/${study.studyId}`;
   assert.notEqual((await db.pool.query('SELECT expires_at::text FROM report_explore_study WHERE study_id=$1', [study.studyId])).rows[0].expires_at, 'infinity');

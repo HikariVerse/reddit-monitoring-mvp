@@ -73,6 +73,18 @@ export const ExploreMetricState = Type.Union([
   Type.Literal("failed"),
 ]);
 
+// Presets include the shared time series and quality checks. P10 computes
+// purchase signals used by P11/P12. A missing preset retains full analysis.
+export const ExploreFocus = Type.Union([Type.Literal('price'), Type.Literal('feedback'), Type.Literal('events')]);
+export type ExploreFocus = Static<typeof ExploreFocus>;
+export function explorePanels(focus?: ExploreFocus): ExplorePanelId[] | undefined {
+  switch (focus) {
+    case 'price': return ['P01','P02','P10','P12'];
+    case 'feedback': return ['P01','P02','P09','P10','P11','P13','P14'];
+    case 'events': return ['P01','P02','P07','P08'];
+  }
+}
+
 export const ExploreAnalyzeRequest = Type.Object(
   {
     runId: Type.Optional(Type.String({ minLength: 4, maxLength: 80, pattern: "^[a-zA-Z0-9_-]+$" })),
@@ -94,6 +106,8 @@ export const ExploreAnalyzeRequest = Type.Object(
     to: Type.Optional(Type.Union([Type.String({ maxLength: 35 }), Type.Null()])),
     groupBy: Type.Optional(ExploreGroupBy),
     profile: Type.Optional(ExploreProfile),
+    analysisFocus: Type.Optional(ExploreFocus),
+    refresh: Type.Optional(Type.Boolean()),
     accelMode: Type.Optional(ExploreAccelMode),
     useV2Sentiment: Type.Optional(Type.Boolean()),
     includeComments: Type.Optional(Type.Boolean()),
@@ -365,6 +379,13 @@ export const ExploreProgressParams = Type.Object({
 });
 
 const progressFields = {
+  timing: Type.Optional(Type.Object({
+    onlineMs: Type.Optional(Type.Integer({minimum:0})),
+    workerMs: Type.Optional(Type.Integer({minimum:0})),
+    busyWaitMs: Type.Optional(Type.Integer({minimum:0})),
+    builtinMs: Type.Optional(Type.Integer({minimum:0})),
+    saveMs: Type.Optional(Type.Integer({minimum:0})),
+  })),
   activity: Type.Optional(Type.String()),
   archiveCandidates: Type.Optional(Type.Integer({ minimum: 0 })),
   archiveMatches: Type.Optional(Type.Integer({ minimum: 0 })),
@@ -387,6 +408,8 @@ const SourceProgress = Type.Object({
 export type ExploreSourceProgress = Static<typeof SourceProgress>;
 export const ExploreProgressResponse = Type.Object({
   runId: Type.String(),
+  tracked: Type.Optional(Type.Boolean()),
+  studyId: Type.Optional(Type.String()),
   ...progressFields,
   sources: Type.Optional(Type.Array(SourceProgress, { maxItems: 3 })),
 });

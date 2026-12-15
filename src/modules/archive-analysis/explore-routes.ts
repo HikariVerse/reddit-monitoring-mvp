@@ -14,6 +14,7 @@ import type { ContentPlatform } from "../../../packages/contracts/src/common";
 import type { Filter } from "../../../packages/contracts/src/content";
 import {
   ExploreAnalyzeRequest,
+  explorePanels,
   ExploreAnalyzeResponse,
   ExploreCapabilitiesResponse,
   ExploreEvidenceRequest,
@@ -32,7 +33,7 @@ import {
 import { fail, AppError } from "../../shared/errors";
 import { ExploreTrialRequest, ExploreTrialResponse } from "../../../packages/contracts/src/explore-trial";
 import { compareTrial, pairedPlans, trialSample, trialTarget, trialAttributes, trialTerms, type TrialFrame, type TrialSample } from "./term-trial";
-import { readExploreProgress, startExploreProgress, type ExploreProgress } from "./explore-progress";
+import { cancelExploreProgress, readExploreProgress, startExploreProgress, type ExploreProgress } from "./explore-progress";
 import { verifySourceOverlap } from "./source-overlap";
 import { diverseEvidence, evidenceReferences, summaryMetrics } from "./explore-summary";
 import { appendArchiveAliases, candidateConcepts, exactArchiveExpression, parseResearchQuery, validateArchiveExclusions, type ResearchQueryExpansion } from "../../shared/text/research-query";
@@ -62,7 +63,7 @@ export type ExploreStoredRequest = ExploreAnalyzeRequest & {
   conditionPlan?: "selection_conditions_v1";
   researchAccess?: ResearchAccess;
   modelExpansion?: ResearchQueryExpansion | null;
-  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6" | "v3.7" | "v3.8" | "v3.9" | "v3.10" | "v3.11" | "v3.12";
+  selectionVersion?: "v3.1" | "v3.2" | "v3.3" | "v3.4" | "v3.5" | "v3.6" | "v3.7" | "v3.8" | "v3.9" | "v3.10" | "v3.11" | "v3.12" | "v3.13";
 };
 
 export interface ExploreOnlineInput {
@@ -199,6 +200,13 @@ export async function assertResearchAccess(pool: Pool, bridge: ExploreArchiveBri
 export async function loadAuthorizedStudy(pool: Pool, bridge: ExploreArchiveBridge, actor: Actor, studyId: string) {
   const saved = await bridge.studyStore?.loadStudyForOwner(studyId, actor.userId);
   if (!saved) fail(404, "study_not_found");
+  return authorizeLoadedStudy(pool,bridge,actor,saved);
+}
+
+// The cache lookup has already read the complete JSON snapshot for this owner.
+// Apply the same live permission checks without fetching its large payload twice.
+async function authorizeLoadedStudy(pool:Pool,bridge:ExploreArchiveBridge,actor:Actor,
+  saved:NonNullable<Awaited<ReturnType<ExploreStudyStore['loadStudyForOwner']>>>) {
   if (saved.projectId) await resolveProjectScope(pool, actor, saved.projectId);
   if (saved.archiveRefId && saved.projectId) await bridge.getProjectArchiveRef(actor, saved.projectId, saved.archiveRefId);
   if (saved.request.researchAccess) {
@@ -300,11 +308,15 @@ async function callPythonWorker<T>(
   bridge: ExploreArchiveBridge,
   path: "analyze/archive" | "analyze/documents" | "analyze/evidence" | "analyze/overlap",
   body: object,
+  progress?: ExploreProgress,
 ): Promise<T> {
   if (!bridge.enabled) fail(503, "archive_disabled");
   if (!bridge.url || !bridge.token) fail(503, "archive_unconfigured");
   const timeout = path === "analyze/overlap" ? 2000 : Math.max(bridge.timeoutMs, 240_000);
-  const signal = AbortSignal.timeout(timeout);
+  const deadline = AbortSignal.timeout(timeout);
+  const signal = progress ? AbortSignal.any([deadline,progress.signal]) : deadline;
+  const serialized=JSON.stringify(body);
+  const workerStart=Date.now();
   try {
     let busyAttempt = 0;
     while (true) {
@@ -316,13 +328,16 @@ async function callPythonWorker<T>(
           authorization: "Bearer " + bridge.token,
           "content-type": "application/json",
         },
-        body: JSON.stringify(body),
+        body: serialized,
       });
       const parsed = (await res.json()) as T & { code?: string };
       if (path !== "analyze/overlap" && res.status === 503 && parsed?.code === 'archive_busy') {
         // The read-only worker explicitly rejected admission before starting work.
         // Wait for a slot; other errors and paid providers are never retried here.
-        await delay(Math.min(2000, 250 * 2 ** Math.min(busyAttempt++, 3)), undefined, { signal });
+        progress?.update({activity:'queued',stageLabel:'等待分析服务空闲'});
+        const waitStart=Date.now();
+        try { await delay(Math.min(2000, 250 * 2 ** Math.min(busyAttempt++, 3)), undefined, { signal }); }
+        finally { progress?.record('busyWaitMs',waitStart); }
         continue;
       }
       if (!res.ok) {
@@ -332,8 +347,11 @@ async function callPythonWorker<T>(
     }
   } catch (err) {
     if (err instanceof AppError) throw err;
+    if (progress?.signal.aborted) fail(409,'explore_cancelled');
     if (signal.aborted) fail(503, "query_timeout");
-    fail(503, "archive_offline");
+    return fail(503, "archive_offline");
+  } finally {
+    progress?.record('workerMs',workerStart);
   }
 }
 
@@ -687,11 +705,13 @@ export async function executeExploreAnalysis(
   const progress = options?.progress ?? startExploreProgress(actor.userId, body.runId);
   try {
     const result = await runAnalysis(pool, bridge, actor, body, { ...options, progress });
+    if(progress?.signal.aborted) fail(409,'explore_cancelled');
     if ("sample" in result) fail(503,"unexpected_trial_result");
     progress?.finish(result);
     return result;
   } catch (error) {
     progress?.finish();
+    if(progress?.signal.aborted) fail(409,'explore_cancelled');
     throw error;
   }
 }
@@ -702,6 +722,8 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   if (trialTerm && (!body.cutoff || !body.retrievalPlan || body.sourceMode === "platforms" || options?.modelExpansion !== null))
     fail(422,"trial_scope_unsupported");
   const progress = options?.progress;
+  const checkCancellation=()=>{ if(progress?.signal.aborted) fail(409,'explore_cancelled'); };
+  checkCancellation();
   const workerRunId = progress?.workerId;
   const t0 = Date.now();
   const groupBy = body.groupBy ?? "group";
@@ -709,14 +731,29 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   const limit = body.limit ?? DEFAULT_EXPLORE_LIMIT;
   const redditPool = body.sourceMode === "reddit_pool";
   if (redditPool || body.sourceMode === 'archive') validateArchiveExclusions(body.retrievalPlan);
-  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : "v3.12";
-  const alignedExact = selectionVersion === "v3.12";
+  // A reviewed plan on a constrained project now enables a bounded related pass.
+  // Keep v3.12 semantics for persisted evidence and unrelated requests.
+  const reviewedScope = body.retrievalPlan && (body.sourceMode==='project_content'||body.sourceMode==='live_content'||
+    body.sourceMode==='reddit_api'||(body.sourceMode==='archive' && body.archiveRefId));
+  const selectionVersion = options?.replay ? options.replay.request.selectionVersion : reviewedScope ? "v3.13" : "v3.12";
+  const requested = explorePanels(body.analysisFocus);
+  const plannedPanels = body.sourceMode==='info_stream' ? requested?.filter(id=>id<='P08') : requested;
+  if (plannedPanels) progress?.update({ totalPanels:plannedPanels.length });
+  // Older workers may compute a superset. Never publish additional panels or
+  // label an incomplete worker response as a completed focused analysis.
+  const readPanels = (worker:WorkerAnalyzePayload) => {
+    if (!plannedPanels) return attachScenarios(worker.panels);
+    const panels=worker.panels.filter(p=>plannedPanels.includes(p.panel_id));
+    if (plannedPanels.some(id=>!panels.some(p=>p.panel_id===id))) fail(503,'research_worker_upgrade_required');
+    return attachScenarios(panels);
+  };
+  const alignedExact = selectionVersion === "v3.12" || selectionVersion === "v3.13";
   const alignedTopic = alignedExact || selectionVersion === "v3.11";
   const reviewedSelection = alignedTopic || selectionVersion === "v3.10";
   const coveredSelection = reviewedSelection || selectionVersion === "v3.9";
   const directExpansion = body.sourceMode === "archive" && !body.archiveRefId &&
     (body.useModelTerms === true || (reviewedSelection && !!body.retrievalPlan)) && coveredSelection;
-  const useResearchPlan = directExpansion || redditPool || body.sourceMode === "info_stream" || body.sourceMode === "x_api";
+  const useResearchPlan = selectionVersion==="v3.13" || directExpansion || redditPool || body.sourceMode === "info_stream" || body.sourceMode === "x_api";
   const originalQuery = body.query.trim();
   const targetAdmission = coveredSelection || selectionVersion === "v3.8";
   const contextualAdmission = targetAdmission || selectionVersion === 'v3.5' || selectionVersion === 'v3.6' || selectionVersion === 'v3.7';
@@ -840,6 +877,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     : undefined;
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
+    .update(body.analysisFocus ? JSON.stringify(['panels-v1',body.analysisFocus,plannedPanels]) : '')
     .update(selectionVersion ?? "v3.1").update(conditionPlan ?? "").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '')
     .update(body.supplementalMaterial?.length ? JSON.stringify(body.supplementalMaterial) : '').digest("hex");
 
@@ -850,10 +888,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   });
 
   // AUD-P1-08: Reuse unexpired matching snapshot across single & multi-platform requests (skipping full recompute)
-  if (!options?.replay && !body.cutoff && bridge.studyStore?.findCachedStudyByScope) {
+  if (!options?.replay && !body.cutoff && !body.refresh && bridge.studyStore?.findCachedStudyByScope) {
     const cachedStudy = await bridge.studyStore.findCachedStudyByScope(actor.userId, scopeHash, 600).catch(() => null);
     if (cachedStudy) {
-      const authorized = await loadAuthorizedStudy(pool, bridge, actor, cachedStudy.studyId).catch(() => null);
+      const authorized = await authorizeLoadedStudy(pool, bridge, actor, cachedStudy).catch(() => null);
       if (authorized) {
         progress?.update({
           cached: true, activity: "cached", stage: "finalizing",
@@ -867,14 +905,17 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   }
 
   const researchAccess: ResearchAccess = { onlineDocumentIds: [] };
+  checkCancellation();
   let onlineInput: ExploreOnlineInput | undefined;
 
   const finalizeAndPersist = async (response: ExploreAnalyzeResponse) => {
+    checkCancellation();
     if (options?.replay && options.replay.studyId !== response.studyId) fail(409, "study_evidence_snapshot_changed");
     if (trialTerm) fail(503,"trial_worker_unavailable");
     progress?.update({ delegatedToPython:false, stage:"finalizing", activity:"saving", stageLabel:"正在保存分析与证据",
       percent:99, currentPanel:null, completedPanels:response.panels.map(panel=>panel.panel_id) });
     if (bridge.studyStore) {
+      const saving=Date.now();
       return bridge.studyStore.saveStudy({
         studyId: response.studyId,
         ownerUserId: actor.userId,
@@ -886,7 +927,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         request: { ...body, cutoff: redditPool || alignedSelection ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion, conditionPlan },
         response,
         onlineInput,
-      });
+      }).finally(()=>progress?.record('saveMs',saving));
     }
     registerStudyOwner(response.studyId, actor.userId);
     return response;
@@ -903,6 +944,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       subreddits: platform === "reddit" ? body.subreddits : undefined,
     }, { modelExpansion: modelExpansion ?? null, progress:progress?.source(platform) })));
     const platformStudies: NonNullable<ExploreAnalyzeResponse["platformStudies"]> = [];
+    checkCancellation();
     for (const [index, result] of results.entries()) {
       const platform = platforms[index];
       if (result.status === "rejected") {
@@ -944,7 +986,8 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   }
 
   const onlineLimit = Math.min(limit, 1200);
-  const readOnline = async (request: ExploreAnalyzeRequest): Promise<ExploreOnlineInput> => {
+  const loadOnline = async (request: ExploreAnalyzeRequest): Promise<ExploreOnlineInput> => {
+    checkCancellation();
     if (freezeInputs && options?.replay) {
       await loadAuthorizedStudy(pool, bridge, actor, options.replay.studyId);
       const frozen = await bridge.studyStore?.loadInputForOwner?.(options.replay.studyId, actor.userId);
@@ -959,6 +1002,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     const primaryLimit = currentSelection ? cap : cap - secondaryLimit;
     const snapshotIds = alignedSelection ? options?.replay?.request.researchAccess?.onlineDocumentIds : undefined;
     const first = await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: primaryLimit }, onlineTerms, snapshotIds);
+    checkCancellation();
     const terms = !secondaryLimit ? [] : currentSelection
       ? [...new Set([...secondaryTerms.slice(0, 2), ...(body.retrievalPlan ? [] : candidateConcepts(first.docs, indexedTerms)), ...secondaryTerms])].slice(0, body.retrievalPlan ? 8 : 5)
       : secondaryTerms;
@@ -985,6 +1029,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       secondaryPass: { source: "pg" as const, terms: [...new Set([...terms, ...supplementalTerms])], read: coreSupplied.docs.length + second.docs.length + supplied.docs.length, added: docs.length - first.docs.length } };
     if (freezeInputs) onlineInput = result;
     return result;
+  };
+  const readOnline = (request:ExploreAnalyzeRequest)=>{
+    const reading=Date.now();
+    return loadOnline(request).finally(()=>progress?.record('onlineMs',reading));
   };
   progress?.update({stage:"retrieving",activity:"scope",stageLabel:"正在核对归档范围与站内资料",percent:7});
   const [archiveStatus, pooledPg] = await Promise.all([
@@ -1030,6 +1078,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
 
     const archiveRequest = {
       runId: workerRunId,
+      panels:plannedPanels,
       trialTerm,
       trialTarget:trialTerm ? trialTarget(body) : undefined,
       trialAttributes:trialTerm ? trialAttributes(body) : undefined,
@@ -1063,10 +1112,12 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         archiveSourceId:archiveStatus.sourceId, onlineDocumentIds:(pooledPg?.docs ?? []).map(d=>d.document_id)};
     }
     try {
-      workerResult = await callPythonWorker<WorkerAnalyzePayload>(bridge, "analyze/archive", archiveRequest);
+      checkCancellation();
+      workerResult = await callPythonWorker<WorkerAnalyzePayload>(bridge, "analyze/archive", archiveRequest,progress);
       if (contextualAdmission && workerResult.admissionVersion !== admissionVersion) fail(503, 'research_worker_upgrade_required');
     } catch (error) {
       if (error instanceof AppError && error.message === 'research_worker_upgrade_required') throw error;
+      checkCancellation();
       if (!redditPool || !(error instanceof AppError)) throw error;
       if (modernSelection && modelExpansion && !booleanQuery && error.message === "invalid_query") {
         poolArchiveState = "query_unsupported";
@@ -1078,7 +1129,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     if (workerResult && (!redditPool || typeof workerResult.candidateCount === "number")) {
       researchAccess.archiveSourceId = archiveStatus.sourceId;
       researchAccess.onlineDocumentIds = [...new Set((pooledPg?.docs ?? []).map((doc) => doc.document_id))];
-      const panels = attachScenarios(workerResult.panels);
+      const panels = readPanels(workerResult);
       const actualTimeRange = workerResult.timeRange ?? {
         from: from ? from.slice(0, 10) : (months[0] ? `${months[0]}-01` : null),
         to: to ? to.slice(0, 10) : null,
@@ -1169,6 +1220,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         .slice(0, 8);
       const workerRequest = {
         runId: workerRunId,
+        panels:plannedPanels,
         trialTerm,
         trialTarget:trialTerm ? trialTarget(body) : undefined,
         trialAttributes:trialTerm ? trialAttributes(body) : undefined,
@@ -1189,9 +1241,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         const measured = await callPythonWorker<TrialSample>(bridge,"analyze/documents",workerRequest);
         return {sample:trialSample(measured,pg.isSampled), onlineDocumentIds:researchAccess.onlineDocumentIds};
       }
-      const workerResult = await callPythonWorker<WorkerAnalyzePayload>(bridge, "analyze/documents", workerRequest);
+      checkCancellation();
+      const workerResult = await callPythonWorker<WorkerAnalyzePayload>(bridge, "analyze/documents", workerRequest,progress);
       if (contextualAdmission && workerResult.admissionVersion !== admissionVersion) fail(503, 'research_worker_upgrade_required');
-      const panels = attachScenarios(workerResult.panels);
+      const panels = readPanels(workerResult);
       const sourceProfile = summarizeSourceProfile(
         body.sourceMode,
         "python_potion_worker",
@@ -1237,7 +1290,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     return {sample:{trialVersion:1, admissionVersion, members:[], matchedPosts:null, sampled:pg.isSampled,
       candidates:0, candidateIds:[], targetIds:[], secondaryTerms:[]}, onlineDocumentIds:researchAccess.onlineDocumentIds};
   }
+  checkCancellation();
+  const computing=Date.now();
   const fallback = runBuiltinExploreAnalysis(pg.docs, {
+    panels:plannedPanels,
     dataVersion: `${pg.dataVersion}:${scopeHash.slice(0, 24)}`,
     groupBy,
     query: body.query.trim(),
@@ -1251,6 +1307,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     legacyCommerce: admissionVersion < 4,
     discussionOnly: targetAdmission,
   });
+  progress?.record('builtinMs',computing);
   const sourceProfile = summarizeSourceProfile(
     body.sourceMode,
     "pg_builtin_fast",
@@ -1431,6 +1488,10 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
     { config: read, schema: { params: ExploreProgressParams, response: { 200: ExploreProgressResponse } } },
     request => readExploreProgress(bridge, request.actor!.userId, request.params.runId),
   );
+
+  api.post("/v1/explore/progress/:runId/cancel", {
+    config: {auth:{access:"viewer_write", browserOnly:true}}, schema:{params:ExploreProgressParams},
+  },request=>({cancelled:cancelExploreProgress(request.actor!.userId,request.params.runId)}));
 
   api.post(
     "/v1/explore/analyze",

@@ -81,6 +81,15 @@ def test_archive_selection_ingestion_panels_and_cached_attempt_are_observable(tm
     assert events[0]["runId"] == "cached-run" and events[0]["cached"] and events[0]["percent"] == 100
     assert "cached" not in analytics.get_analysis_progress("first-run")
 
+    events.clear()
+    focused = analytics.analyze_archive_scope(packages, **{**options, "scope_namespace": "events"},
+        run_id="events-run", requested_panels=["P01", "P02", "P07", "P08"])
+    assert [p["panel_id"] for p in focused["panels"]] == ["P01", "P02", "P07", "P08"]
+    assert focused["studyId"] != result["studyId"]
+    assert focused["analyzedDocuments"] == result["analyzedDocuments"]
+    assert_worker_stages(events, focused)
+    assert analytics.analyze_archive_scope(packages, **options)["studyId"] == result["studyId"]
+
 
 def test_online_docs_report_the_requested_panels_without_archive_counts(events):
     payload = {
@@ -98,3 +107,22 @@ def test_online_docs_report_the_requested_panels_without_archive_counts(events):
     payload.pop("runId")
     analytics.analyze_documents_payload(payload)
     assert not events
+
+
+def test_disconnect_skips_remaining_panels_and_does_not_cache_incomplete_result(events):
+    def disconnected():
+        if any(row["currentPanel"] == "P01" for row in events):
+            raise ConnectionAbortedError
+
+    payload = {
+        "runId": "cancel", "dataVersion": "cancel-snapshot", "useV2Sentiment": False, "accelMode": "off",
+        "documents": [{"document_id": "web-id", "source_id": "web", "source_type": "web", "kind": "article",
+                       "dataset_id": "sample", "created_utc": 1791000000,
+                       "text": "A local retailer released a new return policy for online purchases."}],
+        "panels": ["P01", "P02"],
+    }
+    with pytest.raises(ConnectionAbortedError):
+        analytics.analyze_documents_payload(payload, check_client=disconnected)
+    assert not analytics._RESULT_CACHE and not analytics._STUDY_CACHE
+    assert not any(row["currentPanel"] == "P02" for row in events)
+    assert len(analytics.analyze_documents_payload(payload)["panels"]) == 2
