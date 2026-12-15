@@ -36,8 +36,8 @@
 
 | scope | 可用工具 | 参数和限制 |
 | --- | --- | --- |
-| `feed` | `news` | 可选 topic，近期资讯选摘和原文链接 |
-| `study` | `study`、`evidence` | study 传 id。evidence 传引用中的 studyId 作为 id，并传引用 id 作为 evidenceId |
+| `feed` | `news`、`news_item` | news 可选 topic。news_item 传单篇资讯 id，返回来源、发布时间和摘录 |
+| `study` | `studies`、`study`、`evidence` | studies 返回近期可读快照，study 传 id。evidence 传引用中的 studyId 作为 id，并传引用 id 作为 evidenceId |
 | `report` | `reports`、`report_runs`、`report_run`、`report` | report_run 使用 runId，report 使用 id |
 | `project.save` | `save_study` | 另需 study。传 studyId，可传 projectId 指定自己的私有项目，或提供 name。已绑定的研究不能借此移动或重命名 |
 | `report.create` | `create_report` | 另需 study 和 report。传 studyId、requestId 和可选 title。仅复用现有快照，不采集、不调用模型 |
@@ -58,6 +58,21 @@
 超时后用相同凭据和相同参数重试。按返回的 runId 调用 report_run，在 reportId 可用后调用 report。结果可从 structuredContent 读取，也可解析 content 中的 JSON 文本。若返回 isError，请重新核对授权与可用额度。
 
 每次实际新写入计一次 MCP 写入，报告任务还计一次报告额度。重复提交不重复扣减。调用时会复核账户、来源和项目权限。吊销连接不会取消已提交的任务，也不能收回客户端保存的数据。
+
+## 引用简报
+
+AI 事件、网页资讯、探索快照和报告页面提供「引用简报」。可复制 Markdown 或下载 Markdown、JSON。以下 GET 接口使用站点原有登录方式，个人 MCP 令牌只用于 MCP 工具。
+
+| 网页接口 | 可见范围 |
+| --- | --- |
+| `/api/v1/content/brief/ai/{id}` | 已发布、有可核查链接的事件，关联资讯也需可见 |
+| `/api/v1/content/brief/news/{id}` | 公开、有效的网页文章，排除仅监测来源和私有批次 |
+| `/api/v1/research/brief/study/{id}` | 本人的有效快照，读取时重新检查项目和来源 |
+| `/api/v1/research/brief/report/{id}` | 本人的有效报告，读取时重新核查资料权限 |
+
+前两项仅在部署允许公开读取时支持匿名访问。默认返回 JSON。下载时加 `?format=markdown` 或 `?format=json`，登录用户的导出还会检查导出权限。链接中的 ID 用于定位记录，不授予权限。已导出文件无法远程撤回。
+
+研究的 windows 按来源分别记录时间、样本量和限制。同一研究中的不同平台可能使用不同 studyId，请用每个引用自身的 studyId 核查。evidence 支持整数 offset 和 limit（默认 0 和 5，每页最多 20 条）。total 是整个证据集合的规模，nextOffset 是下一页起点。报告的 references 是保存的原文摘录，populations 记录指标实际覆盖的集合。snapshotOnly 表示只留存报告快照，不应推断所有原文均可回放。
 
 ## 隔离验证
 

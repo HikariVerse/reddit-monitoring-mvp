@@ -1,3 +1,5 @@
+// Public event links open the drawer without loading WorkbenchShell.
+import '../../styles/workbench-ui.css';
 import { Drawer, DrawerContent, DrawerTitle } from '../ui/drawer';
 import { aiLabel, displayEventDate, eventStatuses, eventTypes, sourceTiers } from './aiReading';
 import { useEffect, useState } from 'react';
@@ -5,6 +7,7 @@ import { BookOpen, Check, Copy, ExternalLink, ShieldCheck } from 'lucide-react';
 import { useAiEventDetailQuery } from '../../api/ai-client';
 import { useI18n } from '../../i18n/translations';
 import { safeHttpUrl } from '../../lib/sourceLabels';
+import { BriefExport } from '../BriefExport';
 
 interface AiEventDrawerProps {
   eventId: string | null;
@@ -77,6 +80,7 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
               )}
             </div>
 
+            <BriefExport kind="ai" id={ev.id}/>
             <div className="ai-drawer__meta-grid">
               <div className="ai-drawer__meta-card">
                 <div style={{ fontSize: 11, color: 'var(--ds-text-secondary)', marginBottom: 2 }}>{t('Event Date', '事件日期')}</div>

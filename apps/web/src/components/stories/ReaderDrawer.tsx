@@ -21,6 +21,7 @@ import {
 } from '../../lib/sourceLabels';
 import type { ReaderPreview } from './readerTypes';
 import { ArticleBody } from './EvidenceText';
+import { BriefExport } from '../BriefExport';
 import './reading.css';
 
 export function ReaderDrawer({
@@ -207,6 +208,7 @@ export function ReaderDrawer({
           <article className="reading-surface reading-article">
             <header className="reading-intro">
               <h2>{title}</h2>
+              {full?.platform==="web" && full.kind==="article" && <BriefExport kind="news" id={full.id}/>}
               <div className="reading-row">
                 {author && author !== source && <span><UserRound size={14} aria-hidden /> {author}</span>}
                 <time dateTime={publishedAt ?? undefined}>

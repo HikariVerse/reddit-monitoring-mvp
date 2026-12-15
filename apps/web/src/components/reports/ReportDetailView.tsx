@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { BriefExport } from '../BriefExport';
 import { chapterGroups, chapterLimitations, distinctFindings, evidenceContexts, findingContext, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from '../../../../../packages/contracts/src/report-reading';
 import { ReportBrief, EvidenceLinks, EvidencePassages, type InspectEvidence } from './ReportBrief';
 import './reader.css';
@@ -333,6 +334,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
               <span>{t("回到探索结果","Explore results")}</span>
             </button>
           )}
+          <BriefExport kind="report" id={reportId}/>
           <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void handleCopySummary()}>
             {copiedSummary ? <Check size={13} /> : <Copy size={13} />}
             <span>{copiedSummary ? t('已复制摘要','Copied') : t('复制摘要','Copy summary')}</span>

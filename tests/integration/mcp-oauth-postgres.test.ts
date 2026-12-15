@@ -133,7 +133,7 @@ test("MCP SDK OAuth discovery, consent, exact PKCE binding and self-service revo
   assert.equal((await submit(tokenParams)).statusCode,400);
   const connected=new Client({name:"oauth-read",version:"1"});
   await connected.connect(transport());
-  assert.deepEqual((await connected.listTools()).tools.map(tool=>tool.name),["study","evidence","save_study"]);
+  assert.deepEqual((await connected.listTools()).tools.map(tool=>tool.name),["studies","study","evidence","save_study"]);
   await connected.close();
   const check=(token:string)=>app.inject({url:"/v1/mcp",method:"POST",headers:{authorization:"Bearer "+token},
     payload:{jsonrpc:"2.0",method:"tools/list",id:1}});

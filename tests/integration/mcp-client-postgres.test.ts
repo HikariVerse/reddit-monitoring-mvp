@@ -103,13 +103,42 @@ test("official MCP client saves a study and generates a pure data report once wi
   assert.equal(run.state,"ready",JSON.stringify(run));
   const report = await data("report",{id:run.reportId});
   assert.match(report.text,/Headphone test/);
+  const studies = await data("studies",{});
+  assert.ok(JSON.stringify(studies).includes(studyId));
+  const snapshot = await call("study",{id:studyId});
+  const ref=(snapshot.structuredContent as {references:{studyId:string;id:string;url:string}[]}).references[0];
+  assert.equal(ref.studyId,studyId);
+  assert.equal(new URL(ref.url).searchParams.get("evidenceId"),ref.id);
+  const studyMd=await app.inject({url:"/v1/research/brief/study/"+studyId+"?format=markdown",headers});
+  assert.ok(studyMd.body.replaceAll("\\","").includes("["+ref.studyId+"/"+ref.id+"]"));
+  const evidenceArgs={id:ref.studyId,evidenceId:ref.id};
+  const evidence = await client.callTool({name:"evidence",arguments:{...evidenceArgs,offset:0,limit:1}});
+  const page=evidence.structuredContent as {total:number;references:unknown[]};
+  assert.equal(page.total,1);
+  assert.match(JSON.stringify(page.references),/550000001/);
+  await assert.rejects(client.callTool({name:"evidence",arguments:{...evidenceArgs,offset:-1}}));
+  const exportUrl="/v1/research/brief/report/"+run.reportId;
+  const md=await app.inject({url:exportUrl+"?format=markdown",headers});
+  assert.equal(md.statusCode,200,md.body);
+  assert.match(md.body,/核查引用/);
+  assert.match(md.headers["content-type"]!,/text\/markdown/);
+  const json=await app.inject({url:exportUrl+"?format=json",headers});
+  assert.equal(json.json().windows[0].analyzed,1);
+  assert.ok(Object.keys(json.json().populations).length);
+  assert.doesNotMatch(json.body,/researchAccess|onlineDocumentIds|token_hash/);
   assert.equal((await db.pool.query("SELECT mode FROM report_document WHERE id=$1",[run.reportId])).rows[0].mode,"pure_data");
   assert.deepEqual(await counts(),{projects:1,runs:1,jobs:0});
   assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM app_audit_log WHERE action LIKE 'mcp.%'")).rows[0].n,2);
   assert.equal((await data("save_study",{studyId})).projectId,saves[0].projectId);
   assert.equal((await data("create_report",request)).runId,runId);
   await db.pool.query("UPDATE app_user SET quota_override=$1 WHERE email=$2",[{allowedSourceIds:[]},email]);
-  for (const [name,args] of Object.entries<Record<string,string>>({study:{id:studyId},save_study:{studyId},create_report:request,
+  assert.deepEqual((await data("studies",{})).studies,[]);
+  for (const format of ["json","markdown"]) {
+    const revoked=await app.inject({url:exportUrl+"?format="+format,headers});
+    assert.equal(revoked.statusCode,403);
+    assert.doesNotMatch(revoked.body,/Headphone test/);
+  }
+  for (const [name,args] of Object.entries<Record<string,string>>({study:{id:studyId},evidence:evidenceArgs,save_study:{studyId},create_report:request,
     report_run:{runId},report:{id:run.reportId}})) {
     const reply = await call(name,args);
     assert.equal(reply.isError,true,name);

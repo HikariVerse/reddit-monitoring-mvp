@@ -33,7 +33,7 @@ test("MCP HTTP handshake and reads against PG16, revocation and expiry", async t
   const init = await call("initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"integration",version:"1"}});
   assert.equal((await init.json()).result.protocolVersion,"2025-06-18");
   assert.equal((await call("notifications/initialized",{},0)).status,202);
-  assert.deepEqual((await (await call("tools/list")).json()).result.tools.map((x:{name:string})=>x.name),["news","reports","report","report_runs","report_run"]);
+  assert.deepEqual((await (await call("tools/list")).json()).result.tools.map((x:{name:string})=>x.name),["news","news_item","reports","report","report_runs","report_run"]);
   const tool = async (name:string,args:object={}) => (await (await call("tools/call",{name,arguments:args})).json()).result;
   assert.deepEqual(JSON.parse((await tool("news")).content[0].text).references,[]);
   assert.deepEqual(JSON.parse((await tool("report_runs")).content[0].text).runs,[]);
