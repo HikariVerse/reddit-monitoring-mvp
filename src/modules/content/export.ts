@@ -10,6 +10,7 @@ import { ResearchFilter } from "../../../packages/contracts/src/content";
 import {
   compileContentFilter,
   contentSelect,
+  decodeCursor,
   filterSignature,
   matchedAnchors,
   type ContentScopeResolver,
@@ -34,8 +35,9 @@ export async function exportRoutes(
   resolveProjectScope?: ContentScopeResolver,
   resolveContentVisibility?: ContentVisibilityResolver,
 ) {
-  // One admission slot is shared by every user of this application process.
-  let exporting = false;
+  // Allow up to 4 concurrent exports across users, at most 1 per user.
+  const activeExportUsers = new Set<string>();
+  const MAX_CONCURRENT_EXPORTS = 4;
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   api.get(
     "/v1/content/export",
@@ -51,23 +53,27 @@ export async function exportRoutes(
             maxRows: Type.Optional(
               Type.Integer({ minimum: 1, maximum: 50000 }),
             ),
+            cursor: Type.Optional(Type.String({ maxLength: 1024 })),
           }),
         ]),
       },
     },
     async (request, reply) => {
       await assertExportAllowed(request.actor!);
-      if (exporting) {
+      const actorKey = request.actor!.userId;
+      if (activeExportUsers.has(actorKey) || activeExportUsers.size >= MAX_CONCURRENT_EXPORTS) {
         reply.header("Retry-After", "5");
-        fail(429, "Another export is in progress; try again shortly");
+        fail(429, activeExportUsers.has(actorKey)
+          ? "Your previous export is still in progress; try again shortly"
+          : "Export capacity is busy; try again shortly");
       }
-      const { format = "json", maxRows = 10000, projectId, ...filter } = request.query;
-      exporting = true;
+      const { format = "json", maxRows = 10000, cursor, projectId, ...filter } = request.query;
+      activeExportUsers.add(actorKey);
       let client: PoolClient;
       try {
         client = await pool.connect();
       } catch (error) {
-        exporting = false;
+        activeExportUsers.delete(actorKey);
         throw error;
       }
       let released = false;
@@ -77,7 +83,7 @@ export async function exportRoutes(
       const release = (destroy = false) => {
         if (released) return;
         released = true;
-        exporting = false;
+        activeExportUsers.delete(actorKey);
         client.release(destroy);
       };
       const abort = () => {
@@ -115,10 +121,23 @@ export async function exportRoutes(
         );
         const match = matchedAnchors(compiled, filter.threadAware ?? project?.thread_aware ?? false);
         signature = filterSignature(request.actor!, filter, project && { id: project.id, revision: project.revision });
+        let seekClause = "";
+        if (cursor) {
+          const after = decodeCursor(cursor, signature);
+          compiled.values.push(after.id);
+          const idParam = `$${compiled.values.length}`;
+          if (after.time === null) {
+            seekClause = ` AND c.created_at_source IS NULL AND c.id<${idParam}::uuid`;
+          } else {
+            compiled.values.push(after.time);
+            const timeParam = `$${compiled.values.length}`;
+            seekClause = ` AND ((c.created_at_source,c.id)<(${timeParam}::timestamptz,${idParam}::uuid) OR c.created_at_source IS NULL)`;
+          }
+        }
         compiled.values.push(maxRows + 1);
         stream = client.query(
           new QueryStream(
-            `${match.cte} ${contentSelect(match.columns ? compiled.visible : compiled.discovery, match.columns, compiled.needsSearchDocument)} ${match.joins} WHERE ${match.where}
+            `${match.cte} ${contentSelect(match.columns ? compiled.visible : compiled.discovery, match.columns, compiled.needsSearchDocument)} ${match.joins} WHERE ${match.where}${seekClause}
           ORDER BY c.created_at_source DESC NULLS LAST,c.id DESC LIMIT $${compiled.values.length}`,
             compiled.values,
             { batchSize: 100 },

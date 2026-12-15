@@ -117,10 +117,19 @@ export function ReportSchedulesPanel({
             {projectId ? '可分别开启持续采集、定期分析和周期报告。采集按账号当前额度执行。' : '按选定的时间窗口定期从已入库资料生成独立报告。'}
           </p>
         </div>
-        <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setOpenForm((v) => !v)}>
-          <Plus size={13} />
-          <span>{projectId ? '新建周期计划' : '新建定期报告'}</span>
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="ds-btn ds-btn--ghost"
+            onClick={() => onNavigate(projectId ? `/settings?tab=automation&projectId=${encodeURIComponent(projectId)}` : '/settings?tab=automation')}
+          >
+            <span>配置日报/周报邮箱推送</span>
+          </button>
+          <button type="button" className="ds-btn ds-btn--ghost" onClick={() => setOpenForm((v) => !v)}>
+            <Plus size={13} />
+            <span>{projectId ? '新建周期计划' : '新建定期报告'}</span>
+          </button>
+        </div>
       </div>
 
       {err && <div className="wb-alert wb-alert--error">{err}</div>}

@@ -41,7 +41,6 @@ import {
   ProjectJobsView,
 } from '../components/ProjectWorkspaceViews';
 import {
-  AvailableResourcesView,
   ProjectContextHeader,
   ProjectMaterialsView,
   ProjectReportsTabView,
@@ -326,15 +325,17 @@ function ProjectForkPublishActions({
   );
 }
 
-type ProjectPageView = 'list' | 'resources' | 'my-jobs' | 'summary' | 'collect' | 'jobs' | 'batches' | 'overview' | 'intelligence' | 'reports';
+type ProjectPageView = 'list' | 'my-jobs' | 'summary' | 'collect' | 'jobs' | 'batches' | 'overview' | 'intelligence' | 'reports';
 
 function resolveProjectActiveView(
   urlView: string,
   urlProjectId: string,
 ): ProjectPageView {
+  if (urlView === 'resources') {
+    return 'list';
+  }
   if (
     urlView === 'list' ||
-    urlView === 'resources' ||
     urlView === 'my-jobs' ||
     urlView === 'summary' ||
     urlView === 'collect' ||
@@ -536,7 +537,7 @@ export function ProjectsPage({
   const canWrite = Boolean(selectedProject?.can_edit ?? isAdmin);
   const activeView = resolveProjectActiveView(urlView, urlProjectId);
   const legacyAnalysis = searchParams.get('legacy') === '1';
-  const isSpaceLevelView = activeView === 'list' || activeView === 'resources' || activeView === 'my-jobs';
+  const isSpaceLevelView = activeView === 'list' || activeView === 'my-jobs';
   useAssistantSelection('/projects',{projectId:isSpaceLevelView?undefined:selectedProject?.id,view:activeView});
   const projectReportCount = selectedProject?.data_summary?.report_count ?? 0;
   const go = useCallback(
@@ -763,8 +764,6 @@ export function ProjectsPage({
         <span>/</span>
         {activeView === 'my-jobs' ? (
           <b>{t('Task Records', '任务记录')}</b>
-        ) : activeView === 'resources' ? (
-          <b>{t('Available Materials', '可用资料')}</b>
         ) : activeView === 'list' ? (
           <b>{t('All Studies', '全部研究')}</b>
         ) : (
@@ -846,7 +845,7 @@ export function ProjectsPage({
       {pageBanner && <div role="alert" className="wb-alert wb-alert--error" style={{ marginBottom: 14 }}>{pageBanner}</div>}
 
       {selectedProject && activeView === 'overview' &&
-        <div role="group" className="project-analysis-toggle" aria-label={t('Study view', '研究视图')}>
+        <div role="group" className="project-analysis-toggle" aria-label={t('Study view', '研究视图')} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           <button type="button" aria-pressed={!legacyAnalysis}
             onClick={() => go(`/projects?view=overview&projectId=${encodeURIComponent(selectedProject.id)}`)}>
             {t('Insights & charts', '分析图表')}
@@ -855,12 +854,14 @@ export function ProjectsPage({
             onClick={() => go(`/projects?view=overview&projectId=${encodeURIComponent(selectedProject.id)}&legacy=1`)}>
             {t('Dashboard & export', '数据看板与导出')}
           </button>
+          <button type="button" className="ds-btn ds-btn--ghost" style={{ marginLeft: 'auto', height: 28, fontSize: 12 }}
+            onClick={() => onDrilldown(selectedProject.id)}>
+            {t('Search & export originals', '检索与导出原文')}
+          </button>
         </div>}
 
       {activeView === 'my-jobs' ? (
         <ResearchTasksView actor={actor} projects={projects} search={initialSearchString} onNavigate={go} />
-      ) : activeView === 'resources' ? (
-        <AvailableResourcesView onNavigate={go} />
       ) : projectsQuery.isPending ? (
         <p role="status">{t('Loading studies…', '正在加载研究项目…')}</p>
       ) : projectsQuery.isError ? (

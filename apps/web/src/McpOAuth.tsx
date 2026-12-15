@@ -99,9 +99,13 @@ export function OAuthClients({refreshKeys}:{refreshKeys:()=>void}) {
               e.preventDefault();
               const form = e.currentTarget;
               const fields = new FormData(form);
+              const rawScopes = new Set(fields.getAll("scope").map(String));
+              if (rawScopes.has("project.save")) rawScopes.add("study");
+              if (rawScopes.has("report.create")) { rawScopes.add("study"); rawScopes.add("report"); }
+              if (rawScopes.has("schedule.draft") || rawScopes.has("schedule.control")) rawScopes.add("schedule.read");
               void run(async()=>{
                 const {clientId} = await post(clientPath,{
-                  label:fields.get("label"),redirectUri:fields.get("redirectUri"),scopes:fields.getAll("scope"),
+                  label:fields.get("label"),redirectUri:fields.get("redirectUri"),scopes:[...rawScopes],
                 });
                 form.reset();
                 setStatus("已登记客户端 ID "+clientId+"。尚未授权，请在客户端发起连接。");

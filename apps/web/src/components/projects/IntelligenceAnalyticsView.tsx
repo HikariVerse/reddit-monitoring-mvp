@@ -116,8 +116,8 @@ export function IntelligenceAnalyticsView({
         <strong>{t('No intelligence monitors configured yet', '当前项目或账号下暂无智能监测器')}</strong>
         <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
           {t(
-            'Create a keyword, author list, or community bundle monitor from Project Overview to unlock SoV, GEO domains, KOL profiles and Subreddit heatmaps.',
-            '请先在「项目总览」的智能监测调度卡片中创建关键词、作者列表或社区包监测器，即可解锁 SoV、GEO 外链、KOL 画像与 Subreddit 热力图分析。',
+            'Create a keyword, author list, or community bundle monitor in Collection & Monitor to unlock SoV, GEO domains, KOL profiles and Subreddit heatmaps.',
+            '请先在「采集与监测」的持续监测配置中创建关键词、作者列表或社区包监测器，即可解锁 SoV、GEO 外链、KOL 画像与 Subreddit 热力图分析。',
           )}
         </p>
         {onNavigate && (
@@ -125,9 +125,9 @@ export function IntelligenceAnalyticsView({
             <button
               type="button"
               className="ds-btn"
-              onClick={() => onNavigate(projectId ? `/projects?view=overview&projectId=${encodeURIComponent(projectId)}` : '/projects?view=overview')}
+              onClick={() => onNavigate(projectId ? `/projects?view=jobs&projectId=${encodeURIComponent(projectId)}` : '/projects?view=list')}
             >
-              {t('Go to Project Overview', '前往项目总览创建监测器')}
+              {t('Go to Collection & Monitor', '前往采集与监测创建监测器')}
             </button>
           </div>
         )}

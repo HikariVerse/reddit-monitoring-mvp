@@ -224,7 +224,7 @@ export function StoriesPage({
     ...(language ? {language} : {}), ...(sourceId ? {sourceId} : {}),
     ...(baseFilters.includeTrends !== undefined ? {includeTrends:baseFilters.includeTrends} : {}),
   }), [view,channelScope,lang,date,asOf,sourceGroup,socialPlatform,tier,language,sourceId,baseFilters]);
-  const insightsQuery = useStoryInsightsQuery(baseInsightsQuery, !v2Mode);
+  const insightsQuery = useStoryInsightsQuery(baseInsightsQuery, !scopeUnavailable);
   const eventFilters: ReportFeedSelection = {
       ...baseFilters, ...(asOf ? {asOf} : {}),
       ...(drillTerm ? { term: drillTerm } : {}),
@@ -332,7 +332,7 @@ export function StoriesPage({
         next.delete('sourceGroup');
         next.delete('tier');
         const cur = next.get('view');
-        if (!cur || cur === 'digest' || cur === 'hot') next.set('view', 'stream');
+        if (!cur || cur === 'digest' || cur === 'hot') next.set('view', 'hot-v2');
       }
     });
   };
@@ -397,6 +397,7 @@ export function StoriesPage({
         if(same) return;
         next.set('storyTerm',term);
         next.set('storyTermLabel',label);
+        if (next.get('view') === 'hot-v2' || next.get('view') === 'stream') next.set('view', 'latest');
         if(window){
           next.set('storyFrom',window.from);
           next.set('storyTo',window.to);
@@ -416,6 +417,7 @@ export function StoriesPage({
         } else {
           next.set('storyTopic', topicId);
           next.set('storyTopicLabel', label);
+          if (next.get('view') === 'hot-v2' || next.get('view') === 'stream') next.set('view', 'latest');
         }
       });
     },
@@ -543,7 +545,7 @@ export function StoriesPage({
   const viewOptions = scope === 'info' ? [
     ['latest',t('Latest','精选')],['hot',t('Coverage','事件热榜')],['digest',t('08:00 Digest','08:00 日报')],['stream',t('For you','推荐')],
   ] as const : [
-    ['latest',t('Latest','精选')],['hot-v2',t('Engagement','互动热榜')],['hot',t('Coverage','事件热榜')],['stream',t('For you','推荐')],
+    ['hot-v2',t('Engagement','互动热榜')],['stream',t('For you','推荐')],['latest',t('Latest','社媒精选')],
   ] as const;
   const countsLabel = t('New items by source · 48h before deduplication','近 48 小时新增收录 · 按来源计次，未去重');
 
@@ -741,7 +743,7 @@ export function StoriesPage({
             )}
           </div>
         </div>
-        {!v2Mode && !scopeUnavailable && <div className="feed-channel-filters">
+        {(!v2Mode || scope === 'social') && !scopeUnavailable && <div className="feed-channel-filters">
           {publicSourcesQuery.isError ? <div className="feed-counts">
             {t('Source counts unavailable.','暂时无法核对来源收录数。')}
             <button type="button" className="auth-link" onClick={() => void publicSourcesQuery.refetch()}>{t('Retry','重试')}</button>
@@ -810,6 +812,31 @@ export function StoriesPage({
         </div>}
       </section>
 
+      {!scopeUnavailable && (
+        <ChannelInsightsPanel
+          insights={insightsQuery.data}
+          isLoading={insightsQuery.isPending}
+          isFetching={insightsQuery.isFetching}
+          error={insightsQuery.error}
+          sourceGroup={sourceGroup}
+          scopeLabel={
+            scope === 'social'
+              ? socialPlatform
+                ? socialPlatform.toUpperCase()
+                : t('All Social', '全部社媒')
+              : activeGroupLabel ?? t('All Channels', '全部频道')
+          }
+          overview={overview}
+          density={density}
+          activeDrilldown={activeDrilldown}
+          onSelectTerm={toggleTermDrilldown}
+          onSelectTopic={toggleTopicDrilldown}
+          onSelectBucket={toggleBucketDrilldown}
+          onSelectComposition={toggleCompositionDrilldown}
+          onRetry={() => void insightsQuery.refetch()}
+        />
+      )}
+
       {v2Mode ? (
         <FeedV2View route={basePath}
           unavailableMessage={unavailableMessage}
@@ -830,6 +857,7 @@ export function StoriesPage({
               url: card.url,
               author: card.author?.displayName || card.author?.handle || null,
               sourceLabel: card.source.label,
+              sourceId: card.source.id,
               publishedAt: card.publishedAt,
               thumbnail: null,
               platform: card.platform,
@@ -839,29 +867,6 @@ export function StoriesPage({
         />
       ) : (
         <>
-      <ChannelInsightsPanel
-        insights={insightsQuery.data}
-        isLoading={insightsQuery.isPending}
-        isFetching={insightsQuery.isFetching}
-        error={insightsQuery.error}
-        sourceGroup={sourceGroup}
-        scopeLabel={
-          scope === 'social'
-            ? socialPlatform
-              ? socialPlatform.toUpperCase()
-              : t('All Social', '全部社媒')
-            : activeGroupLabel ?? t('All Channels', '全部频道')
-        }
-        overview={overview}
-        density={density}
-        activeDrilldown={activeDrilldown}
-        onSelectTerm={toggleTermDrilldown}
-        onSelectTopic={toggleTopicDrilldown}
-        onSelectBucket={toggleBucketDrilldown}
-        onSelectComposition={toggleCompositionDrilldown}
-        onRetry={() => void insightsQuery.refetch()}
-      />
-
       <header className="feed-event-head">
         <div>
           <h2>{t('Stories', '事件列表')} · {channelScope === 'all' ? t('All platforms','跨平台') :

@@ -28,6 +28,15 @@ export async function recoverModelHolds(pool:Pool) {
   return (await pool.query(expire)).rowCount??0;
 }
 
+export async function readScheduleDailyTokens(pool:Pool,scheduleId:string):Promise<number> {
+  await pool.query(expire);
+  const {rows:[row]}=await pool.query<{used:string}>(`
+    SELECT coalesce(sum(${debited}),0)::text AS used
+    FROM report_model_usage
+    WHERE budget_day=(statement_timestamp() AT TIME ZONE 'UTC')::date AND schedule_id=$1::uuid`,[scheduleId]);
+  return Number(row?.used ?? 0);
+}
+
 export function sharedModelBudget(pool:Pool,context:BudgetContext):TokenBudget {
   return {async reserve(amount,limit,timeoutMs){
     if(!Number.isSafeInteger(amount)||amount<1||!Number.isSafeInteger(limit)||limit<1)fail(422,'invalid_model_budget');

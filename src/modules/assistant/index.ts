@@ -141,7 +141,8 @@ export function registerAssistant(app:FastifyInstance,deps:Dependencies){
   async function withModel<T>(request:FastifyRequest, operation:string, use:(cfg:ReportLlmConfig)=>Promise<T>,
     before?:()=>Promise<void>):Promise<T>{
     const actor=await refresh(request);
-    if(inFlight.size>=3||inFlight.has(actor.userId))fail(429,'请等待当前助手请求完成');
+    if(inFlight.has(actor.userId))fail(429,'请等待您的上一条助手请求完成');
+    if(inFlight.size>=3)fail(429,'当前助手并发繁忙，请几秒后重试');
     inFlight.add(actor.userId);
     let reserved=false;
     let tokens=0;

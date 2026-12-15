@@ -80,21 +80,21 @@ export function WorkspacePage({
         breadcrumbs={
           <div className="crumb">
             <button type="button" onClick={() => onNavigate?.('/projects?view=list')}>
-              {t('Research Workspace', '研究工作区')}
+              {t('Research Space', '研究空间')}
             </button>
             <span>/</span>
-            <b>{t('Bookmarks & Queries', '收藏与查询')}</b>
+            <b>{t('Saved Evidence & Queries', '原始证据库')}</b>
           </div>
         }
         title={
           <span className="page-title-row">
-            <span>{t('Bookmarks & Queries', '收藏与查询')}</span>
-            <span className="tag tag--lilac">{t('Personal Space', '个人研究空间')}</span>
+            <span>{t('Saved Evidence & Queries', '原始证据库')}</span>
+            <span className="tag tag--lilac">{t('Explore & Feed Evidence', '探索与信息流收藏')}</span>
           </span>
         }
         description={t(
-          'Keep queries, findings and source evidence here, and reopen their original research snapshots.',
-          '保存查询、研究发现和原文证据，随时重新执行查询或回到当时的研究快照。',
+          'Manage original evidence, notes and saved queries collected from Explore and Information Feed in one place.',
+          '统一管理在探索页与信息流页保存的原始证据、内容笔记与检索条件，随时回溯原文或研究快照。',
         )}
         actions={
           <button
@@ -111,9 +111,9 @@ export function WorkspacePage({
       {/* 三张指标卡：既是分类计数，也是最直观的分类入口（与面板内的 tabs 同步） */}
       <div className="ws-metrics">
         {([
-          { key: 'assets' as const, icon: <Bookmark size={16} />, count: assetsQuery.isSuccess ? String(assets.length) + (assetsQuery.data.hasMore ? '+' : '') : '—', en: 'Findings & evidence', zh: '研究发现与证据' },
+          { key: 'assets' as const, icon: <Bookmark size={16} />, count: assetsQuery.isSuccess ? String(assets.length) + (assetsQuery.data.hasMore ? '+' : '') : '—', en: 'Explore evidence', zh: '探索原始证据' },
+          { key: 'annotations' as const, icon: <NotebookPen size={16} />, count: annotationsQuery.isSuccess ? annotationsQuery.data.total ?? annotations.length : '—', en: 'Feed bookmarks & notes', zh: '信息流原文与笔记' },
           { key: 'queries' as const, icon: <List size={16} />, count: queriesQuery.isSuccess ? queries.length : '—', en: 'Saved queries', zh: '已保存查询' },
-          { key: 'annotations' as const, icon: <NotebookPen size={16} />, count: annotationsQuery.isSuccess ? annotationsQuery.data.total ?? annotations.length : '—', en: 'Annotations & notes', zh: '内容收藏与笔记' },
         ]).map((card) => (
           <button
             key={card.key}
@@ -271,7 +271,7 @@ export function WorkspacePage({
           <BookmarkList onOpen={actor ? setReading : onOpenContentDetail}/>
           {reading && actor && (
             <Suspense fallback={<p role="status">{t('Loading…', '正在读取…')}</p>}>
-              <ContentDetailDrawer actor={actor} canWrite={false} contentId={reading}
+              <ContentDetailDrawer actor={actor} canWrite={Boolean(actor)} contentId={reading}
                 scopeQuery={{}} onClose={() => setReading(null)} />
             </Suspense>
           )}

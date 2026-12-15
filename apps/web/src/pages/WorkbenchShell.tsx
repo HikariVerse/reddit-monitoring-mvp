@@ -23,7 +23,6 @@ import {
   Globe,
   HelpCircle,
   Key,
-  Layers,
   LogIn,
   LogOut,
   Menu,
@@ -424,7 +423,6 @@ export function WorkbenchShell({
       { group: t('Feed', '信息流'), label: t('Product Docs', '产品文档'), kbd: 'G ?', run: () => navigateAndClose('/docs') },
       { group: t('Feed', '信息流'), label: t('Product Guide', '产品使用说明'), kbd: 'G U', run: () => navigateAndClose('/guide') },
       { group: t('Navigate', '页面跳转'), label: t('All Research Studies', '全部研究'), kbd: 'G O', run: () => navigateAndClose('/projects?view=list') },
-      { group: t('Navigate', '页面跳转'), label: t('Available Materials', '可用资料'), kbd: 'G M', run: () => navigateAndClose('/projects?view=resources') },
       { group: t('Navigate', '页面跳转'), label: t('Task Records', '任务记录'), kbd: 'G J', run: () => navigateAndClose('/projects?view=my-jobs') },
       { group: t('Navigate', '页面跳转'), label: t('Explore', '智能洞察探索'), run: () => navigateAndClose('/explore') },
       { group: t('Navigate', '页面跳转'), label: t('Content Search', '原文检索'), kbd: 'G E', run: () => navigateAndClose('/content') },
@@ -861,11 +859,7 @@ export function WorkbenchShell({
                   <span>{label}</span>
                 </button>
               ))}
-              <button type="button" className="nav-item" onClick={() => navigateAndClose('/focus')}>
-                <Globe size={17} className="nav-ic" aria-hidden="true" />
-                <span>{t('Public overview','公开信息聚焦')}</span>
-              </button>
-              {actor && currentScope!=='social' && <button type="button" className="nav-item" onClick={()=>navigateAndClose(planPath(route+'?'+currentSearch))}>
+              {actor && <button type="button" className="nav-item" onClick={()=>navigateAndClose(planPath(route+'?'+currentSearch))}>
                 <Clock size={17} className="nav-ic"/>{t('Schedule a digest','创建周期简报')}
               </button>}
             </div>
@@ -886,19 +880,11 @@ export function WorkbenchShell({
                 </button>
                 <button
                   type="button"
-                  className={`nav-item ${route === '/projects' && currentView === 'resources' ? 'is-active' : ''}`}
-                  onClick={() => navigateAndClose('/projects?view=resources')}
-                >
-                  <Layers size={17} className="nav-ic" aria-hidden="true" />
-                  <span>{t('Available Materials', '可用资料')}</span>
-                </button>
-                <button
-                  type="button"
                   className={`nav-item ${route === '/workspace' ? 'is-active' : ''}`}
                   onClick={() => navigateAndClose('/workspace')}
                 >
                   <Bookmark size={17} className="nav-ic" aria-hidden="true" />
-                  <span>{t('Bookmarks & Queries', '收藏与查询')}</span>
+                  <span>{t('Evidence Library', '原始证据库')}</span>
                   {savedAssetCount + annotationCount + savedQueries.length > 0 && (
                     <em className="ni-count">{savedAssetCount + annotationCount + savedQueries.length}</em>
                   )}

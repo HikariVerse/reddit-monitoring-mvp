@@ -1,5 +1,6 @@
 import { matchBoundary, queryForms } from "./search-forms";
 import { quickLeads } from "./quick-leads";
+import { GENERIC_DOMAIN_SENSES, queryMeanings } from "../../../packages/contracts/src/search-meanings";
 import type { Pool } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import type { ContentPlatform } from "../../../packages/contracts/src/common";
@@ -154,9 +155,7 @@ function meaning(forms:ReturnType<typeof queryForms>,context:string){
 
 export async function meaningSuggestions(pool:Pool,actor:Actor,input:QuickSearchRequest):Promise<MeaningSuggestions>{
   const normalized=normalizeScope(input);
-  const {forms,terms}=normalized;
-  // An unrecognised prefix must not trigger a search against stored material.
-  if(!forms?.meanings.length)return {choices:[]};
+  const {forms,terms,query}=normalized;
   const {sql,values}=quickScope(actor,normalized);
   // Return only matching context internally, never complete source rows or identities.
   // The limit, ordering and 130-character lead-in mirror the optional quick preview.
@@ -169,8 +168,83 @@ export async function meaningSuggestions(pool:Pool,actor:Actor,input:QuickSearch
     SELECT ${context('c.title')} AS title,${context('c.body_text')} AS text
     ${sql} LIMIT ${sampleLimit}
   `,values);
-  const visible=new Set(rows.map(row=>meaning(forms,row.title+"\n"+row.text)));
-  return {choices:forms.meanings.filter(choice=>visible.has(choice.id)).map(({id,label})=>({id,label}))};
+  if (forms?.meanings.length) {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const m = meaning(forms, row.title + "\n" + row.text);
+      if (m) counts.set(m, (counts.get(m) ?? 0) + 1);
+    }
+    const matched = forms.meanings.filter((choice) => (counts.get(choice.id) ?? 0) > 0);
+    // If the headword is a known polyseme (e.g. Apple), always expose its canonical senses even if stored count is 0 on one side.
+    const list = matched.length >= 2 ? matched : forms.meanings;
+    return {
+      choices: list.map(({ id, label, includeTerms, excludeTerms }) => ({
+        id,
+        label,
+        count: counts.get(id) ?? 0,
+        includeTerms,
+        excludeTerms,
+      })),
+    };
+  }
+  if (rows.length < 4 || query.trim().length < 2) return { choices: [] };
+  const domainCounts = new Map<string, number>();
+  for (const row of rows) {
+    const text = row.title + "\n" + row.text;
+    const hits = GENERIC_DOMAIN_SENSES.filter((sense) => sense.match.test(text));
+    if (hits.length === 1) {
+      domainCounts.set(hits[0].id, (domainCounts.get(hits[0].id) ?? 0) + 1);
+    }
+  }
+  const activeDomains = GENERIC_DOMAIN_SENSES
+    .filter((sense) => (domainCounts.get(sense.id) ?? 0) >= 2)
+    .sort((a, b) => (domainCounts.get(b.id) ?? 0) - (domainCounts.get(a.id) ?? 0));
+  if (activeDomains.length < 2) return { choices: [] };
+  return {
+    choices: activeDomains.map(({ id, label, includeTerms, excludeTerms }) => ({
+      id,
+      label,
+      count: domainCounts.get(id) ?? 0,
+      includeTerms,
+      excludeTerms,
+    })),
+  };
+}
+
+export function buildMeaningMatrix(
+  query: string,
+  documents: readonly { platform: string; title?: string; text: string }[],
+) {
+  const staticEntry = queryMeanings(query);
+  const candidates = staticEntry?.meanings.length ? staticEntry.meanings : GENERIC_DOMAIN_SENSES;
+  const rows = candidates
+    .map((sense) => {
+      const byPlatform = { web: 0, reddit: 0, x: 0 };
+      const termCounts = new Map<string, number>();
+      let total = 0;
+      for (const doc of documents) {
+        const ctx = `${doc.title ?? ""}\n${doc.text}`;
+        const matchedSenses = candidates.filter((c) => c.match.test(ctx));
+        if (matchedSenses.length !== 1 || matchedSenses[0].id !== sense.id) continue;
+        total++;
+        if (doc.platform === "web") byPlatform.web++;
+        else if (doc.platform === "reddit") byPlatform.reddit++;
+        else if (doc.platform === "x") byPlatform.x++;
+        for (const t of sense.includeTerms) {
+          if (ctx.toLowerCase().includes(t.toLowerCase())) {
+            termCounts.set(t, (termCounts.get(t) ?? 0) + 1);
+          }
+        }
+      }
+      const topTerms = [...termCounts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 4)
+        .map(([term]) => term);
+      return { id: sense.id, label: sense.label, total, byPlatform, topTerms };
+    })
+    .filter((row) => row.total > 0)
+    .sort((a, b) => b.total - a.total);
+  return rows.length >= 2 || (staticEntry && rows.length >= 1) ? rows : [];
 }
 
 export async function quickSearch(

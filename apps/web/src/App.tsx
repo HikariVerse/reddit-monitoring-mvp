@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageBoundary } from './components/PageBoundary';
+import { clearSelectedReports } from './lib/selectedReport';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Lock, RefreshCw } from 'lucide-react';
 import { formatApiError, useCapabilitiesQuery, useLogoutMutation, useSessionQuery } from './api/hooks';
@@ -241,6 +242,7 @@ export function App() {
   useEffect(() => {
     const nextUid = actor?.userId ?? null;
     if (prevUserIdRef.current !== nextUid) {
+      clearSelectedReports();
       prevUserIdRef.current = nextUid;
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' });
     }
@@ -278,7 +280,7 @@ export function App() {
     setGuest:(items:AgentTurn[])=>setThread({owner:identity,path:context,page:currentFullPath,guest:items,open:!full}),
     go:(url:string)=>{close();navigate(url)},
   };
-  const drawer = !full&&matched&&thread.open&&thread.page===currentFullPath&&!authModal.open ?
+  const drawer = !full&&matched&&thread.open&&!authModal.open ?
     <Suspense fallback={null}><AssistantPage {...assistantProps} close={close}/></Suspense>:null;
   const tab = new URLSearchParams(loc.search).get('tab');
   const library = new URLSearchParams(loc.search).has('doc')||new URLSearchParams(loc.search).has('library');
@@ -701,7 +703,7 @@ function isPublicSitePath(pathname: string): boolean {
               )}
 
               {workbenchRoute === '/settings' && actor && (
-                tab==='mcp'?<PersonalMcp key={identity}/>:tab==='automation'?<AutomationCenter key={identity+loc.search} search={loc.search} onNavigate={navigate}/>:<SettingsPage actor={actor} initialQueryString={loc.search} onNavigate={navigate} />
+                tab==='mcp'?<PersonalMcp key={identity+loc.search}/>:tab==='automation'?<AutomationCenter key={identity+loc.search} search={loc.search} onNavigate={navigate}/>:<SettingsPage actor={actor} initialQueryString={loc.search} onNavigate={navigate} />
               )}
 
               {workbenchRoute === '/admin/queue' && actor && (

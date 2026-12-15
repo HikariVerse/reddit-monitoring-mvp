@@ -106,7 +106,8 @@ export async function jobRoutes(app: FastifyInstance, pool: Pool, listProjectBat
       const job = (
         await pool.query(`SELECT id,collection_source_id,status,purpose,operation,provider,provider_state,
            request_count,records_processed,records_inserted,records_updated,request_json,result_summary,
-           from_at,to_at,page_size,max_pages,created_at,finished_at,next_run_at,error
+           from_at,to_at,page_size,max_pages,created_at,finished_at,next_run_at,error,
+           requested_by_user_id,requested_by_client_kind
            FROM source_collection_job WHERE id=$1`, [
           request.params.id,
         ])
@@ -120,9 +121,10 @@ export async function jobRoutes(app: FastifyInstance, pool: Pool, listProjectBat
         fail(403, "You can only inspect your own collection jobs");
       }
       // Diagnostic views must never echo worker state, cursors, raw inputs or lease credentials.
-      const {provider_state,request_json,result_summary}=job;
+      const {provider_state,request_json,result_summary,requested_by_user_id:_uid,requested_by_client_kind:_ck,...safeJob}=job;
+      void _uid; void _ck;
       const runId=provider_state?.runId;
-      return { job: { ...job, error: collectionDiagnostic(job.error),
+      return { job: { ...safeJob, error: collectionDiagnostic(job.error),
         provider_state:{phase:provider_state?.phase,
           runId:typeof runId==="string" && /^[\w.-]{1,120}$/.test(runId)?runId:undefined},
         request_json:{

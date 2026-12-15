@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { inferReportPurpose } from '../../../../../packages/contracts/src/report-purpose';
 import { PurposeBrief } from './PurposeBrief';
+import { ReportIntentAssistant } from './ReportIntentAssistant';
 import { commerceSectionOrder } from '../../../../../packages/contracts/src/report-reading';
 import {
   AlertTriangle,
@@ -250,12 +251,7 @@ export function ReportWizardView({
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [focusInput, setFocus] = useState<string | undefined>(sp.get('question')?.slice(0,600));
-  const [delivery,setDelivery]=useState<NonNullable<ReportRunCreateInputType['delivery']>>(()=>{
-    if (urlDraftId || sp.get('delivery')==='standard') return 'standard';
-    if (sp.get('delivery')==='results') return 'results';
-    if(sp.get('delivery')==='decision')return 'decision';
-    return !sp.has('template') && sp.get('from')!=='feed' && !urlMonitorId ? 'decision' : 'standard';
-  });
+  const [delivery,setDelivery]=useState<NonNullable<ReportRunCreateInputType['delivery']>>('standard');
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Advanced & Context settings
@@ -417,7 +413,7 @@ export function ReportWizardView({
     target?.focus({ preventScroll: true });
     target?.scrollIntoView({ block: 'start' });
   }, [step, submitErr]);
-  const [idempotencyKey] = useState(() => `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
   const draftHydratedRef = useRef(false);
   const projectHydratedRef = useRef(false);
 
@@ -439,7 +435,7 @@ export function ReportWizardView({
       } else setFeedSelection(undefined);
       if (typeof inp.topic === 'string') setTopic(inp.topic);
       if (typeof inp.focus === 'string') setFocus(inp.focus);
-      if(inp.delivery==='decision'||inp.delivery==='results') setDelivery(inp.delivery);
+      if (inp.delivery === 'standard') setDelivery('standard');
       if (typeof inp.skipLlm === 'boolean') setWithAnalysis(!inp.skipLlm);
       if (inp.mode === 'recent' || inp.mode === 'comprehensive' || inp.mode === 'continuous') setMode(inp.mode);
       if (inp.scheduleCadence === 'weekly' || inp.scheduleCadence === 'daily') setScheduleCadence(inp.scheduleCadence);
@@ -623,6 +619,7 @@ export function ReportWizardView({
       setDraftRevision(res.draft.revision);
       setNotice('草稿已保存，可随时从报告工作台恢复。');
     } catch (err) {
+      setIdempotencyKey(`run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
       setSubmitErr(formatApiError(err));
     }
   };
@@ -717,6 +714,7 @@ export function ReportWizardView({
 
       onNavigate(`/reports/runs/${encodeURIComponent(res.run.id)}`);
     } catch (err) {
+      setIdempotencyKey(`run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
       setSubmitErr(formatApiError(err));
     }
   };
@@ -996,6 +994,26 @@ export function ReportWizardView({
                   />
                 </div>
               </div>
+
+              {!isBulletin && (
+                <ReportIntentAssistant
+                  topic={topic}
+                  focus={focus}
+                  template={template}
+                  retrievalPlan={retrievalPlan}
+                  onSelectTemplate={(next) => {
+                    setTemplate(next);
+                    if (next === 'industry') setPlatforms(['web']);
+                    setDiscovery(null);
+                  }}
+                  onSelectFocus={(next) => setFocus(next)}
+                  onUpdatePlan={(next) => {
+                    setRetrievalPlan(next);
+                    if (next) setUseModelTerms(false);
+                    setDiscovery(null);
+                  }}
+                />
+              )}
 
               {/* 与智能探索同一套「AI 扩词 + 召回广度」行：扩词靠左带说明，召回广度靠右 */}
               {effectiveSource === 'platforms' && (

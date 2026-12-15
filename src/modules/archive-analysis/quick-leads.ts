@@ -192,6 +192,8 @@ export function quickLeads(subject: QuickSubject["id"], query: string, documents
       const id = createHash("sha256").update(JSON.stringify([subject,query,key,references])).digest("hex").slice(0,24);
       const evidence = [...lines].sort((a,b)=>Number(!!b.tags.length)-Number(!!a.tags.length))
         .map(({documentId,quote})=>({documentId,quote}));
-      return {id,...describe(lines),documentIds:evidence.map(row=>row.documentId),evidence};
+      const {object,topic,quote}=lines[0];
+      const action=topic!==quote ? [object,topic].filter(Boolean).join(" ") : undefined;
+      return {id,topic:action,...describe(lines),documentIds:evidence.map(row=>row.documentId),evidence};
     });
 }

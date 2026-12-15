@@ -1,7 +1,10 @@
 import { useSnapshotAccess } from '../../api/useSnapshotAccess';
 import { FocusName } from './ExploreFocusPicker';
 import { ExploreRunTiming } from './ExploreRunTiming';
-import { BriefExport } from '../BriefExport';
+import { ExploreMeaningPicker } from './ExploreMeaningPicker';
+import { ExploreOverviewMatrix } from './ExploreOverviewMatrix';
+import { recommendExplorePanels } from './explorePanelRecommend';
+import type { MeaningChoice } from '../../../../../packages/contracts/src/quick-search';
 import { useAssistantSelection } from '../../lib/assistantContext';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { recordExposure, type Exposure, type ReviewState } from './recommendations';
@@ -36,10 +39,8 @@ import { Alert } from '../ui/alert';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 import { Card, CardContent } from '../ui/card';
-import { Input } from '../ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { PageHeader } from '../ui/page-layout';
-import { Select } from '../ui/select';
 import { ExploreCapabilityPreview } from './ExploreCapabilityPreview';
 import { ExploreControlPanel } from './ExploreControlPanel';
 import { ExploreEvidenceModal } from './ExploreEvidenceModal';
@@ -47,9 +48,7 @@ import { ExplorePanelCard } from './ExplorePanelCard';
 import { ExploreProgressPanel } from './ExploreProgressPanel';
 import { ExploreMaterialCheck } from './ExploreMaterialCheck';
 import { ExplorePeriods } from "./ExplorePeriods";
-import { QuickExplore } from './QuickExplore';
-import { StudyDates, StudyLeads } from './StudyLeads';
-import type { QuickSubject } from '../../../../../packages/contracts/src/quick-search';
+import { StudyDates } from './StudyLeads';
 import { ExploreReading, type TrialAction } from './ExploreReading';
 import { readingSources, composeReading } from './readingSources';
 import { ExploreResearchSummary } from './ExploreResearchSummary';
@@ -118,7 +117,7 @@ export function ExploreInsightsWorkspace({
   const initialArchiveRefId = initialRequest ? initialRequest.archiveRefId : linkedId;
   const savedWindow = initialSavedQuery ? resolveSavedResearchWindow(initialSavedQuery) : undefined;
   const [queryWindowMode, setQueryWindowMode] = useState<'fixed' | 'relative'>(initialSavedQuery?.timeWindow?.mode ?? 'fixed');
-  const [queryRelativeDays, setQueryRelativeDays] = useState(initialSavedQuery?.timeWindow?.mode === 'relative' ? initialSavedQuery.timeWindow.days : 30);
+  const [queryRelativeDays] = useState(initialSavedQuery?.timeWindow?.mode === 'relative' ? initialSavedQuery.timeWindow.days : 30);
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const projectsQuery = useProjectsQuery(true);
@@ -143,7 +142,10 @@ export function ExploreInsightsWorkspace({
       : 'platforms';
 
   const [queryText, setQueryText] = useState(initialSavedQuery?.query ?? initialRequest?.query ?? initialQuery ?? savedProjectStudy?.query ?? '');
-  const [meaning,setMeaning]=useState<{query:string;subject:QuickSubject['id']}>();
+  const [selectedMeaning, setSelectedMeaning] = useState<MeaningChoice | null>(() => {
+    const m = initialRequest?.selectedMeaning;
+    return m ? { id: m.id, label: m.label, includeTerms: m.includeTerms, excludeTerms: m.excludeTerms } : null;
+  });
   const [dateProblem,setDateProblem]=useState(false);
   const dateRun=useRef<{runId:string;platform:ExploreResearchPlatform|null;from:string;to:string} | null>(null);
   const [purpose, setPurpose] = useState(initialSavedQuery?.purpose ?? initialRequest?.purpose ??
@@ -329,7 +331,6 @@ export function ExploreInsightsWorkspace({
   const result = platformResult?.study ?? research;
   const multi = sources.length>1;
   const child = multi && activePlatform && platformResult?.platform===activePlatform ? platformResult.study : null;
-  const childName=activePlatform?t(EXPLORE_PLATFORMS[activePlatform][0],EXPLORE_PLATFORMS[activePlatform][1]):'';
   const {denied}=useSnapshotAccess('study',research?.studyId);
   useAssistantSelection('/explore', denied ? {
     studyId:null,projectId:null,evidenceId:null,evidenceStudyId:null,query:null,panel:null,platform:null,
@@ -362,8 +363,17 @@ export function ExploreInsightsWorkspace({
   const relevant = (plan?.panels ?? []).filter(pid => panelMap[pid]);
   const sequence = composeReading(platformResult ? [platformResult] : []);
   const preferred = sequence.selected.filter(pid=>relevant.includes(pid));
+  const topicRecommendation = useMemo(
+    () => recommendExplorePanels(
+      research?.query ?? queryText,
+      research?.meaningMatrix?.selectedMeaningId ?? lastScope?.selectedMeaning?.id,
+      panelMap,
+      result?.sourceProfile.sampleUnit === 'article_event',
+    ),
+    [research?.query, queryText, research?.meaningMatrix?.selectedMeaningId, lastScope?.selectedMeaning?.id, panelMap, result?.sourceProfile.sampleUnit],
+  );
   const scenario = EXPLORE_SCENARIO_LIST.find(sc => sc.id === activeScenario);
-  const recommended = preferred.length ? preferred : sequence.focus ? relevant.filter(pid=>pid===sequence.focus) : relevant.slice(0,1);
+  const recommended = topicRecommendation.panels.length ? topicRecommendation.panels : preferred.length ? preferred : sequence.focus ? relevant.filter(pid=>pid===sequence.focus) : relevant.slice(0,1);
   const panelChoices = scenario ? scenario.panels.filter(pid=>panelMap[pid]) : recommended;
   const selectedPanel = panelChoices.find(pid=>pid===focusPanel);
   const featured = selectedPanel ? [selectedPanel] : recommended;
@@ -427,6 +437,12 @@ export function ExploreInsightsWorkspace({
       groupBy,
       profile,
       analysisFocus,
+      selectedMeaning: selectedMeaning ? {
+        id: selectedMeaning.id,
+        label: selectedMeaning.label,
+        ...(selectedMeaning.includeTerms?.length ? { includeTerms: selectedMeaning.includeTerms } : {}),
+        ...(selectedMeaning.excludeTerms?.length ? { excludeTerms: selectedMeaning.excludeTerms } : {}),
+      } : undefined,
       accelMode: initialRequest?.accelMode,
       useV2Sentiment: initialRequest?.useV2Sentiment,
       includeComments: nextMode === 'archive' || nextMode === 'reddit_pool' || hasReddit ? includeComments : undefined,
@@ -478,7 +494,7 @@ export function ExploreInsightsWorkspace({
   };
 
   const updateTopic = (value: string) => {
-    if(value.trim()!==queryText.trim())setMeaning(undefined);
+    if(value.trim()!==queryText.trim())setSelectedMeaning(null);
     if (value.trim() !== queryText.trim() && retrievalPlan) {
       setRetrievalPlan(undefined);
       setUseModelTerms(false);
@@ -613,7 +629,6 @@ export function ExploreInsightsWorkspace({
 
   const searchFirst=!embedded&&!hasOriginProject&&!initialSavedQuery&&!initialStudyId&&!result&&!analyzeMut.isPending&&resolvedSourceMode==='platforms';
   const showStudyResults=!!research?.query.trim() && !embedded && !editResearch && !analyzeMut.isPending;
-  const visibleStudy=child ?? research;
   const studyTerm=lastScope?.query.trim() || research?.query.trim() || '';
   const canRedate=showStudyResults && lastScope?.sourceMode==='platforms' && !lastScope.projectId &&
     !lastScope.archiveRefId && !lastScope.useModelTerms && !lastScope.supplementalMaterial?.length;
@@ -766,60 +781,23 @@ export function ExploreInsightsWorkspace({
             {multi && <span>{t('Original scope','原研究范围')} · {sources.filter(s=>s.study).length}/{sources.length} {t('sources ready','个平台已完成')}</span>}
           </div>
           <div className="explore-query-actions">
+            {openReport && (
+              <Button type="button" size="xs" onClick={openReport}>
+                <FileText size={12} />
+                <span>{t('Generate Report', '生成报告')}</span>
+              </Button>
+            )}
             {research && !resultProjectId && onNavigate && research.sourceProfile.analyzedDocuments > 0 && (
               <Button type="button" size="xs" variant="outline" disabled={saveProject.isPending}
                 aria-busy={saveProject.isPending} onClick={() => saveProject.mutate({study:research})}>
                 <FolderPlus size={12} />
-                <span>{saveProject.isPending ? t('Saving…', '正在保存…') : t('Save as project', '保存为项目')}{multi && t(' · all platforms',' · 全部平台')}</span>
-              </Button>
-            )}
-            {research?.studyId && onNavigate && (
-              <Button type="button" size="xs" variant="outline" onClick={() =>
-                onNavigate('/settings?tab=automation&studyId='+encodeURIComponent(research.studyId))}>
-                {t('Schedule report · all sources','周期报告 · 全部来源')}
-              </Button>
-            )}
-            {openReport && (
-              <Button type="button" size="xs" onClick={openReport}>
-                <FileText size={12} />
-                <span>{t('Generate Report', '生成研究报告')}{multi && t(' · all platforms',' · 全部平台')}</span>
+                <span>{saveProject.isPending ? t('Saving…', '正在保存…') : t('Save to Research', '保存到研究')}</span>
               </Button>
             )}
             <Button type="button" size="xs" variant="outline" onClick={editScope}>
               {savedProjectStudy ? t('Update analysis', '更新分析') : t('Edit query & scope', '修改条件')}
             </Button>
-            {research?.studyId && <BriefExport kind="study" id={research.studyId}/>}
           </div>
-            {!savedProjectStudy && resolvedSourceMode === 'platforms' && (
-              <details className="explore-save-details">
-              <summary>{t('Save search settings','保存查询条件')}</summary>
-              <div className="explore-query-repeat">
-                <span>{t("Save these settings to rerun","保存条件，方便再次查询")}</span>
-                <Select aria-label={t('Dates on rerun', '重跑日期')} controlSize="sm" value={queryWindowMode}
-                  onChange={(event) => { saveQuery.reset(); setQueryWindowMode(event.target.value === 'relative' ? 'relative' : 'fixed'); }}>
-                  <option value="fixed">{t('Fixed dates', '固定当前日期')}</option>
-                  <option value="relative">{t('Recent days on rerun', '重跑取最近天数')}</option>
-                </Select>
-                {queryWindowMode === 'relative' && (
-                  <Input controlSize="sm" className="w-16" type="number" min={1} max={3650} value={queryRelativeDays}
-                    aria-label={t('Relative window days', '相对窗口天数')}
-                    onChange={(event) => { saveQuery.reset(); setQueryRelativeDays(Math.max(1, Math.min(3650, Math.trunc(Number(event.target.value) || 1)))); }} />
-                )}
-                <Button variant="outline" size="xs"
-                  disabled={!platforms.length || (fromDate !== '' && toDate !== '' && fromDate > toDate) || saveQuery.isPending || saveQuery.isSuccess}
-                  onClick={() => saveQuery.mutate({ kind: 'research', query: queryText.trim(), purpose: purpose.trim(),
-                    platforms, fromDate, toDate, profile: profile === 'fast' ? 'fast' : 'deep', request: buildResearchRequest(),
-                    timeWindow: queryWindowMode === 'relative' ? { mode: 'relative', days: queryRelativeDays } : { mode: 'fixed' } })}>
-                  {t('Save query', '保存研究查询')}
-                </Button>
-                {saveQuery.isSuccess && <div role="status" className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="font-medium text-success">{t('Research query saved', '研究查询已保存')}</span>
-                  <a className="underline underline-offset-2" href="/workspace?tab=queries">{t('View saved queries', '查看已保存查询')}</a>
-                </div>}
-                {saveQuery.isError && <span role="alert" className="text-[11px] text-danger">{formatExploreError(t, saveQuery.error)}</span>}
-              </div>
-              </details>
-            )}
           {displayedResult && lastScope?.runId && <ExploreRunTiming runId={lastScope.runId}
             studyId={displayedResult.studyId} firstFrameMs={frame?.id===displayedResult.studyId?frame.ms:undefined}/>}
         </div>
@@ -853,16 +831,16 @@ export function ExploreInsightsWorkspace({
         searchFirst={searchFirst}
         queryText={queryText}
         onQueryChange={updateTopic}
-        quick={!embedded && onNavigate && !hasOriginProject && !initialSavedQuery && !initialStudyId &&
-          !initialRequest?.batchIds?.length && !initialRequest?.sourceIds?.length && !initialRequest?.supplementalMaterial &&
-          resolvedSourceMode==='platforms' && platforms.length>0 && !subredditsText.trim() && !retrievalPlan &&
-          !useModelTerms && !!queryText.trim() && queryText.trim().length<=200 &&
-          !(fromDate && toDate && fromDate>toDate) && !preview && !previewMutation.isPending && !analyzeMut.isPending &&
-          <QuickExplore restore={initialSelection} onNavigate={onNavigate}
-            initialSubject={meaning?.query===queryText.trim()?meaning.subject:'all'}
-            onSubject={subject=>setMeaning({query:queryText.trim(),subject})}
-            request={{query:queryText.trim(),platforms:[...platforms],
-            fromDate:fromDate||undefined,toDate:toDate||undefined}}/>}
+        quick={!embedded && !hasOriginProject && resolvedSourceMode === 'platforms' && platforms.length > 0 && !analyzeMut.isPending ? (
+          <ExploreMeaningPicker
+            query={queryText}
+            platforms={platforms}
+            fromDate={fromDate || undefined}
+            toDate={toDate || undefined}
+            selected={selectedMeaning}
+            onSelect={setSelectedMeaning}
+          />
+        ) : undefined}
         purpose={purpose}
         onPurposeChange={setPurpose}
         retrievalWidth={retrievalWidth}
@@ -990,33 +968,36 @@ export function ExploreInsightsWorkspace({
       {result && research && !editResearch && !analyzeMut.isPending && (
         <>
           {savedProjectStudy && <h2 className="text-lg font-semibold">{t('Saved analysis', '已保存的分析')}</h2>}
-    
+
+          <ExploreOverviewMatrix
+            research={research}
+            sources={sources}
+            activePlatform={activePlatform}
+            onSelectPlatform={selectSource}
+            onDrillMeaning={(choice) => {
+              setSelectedMeaning(choice);
+              runExplore({
+                ...lastScope,
+                selectedMeaning: {
+                  id: choice.id,
+                  label: choice.label,
+                  ...(choice.includeTerms?.length ? { includeTerms: choice.includeTerms } : {}),
+                  ...(choice.excludeTerms?.length ? { excludeTerms: choice.excludeTerms } : {}),
+                },
+              });
+            }}
+            onClearMeaning={() => {
+              setSelectedMeaning(null);
+              runExplore({ ...lastScope, selectedMeaning: undefined });
+            }}
+          />
+
           <ExploreReading key={research.studyId+':'+activePlatform} sources={sources} selected={activePlatform} onSelect={selectSource} exposures={exposures}
             dateControl={canRedate && <StudyDates from={fromDate} to={toDate} apply={(from,to)=>runExplore({
               ...lastScope,from:from?from+'T00:00:00.000Z':null,
               to:to?new Date(Date.parse(to+'T00:00:00Z')+86400000).toISOString():null,
               cutoff:undefined,
             },{from,to})}/>}
-            studyResults={showStudyResults && visibleStudy && <StudyLeads key={visibleStudy.studyId}
-              studyId={visibleStudy.studyId} analyzed={visibleStudy.sourceProfile.analyzedDocuments}
-              subject={meaning?.query===studyTerm?meaning.subject:'all'}
-              onSubject={subject=>setMeaning({query:studyTerm,subject})}/>}
-            platformActions={child && onNavigate && <div className="explore-platform-actions" role="group"
-              aria-label={t('Selected platform actions','当前平台操作')}>
-              <span><b>{childName}</b> · {child.sourceProfile.analyzedDocuments.toLocaleString()}
-                {child.sourceProfile.sampleUnit==='article_event'?t(' events',' 个事件'):t(' items',' 条有效样本')}</span>
-              {child.sourceProfile.analyzedDocuments>0 ? <>
-                {!lastScope?.projectId && <Button type="button" size="xs" variant="outline" disabled={saveProject.isPending}
-                  onClick={()=>saveProject.mutate({study:child,label:childName})}>
-                  <FolderPlus size={12}/>{t('Save separately','单独保存')} {childName}
-                </Button>}
-                <Button type="button" size="xs" variant="outline" onClick={()=>reportFrom(child)}>
-                  <FileText size={12}/>{t('Report only on','只报告')} {childName}
-                </Button>
-              </> : <Button type="button" size="xs" variant="outline" onClick={editScope}>
-                {t('No usable sample. Edit scope','暂无有效样本，修改条件')}
-              </Button>}
-            </div>}
             scope={lastScope} expandDates={(from,to)=>{
               setFromDate(from);
               setToDate(to);
@@ -1205,6 +1186,17 @@ export function ExploreInsightsWorkspace({
           </Card>
 
           <div className="explore-tool-directory" id="explore-panel-focus" tabIndex={-1}>
+            {!detailsVisible && featured.length > 0 && (
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-xs">
+                <span>
+                  <strong className="text-foreground">{t('Recommended focus:', '智能推荐视角：')}{topicRecommendation.themeLabel}</strong>
+                  <span className="ml-2 text-muted-foreground">{topicRecommendation.reason}</span>
+                </span>
+                <span className="text-muted-foreground tabular-nums">
+                  {t(`Showing ${featured.length} core panels`, `优先展示 ${featured.length} 项核心分析`)}
+                </span>
+              </div>
+            )}
             <ExploreDirectory triggerRef={catalogButton} key={result.studyId} source={result.sourceProfile.sourceLabel}
               active={activeScenario} focus={selectedPanel} suggested={recommended}
               available={result.panels.map(p=>p.panel_id).filter(id=>result.sourceProfile.sampleUnit!=='article_event'||id<='P08')}

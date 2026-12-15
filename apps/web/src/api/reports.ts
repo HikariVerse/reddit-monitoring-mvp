@@ -130,6 +130,7 @@ export type ModuleAvailabilityState =
   | 'failed';
 
 export interface ReportSectionData {
+  decision?:import('../../../../packages/contracts/src/report-purpose').DecisionReport;
   id: string;
   moduleId: string;
   title: string;

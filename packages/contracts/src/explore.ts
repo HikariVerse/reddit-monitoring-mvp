@@ -107,6 +107,12 @@ export const ExploreAnalyzeRequest = Type.Object(
     groupBy: Type.Optional(ExploreGroupBy),
     profile: Type.Optional(ExploreProfile),
     analysisFocus: Type.Optional(ExploreFocus),
+    selectedMeaning: Type.Optional(Type.Object({
+      id: Type.String({ minLength: 1, maxLength: 64 }),
+      label: Type.String({ minLength: 1, maxLength: 120 }),
+      includeTerms: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { maxItems: 16 })),
+      excludeTerms: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 80 }), { maxItems: 16 })),
+    }, strict)),
     refresh: Type.Optional(Type.Boolean()),
     accelMode: Type.Optional(ExploreAccelMode),
     useV2Sentiment: Type.Optional(Type.Boolean()),
@@ -262,6 +268,21 @@ export const ExploreAnalyzeResponse = Type.Object({
     study: Type.Union([ExploreStudyResult, Type.Null()]),
     reason: Type.Optional(Type.String()),
   }))),
+  meaningMatrix: Type.Optional(Type.Object({
+    selectedMeaningId: Type.Optional(Type.String()),
+    selectedMeaningLabel: Type.Optional(Type.String()),
+    rows: Type.Array(Type.Object({
+      id: Type.String(),
+      label: Type.String(),
+      total: Type.Integer({ minimum: 0 }),
+      byPlatform: Type.Object({
+        web: Type.Integer({ minimum: 0 }),
+        reddit: Type.Integer({ minimum: 0 }),
+        x: Type.Integer({ minimum: 0 }),
+      }),
+      topTerms: Type.Array(Type.String()),
+    })),
+  })),
 });
 
 export const ExploreEvidenceRequest = Type.Object(

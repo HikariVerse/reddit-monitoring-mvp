@@ -37,13 +37,20 @@ export interface QuickLead {
 }
 export interface QuickSubject {
   leads: QuickLead[];
-  id: "all" | "company" | "fruit";
+  id: string;
   label: string;
   documentIds: string[];
   associations: QuickAssociation[];
 }
+export interface MeaningChoice {
+  id: string;
+  label: string;
+  count?: number;
+  includeTerms?: string[];
+  excludeTerms?: string[];
+}
 export interface MeaningSuggestions {
-  choices: { id: Exclude<QuickSubject['id'],'all'>; label: string }[];
+  choices: MeaningChoice[];
 }
 
 export interface QuickSearchResponse {

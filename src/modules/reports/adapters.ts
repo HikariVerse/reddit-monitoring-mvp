@@ -432,18 +432,50 @@ function findMetric(panel: ExplorePanelResult | undefined, id: string): ExploreM
   return panel?.metrics.find((m) => m.metric_id === id);
 }
 
+export type ExploreScopeMetadata = {
+  projectId?: string | null;
+  archiveRefId?: string | null;
+  sourceIds?: string[];
+  batchIds?: string[];
+  requestedWindow?: ReportWindow;
+  researchAccess?: ReportScopeSummary["researchAccess"];
+};
+
+export function reportScopeForStudy(explore:ExploreAnalyzeResponse,scopeId:string,extraScopeMeta?:ExploreScopeMetadata):ReportScopeSummary{
+  const sp=explore.sourceProfile;
+  return {
+    id: scopeId,
+    sourceKind: sp.sourceMode === "archive" || sp.coverage?.archive === "used" ? "archive" : sp.sourceMode === "project_content" ? "project" : "pg_content",
+    sourceLabel: sp.sourceLabel,
+    query: explore.query || "全范围",
+    range: sp.timeRange,
+    requestedWindow: extraScopeMeta?.requestedWindow,
+    dataVersion: explore.dataVersion,
+    matchedCount: sp.rawDocuments,
+    matchedUnit: sp.sourceMode === "archive" ? "讨论串" : sp.sampleUnit === "article_event" ? "资讯文章" : "记录",
+    matchedStatus: sp.isSampled ? "truncated" : sp.coverage?.countIsLowerBound ? "candidate" : "exact",
+    analyzedCount: sp.analyzedDocuments,
+    analyzedUnit: sp.sampleUnit === "article_event" ? "去重资讯事件" : "核心有效样本",
+    samplingNote: sp.coverage
+      ? `截止 ${sp.coverage.cutoff}，归档读取 ${sp.coverage.archiveRetrieved} 条，站内读取 ${sp.coverage.onlineRetrieved} 条，按身份合并 ${sp.coverage.duplicateIdentities} 条重复记录。实际用于分析 ${sp.analyzedDocuments} 条。覆盖以可用样本为准。`
+      : sp.isSampled
+      ? `命中超出本次明细上限（${sp.sampleCap.toLocaleString()}）。${sp.engine === "duckdb_potion_worker" ? "归档按日分层抽样" : "站内按近期发表取样"}，有效样本 ${sp.analyzedDocuments.toLocaleString()} 条。`
+      : `检索读取 ${sp.rawDocuments.toLocaleString()} 条候选记录，按本次相关性与样本规则准入 ${sp.analyzedDocuments.toLocaleString()} 条核心有效样本。候选与核心数量之差不等于重复移除量。`,
+    engineLabel: sp.engineLabel,
+    projectId: extraScopeMeta?.projectId ?? null,
+    archiveRefId: extraScopeMeta?.archiveRefId ?? null,
+    sourceIds: extraScopeMeta?.sourceIds,
+    batchIds: extraScopeMeta?.batchIds,
+    studyId: explore.studyId,
+    researchAccess: extraScopeMeta?.researchAccess,
+  };
+}
+
 export async function adaptExploreAnalysis(
   explore: ExploreAnalyzeResponse,
   actor: Actor,
   archiveRuntime: ArchiveRuntimeFacade | undefined,
-  extraScopeMeta?: {
-    projectId?: string | null;
-    archiveRefId?: string | null;
-    sourceIds?: string[];
-    batchIds?: string[];
-    requestedWindow?: ReportWindow;
-    researchAccess?: ReportScopeSummary["researchAccess"];
-  },
+  extraScopeMeta?:ExploreScopeMetadata,
   scopeId = "S1",
   comparisonRefs: Array<{id:string; title:string; summary:string; total:number}> = [],
 ): Promise<AdaptedAnalysisBundle> {
@@ -536,32 +568,7 @@ export async function adaptExploreAnalysis(
   const sp = explore.sourceProfile;
   const panelById = new Map<string, ExplorePanelResult>(explore.panels.map((p) => [p.panel_id, p]));
 
-  const scope: ReportScopeSummary = {
-    id: scopeId,
-    sourceKind: sp.sourceMode === "archive" || sp.coverage?.archive === "used" ? "archive" : sp.sourceMode === "project_content" ? "project" : "pg_content",
-    sourceLabel: sp.sourceLabel,
-    query: explore.query || "全范围",
-    range: sp.timeRange,
-    requestedWindow: extraScopeMeta?.requestedWindow,
-    dataVersion: explore.dataVersion,
-    matchedCount: sp.rawDocuments,
-    matchedUnit: sp.sourceMode === "archive" ? "讨论串" : sp.sampleUnit === "article_event" ? "资讯文章" : "记录",
-    matchedStatus: sp.isSampled ? "truncated" : sp.coverage?.countIsLowerBound ? "candidate" : "exact",
-    analyzedCount: sp.analyzedDocuments,
-    analyzedUnit: sp.sampleUnit === "article_event" ? "去重资讯事件" : "核心有效样本",
-    samplingNote: sp.coverage
-      ? `截止 ${sp.coverage.cutoff}，归档读取 ${sp.coverage.archiveRetrieved} 条，站内读取 ${sp.coverage.onlineRetrieved} 条，按身份合并 ${sp.coverage.duplicateIdentities} 条重复记录。实际用于分析 ${sp.analyzedDocuments} 条。覆盖以可用样本为准。`
-      : sp.isSampled
-      ? `命中超出本次明细上限（${sp.sampleCap.toLocaleString()}）。${sp.engine === "duckdb_potion_worker" ? "归档按日分层抽样" : "站内按近期发表取样"}，有效样本 ${sp.analyzedDocuments.toLocaleString()} 条。`
-      : `检索读取 ${sp.rawDocuments.toLocaleString()} 条候选记录，按本次相关性与样本规则准入 ${sp.analyzedDocuments.toLocaleString()} 条核心有效样本。候选与核心数量之差不等于重复移除量。`,
-    engineLabel: sp.engineLabel,
-    projectId: extraScopeMeta?.projectId ?? null,
-    archiveRefId: extraScopeMeta?.archiveRefId ?? null,
-    sourceIds: extraScopeMeta?.sourceIds,
-    batchIds: extraScopeMeta?.batchIds,
-    studyId: explore.studyId,
-    researchAccess: extraScopeMeta?.researchAccess,
-  };
+  const scope = reportScopeForStudy(explore,scopeId,extraScopeMeta);
 
   // Harvest durable representative evidence from Explore panels while study cache is live!
   const evidence: ReportEvidenceItem[] = [];

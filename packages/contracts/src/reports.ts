@@ -5,6 +5,7 @@ import { StoryQuery } from "./content-stories";
 import { FeedMode } from "./feed";
 import { ResearchRetrievalPlan, ResearchSupplementalMaterial } from './retrieval';
 import { ExploreGroupBy, ExploreFocus } from './explore';
+import { SelectedReportScope } from './report-selection';
 
 const strict = { additionalProperties: false };
 
@@ -242,6 +243,8 @@ export const ReportRunCreateInput = Type.Object(
     }, strict)),
     projectId: Type.Optional(Type.Union([Id, Type.Null()])),
     reuseStudyId: Type.Optional(Type.String({ maxLength: 128 })),
+    delivery: Type.Optional(Type.Union([Type.Literal("decision"),Type.Literal("results"),Type.Literal("standard")])),
+    selectedScope: Type.Optional(SelectedReportScope),
     primarySource: Type.Union([
       Type.Literal("platforms"),
       Type.Literal("stories"),

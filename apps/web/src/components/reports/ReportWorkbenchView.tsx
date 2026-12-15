@@ -1,4 +1,3 @@
-import { inferReportPurpose } from '../../../../../packages/contracts/src/report-purpose'
 import { useRef, useState } from 'react'
 import {
   ArrowRight, ArrowUpRight, BookOpen, Check, ChevronRight, CircleAlert, Clock3,
@@ -44,10 +43,7 @@ function Launcher({go}:{go:Navigate}){
   const input=useRef<HTMLInputElement>(null)
   const templates=scenes(t)
   const topic=question.trim()
-  const intent=inferReportPurpose(topic)
-  const chosen=scene??(intent.kind==='digest'?'commerce':infer(topic))
-  const brief=chosen==='commerce'&&!scene
-  const questionOnly=/[?？]|^(什么|为什么|如何|哪些|买家|用户|是否|what |why |how |which )/i.test(topic)||!!intent.ambiguity||['returns','remedies','return_rate','digest'].includes(intent.kind)
+  const chosen=scene??infer(topic)
   const template=templates.find(s=>s.id===chosen)!
   useAssistantSelection('/reports',{topic})
   return <section className="rh-launch">
@@ -58,38 +54,35 @@ function Launcher({go}:{go:Navigate}){
     <form onSubmit={event=>{
       event.preventDefault()
       if(!topic&&chosen!=='industry'){setError(true);input.current?.focus();return}
-      const qs=new URLSearchParams({template:chosen})
-      if(brief){
-        qs.set('delivery',intent.kind==='digest'?'results':'decision')
-        if(topic)qs.set(questionOnly?'question':'topic',topic)
-      }else if(topic)qs.set('topic',topic)
+      const qs=new URLSearchParams({template:chosen,delivery:'standard'})
+      if(topic)qs.set('topic',topic)
       go('/reports/new?'+qs)
     }}>
       <div className="rh-entry">
         <Search size={20} aria-hidden="true"/>
         <input type="text" ref={input} maxLength={300} aria-label={t('Research question or topic','研究问题或研究主题')}
-          placeholder={chosen==='industry'?t('Topic, or leave blank for all channels','输入主题，留空汇总全部可用频道'):t('A product, market or research question','输入产品、市场或具体的研究问题')}
+          placeholder={chosen==='industry'?t('Topic, or leave blank for all channels','输入主题，留空汇总全部可用频道'):t('A product, market or research question','输入品牌、品类或研究主题，如 ChatGPT')}
           value={question} aria-invalid={error} onChange={e=>{setQuestion(e.target.value);setError(false)}}/>
         {question&&<button type="button" aria-label={t('Clear topic','清除主题')} onClick={()=>{setQuestion('');setError(false);input.current?.focus()}}><X size={16}/></button>}
-        <button type="submit" className="rh-submit">{t('Start research','开始研究')}<ArrowRight size={16}/></button>
+        <button type="submit" className="rh-submit">{t('Start research','开始创建报告')}<ArrowRight size={16}/></button>
       </div>
-      {error&&<p role="alert">{t('Enter a topic or choose an industry briefing to include all available channels.','请填写研究问题。想汇总全部可用频道，可以选择行业情报简报。')}</p>}
+      {error&&<p role="alert">{t('Enter a topic or choose an industry briefing to include all available channels.','请填写研究主题。想汇总全部可用频道，可以选择行业情报简报。')}</p>}
       <div className="rh-example">
         {!topic?<><span>{t('Examples','试试')}</span>{template.examples.map(example=><button key={example} type="button" onClick={()=>{setQuestion(example);setError(false);input.current?.focus()}}>{example}</button>)}</>:
-          <><span>{brief ? intent.kind==='digest'?t('Results only','检索简报'):t('Evidence brief','问题短报') : (scene?t('Selected','已选择'):t('Suggested','自动匹配'))+' · '+template.title}</span>
-          {scene&&<button type="button" onClick={()=>setScene(undefined)}>{t('Auto select','恢复自动匹配')}</button>}</>}
+          <><span>{(scene?t('Selected','已选择'):t('Suggested','智能推荐'))+' · '+template.title}</span>
+          {scene&&<button type="button" onClick={()=>setScene(undefined)}>{t('Auto select','恢复智能推荐')}</button>}</>}
       </div>
       <div className="rh-templates" role="group" aria-label={t('Report template','选择报告模板')}>
-        {templates.map(s=><button type="button" key={s.id} aria-pressed={!brief&&s.id===chosen} onClick={()=>{
+        {templates.map(s=><button type="button" key={s.id} aria-pressed={s.id===chosen} onClick={()=>{
           setScene(s.id);setError(false);input.current?.focus({preventScroll:true})
         }}>
           <ReportThumbnail template={s.id} accent={s.tone}/>
           <span><b>{s.title}</b><small>{s.note}</small></span>
-          {!brief&&s.id===chosen&&<Check className="rh-check" size={15} strokeWidth={2.3}/>}
+          {s.id===chosen&&<Check className="rh-check" size={15} strokeWidth={2.3}/>}
         </button>)}
       </div>
     </form>
-    <p className="rh-next">{brief?t('Ask a question or choose a template for a full report.','提问可直接生成问题短报。需要完整统计和章节时，选择上方模板。'):t('Review sources, samples and chapters in the next step. Nothing runs until you confirm.','下一步可核对资料来源、样本和章节，确认后才会生成报告。')}</p>
+    <p className="rh-next">{t('Customize focus, suggested keywords, data sources and chapters in the next step. Nothing runs until you confirm.','下一步可补充侧重点、勾选拓展词、选择数据源与时间范围，确认后才会生成报告。')}</p>
   </section>
 }
 

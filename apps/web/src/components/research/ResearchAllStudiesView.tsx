@@ -143,22 +143,12 @@ export function ResearchAllStudiesView({
       const reportCount = Math.max(reportStatsByProject.countMap.get(p.id) ?? 0, p.data_summary?.report_count ?? 0);
 
       // 资料规模拆成「数值」与「来源标签」两段：数值进主列，来源放在下面一行，
-      // 两者由同一分支产生，不会出现「数字和文字对不上」。
+      // 持续监测/周期计划只补充状态标签，不覆盖已有样本数量，避免追踪类项目被误判为无样本。
       let materialCount: number | null = null;
       let materialSource = t('No samples yet', '暂无样本');
       let materialLabel = materialSource;
       let scaleValue = 0;
-      if (linkedMonitor) {
-        materialSource = linkedMonitor.enabled
-          ? t('Monitor · Active', '持续监测 · 运行中')
-          : t('Monitor · Paused', '周期计划 · 已暂停');
-        materialLabel = materialSource;
-      } else if (linkedSchedule) {
-        materialSource = linkedSchedule.enabled
-          ? t('Schedule · Active', '周期计划 · 运行中')
-          : t('Schedule · Paused', '周期计划 · 已暂停');
-        materialLabel = materialSource;
-      } else if (p.study_snapshot) {
+      if (p.study_snapshot) {
         materialCount = p.study_snapshot.analyzedCount ?? 0;
         materialSource = t('Saved analysis', '已保存分析');
         materialLabel = t(`Saved study · ${formatProjectStudySamples(p.study_snapshot, 'en')}`, `已保存分析 · ${formatProjectStudySamples(p.study_snapshot, 'zh')}`);
@@ -189,6 +179,15 @@ export function ResearchAllStudiesView({
       } else if (p.source_ids.length > 0) {
         materialSource = t('Bound sources', '绑定来源');
         materialLabel = t(`${p.source_ids.length} bound sources`, `${p.source_ids.length} 个绑定来源`);
+      }
+      if (linkedMonitor) {
+        const statusTag = linkedMonitor.enabled ? t('Monitor · Active', '持续监测 · 运行中') : t('Monitor · Paused', '持续监测 · 已暂停');
+        materialSource = materialCount !== null ? `${materialSource} · ${statusTag}` : statusTag;
+        materialLabel = materialCount !== null ? `${materialLabel} · ${statusTag}` : statusTag;
+      } else if (linkedSchedule) {
+        const statusTag = linkedSchedule.enabled ? t('Schedule · Active', '周期计划 · 运行中') : t('Schedule · Paused', '周期计划 · 已暂停');
+        materialSource = materialCount !== null ? `${materialSource} · ${statusTag}` : statusTag;
+        materialLabel = materialCount !== null ? `${materialLabel} · ${statusTag}` : statusTag;
       }
 
       const latestIso = p.updated_at || reportStatsByProject.latestMap.get(p.id) || p.created_at || null;

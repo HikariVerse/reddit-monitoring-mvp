@@ -8,6 +8,7 @@ import { ParamsId } from "../../../packages/contracts/src/common";
 import { evidencePage, link, markdown, publicBrief, readBrief, recentStudies } from "./reading-brief";
 export { readBrief } from "./reading-brief";
 import type { ArchiveRuntimeFacade } from "../archive-analysis/index";
+import { quickSearch } from "../archive-analysis/quick-search";
 import { assertStoredReportAccess, listReports, listRuns } from "../reports/sql";
 import { readFeedStream } from "../feed/sql";
 import { assertBrowserExportAllowed, contentVisibility, loadEffectivePolicyForUser } from "../collection/index";
@@ -37,6 +38,8 @@ const tools = [
   ["report_run", "report", "按任务 ID 获取当前进度，完成后用 reportId 调用 report 读取结果", ["runId"], []],
   ["studies", "study", "查看最近十项研究中当前可读的快照、样本数和研究 ID", [], []],
   ["study", "study", "按 studies 返回的 ID 读取研究发现、口径和证据引用", ["id"], []],
+  ["search_content", "study", "按关键词检索授权范围内的站内原始内容、词义分类与讨论线索", ["query"], ["limit"]],
+  ["start_explore", "study", "按关键词发起一次多平台探索分析，返回 studyId、样本数与探索页面链接", ["query"], ["purpose"]],
   ["evidence", "study", "按 study 返回的引用分页核查原始证据。用引用中的 studyId 作为 id，引用 id 作为 evidenceId。", ["id", "evidenceId"], ["offset","limit"]],
   ["save_study", "project.save", "保存到自己的私有项目。省略 projectId 时复用已绑定项目或新建私有项目。重复调用不会移动或重命名项目。", ["studyId"], ["projectId", "name"]],
   ["create_report", "report.create", "从现有快照生成纯数据报告，消耗一次报告和 MCP 写入额度。每次新建使用唯一 requestId，重试保持全部参数不变。不会采集或调用模型。", ["studyId","requestId"], ["title"]],
@@ -49,6 +52,8 @@ const fields: Record<string, {description: string; maxLength?: number; format?: 
   name: { description: "新建私有项目的名称", maxLength: 80 },
   requestId: { description: "此客户端生成的幂等请求标识，例如 UUID" },
   title: { description: "报告标题", maxLength: 200 },
+  query: { description: "要检索或探索的关键词/主题，如 Apple、ChatGPT", maxLength: 200 },
+  purpose: { description: "可选的研究侧重点或分析目的", maxLength: 300 },
 };
 function toolField(key:string) {
   if (key==="offset") return {type:"integer",minimum:0,maximum:50000,default:0};
@@ -85,6 +90,40 @@ async function execute(pool: Pool, archive: ArchiveRuntimeFacade, actor: Actor, 
   if (name === "reports") return { reports: (await listReports(pool, actor, { limit: 10 }, archive))
     .map(({ id, title, createdAt }) => ({ id, title, createdAt, url: origin + "/reports/" + id })) };
   if (name === "report" || name === "study") return readBrief(pool, archive, actor, origin, name, id);
+  if (name === "search_content") {
+    const res = await quickSearch(pool, actor, { query: args.query });
+    const limit = Math.min(20, Math.max(1, Number(args.limit ?? 10)));
+    return {
+      query: res.query,
+      totalReturned: Math.min(limit, res.documents.length),
+      hasMore: res.hasMore || res.documents.length > limit,
+      meanings: res.subjects.filter((s) => s.id !== "all").map((s) => ({ id: s.id, label: s.label, count: s.documentIds.length })),
+      documents: res.documents.slice(0, limit).map((d) => ({
+        id: d.id, platform: d.platform, source: d.sourceLabel, title: d.title,
+        publishedAt: d.publishedAt, url: link(d.url), excerpt: d.text.slice(0, 320),
+      })),
+    };
+  }
+  if (name === "start_explore") {
+    const study = await archive.runExplore(actor, {
+      query: args.query.trim(),
+      ...(args.purpose?.trim() ? { purpose: args.purpose.trim() } : {}),
+      sourceMode: "platforms",
+      platforms: ["web", "reddit", "x"],
+      profile: "fast",
+      limit: 500,
+    });
+    return {
+      studyId: study.studyId,
+      query: study.query,
+      analyzedDocuments: study.sourceProfile.analyzedDocuments,
+      url: origin + "/explore?studyId=" + encodeURIComponent(study.studyId),
+      platforms: study.platformStudies?.map((p) => ({
+        platform: p.platform,
+        analyzedDocuments: p.study?.sourceProfile.analyzedDocuments ?? 0,
+      })) ?? [],
+    };
+  }
   if (name !== "evidence") fail(400, "Invalid tool");
   return evidencePage(archive,actor,origin,id,evidenceId,Number(args.offset ?? 0),Number(args.limit ?? 5));
 }

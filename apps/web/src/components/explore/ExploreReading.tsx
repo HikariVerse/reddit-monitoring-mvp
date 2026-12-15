@@ -1,6 +1,5 @@
 import { useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { ExploreFindingBody } from './ExploreFindingBody';
-import { ExploreResultGuide } from './ExploreResultGuide';
 import { ExploreTermTrial } from './ExploreTermTrial';
 import type { ResearchRetrievalPlan } from '../../../../../packages/contracts/src/retrieval';
 import { ChevronDown } from 'lucide-react';
@@ -21,7 +20,7 @@ import { Button } from '../ui/button';
 
 export type TrialAction = (term:string,studyId?:string)=>void;
 
-export function ExploreReading({scope,expandDates,onCatalog,onReport,sources,selected,onSelect,onEvidence,onPanel,onGuide,onRefine,exposures,onApplyPlan,trialRef,review,setReview,platformActions,studyResults,dateControl}:{
+export function ExploreReading({scope,expandDates,sources,selected,onSelect,onEvidence,onPanel,onGuide,onRefine,exposures,onApplyPlan,trialRef,review,setReview,platformActions,studyResults,dateControl}:{
   studyResults?:React.ReactNode;
   dateControl?:React.ReactNode;
   scope?:ExploreAnalyzeRequest;
@@ -86,10 +85,6 @@ export function ExploreReading({scope,expandDates,onCatalog,onReport,sources,sel
   const terms=[...new Set(visible.flatMap(s=>s.plan?.terms ?? []))];
   const termRows=visible.flatMap(s=>observedExpressions(s.study).map(row=>({s,row})));
   return <div className="explore-reading" ref={reading} tabIndex={-1}>
-    <ExploreResultGuide findings={()=>{
-      reading.current?.scrollIntoView({block:'start'});
-      reading.current?.focus({preventScroll:true});
-    }} catalog={onCatalog} trial={canPreview?openTrial:undefined} report={onReport}/>
     {!studyResults && <div className="explore-reading-title">
       <h2>{question || t('What stands out in this material?', '这批资料中有哪些值得追查的线索？')}</h2>
       {multi && <small>{t('Each source is counted separately.', '各来源分别统计')}</small>}

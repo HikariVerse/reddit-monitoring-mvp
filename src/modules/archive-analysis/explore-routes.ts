@@ -1,7 +1,8 @@
 import { QuickSearchRequest, StudySearchRequest } from "../../../packages/contracts/src/quick-search";
 import { studySearch } from "./study-search";
 import { formsByVersion, matchBoundary, queryForms, type QueryForms } from "./search-forms";
-import { meaningSuggestions, quickSearch } from "./quick-search";
+import { buildMeaningMatrix, meaningSuggestions, quickSearch } from "./quick-search";
+import { GENERIC_DOMAIN_SENSES, queryMeanings } from "../../../packages/contracts/src/search-meanings";
 import { HistoryItemsQuery, type HistoryItems } from '../../../packages/contracts/src/project-changes';
 import { historyComparison, type HistorySnapshot } from './project-history';
 import { PeriodComparisonQuery } from "../../../packages/contracts/src/period-comparison";
@@ -922,12 +923,14 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     const candidates = trialTerms(body, retrieval, modelExpansion);
     if (candidates.length) retrieval.trialTerms = candidates;
   }
+  const meaningExclusions = body.selectedMeaning?.excludeTerms?.filter((t) => t.trim().length > 0) ?? [];
+  const mergedExclusions = [...new Set([...(body.retrievalPlan?.exclusions ?? []), ...meaningExclusions])];
   // Exact mode forbids recall expansion, but admission still needs the user's purpose.
-  const researchContext = (targetAdmission || useResearchPlan && retrievalWidth !== "exact") && originalQuery
+  const researchContext = (targetAdmission || useResearchPlan && retrievalWidth !== "exact" || mergedExclusions.length > 0) && originalQuery
     ? { query: originalQuery, purpose: alignedTopic ? question || undefined : body.purpose,
       ...(conditionPlan ? {conditionPlan} : {}),
       ...(currentSelection ? { anchors: indexedTerms, candidateTerms: secondaryTerms } : {}),
-      ...(body.retrievalPlan ? { reviewedPlan: true, exclusions: body.retrievalPlan.exclusions } : {}),
+      ...(body.retrievalPlan || mergedExclusions.length ? { reviewedPlan: Boolean(body.retrievalPlan), exclusions: mergedExclusions } : {}),
       ...(reviewedSelection && body.retrievalPlan?.related.length ? { reviewedSecondary:true } : {}),
       ...(commerceVersion ? {commerceVersion} : {}),
       ...(reviewedSelection ? {targetFactsVersion:2} : {}),
@@ -939,6 +942,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     .update(commerceVersion === 2 ? 'commerce-v2' : '')
     .update(windowVersion === 2 ? 'target-window-v2' : '')
     .update(body.analysisFocus ? JSON.stringify(['panels-v1',body.analysisFocus,plannedPanels]) : '')
+    .update(body.selectedMeaning ? JSON.stringify(['meaning-v1', body.selectedMeaning.id, body.selectedMeaning.includeTerms ?? [], body.selectedMeaning.excludeTerms ?? []]) : '')
     .update(selectionVersion ?? "v3.1").update(conditionPlan ?? "").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '')
     .update(body.supplementalMaterial?.length ? JSON.stringify(body.supplementalMaterial) : '').digest("hex");
 
@@ -1038,10 +1042,30 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     };
     progress?.update({stage:"finalizing", activity:"synthesizing", stageLabel: usable.length > 1
       ? "正在核对跨来源证据与重叠原文" : "正在整理本次发现", percent:96});
+    let meaningMatrix: ExploreAnalyzeResponse["meaningMatrix"];
+    if (body.selectedMeaning) {
+      meaningMatrix = {
+        selectedMeaningId: body.selectedMeaning.id,
+        selectedMeaningLabel: body.selectedMeaning.label,
+        rows: [],
+      };
+    } else if (body.query.trim()) {
+      const qs = await quickSearch(pool, actor, {
+        query: body.query.trim(),
+        platforms,
+        fromDate: body.from?.slice(0, 10),
+        toDate: body.to ? new Date(Date.parse(body.to) - 86_400_000).toISOString().slice(0, 10) : undefined,
+      }).catch(() => null);
+      if (qs?.documents.length) {
+        const rows = buildMeaningMatrix(body.query.trim(), qs.documents);
+        if (rows.length > 0) meaningMatrix = { rows };
+      }
+    }
     return finalizeAndPersist({
       studyId: createHash("sha256").update(JSON.stringify([scopeHash, platformStudies.map(({ platform, study }) => [platform, study?.studyId])])).digest("hex").slice(0, 32),
       dataVersion, query: body.query.trim(), generatedAt: new Date().toISOString(), elapsedMs: Date.now() - t0,
       sourceProfile, panels: [], retrieval, guidedNextSteps: [], platformStudies,
+      meaningMatrix,
       sourceOverlap: await verifySourceOverlap(platformStudies, retrieval?.purpose, data=>callPythonWorker(bridge,"analyze/overlap",data)),
     });
   }
@@ -1062,7 +1086,29 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       : secondaryTerms.length ? Math.min(120, Math.max(25, Math.floor(cap / 4))) : 0;
     const primaryLimit = currentSelection ? cap : cap - secondaryLimit;
     const snapshotIds = alignedSelection ? options?.replay?.request.researchAccess?.onlineDocumentIds : undefined;
-    const first = await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: primaryLimit }, onlineTerms, snapshotIds, forms);
+    const rawFirst = await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: primaryLimit }, onlineTerms, snapshotIds, forms);
+    const filterBySelectedMeaning = <T extends { title?: string; text: string }>(docs: T[]): T[] => {
+      if (!body.selectedMeaning) return docs;
+      const staticEntry = queryMeanings(originalQuery);
+      const staticChoice = staticEntry?.meanings.find((m) => m.id === body.selectedMeaning!.id);
+      const domainChoice = GENERIC_DOMAIN_SENSES.find((m) => m.id === body.selectedMeaning!.id);
+      const targetRegex = staticChoice?.match ?? domainChoice?.match;
+      const otherStaticRegexes = staticEntry?.meanings.filter((m) => m.id !== body.selectedMeaning!.id).map((m) => m.match) ?? [];
+      const excludeLower = (body.selectedMeaning.excludeTerms ?? []).map((t) => t.toLowerCase()).filter(Boolean);
+      const includeLower = (body.selectedMeaning.includeTerms ?? []).map((t) => t.toLowerCase()).filter(Boolean);
+      return docs.filter((doc) => {
+        const ctx = `${doc.title ?? ""}\n${doc.text}`;
+        const lower = ctx.toLowerCase();
+        if (excludeLower.some((ex) => lower.includes(ex))) return false;
+        if (otherStaticRegexes.some((rx) => rx.test(ctx)) && (!targetRegex || !targetRegex.test(ctx))) return false;
+        if (targetRegex) return targetRegex.test(ctx);
+        if (includeLower.length > 0) return includeLower.some((inc) => lower.includes(inc));
+        return true;
+      });
+    };
+    const first = body.selectedMeaning
+      ? { ...rawFirst, docs: filterBySelectedMeaning(rawFirst.docs), rawCount: filterBySelectedMeaning(rawFirst.docs).length }
+      : rawFirst;
     checkCancellation();
     const terms = !secondaryLimit ? [] : currentSelection
       ? [...new Set([...secondaryTerms.slice(0, 2), ...(body.retrievalPlan ? [] : candidateConcepts(first.docs, indexedTerms)), ...secondaryTerms])].slice(0, body.retrievalPlan ? 8 : 5)

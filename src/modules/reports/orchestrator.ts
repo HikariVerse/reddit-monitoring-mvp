@@ -1,11 +1,14 @@
 import { recordCompletedTick, scheduleWindow } from "./schedule-clock";
 import { createHash, randomUUID } from "node:crypto";
-import { sharedModelBudget, recoverModelHolds } from './token-budget';
+import { sharedModelBudget, recoverModelHolds, readScheduleDailyTokens } from './token-budget';
 import { isDeepStrictEqual } from "node:util";
 import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import { summarizeReportScopes } from "../../../packages/contracts/src/reports";
 import { commerceSectionOrder } from "../../../packages/contracts/src/report-reading";
+import { inferReportPurpose } from "../../../packages/contracts/src/report-purpose";
+import { selectedMaterial, studyMaterial, validateSelectionInput } from "./decision-material";
+import { buildDecisionReport, isBrief } from "./decision-report";
 import type {
   ReportRunActionInputType,
   ReportRunCreateInputType,
@@ -442,7 +445,7 @@ export async function executeReportRun(
       } else if (projectId) {
         // Verify project is readable; if writable, we can attach batches/archiveRef
         const proj = await projectSources(pool, actor, projectId);
-        if (!runRow.schedule_id && proj.can_edit && batchIds.length > 0 && proj.dataset_mode === "batch") {
+        if (!isBrief(plan) && !runRow.schedule_id && proj.can_edit && batchIds.length > 0 && proj.dataset_mode === "batch") {
           for (const bid of batchIds) {
             await attachBatchToProject(pool, actor, projectId, bid).catch(() => {});
           }
@@ -724,16 +727,31 @@ export async function executeReportRun(
     } else {
       await updateRunState(pool, runId, {
         state: "analyzing",
-        stageLabel: "正在执行真实数据分析与证据抽样",
+        stageLabel: isBrief(plan) ? "正在核对原文与研究范围" : "正在执行真实数据分析与证据抽样",
         stepProgress: { ...progress, stageIndex: hasCollection ? 3 : 2, totalStages: hasCollection ? 5 : 4 },
       });
 
       let bundle: AdaptedAnalysisBundle;
       const refreshedActor = await hydrateActorByUserId(pool, runRow.owner_user_id);
       if (!refreshedActor) fail(403, "actor_revoked");
-      const parsed = parseResearchQuery({ topic: plan.topic, question: plan.question, englishQuery: plan.englishQuery, retrievalPlan: plan.retrievalPlan });
+      const brief = isBrief(plan);
+      const granted = runRow.plan_json.grantedSources;
+      if (brief && Array.isArray(granted)) {
+        refreshedActor.allowedSourceIds = granted.filter((id): id is string =>
+          typeof id === "string" && (!refreshedActor.allowedSourceIds || refreshedActor.allowedSourceIds.includes(id)));
+        if (!refreshedActor.allowedSourceIds.length) fail(403, "run_source_revoked");
+      }
+      const parsed = parseResearchQuery({ topic: plan.topic, question: brief ? undefined : plan.question, englishQuery: plan.englishQuery, retrievalPlan: plan.retrievalPlan });
+      const adapt = async (study:Parameters<typeof adaptExploreAnalysis>[0], meta:NonNullable<Parameters<typeof adaptExploreAnalysis>[3]>) => {
+        if (!brief) return adaptExploreAnalysis(study, refreshedActor, archiveRuntime, meta);
+        if (!archiveRuntime) fail(503, "analysis_unavailable");
+        return buildDecisionReport(plan, await studyMaterial(study, refreshedActor, archiveRuntime, meta));
+      };
 
-      if (plan.primarySource === "stories") {
+      if (plan.selectedScope) {
+        if (!brief) fail(422, 'invalid_selected_scope');
+        bundle = buildDecisionReport(plan, await selectedMaterial(pool, refreshedActor, plan.selectedScope));
+      } else if (plan.primarySource === "stories") {
         bundle = await adaptStoriesAnalysis(pool, refreshedActor, plan);
       } else if (plan.primarySource === "monitor" && plan.monitorId) {
         const days = plan.from && plan.to ? Math.max(1, Math.ceil((Date.parse(plan.to) - Date.parse(plan.from)) / 86_400_000)) : 14;
@@ -763,7 +781,7 @@ export async function executeReportRun(
           });
           saved = await archiveRuntime.loadStudy(refreshedActor, fresh.studyId);
         }
-        bundle = await adaptExploreAnalysis(saved.response, refreshedActor, archiveRuntime, {
+        bundle = await adapt(saved.response, {
           projectId: saved.projectId ?? projectId,
           archiveRefId: saved.archiveRefId ?? archiveRefId,
           researchAccess: saved.request.researchAccess,
@@ -792,9 +810,9 @@ export async function executeReportRun(
                 : parsed.pgTerms.length > 0
                   ? parsed.pgTerms.join(" OR ")
                   : plan.topic || ""),
-          purpose: plan.question || plan.focus,
+          purpose: brief ? undefined : plan.question || plan.focus,
           retrievalWidth: plan.retrievalWidth,
-          useModelTerms: plan.useModelTerms,
+          useModelTerms: brief ? false : plan.useModelTerms,
           retrievalPlan: plan.retrievalPlan,
           supplementalMaterial: supplementalMaterial(),
           sourceMode,
@@ -815,7 +833,7 @@ export async function executeReportRun(
           limit: plan.sampleLimit ?? 2000,
         });
         const saved = await archiveRuntime.loadStudy(refreshedActor, exploreRes.studyId);
-        bundle = await adaptExploreAnalysis(exploreRes, refreshedActor, archiveRuntime, {
+        bundle = await adapt(exploreRes, {
           projectId,
           archiveRefId,
           batchIds,
@@ -847,7 +865,7 @@ export async function executeReportRun(
       scopes = bundle.scopes;
       evidence = bundle.evidence;
       dataVersion = bundle.dataVersion;
-      orderedSections = assembleOrderedSections(plan, bundle);
+      orderedSections = brief ? Array.from(bundle.sectionsById.values()) : assembleOrderedSections(plan, bundle);
 
     }
 
@@ -872,7 +890,8 @@ export async function executeReportRun(
     }
 
     // ---------------- PHASE 4: Writing (Real LLM chapter synthesis with checkpoints & pure-data fallback) ----------------
-    const skipLlm = Boolean(plan.skipLlm || options?.deliverPureDataOnly);
+    const decision = orderedSections[0]?.decision;
+    const skipLlm = Boolean(decision || plan.skipLlm || options?.deliverPureDataOnly);
     const verifyCurrentAccess = async () => {
       const currentActor = await hydrateActorByUserId(pool, runRow.owner_user_id);
       if (!currentActor) fail(403, "actor_revoked");
@@ -1051,7 +1070,7 @@ export async function executeReportRun(
         if (sec.id === "business_actions") sec.narrative = synth.actionsNarrative;
       }
       await saveWritingCheckpoint();
-    } else {
+    } else if (!decision) {
       // Pure-data report mode: synthesize substantive cross-section executive summary & actions
       for (const sec of orderedSections) {
         sec.narrative = buildPureDataNarrative(sec, lang, plan.detailLevel === "compact");
@@ -1130,7 +1149,8 @@ export async function executeReportRun(
       const finalState: ReportRunStateType = doc.mode === "pure_data" && !skipLlm && !llmCfg.enabled ? "pure_data_ready" : "ready";
       await updateRunState(client, runId, {
         state: finalState,
-        stageLabel: mode === "pure_data" ? "纯数据研究报告已生成" : "研究报告已生成",
+        stageLabel: decision ? (decision.purpose === "digest" ? "检索简报已生成" : "研究简报已生成")
+          : mode === "pure_data" ? "纯数据研究报告已生成" : "研究报告已生成",
         projectId,
         reportId: doc.id,
         narrativeCheckpoint: checkpoints,
@@ -1202,6 +1222,23 @@ export async function startOrReuseReportRun(
   },
 ) {
   const { pool } = deps;
+  validateSelectionInput(input);
+  const brief = isBrief(input);
+  if (brief) {
+    if (input.mode === "continuous" || input.tracking || input.collectionAction?.enabled ||
+        input.collectionActions?.some(row => row.action.enabled) || input.useModelTerms || input.skipLlm === false ||
+        input.primarySource === "stories" || input.primarySource === "monitor" ||
+        (input.primarySource === "project" && !input.projectId) || input.language === "en" ||
+        extra?.scheduleId || (extra?.executionKind && extra.executionKind !== "report"))
+      fail(422, "短报可用已有研究和站内资料生成，暂不支持持续跟踪、外部采集或模型扩展。");
+    if (input.delivery === "decision") {
+      const question = input.question?.trim() || input.focus?.trim();
+      if (!question) fail(422, "请填写想回答的业务问题，或选择只导出检索结果。");
+      const reading = inferReportPurpose(question);
+      if (reading.ambiguity) fail(422, reading.ambiguity);
+    }
+    input = {...input, skipLlm:true, useModelTerms:false};
+  }
   if (input.aiFilters && (!extra?.scheduleSlot || input.primarySource!=="stories" || input.feedSelection)) fail(422, "invalid_ai_source");
   if (input.feedSelection && (input.primarySource !== "stories" || input.collectionAction?.enabled || input.collectionActions?.some(item => item.action.enabled) ||
       (input.mode === "continuous" && !extra?.scheduleSlot) || input.tracking || input.supplementalMaterial?.length)) fail(422, "invalid_feed_source");
@@ -1209,7 +1246,7 @@ export async function startOrReuseReportRun(
   if (input.tracking && input.mode !== "continuous") fail(400, "continuous_tracking_not_enabled");
   const collection = validateReportCollectionItems(input);
   const storedPlan = JSON.parse(JSON.stringify({...input, executionKind:extra?.executionKind,
-    ...(extra?.executionKind==="analysis" && !extra.scheduleId ? {grantedSources:actor.allowedSourceIds} : {})}));
+    ...(brief || extra?.executionKind==="analysis" && !extra.scheduleId ? {grantedSources:actor.allowedSourceIds} : {})}));
   const findExisting = async () => {
     const { rows: [existing] } = await pool.query<ReportRunRow>(
       `SELECT * FROM report_run
@@ -1225,7 +1262,15 @@ export async function startOrReuseReportRun(
     return formatRunForActor(pool, actor, existing, deps.archiveRuntime);
   };
 
-  if (input.primarySource === "explore_study") {
+  if (input.selectedScope) {
+    if (input.idempotencyKey) {
+      const existing = await findExisting();
+      if (existing) return existing;
+    }
+    // Validate membership before consuming a run. The worker independently
+    // resolves the selection against current permissions before persisting.
+    await selectedMaterial(pool, actor, input.selectedScope);
+  } else if (input.primarySource === "explore_study") {
     // An idempotent retry returns its existing, access-filtered run even if access
     // has changed since submission. A new run always needs an authorized snapshot.
     if (input.idempotencyKey || extra?.scheduleSlot) {
@@ -1244,6 +1289,7 @@ export async function startOrReuseReportRun(
     .update(input.primarySource === "stories" ? JSON.stringify([input.storyView, input.storyDate, input.sourceGroup,
       input.platforms, input.feedSelection, input.expectedFeedVersion, input.retrievalWidth]) : "")
     .update(input.aiFilters ? JSON.stringify(input.aiFilters) : "")
+    .update(brief ? JSON.stringify([input.delivery,input.question,input.focus,input.selectedScope]) : "")
     .update(input.analysisFocus ?? "")
     .update(input.primarySource === "explore_study" ? input.reuseStudyId! : "")
     .update(input.retrievalPlan ? JSON.stringify(input.retrievalPlan) : '')
@@ -1336,7 +1382,7 @@ export async function handleReportRunAction(
     const statuses = { ...(run.step_progress_json.modelSectionStatus as Record<string, unknown> ?? {}) };
     delete statuses[action.sectionId]; delete statuses.executive_summary;
     const plan = { ...run.plan_json, idempotencyKey: key, projectId: parent.project_id ?? undefined, mode: 'single', tracking: undefined, draftId: undefined,
-      collection: undefined, collectionActions: undefined, focus: action.focusOverride?.trim() || run.plan_json.focus,
+      collectionAction: undefined, collectionActions: undefined, focus: action.focusOverride?.trim() || run.plan_json.focus,
       parentReportId: run.report_id, regeneratedSectionId: action.sectionId, regeneratedReportVersion: parent.report_version + 1 };
     const inserted = (await pool.query<ReportRunRow>(`INSERT INTO report_run
       (id,owner_user_id,idempotency_key,template,title,project_id,scope_hash,data_version,plan_json,state,stage_label,
@@ -1512,17 +1558,8 @@ export async function triggerReportScheduleOnce(
     }
   }
   if (kind === "report" && cfg.skipLlm !== true && schedule.max_daily_tokens > 0) {
-    const { rows: [usageRow] } = await pool.query<{ used: number }>(
-      `SELECT COALESCE(SUM(
-         CASE WHEN (llm_usage_json->>'totalTokens') ~ '^[0-9]+$'
-              THEN (llm_usage_json->>'totalTokens')::int ELSE 0 END
-       ), 0)::int AS used
-       FROM report_run
-       WHERE schedule_id = $1
-         AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`,
-      [schedule.id],
-    );
-    if ((usageRow?.used ?? 0) >= schedule.max_daily_tokens) {
+    const usedTokens = await readScheduleDailyTokens(pool, schedule.id);
+    if (usedTokens >= schedule.max_daily_tokens) {
       if (!slotOverride) {
         const nextRunAt = await computeNextRunAt(pool, schedule.cadence, schedule.interval_minutes, schedule.timezone, now);
         await pool.query(

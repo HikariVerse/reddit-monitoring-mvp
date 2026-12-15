@@ -122,13 +122,22 @@ function ActiveAccountColumn({
       </div>
       <BrowserSessionsCard userId={actor.userId} />
       {sessionMfaActive && <MfaSecurityCard />}
-      {siteKey && <section className="ds-card" style={{ marginTop: 12 }}>
+      <section className="ds-card" style={{ marginTop: 12 }}>
         <div className="ds-card-bd">
-          <h2>{t('Verify account email', '验证账户邮箱')}</h2>
-          <AccountEmailStart siteKey={siteKey} purpose="verify" />
-          {actor.role === 'viewer' && <AccountPasswordForm />}
+          <h2>{t('Email verification & password', '账户邮箱验证与密码安全')}</h2>
+          {siteKey ? (
+            <AccountEmailStart siteKey={siteKey} purpose="verify" />
+          ) : (
+            <p style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 12 }}>
+              {t(
+                'Account email verification requires Turnstile configuration on this deployment.',
+                '当前环境未启用人机校验，暂不支持在线发送验证邮件；您仍可在下方修改登录密码。',
+              )}
+            </p>
+          )}
+          <AccountPasswordForm />
         </div>
-      </section>}
+      </section>
     </div>
   );
 }

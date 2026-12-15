@@ -128,6 +128,7 @@ export type ModuleAvailabilityState =
   | "failed";
 
 export interface ReportSectionData {
+  decision?:import('../../../packages/contracts/src/report-purpose').DecisionReport;
   id: string;
   moduleId: string;
   title: string;
@@ -344,16 +345,6 @@ export const REPORT_MODULE_CATALOG: readonly ReportModuleCatalogItem[] = [
     applicableTemplates: ["commerce", "custom"],
     supportedSources: ["archive", "pg_content", "project", "explore_study"],
     defaultForTemplates: ["commerce", "custom"],
-  },
-  {
-    id: "competitor_comparison",
-    title: "多对象与竞品声量对比",
-    description: "基于项目 L2 引擎的对象声量、独占讨论、Jaccard 重叠与差异词",
-    engineSource: "project_l2",
-    metricIds: ["L2-OBJ", "L2-JACCARD", "L2-LOGODDS"],
-    applicableTemplates: ["commerce", "social", "custom"],
-    supportedSources: ["project"],
-    defaultForTemplates: [],
   },
   {
     id: "monitor_tracking",
