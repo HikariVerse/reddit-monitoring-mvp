@@ -1,3 +1,21 @@
+/**
+ * The executive prompt already binds each measured value to its source, label,
+ * unit and denominator. Keep column membership but do not pay to repeat them in
+ * every chapter. Never remove an unbound measurement or a source attribution.
+ */
+export function referenceBoundMetrics<M extends {id:string;evidenceIds?:readonly string[]}, C extends {
+  sectionId:string; metrics:readonly M[];
+}>(chapters:readonly C[],bindings:Readonly<Record<string,string>>){
+  return chapters.map(chapter=>({
+    ...chapter,
+    metrics:chapter.metrics.map(metric=>{
+      const key=chapter.sectionId+':'+metric.id;
+      if(!Object.hasOwn(bindings,key)||!bindings[key])return metric;
+      return {id:metric.id,...(metric.evidenceIds?.length?{evidenceIds:metric.evidenceIds}:{})};
+    }),
+  }));
+}
+
 /** Bound structured model input without splitting JSON, numbers, chart axes or claims under review. */
 export function boundedResearchPacket<T>(input: T, maxChars: number, options?: { preserveRecords?: boolean }): { value: T; json: string } | null {
   const value = structuredClone(input) as T;
