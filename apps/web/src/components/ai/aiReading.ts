@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 
 export type TimelineZoom = '6m' | '12m' | 'year' | 'month' | 'week';
-export const eventLimit = 150;
+export const eventLimit = 100;
 
 export const eventTypes = {
   model_release: ['Model release', '新模型发布'],
@@ -98,9 +98,25 @@ function buildTimeBuckets(zoom: TimelineZoom, anchor: Date, todayIso: string): T
   return buckets;
 }
 
-export function useTimelineWindow() {
-  const [zoom, setZoom] = useState<TimelineZoom>('12m');
-  const [anchor, setAnchor] = useState(() => new Date());
+export function calendarScope(search:string) {
+  const q = new URLSearchParams(search);
+  const zoom=q.get('zoom');
+  const anchor=q.get('anchor')||'';
+  const offset=Number(q.get('offset'));
+  const vendor=q.get('vendor')||'';
+  return {
+    zoom:(['6m','12m','year','week','month'].includes(zoom||'')?zoom:'12m') as TimelineZoom,
+    anchor:/^(19|20)\d\d-\d\d-\d\d$/.test(anchor)&&Number.isFinite(Date.parse(anchor))?new Date(anchor):new Date(),
+    vendor:/^[a-z0-9][a-z0-9_-]{0,47}$/.test(vendor)?vendor:'',
+    eventType:Object.hasOwn(eventTypes,q.get('eventType')||'')?q.get('eventType')!:'',
+    eventStatus:Object.hasOwn(eventStatuses,q.get('eventStatus')||'')?q.get('eventStatus')!:'',
+    q:(q.get('q')||'').slice(0,120), offset:offset>0&&offset<=5000&&offset%eventLimit===0?offset:0,
+  };
+}
+
+export function useTimelineWindow(initial=calendarScope('')) {
+  const [zoom, setZoom] = useState<TimelineZoom>(initial.zoom);
+  const [anchor, setAnchor] = useState(initial.anchor);
   const todayIso = toIsoDate(new Date());
   const buckets = useMemo(() => buildTimeBuckets(zoom, anchor, todayIso), [zoom, anchor, todayIso]);
 
@@ -117,5 +133,5 @@ export function useTimelineWindow() {
     });
   }
 
-  return {zoom, setZoom, shift, buckets, from:buckets[0].startIso, to:buckets[buckets.length - 1].endIso};
+  return {zoom, setZoom, shift, anchor:toIsoDate(anchor),setAnchor, buckets, from:buckets[0].startIso, to:buckets[buckets.length - 1].endIso};
 }

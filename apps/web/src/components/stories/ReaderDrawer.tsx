@@ -254,10 +254,12 @@ export function ReaderDrawer({
             )}
           </article>
 
+          {preview.continuity && <EditionProgress preview={preview} onSelect={onSelectRelated}/>}
           {preview.related && preview.related.length > 0 && (
             <section className="reading-surface">
               <h3 className="reading-heading">
-                {t(`Related Coverage (${preview.related.length})`, `同一事件的其他报道（${preview.related.length}）`)}
+                {preview.previousEdition?t('Return to current coverage','返回本期报道'):
+                  t(`Related Coverage (${preview.related.length})`, `同一事件的其他报道（${preview.related.length}）`)}
               </h3>
               <ul className="story-related-list">
                 {preview.related.map((rel) => {
@@ -391,4 +393,26 @@ export function ReaderDrawer({
       </aside>
     </div>
   );
+}
+
+function EditionProgress({preview,onSelect}:{preview:ReaderPreview;onSelect:(item:StoryEvidence)=>void}) {
+  const {t}=useI18n();
+  const data=preview.continuity!;
+  return <section className="reading-surface edition-progress">
+    <h3 className="reading-heading">{preview.previousEdition?t('Reading the previous edition','正在阅读上期报道'):t('Follow this story','跨期跟进')}</h3>
+    <p>{t('Two 24-hour windows split at ','前后各 24 小时，分界点为 ')}{formatExactTime(data.boundary)}
+      {t(' (08:00 Shanghai)','（上海时间 08:00）')}</p>
+    {data.previousCount>0 && <>
+      <strong>{t('Reports','报道')} {data.previousCount} → {data.currentCount} · {t('Sources','独立来源')} {data.previousSources} → {data.currentSources}</strong>
+      <p>{t(data.sharedSources+' sources appeared in both periods. ',data.sharedSources+' 个来源两期都有报道。')}
+        {data.changedTitles?t('Headlines changed. Compare the original statements before drawing conclusions.','标题有变化，请对照原文确认事实或口径是否变化。'):
+          t('Headlines repeat. Additional coverage may be syndicated.','标题重复，可能是转载，未必有新进展。')}</p>
+    </>}
+    {data.lateCount>0 && <p>{t(data.lateCount+' earlier items arrived too late for the previous edition.',data.lateCount+' 条旧资料在上期截稿后才收录，未计入对照。')}</p>}
+    {data.limitedSources>0 && <p>{t('New or delayed sources limit comparison.','部分来源刚接入或更新延迟，跨期覆盖可能不同。')}</p>}
+    {data.previous.map(item=><div key={item.id} style={{marginTop:8}}>
+      <span>{t('Previous edition','上期')} · {item.sourceLabel} · {formatExactTime(item.publishedAt??item.discoveredAt)}</span>
+      <button type="button" disabled={item.id===preview.id} className="story-link-btn" onClick={()=>onSelect(item)}>{decodeHtmlEntities(item.title)}</button>
+    </div>)}
+  </section>;
 }

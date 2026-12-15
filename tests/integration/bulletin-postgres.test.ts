@@ -64,7 +64,16 @@ test("historical edition, insight filters and social card selections preserve au
   const list: StoryFeed = await get("/v1/content/stories" + query);
   assert.equal(list.totalCount, 2);
   assert.deepEqual([list.from, list.to], [at(24),at(0)]);
-  assert.equal(list.items.find(s => s.representative.title === title)?.representative.sourceId, follow);
+  const continued=list.items.find(s=>s.representative.title===title)!;
+  assert.equal(continued.representative.sourceId,follow);
+  assert.equal(continued.relatedCount,0);
+  assert.equal(continued.continuity?.previous[0].sourceLabel,'Original wire');
+  assert.equal(continued.continuity?.boundary,at(24));
+  assert.equal(continued.continuity?.currentCount,1);
+  assert.equal(continued.continuity?.previousCount,1);
+  assert.equal(continued.continuity?.sharedSources,0);
+  const restricted:StoryFeed=await get('/v1/content/stories'+query+'&tier=T2');
+  assert.equal(restricted.items.find(s=>s.representative.title===title)?.continuity,undefined);
   const insights: StoryInsights = await get("/v1/content/stories/insights" + query);
   for (const term of insights.hotKeywords.items) {
     const filtered: StoryFeed = await get("/v1/content/stories" + query + "&term=" + encodeURIComponent(term.term));

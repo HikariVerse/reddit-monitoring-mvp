@@ -8,6 +8,7 @@ interface AiOfficialUpdatesProps {
   updates: AiOfficialUpdateItem[];
   loading: boolean;
   onRetry?: () => void;
+  calendarVendor?: string;
   selectedVendor: string;
   onSelectVendor: (slug: string) => void;
   onOpenEvent: (eventId: string) => void;
@@ -19,6 +20,7 @@ export function AiOfficialUpdates({
   updates,
   loading,
   onRetry,
+  calendarVendor,
   selectedVendor,
   onSelectVendor,
   onOpenEvent,
@@ -34,6 +36,9 @@ export function AiOfficialUpdates({
           <p className="ai-section__sub">{t('Recent posts from vendor blogs, changelogs and research feeds.', '厂商博客、更新日志与研究频道的最新公告。')}</p>
         </div>
 
+        {calendarVendor && calendarVendor!==selectedVendor && <button type="button" className="ai-pill-btn" onClick={()=>onSelectVendor(calendarVendor)}>
+          {t('Match calendar vendor','沿用日历厂商')}
+        </button>}
         <label className="ai-updates-filter">{t('Vendor', '公告厂商')}
           <select className="ai-dark-select" value={selectedVendor} onChange={e => onSelectVendor(e.target.value)}>
             <option value="">{t('All', '全部厂商')}</option>
@@ -77,6 +82,8 @@ export function AiOfficialUpdates({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {u.publishedAt && Date.now()-Date.parse(u.publishedAt)>30*86400000 &&
+                  <span className="ai-old-note">{t('Over 30 days old · check the release calendar','已超过 30 天，请核对最新日历')}</span>}
                 {u.linkedEvents.length > 0 && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {u.linkedEvents.map((ev) => (

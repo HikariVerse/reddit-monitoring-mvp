@@ -51,6 +51,8 @@ export interface AiEventReferenceItem {
   sourceTier: string;
   excerpt: string | null;
   capturedAt?: string;
+  verifiedAt?: string|null;
+  articlePublishedAt?: string|null;
 }
 
 export interface AiReleaseEventItem {
@@ -265,8 +267,8 @@ function toQs(params: Record<string, string | number | undefined | null>): strin
 
 export const aiApi = {
   listVendors: () => aiFetch<{ items: AiVendorItem[] }>('/v1/ai/vendors'),
-  listEvents: (q: { vendor?: string; eventType?: string; eventStatus?: string; from?: string; to?: string; q?: string; limit?: number }) =>
-    aiFetch<{ items: AiReleaseEventItem[] }>(`/v1/ai/events${toQs(q)}`),
+  listEvents: (q: { precision?:"day";offset?:number;vendor?: string; eventType?: string; eventStatus?: string; from?: string; to?: string; q?: string; limit?: number }) =>
+    aiFetch<{ items: AiReleaseEventItem[];total:number }>(`/v1/ai/events${toQs(q)}`),
   getEventDetail: (id: string) => aiFetch<AiEventDetail>(`/v1/ai/events/${encodeURIComponent(id)}`),
   listUpdates: (q: { vendor?: string; limit?: number }) =>
     aiFetch<{ items: AiOfficialUpdateItem[] }>(`/v1/ai/updates${toQs(q)}`),

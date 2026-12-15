@@ -1240,6 +1240,8 @@ export async function startOrReuseReportRun(
     .update(JSON.stringify([actor.userId, input.template, input.primarySource, input.topic, input.englishQuery ?? "", input.projectId ?? null, input.from ?? null, input.to ?? null, input.batchIds ?? [], input.archiveRefId ?? null, input.sections ?? []]))
     .update(input.primarySource === "stories" ? JSON.stringify([input.storyView, input.storyDate, input.sourceGroup,
       input.platforms, input.feedSelection, input.expectedFeedVersion, input.retrievalWidth]) : "")
+    .update(input.aiFilters ? JSON.stringify(input.aiFilters) : "")
+    .update(input.analysisFocus ?? "")
     .update(input.primarySource === "explore_study" ? input.reuseStudyId! : "")
     .update(input.retrievalPlan ? JSON.stringify(input.retrievalPlan) : '')
     .digest("hex")

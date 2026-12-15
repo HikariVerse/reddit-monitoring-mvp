@@ -126,6 +126,7 @@ export interface StoryItem {
   excerpt: string | null;
   related: StoryEvidence[];
   relatedCount: number;
+  continuity?: import('../../../../packages/contracts/src/content-stories.js').StoryFeed['items'][number]['continuity'];
   sourceCount: number;
   heat48h: number;
   tierBreakdown: {

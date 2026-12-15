@@ -64,6 +64,29 @@ function evidence(row: Row): StoryEvidence {
   };
 }
 
+// Compare the same two adjacent Shanghai editions using only records visible
+// at each cutoff. Never add an earlier article to the current evidence set.
+function editionContinuity(group:Entry[], current:Entry[], boundary:number) {
+  const older = group.filter(entry=>entry.time>=boundary-24*hour && entry.time<boundary);
+  if (!older.length) return;
+  const previous = older.flatMap(entry=>{
+    const seen = entry.discoveries.filter(r=>r.first_fetched_at.getTime()<boundary && r.event_at.getTime()<boundary);
+    if (!seen.length) return [];
+    return [{entry,seen,article:evidence(seen[0])}];
+  }).sort((a,b)=>b.entry.time-a.entry.time || a.entry.id.localeCompare(b.entry.id));
+  const prior = new Set(previous.flatMap(p=>p.seen.map(r=>r.participant)));
+  const active = current.flatMap(e=>e.discoveries.filter(r=>r.event_at.getTime()>=boundary));
+  const now = new Set(active.map(r=>r.participant));
+  const titles = new Set(previous.map(p=>p.article.title.toLowerCase().trim()));
+  return {
+    boundary:new Date(boundary).toISOString(), previous:previous.slice(0,3).map(p=>p.article),
+    previousCount:previous.length,currentCount:current.length,
+    previousSources:prior.size,currentSources:now.size,sharedSources:[...now].filter(id=>prior.has(id)).length,
+    lateCount:older.length-previous.length,limitedSources:new Set(active.filter(r=>!r.comparable).map(r=>r.participant)).size,
+    changedTitles:previous.length>0 && current.some(e=>!titles.has(e.title.toLowerCase().trim())),
+  };
+}
+
 function participantHeat(group: Entry[], at: number, comparable: boolean) {
   const contributions = new Map<string, number>();
   for (const item of group) {
@@ -393,6 +416,7 @@ export async function readStoryWindow(
     const story: StoryFeed["items"][number] = {
       storyKey: group[0].id, representative: representative.evidence, excerpt: representative.excerpt,
       related: related.slice(0, 6).map(item => item.evidence), relatedCount: related.length,
+      ...(view==="digest" && !researchWindow ? {continuity:editionContinuity(group,recent,from)} : {}),
       ...storyMicrocharts(active, to, activeFrom),
       sourceCount: activeSources, heat48h: current.heat, change6h: change, trend, badges: badge ? [badge] : [], updatedAt,
     };

@@ -988,6 +988,11 @@ export function StoriesPage({
                       <span className="story-author">{item.author}</span>
                     </>
                   )}
+                  {story.continuity && story.continuity.previousCount>0 && (
+                    <button type="button" className="story-source-btn story-flag story-flag--mint" onClick={openDrawer}>
+                      {t('Compare editions','对照上期')} · {story.continuity.previousCount} → {story.continuity.currentCount}
+                    </button>
+                  )}
                   {story.sourceCount >= 2 && (
                     <span className="story-flag story-flag--mint tabular-nums">
                       {story.sourceCount} {t('sources', '个来源跟进')}
@@ -1131,7 +1136,7 @@ export function StoriesPage({
           actor={actor}
           onOpenAuth={onOpenAuth}
           onSelectRelated={(rel) => reader.story && setReader(eventPreview(reader.story, rel.id, reader.briefingPath))}
-          briefing={briefingPath && reader.briefingPath === briefingPath && !storiesQuery.isFetching
+          briefing={!reader.previousEdition && briefingPath && reader.briefingPath === briefingPath && !storiesQuery.isFetching
             ? {totalCount, open:() => onNavigate(briefingPath)} : undefined}
           onOpenFullDetail={onOpenContentDetail}
           onClose={() => setReader(null)}

@@ -13,10 +13,11 @@ interface AiEventDrawerProps {
   eventId: string | null;
   onClose: () => void;
   onSelectEvent: (eventId: string) => void;
+  onFollow?:(vendor:string)=>void;
   onOpenContent?: (contentId: string) => void;
 }
 
-export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }: AiEventDrawerProps) {
+export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent,onFollow }: AiEventDrawerProps) {
   const { t, lang } = useI18n();
   const detailQ = useAiEventDetailQuery(eventId);
   const [share, setShare] = useState<'copied' | 'failed'>();
@@ -80,7 +81,22 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
               )}
             </div>
 
-            <BriefExport kind="ai" id={ev.id}/>
+            <div className={'ai-follow state-'+ev.eventStatus}>
+              <strong>{aiLabel(eventStatuses,ev.eventStatus,t)} · {displayEventDate(ev,t)}</strong>
+              <p>{ev.eventStatus==='announced_future' ? t('Announced only. Confirm availability before relying on this date.','这是预告。实际开放情况需再核对官方公告。'):
+                ev.eventStatus==='deprecated'?t('Deprecation may precede retirement. Check migration deadlines.','弃用后可能暂时可用，请核对迁移截止日。'):
+                ev.eventStatus==='retired'?t('Retired. Check replacements before use.','已下线，请核对替代版本。'):
+                  t('A release entry describes that date. Check later changes below.','发布记录对应当时状态，当前可用性需结合后续变更核对。')}</p>
+              {ev.effectiveOn && <p>{t('Effective','生效日期')} · {ev.effectiveOn}</p>}
+              {ev.publishedAt && <p>{t('Catalog checked','台账核验于')} · {ev.publishedAt.slice(0,10)}
+                {Date.now()-Date.parse(ev.publishedAt)>90*86400000 && t(' · over 90 days ago',' · 距今已超过 90 天')}</p>}
+            </div>
+            <div className="ai-inline-actions">
+              <BriefExport kind="ai" id={ev.id}/>
+              {onFollow && <button type="button" className="ai-pill-btn" onClick={()=>onFollow(ev.vendorSlug)}>
+                {t('Filter calendar and updates','日历与公告只看')} {ev.vendorName}
+              </button>}
+            </div>
             <div className="ai-drawer__meta-grid">
               <div className="ai-drawer__meta-card">
                 <div style={{ fontSize: 11, color: 'var(--ds-text-secondary)', marginBottom: 2 }}>{t('Event Date', '事件日期')}</div>
@@ -118,7 +134,7 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
             <div>
               <h3 style={{ margin: '0 0 8px', fontSize: 14, fontWeight: 700 }}>{t('Evidence', '原始证据')} · {ev.references.length}</h3>
               {ev.references.length === 0 ? (
-                <p style={{ fontSize: 13, color: 'var(--ds-text-secondary)', margin: 0 }}>{t('No linked references.', '暂无关联链接。')}</p>
+                <p style={{ fontSize: 13, color: 'var(--ds-text-secondary)', margin: 0 }}>{t('No source link. Confirm the announcement before relying on this entry.', '尚无可回查的来源链接，请先核实官方公告。')}</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {ev.references.map((ref) => (
@@ -128,8 +144,11 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
                     >
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 11, fontWeight: 700, color: ref.role === 'primary' ? 'var(--ds-signal)' : 'var(--ds-text-secondary)' }}>
-                          {ref.role === 'primary' ? t('Primary Official Source', '官方主证据') : ref.sourceTier}
+                          {ref.role === 'primary' ? t('Primary reference', '主要证据') : t('Supporting reference','补充证据')} · {ref.sourceTier}
+                          {ref.verifiedAt && ' · '+t('Verified','核验于')+' '+ref.verifiedAt.slice(0,10)}
                         </div>
+                        {safeHttpUrl(ref.url) && <div className="ai-ref-domain">{new URL(ref.url).hostname}
+                          {ref.articlePublishedAt && ' · '+ref.articlePublishedAt.slice(0,10)}</div>}
                         <div className="ai-drawer__source">
                           {ref.title?.trim() && ref.title.trim() !== ref.url ? ref.title :
                             safeHttpUrl(ref.url) ? new URL(ref.url).hostname : t('Untitled reference', '未命名来源')}
@@ -194,11 +213,12 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent }
                     <button
                       key={node.id}
                       type="button"
-                      className={`ai-pill-btn ${node.id === ev.id ? 'is-active' : ''}`}
+                      aria-current={node.id===ev.id?'step':undefined}
+                      className={`ai-pill-btn ai-chain-link state-${node.eventStatus} ${node.id === ev.id ? 'is-active' : ''}`}
                       style={{ justifyContent: 'space-between', borderRadius: 10 }}
                       onClick={() => onSelectEvent(node.id)}
                     >
-                      <span>{node.title}</span>
+                      <span>{node.title} · {aiLabel(eventStatuses,node.eventStatus,t)}</span>
                       <span style={{ fontSize: 11.5, opacity: 0.8 }}>{displayEventDate(node, t)}</span>
                     </button>
                   ))}

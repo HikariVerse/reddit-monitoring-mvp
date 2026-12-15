@@ -68,6 +68,12 @@ const Story = Type.Object({
   excerpt: nullableText,
   related: Type.Array(Evidence),
   relatedCount: Type.Integer(),
+  continuity: Type.Optional(Type.Object({
+    boundary: DateTime, previous: Type.Array(Evidence), previousCount: Type.Integer(),
+    currentCount: Type.Integer(), previousSources: Type.Integer(), currentSources: Type.Integer(),
+    sharedSources: Type.Integer(), lateCount: Type.Integer(), limitedSources: Type.Integer(),
+    changedTitles: Type.Boolean(),
+  })),
   sourceCount: Type.Integer(),
   heat48h: Type.Number(),
   tierBreakdown: Type.Object({

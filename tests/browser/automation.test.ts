@@ -38,7 +38,7 @@ test("automation: preview, consent, mobile withdrawal, edit and filter", {timeou
   const port = (socket.address() as {port:number}).port;
   await new Promise<void>(resolveClose => socket.close(()=>resolveClose()));
   const origin = "http://127.0.0.1:"+port;
-  const app = await buildApp({pool:db.pool,origin,providers:[],secureCookies:false,sessionSecret:"isolated-browser".repeat(3)});
+  const app = await buildApp({pool:db.pool,origin,rateLimitMax:500,providers:[],secureCookies:false,sessionSecret:"isolated-browser".repeat(3)});
   const address = await app.listen({host:"127.0.0.1",port:0});
   t.after(()=>app.close());
   const vite = await import("../../apps/web/node_modules/vite/dist/node/index.js");
@@ -99,7 +99,13 @@ test("automation: preview, consent, mobile withdrawal, edit and filter", {timeou
   await page.getByText("没有符合条件的计划").waitFor();
   await page.getByRole("button",{name:"清除筛选"}).click();
   await page.getByRole("heading",{name:/户外趋势周报/}).waitFor();
-  const {linkSource} = await seedBulletin(db.pool);
+  const {linkSource,date} = await seedBulletin(db.pool);
+  await page.goto(origin+"/app/feed?scope=info&view=digest&sourceGroup=tech-media&date="+date);
+  await page.getByRole('button',{name:/对照上期/}).first().click();
+  await page.getByText('跨期跟进',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Orbit introduces solar powered telescope kits'}).last().click();
+  await page.getByText('正在阅读上期报道',{exact:true}).waitFor();
+  await screenshot("digest-followup");
   await addBoardPosts(db.pool,linkSource,36);
   await page.goto(origin+"/app/feed?scope=social&view=hot-v2&window=24h&platform=reddit");
   await page.waitForURL(/orderVersion=/);
@@ -120,6 +126,23 @@ test("automation: preview, consent, mobile withdrawal, edit and filter", {timeou
   await page.getByText(/沿用来源筛选/).waitFor();
   assert.equal(await page.getByLabel("回溯小时").inputValue(),"6");
   assert.match(await page.locator(".service-config").first().innerText(),/Reddit/);
+  await db.pool.query(`WITH vendor AS (
+    INSERT INTO ai_vendor(slug,name,website_url) VALUES ('calendar-fixture','Test Lab','https://example.test') RETURNING id)
+    INSERT INTO ai_release_event(vendor_id,event_type,event_status,title,event_date)
+    SELECT id,'model_release','deprecated','Test engine '||n,'2026-05-18' FROM vendor,generate_series(1,103)n`);
+  await page.goto(origin+'/ai?vendor=calendar-fixture&anchor=2026-06-10&zoom=month&eventStatus=deprecated');
+  await page.getByText(/1–100 \/ 103/).waitFor();
+  await page.getByRole('button',{name:'较早事件'}).click();
+  await page.getByText(/101–103 \/ 103/).waitFor();
+  await page.reload();
+  await page.getByText(/101–103 \/ 103/).waitFor();
+  assert.equal(await page.getByLabel('筛选发布状态').inputValue(),'deprecated');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await page.locator('.ai-mobile-event-card').first().click();
+  await page.getByText(/弃用后可能暂时可用/).waitFor();
+  await page.locator('.ai-drawer').evaluate(async element=>{await Promise.allSettled(element.getAnimations().map(a=>a.finished));});
+  assert.ok(await page.locator('.ai-drawer__body').evaluate(e=>e.scrollWidth<=e.clientWidth));
+  await screenshot("calendar-details");
   await page.goto(origin+'/settings?tab=automation&source=ai_events&vendor=trial-a&eventType=model_release&topic=Hiking');
   await page.getByText(/trial-a · model_release/).waitFor();
   await page.getByRole('button',{name:'预览执行时间'}).click();
@@ -139,7 +162,9 @@ test("automation: preview, consent, mobile withdrawal, edit and filter", {timeou
   await page.getByText(/x \/ reddit/).waitFor();
   assert.equal(await page.getByLabel('天数').inputValue(),'4');
   await page.getByRole('button',{name:'保存为暂停计划'}).click();
-  await page.getByText(/Camping · 定期报告 已保存/).waitFor();
+  await page.getByText(/Camping · 定期报告 已保存/).waitFor().catch(async error=>{
+    throw new Error(String(error)+' '+(await page.locator('main').last().innerText()).slice(-700));
+  });
   const seeded=(await db.pool.query("SELECT config_json FROM report_schedule WHERE name='Camping · 定期报告'")).rows[0].config_json;
   assert.equal(seeded.windowMode,'recent_days');
   assert.deepEqual(seeded.platforms,['x','reddit']);

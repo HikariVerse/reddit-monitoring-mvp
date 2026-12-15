@@ -2,7 +2,7 @@ import { aiPlanPath } from '../lib/automationScope';
 import { useAssistantSelection } from '../lib/assistantContext';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Calendar, ChartNoAxesColumn, Newspaper, ShieldCheck } from 'lucide-react';
-import { eventLimit, useTimelineWindow } from '../components/ai/aiReading';
+import { calendarScope, eventLimit, useTimelineWindow } from '../components/ai/aiReading';
 import {
   useAiEventsQuery,
   useAiUpdatesQuery,
@@ -37,19 +37,33 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
   const { t } = useI18n();
   const isAdmin = actor?.role === 'owner' || actor?.role === 'admin';
 
-  const [selectedVendor, setSelectedVendor] = useState('');
-  const [selectedEventType, setSelectedEventType] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [initial]=useState(()=>calendarScope(search||window.location.search));
+  const [selectedVendor, setSelectedVendor] = useState(initial.vendor);
+  const [selectedEventType, setSelectedEventType] = useState(initial.eventType);
+  const [selectedStatus, setSelectedStatus] = useState(initial.eventStatus);
+  const [searchQuery, setSearchQuery] = useState(initial.q);
+  const [offset,setOffset] = useState(initial.offset);
   const [updatesVendor, setUpdatesVendor] = useState('');
   const [activeEventId, setActiveEventId] = useState<string | null>(() => readEventIdFromSearch(search));
   const [readerPreview, setReaderPreview] = useState<ReaderPreview | null>(null);
 
   const vendorsQ = useAiVendorsQuery();
-  const timeline = useTimelineWindow();
+  const timeline = useTimelineWindow(initial);
+  const precision = timeline.zoom==='week'?'day':undefined;
+  useEffect(()=>{
+    if(window.location.pathname!=='/ai') return;
+    const url=new URL(window.location.href);
+    const values={vendor:selectedVendor,eventType:selectedEventType,eventStatus:selectedStatus,
+      q:searchQuery.trim(),zoom:timeline.zoom,anchor:timeline.anchor,offset:offset?String(offset):''};
+    for(const [key,value] of Object.entries(values)) {
+      if(value)url.searchParams.set(key,value);
+      else url.searchParams.delete(key);
+    }
+    window.history.replaceState(window.history.state,'',url);
+  },[selectedVendor,selectedEventType,selectedStatus,searchQuery,timeline.zoom,timeline.anchor,offset]);
   useAssistantSelection('/ai', {
     vendor:selectedVendor,eventType:selectedEventType,eventStatus:selectedStatus,from:timeline.from,to:timeline.to,
-    q:searchQuery.trim(),event:activeEventId,
+    q:searchQuery.trim(),event:activeEventId,precision,
   });
   const eventsQ = useAiEventsQuery({
     vendor: selectedVendor || undefined,
@@ -58,7 +72,7 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
     from: timeline.from,
     to: timeline.to,
     q: searchQuery.trim() || undefined,
-    limit: eventLimit,
+    limit: eventLimit,offset,precision,
   });
   const updatesQ = useAiUpdatesQuery({
     vendor: updatesVendor || undefined,
@@ -70,11 +84,18 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
     const url = new URL(window.location.href);
     if (id) url.searchParams.set('event', id);
     else url.searchParams.delete('event');
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   }, []);
 
   useEffect(() => {
-    const onPop = () => setActiveEventId(readEventIdFromSearch(window.location.search));
+    const onPop = () => {
+      if(window.location.pathname!=='/ai')return;
+      const restored=calendarScope(window.location.search);
+      setSelectedVendor(restored.vendor);setSelectedEventType(restored.eventType);
+      setSelectedStatus(restored.eventStatus);setSearchQuery(restored.q);setOffset(restored.offset);
+      timeline.setAnchor(restored.anchor);timeline.setZoom(restored.zoom);
+      setActiveEventId(readEventIdFromSearch(window.location.search));
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -95,7 +116,7 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
         excerpt: matched?.summary ?? null,
         thumbnail: null,
         sourceLabel: matched?.sourceName ?? 'AI Official',
-        tier: 'T1',
+        tier: matched?.sourceTier==='T2'||matched?.sourceTier==='T1_5'?matched.sourceTier:'T1',
         publishedAt: matched?.publishedAt ?? null,
         discoveredAt: matched?.publishedAt ?? new Date().toISOString(),
         related: [],
@@ -126,7 +147,7 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
               {updatesQ.isSuccess && <b>{updates.length}</b>}
             </a>
             {onNavigate && <button type="button" className="ai-pill-btn" onClick={()=>onNavigate(aiPlanPath({
-              vendor:selectedVendor,eventType:selectedEventType,eventStatus:selectedStatus,q:searchQuery,from:timeline.from,to:timeline.to,
+              vendor:selectedVendor,eventType:selectedEventType,eventStatus:selectedStatus,q:searchQuery,from:timeline.from,to:timeline.to,precision,
             }))}>{t('Schedule calendar report','订阅日历报告')}</button>}
             {isAdmin && onNavigate && (
               <button
@@ -141,7 +162,8 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
         </header>
 
         <AiTimelineGrid
-          timeline={timeline}
+          timeline={{...timeline,setZoom:value=>{setOffset(0);timeline.setZoom(value)},shift:value=>{setOffset(0);timeline.shift(value)}}}
+          offset={offset} total={eventsQ.data?.total ?? 0} onPage={setOffset}
           onRetry={eventsQ.isError || vendorsQ.isError ? () => {
             if (eventsQ.isError) void eventsQ.refetch();
             if (vendorsQ.isError) void vendorsQ.refetch();
@@ -150,13 +172,13 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
           events={events}
           loading={vendorsQ.isLoading || eventsQ.isLoading}
           selectedVendor={selectedVendor}
-          onSelectVendor={setSelectedVendor}
+          onSelectVendor={value=>{setOffset(0);setSelectedVendor(value)}}
           selectedEventType={selectedEventType}
-          onSelectEventType={setSelectedEventType}
+          onSelectEventType={value=>{setOffset(0);setSelectedEventType(value)}}
           selectedStatus={selectedStatus}
-          onSelectStatus={setSelectedStatus}
+          onSelectStatus={value=>{setOffset(0);setSelectedStatus(value)}}
           searchQuery={searchQuery}
-          onSearchQueryChange={setSearchQuery}
+          onSearchQueryChange={value=>{setOffset(0);setSearchQuery(value)}}
           onSelectEvent={(id) => openEvent(id)}
         />
 
@@ -167,6 +189,7 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
           vendors={vendors}
           updates={updates}
           loading={updatesQ.isLoading}
+          calendarVendor={selectedVendor}
           selectedVendor={updatesVendor}
           onSelectVendor={setUpdatesVendor}
           onOpenEvent={(id) => openEvent(id)}
@@ -177,6 +200,10 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
       <AiEventDrawer
         eventId={readerPreview ? null : activeEventId}
         onClose={() => openEvent(null)}
+        onFollow={vendor=>{
+          setSelectedVendor(vendor);setOffset(0);setSelectedEventType('');setSelectedStatus('');setSearchQuery('');
+          setUpdatesVendor(vendor);openEvent(null);document.getElementById('timeline')?.scrollIntoView();
+        }}
         onSelectEvent={(id) => openEvent(id)}
         onOpenContent={openContentById}
       />

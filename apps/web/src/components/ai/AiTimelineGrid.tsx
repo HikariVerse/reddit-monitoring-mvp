@@ -11,6 +11,7 @@ interface AiTimelineGridProps {
   vendors: AiVendorItem[];
   events: AiReleaseEventItem[];
   loading: boolean;
+  total:number; offset:number; onPage:(offset:number)=>void;
   selectedVendor: string;
   onSelectVendor: (slug: string) => void;
   selectedEventType: string;
@@ -23,12 +24,7 @@ interface AiTimelineGridProps {
 }
 
 function compactEventLabel(ev: AiReleaseEventItem): string {
-  if (ev.modelName && ev.modelName.trim().length > 0) {
-    if (ev.eventType === 'retirement') return `${ev.modelName} (Retired)`;
-    if (ev.eventType === 'deprecation') return `${ev.modelName} (Deprecated)`;
-    return ev.modelName;
-  }
-  return ev.title;
+  return ev.modelName?.trim() || ev.title;
 }
 
 export function AiTimelineGrid({
@@ -36,7 +32,7 @@ export function AiTimelineGrid({
   onRetry,
   vendors,
   events,
-  loading,
+  loading,total,offset,onPage,
   selectedVendor,
   onSelectVendor,
   selectedEventType,
@@ -157,9 +153,11 @@ export function AiTimelineGrid({
               onChange={(e) => onSelectVendor(e.target.value)}
             >
               <option value="">{t('All Vendors', '全部厂商')}</option>
-              {vendors.map((v) => (
-                <option key={v.id} value={v.slug}>{v.name}</option>
-              ))}
+              {selectedVendor && !vendors.some(v=>v.slug===selectedVendor) && <option value={selectedVendor}>{selectedVendor}</option>}
+              {([true,false] as const).map(hasEvents=><optgroup key={String(hasEvents)}
+                label={hasEvents?t('Published calendar entries','有公开日历记录'):t('No published events','尚无公开事件')}>
+                {vendors.filter(v=>!!v.eventCount===hasEvents).map(v=><option key={v.id} value={v.slug}>{v.name}</option>)}
+              </optgroup>)}
             </select>
 
             <select
@@ -199,14 +197,9 @@ export function AiTimelineGrid({
 
         <div className="ai-timeline-legend">
           <div className="ai-timeline-legend__items">
-            <span>
-              <i className="ai-legend-dot is-released" />
-              {t('Verified Released', '官方已发布')}
-            </span>
-            <span>
-              <i className="ai-legend-dot is-future" />
-              {t('Announced (Upcoming)', '官宣待发布')}
-            </span>
+            {Object.entries(eventStatuses).map(([key,labels])=><span key={key}>
+              <i className={'ai-legend-dot state-'+key}/>{t(labels[0],labels[1])}
+            </span>)}
             <span>
               <i className="ai-legend-dot is-today" />
               {t('Current Period', '当前周期')}
@@ -221,7 +214,21 @@ export function AiTimelineGrid({
             {!loading && !onRetry && t(`${visibleEvents.length} events across ${vendorCountsInWindow.size} vendors`, `${vendorCountsInWindow.size} 家厂商 · ${visibleEvents.length} 条事件`)}
           </span>
         </div>
-        {events.length >= eventLimit && <p className="ai-window-note">{t('Showing the most recent 150 matches. Narrow the filters for a smaller set.', '已达到 150 条显示上限，请缩小时间或厂商范围。')}</p>}
+        {(selectedVendor || selectedEventType || selectedStatus || searchQuery || zoom==='week') && <div className="ai-filter-note">
+          <span>{zoom==='week'?t('Weekly view includes day-precision records only.','按周查看仅含日期精确到日的事件。'):
+            t('Event dates in UTC. Calendar filters do not affect rankings or announcements.','按 UTC 日历日期筛选，榜单与下方公告单独筛选。')}</span>
+          {(selectedVendor || selectedEventType || selectedStatus || searchQuery) &&
+            <button type="button" className="ai-pill-btn" onClick={()=>{
+              onSelectVendor('');onSelectStatus('');onSelectEventType('');onSearchQueryChange('');
+            }}>{t('Reset filters','重置日历筛选')}</button>}
+        </div>}
+        {!loading && !onRetry && (offset>0 || total>eventLimit) && <nav className="ai-filter-note" aria-label={t('Event pages','事件分页')}>
+          <button type="button" className="ai-pill-btn" disabled={!offset} onClick={()=>onPage(Math.max(0,offset-eventLimit))}>{t('Newer','较新事件')}</button>
+          <span>{visibleEvents.length?offset+1+'–'+(offset+events.length)+' / '+total:t('No more entries','当前页已无记录')}
+            {t(' · counts reflect this page',' · 图中仅统计本页')}</span>
+          {offset+eventLimit<=5000?<button type="button" className="ai-pill-btn" disabled={offset+eventLimit>=total} onClick={()=>onPage(offset+eventLimit)}>{t('Older','较早事件')}</button>:
+            <span>{t('Narrow the date range','请缩小日期范围')}</span>}
+        </nav>}
         {visibleEvents.length < events.length && <p className="ai-window-note">
           {t(`${events.length-visibleEvents.length} events could not be placed in this window. Try a monthly view.`, `${events.length-visibleEvents.length} 条事件未能定位到当前时间窗，可切换至按月查看。`)}
         </p>}
@@ -279,7 +286,7 @@ export function AiTimelineGrid({
                               <button
                                 key={ev.id}
                                 type="button"
-                                className={`ai-event-chip ${ev.eventStatus === 'announced_future' ? 'is-future' : ''} ${ev.datePrecision === 'month' ? 'is-month-precision' : ''}`}
+                                className={`ai-event-chip state-${ev.eventStatus} ${ev.eventStatus === 'announced_future' ? 'is-future' : ''} ${ev.datePrecision === 'month' ? 'is-month-precision' : ''}`}
                                 onClick={() => onSelectEvent(ev.id)}
                                 onMouseEnter={(e) => showPreview(ev, e.clientX, e.clientY)}
                                 onMouseMove={(e) => showPreview(ev, e.clientX, e.clientY)}
@@ -292,7 +299,9 @@ export function AiTimelineGrid({
                                 aria-label={`${ev.title} · ${displayEventDate(ev,t)} · ${aiLabel(eventStatuses,ev.eventStatus,t)}`}
                               >
                                 {ev.datePrecision === 'day' && <time dateTime={ev.eventDate}>{ev.eventDate.slice(8)}</time>}
-                                <span className="ai-event-chip__text">{compactEventLabel(ev)}</span>
+                                <span className="ai-event-chip__text">{compactEventLabel(ev)}
+                                  {ev.modelName && <small>{aiLabel(eventTypes,ev.eventType,t)}</small>}
+                                </span>
                               </button>
                             ))}
                           </div>
@@ -310,7 +319,7 @@ export function AiTimelineGrid({
                 <button
                   key={ev.id}
                   type="button"
-                  className="ai-mobile-event-card"
+                  className={'ai-mobile-event-card state-'+ev.eventStatus}
                   onClick={() => onSelectEvent(ev.id)}
                 >
                   <div className="ai-mobile-event-card__meta">
@@ -340,7 +349,7 @@ export function AiTimelineGrid({
           <div className="ai-hover-popover__meta">
             <AiVendorLogo slug={hovered.ev.vendorSlug} size={13} />
             <span>
-              {hovered.ev.vendorName} · {displayEventDate(hovered.ev, t)}
+              {hovered.ev.vendorName} · {displayEventDate(hovered.ev, t)} · {aiLabel(eventStatuses,hovered.ev.eventStatus,t)}
             </span>
           </div>
           <div className="ai-hover-popover__title">{hovered.ev.title}</div>

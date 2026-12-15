@@ -210,3 +210,8 @@
 @media (prefers-reduced-motion: reduce) {
   .drawer-panel.reading-drawer { animation: none; }
 }
+.edition-progress { line-height: 1.65; }
+.edition-progress p { margin-block: 5px; color: var(--ds-text-secondary); font-size: 13px; }
+.edition-progress strong { display: block; padding: 8px 10px; font-variant-numeric: tabular-nums; background: var(--ds-selected); border-radius: 8px; }
+.edition-progress > div { border-top: 1px solid var(--ds-border); padding-top: 8px; display: grid; gap: 2px; }
+.edition-progress > div > span { color: var(--ds-text-secondary); font-size: 12px; }

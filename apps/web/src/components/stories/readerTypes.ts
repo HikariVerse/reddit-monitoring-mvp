@@ -13,6 +13,8 @@ export interface ReaderPreview {
   thumbnail: string | null;
   platform: string;
   related?: StoryEvidence[];
+  continuity?: StoryItem['continuity'];
+  previousEdition?: boolean;
 }
 
 export function storyToReaderPreview(story: StoryItem): ReaderPreview {
@@ -51,9 +53,10 @@ export function evidenceToReaderPreview(ev: StoryEvidence, related?: StoryEviden
 
 /** Keep the representative reachable when following another account of the same event. */
 export function eventPreview(story: StoryItem, selectedId: string, briefingPath?: string) {
-  const selected = story.related.find(item => item.id === selectedId);
+  const previous = story.continuity?.previous.find(item => item.id === selectedId);
+  const selected = previous ?? story.related.find(item => item.id === selectedId);
   const preview = selected && selected.id !== story.representative.id
     ? evidenceToReaderPreview(selected, [story.representative, ...story.related.filter(item => item.id !== selected.id)])
     : storyToReaderPreview(story);
-  return { ...preview, story, briefingPath };
+  return { ...preview, story, briefingPath, continuity:story.continuity, previousEdition:!!previous };
 }

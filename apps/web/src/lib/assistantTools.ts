@@ -101,7 +101,7 @@ export async function readTool(turn:AgentTurn,tool:AssistantTool,studyId:string|
   if(tool==='ai'){
     const id=param('event')
     const events=id?[await aiApi.getEventDetail(id)]:(await aiApi.listEvents({
-      vendor:param('vendor'),q:param('q'),eventType:param('eventType'),eventStatus:param('eventStatus'),from:param('from'),to:param('to'),limit:30,
+      vendor:param('vendor'),q:param('q'),eventType:param('eventType'),eventStatus:param('eventStatus'),precision:param('precision')==='day'?'day':undefined,from:param('from'),to:param('to'),limit:30,
     })).items
     const items=/官方/.test(question)?events.filter(e=>e.sourceTier==='official'):events
     const range=[param('from'),param('to')].filter(Boolean).join(' 至 ')

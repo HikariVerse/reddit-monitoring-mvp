@@ -41,7 +41,7 @@ export type Conversation = {
 const pages = new Set(['/','/focus','/product','/app/feed','/ai','/assistant','/content','/projects','/explore','/reports','/reports/new','/sources','/workspace','/settings','/docs','/guide','/admin/queue']);
 const keys = ['view','scope','tab','guide','channel','studyId','evidenceId','evidenceStudyId','projectId','monitorId','window','mode','includeNews',
   'feedIds','offset','orderVersion','storyTopic','storyFrom','storyTo','drillTier','drillSourceId','drillGroup','drillLang','includeTrends','diverse',
-  'sourceGroup','storyTerm','query','q','sourceId','platform','event','vendor','eventType','eventStatus','from','to','language','tier','date','asOf','panel','topic'];
+  'sourceGroup','storyTerm','query','q','sourceId','platform','event','vendor','eventType','eventStatus','precision','from','to','language','tier','date','asOf','panel','topic'];
 
 /** Keep a small reviewable page reference. Do not persist the raw browser URL (auth flows, invite codes, etc.). */
 export function assistantPath(raw: string) {
