@@ -111,8 +111,8 @@ export function readingBrief(doc: Reading) {
   const en = doc.provenance.language === "en";
   const metrics = new Map(doc.sections.flatMap(section =>
     section.metrics.map(metric => [metric.id, {section, metric}] as const)));
-  const notes = (executive?.narrative?.findings ?? []).flatMap(f => {
-    const members = f.evidenceIds.filter(id => available.has(id));
+  const notes = distinctFindings(executive?.narrative?.findings ?? []).flatMap(f => {
+    const members = [...new Set(f.evidenceIds.filter(id => available.has(id)))];
     const pairs = f.metricIds.flatMap(id => metrics.get(id) ?? []);
     const related = pairs.find(pair => pair.metric.observation) ?? pairs[0];
     const action = actions.find(a =>
@@ -144,7 +144,7 @@ export function evidenceContexts(uses?: ReportEvidenceUse[], refIds?: string[], 
   const seen = new Set<string>();
   return few.flatMap(u => {
     const title = u.label || u.reason;
-    const key = title + "\n" + u.passage;
+    const key = JSON.stringify([title,u.reason,u.passage]);
     if (seen.has(key)) return [];
     seen.add(key);
     return [{ title, passage:u.passage, reason:u.reason, evidenceId:u.evidenceId }];
@@ -160,8 +160,33 @@ export function shouldCollapse(section: Section, compact = false) {
 }
 
 export function sameObservations(summary: string, items: Finding[]) {
-  const normalize = (s: string) => s.replace(/[。.!！\s]+/gu,"");
-  return items.length > 0 && normalize(summary) === normalize(items.map(f => f.text).join(""));
+  // Preserve decimal points, version numbers and word boundaries.
+  const normalize = (s: string) => s.trim().replace(/\s+/gu," ").replace(/[。.!！]+$/u,"");
+  const texts = items.map(f=>normalize(f.text));
+  return items.length>0 && ["。","。 ",". "," "].some(glue=>normalize(summary)===texts.join(glue));
+}
+
+/** Keep separate claims when references, populations or certainty differ. */
+export function distinctFindings<T extends Finding>(items:T[]) {
+  const seen = new Set<string>();
+  return items.filter(item=>{
+    const key=JSON.stringify([item.kind,item.title.trim(),item.text.trim(),
+      [...(item.metricIds??[])].sort(),[...(item.scopeIds??[])].sort(),[...(item.evidenceIds??[])].sort()]);
+    if(seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+export function chapterLimitations(warnings:string[],limitations:string[] = []) {
+  return [...new Set([...limitations,...warnings].map(s=>s.trim().replace(/[；。]+$/u,"")).filter(Boolean))];
+}
+
+export function findingContext(sections:Section[],finding:Finding,evidenceId:string,fallback:string) {
+  const linked=sections.flatMap(s=>s.metrics.filter(m=>finding.metricIds?.includes(m.id))
+    .flatMap(m=>[m.population,...(m.supporting??[])])
+    .flatMap(p=>p?.savedEvidenceIds.includes(evidenceId)?[{sectionId:s.id,ref:p.evidenceId}]:[]));
+  return {sectionId:linked[0]?.sectionId??fallback,refs:[...new Set(linked.map(l=>l.ref))]};
 }
 
 export function sortValue(input: string | number) {

@@ -12,12 +12,16 @@ export function ReportChartRenderer({
   chart,
   onSelectEvidence,
   onSelectPoint,
+  language,
 }: {
   chart: ReportChartSpec;
+  language?: 'en'|'zh';
   onSelectEvidence?: InspectEvidence;
   onSelectPoint?: (point: NonNullable<NonNullable<ReportChartSpec['pointEvidence']>[number]>) => void;
 }) {
-  const { t, lang } = useI18n();
+  const { lang:uiLanguage } = useI18n();
+  const lang=language??uiLanguage;
+  const t=(english:string,zh:string)=>lang==='en'?english:zh;
   const [sort,setSort] = useState<{column:number; direction:1|-1} | null>(null);
   const rows = useMemo(() => {
     const indexed = chart.table?.rows.map((row, index) => ({row,index,key:sortValue(row[sort?.column ?? 0] ?? "")})) ?? [];
@@ -248,7 +252,7 @@ export function ReportChartRenderer({
             <caption>{t("Select a column to sort. Scroll horizontally for all fields.", "选择列名排序，横向滚动可查看其余列。")}</caption>
             <thead><tr>
               {chart.table.columns.map((col,i) => (
-                <th key={i} scope="col" aria-sort={sort?.column !== i ? "none" : sort.direction === 1 ? "ascending" : "descending"}>
+                <th key={i} scope="col" data-print-label={col} aria-sort={sort?.column !== i ? "none" : sort.direction === 1 ? "ascending" : "descending"}>
                   <button type="button" onClick={() => setSort({column:i,direction:sort?.column === i && sort.direction === 1 ? -1 : 1})}>
                     {col} <span aria-hidden>{sort?.column !== i ? "↕" : sort.direction === 1 ? "↑" : "↓"}</span>
                   </button>

@@ -110,4 +110,52 @@
   [data-reading-dark] .seg button.on { color:var(--wb-purple-deep);background:var(--wb-active); }
   [data-reading-dark] .rw-plot { background:#f7faf9; color-scheme:light; border-radius:6px; }
 }
-@media print { .rw-mode-toggle { display:none; } }
+.rw-themes {display:flex; gap:5px; margin-left:auto; flex-wrap:wrap}
+.rw-source-pick {display:flex; gap:8px; align-items:center; padding:8px 16px; font-size:12px; border-bottom:1px solid var(--line)}
+.rw-source-pick select {min-width:0; flex:1; font-size:13px; border-radius:7px; border:1px solid var(--line); padding:7px; color:var(--ink); background:var(--card)}
+.rw-evidence-panel > div:first-child {flex-wrap:nowrap; gap:8px}
+.rw-evidence-panel [data-slot="dialog-title"] {max-height:18dvh; overflow:auto; overflow-wrap:anywhere}
+.rw-evidence-panel > div:last-child {min-height:0; overscroll-behavior:contain; grid-template-columns:minmax(0,1fr)}
+.rw-evidence-panel > div:last-child > div > div {flex-wrap:wrap; gap:4px}
+.rw-evidence-panel > div:last-child a {flex:none}
+.rw-reader .rw-data td {overflow-wrap:anywhere}
+@media screen {
+  [data-reading-theme=sepia] {
+    color-scheme:light; --reading-surface:#fbf7ed; --paper:#f3ebdc; --card:#fcf8ee;
+    --ink:#332c23; --ink-2:#4f4438; --ink-3:#625444; --muted:#72624e; --line:#ddd1ba;
+    --wb-side:#f3eddf; --ds-selected:#eae3cc; --wb-purple-deep:#705329;
+  }
+  [data-reading-theme=sepia] .ds-card,.rw-evidence-panel[data-reading-theme=sepia] {background:var(--card);color:var(--ink)}
+}
+@media print {
+  @page { margin:15mm 13mm }
+  /* The workbench is a viewport-height scrolling application. Unwrap only
+     the report's ancestor chain so the browser can fragment it across pages. */
+  body:has(.rw-reader) :is(.rw-reader,.rw-reader-grid,.rw-reader-article,.rw-chapter,.rw-chapter-body,.rw-scope-results,.decision-question),
+  :is(html,body,body *):has(.rw-reader) {
+    display:block!important; position:static!important; transform:none!important;
+    height:auto!important; min-height:0!important; max-height:none!important;
+    overflow:visible!important; width:100%!important; max-width:none!important;
+    margin:0!important; padding:0!important; border:0!important; box-shadow:none!important;
+    color-scheme:light; background:white!important; color:#111!important
+  }
+  body:has(.rw-reader)>*:not(:has(.rw-reader)),
+  body :has(.rw-reader)>*:not(.rw-reader):not(:has(.rw-reader)),
+  .rw-reader>:not(.rw-reader-grid), .rw-reader .rw-themes, .rw-reader .rw-split, .rw-reader .rw-diagnostics, .rw-reader .rw-cover-link,
+  .rw-reader :is(.rw-data caption,.rw-data th span,.rw-chapter h2 span,.ds-btn,.rw-plot+details) {display:none!important}
+  .rw-reader .rw-reader-article>*,
+  .rw-reader .rw-chapter-body>*,.rw-reader .rw-scope-results>* {margin:0 0 10pt!important}
+  .rw-reader .rw-chapter>div:first-child,.rw-reader h2,.rw-reader h3 {break-after:avoid}
+  .rw-reader .ds-card:has(table) {break-inside:auto;overflow:visible!important;display:block!important;padding:0!important;border:none!important}
+  .rw-reader .rw-data-wrap {display:block!important;max-height:none!important;overflow:visible!important}
+  .rw-reader .rw-data thead {display:table-header-group}
+  /* Chromium omits interactive controls from repeated header fragments. */
+  .rw-reader .rw-data th[data-print-label] button {display:none}
+  .rw-reader .rw-data th[data-print-label]::before {content:attr(data-print-label)}
+  .rw-reader .rw-data tr,.rw-reader .rw-plot {break-inside:avoid}
+  .rw-reader .rw-data :is(th,td),.rw-reader .rw-data :is(th,td):first-child,
+  .rw-reader .rw-data :is(button,.rw-proof) {min-width:0!important;white-space:normal!important;overflow-wrap:anywhere;font-size:8.5pt}
+  .rw-reader .rw-data .rw-proof button+button {display:none}
+  .rw-reader .rw-data .rw-proof button {min-height:0;display:inline}
+  .rw-reader .rw-plot :is(canvas,svg) {max-width:100%;height:auto!important}
+}

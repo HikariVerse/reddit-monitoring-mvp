@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { chapterGroups, evidenceContexts, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from '../../../../../packages/contracts/src/report-reading';
+import { flushSync } from 'react-dom';
+import { chapterGroups, chapterLimitations, distinctFindings, evidenceContexts, findingContext, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from '../../../../../packages/contracts/src/report-reading';
 import { ReportBrief, EvidenceLinks, EvidencePassages, type InspectEvidence } from './ReportBrief';
 import './reader.css';
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from '../../../../../packages/contracts/src/report-presentation';
@@ -111,6 +112,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
   const [drawerState, setDrawerState] = useState<{ title: string; items: ReportEvidenceItem[]; refs?: string[]; sectionId?: string } | null>(null);
   const [pointEvidence, setPointEvidence] = useState<NonNullable<NonNullable<ReportChartSpec['pointEvidence']>[number]> | null>(null);
   const [drawerSearch, setDrawerSearch] = useState('');
+  const [drawerSource, setDrawerSource] = useState('');
   const [regenNotice, setRegenNotice] = useState<string | null>(null);
   const [kindFilter, setKindFilter] = useState<'all' | 'observation' | 'interpretation' | 'hypothesis' | 'recommendation'>('all');
   const [findingQuery, setFindingQuery] = useState('');
@@ -122,13 +124,14 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
   const [fold, setFold] = useState<Record<string,boolean>>(() =>
     location.hash.startsWith("#report-sec-") ? {[location.hash.slice("#report-sec-".length)]:false} : {});
   const [printing, setPrinting] = useState(false);
-  const [dark,setDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  const [theme,setTheme] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');
+  const dark=theme==='dark';
   const drawerTrigger = useRef<HTMLElement | null>(null);
   const [activeSection, setActive] = useState(() => location.hash.slice('#report-sec-'.length));
   useEffect(() => {
     const narrow = window.matchMedia('(max-width: 959px)');
     const resize = () => setTocOpen(!narrow.matches);
-    const before = () => setPrinting(true);
+    const before = () => flushSync(()=>setPrinting(true));
     const after = () => setPrinting(false);
     window.addEventListener('beforeprint', before);
     window.addEventListener('afterprint', after);
@@ -176,6 +179,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
       const id = new URLSearchParams(location.hash.slice(1)).get('evidence');
       const item = id && evidenceMap.get(id);
       if (!item) return;
+      setDrawerSource('');
       setDrawerSearch('');
       setPointEvidence(null);
       setDrawerState({title: '引用快照 · '+id, items: [item]});
@@ -190,23 +194,26 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
 
   const openEvidence: InspectEvidence = (ids, title, refs, sectionId) => {
     drawerTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const items = ids.map((id) => evidenceMap.get(id)).filter((x): x is ReportEvidenceItem => Boolean(x));
+    const items = [...new Set(ids)].map((id) => evidenceMap.get(id)).filter((x): x is ReportEvidenceItem => Boolean(x));
+    setDrawerSource('');
     setDrawerSearch('');
     setPointEvidence(null);
     setDrawerState({ title, items, refs, sectionId });
   };
 
+  const drawerSources = useMemo(()=>[...new Set(drawerState?.items.map(item=>evidenceSource(item)||'—'))],[drawerState]);
   const filteredDrawerItems = useMemo(() => {
     if (!drawerState) return [];
     const q = drawerSearch.trim().toLowerCase();
-    if (!q) return drawerState.items;
-    return drawerState.items.filter((ev) =>
+    const items = drawerSource ? drawerState.items.filter(ev=>(evidenceSource(ev)||'—')===drawerSource) : drawerState.items;
+    if (!q) return items;
+    return items.filter((ev) =>
       `${ev.id} ${ev.title} ${ev.excerpt} ${ev.community ?? ''} ${ev.sourceLabel} ${ev.documentId} ${evidenceContexts(ev.uses, drawerState.refs, drawerState.sectionId).map(row => [row.title,row.reason,row.passage].join(' ')).join(' ')}`.toLowerCase().includes(q),
     );
-  }, [drawerSearch, drawerState]);
+  }, [drawerSearch, drawerSource, drawerState]);
 
   const totalFindingsCount = useMemo(
-    () => (report?.sections ?? []).reduce((sum, s) => sum + (s.narrative?.findings?.length ?? 0), 0),
+    () => (report?.sections ?? []).reduce((sum, s) => sum + distinctFindings(s.narrative?.findings??[]).length, 0),
     [report?.sections],
   );
 
@@ -215,7 +222,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
     return (report?.sections ?? []).reduce(
       (sum, s) =>
         sum +
-        (s.narrative?.findings ?? []).filter(
+        distinctFindings(s.narrative?.findings ?? []).filter(
           (f) =>
             (kindFilter === 'all' || f.kind === kindFilter) &&
             (!q || `${f.title} ${f.text}`.toLowerCase().includes(q)),
@@ -258,7 +265,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
   const brief = readingBrief(report);
   const {en} = brief;
   const t = (zh:string, english:string) => en ? english : zh;
-  const showBrief = brief.notes.length > 0 && !findingQuery.trim() && kindFilter === 'all';
+  const showBrief = brief.notes.length > 0 && (printing || (!findingQuery.trim() && kindFilter === 'all'));
   const purpose = readingPurpose(report.provenance,report.title);
   const coverage = summarizeReportScopes(report.scopes);
   const coverageLine = reportCoverageLine(report.scopes) || report.subtitle;
@@ -278,7 +285,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
   };
 
   return (
-    <div className="ds-page rw-reader" data-reading-dark={dark || undefined} id="report-top" tabIndex={-1} style={{ display: 'grid', gap: 16 }}>
+    <div className="ds-page rw-reader" data-reading-dark={dark || undefined} data-reading-theme={theme} id="report-top" tabIndex={-1} style={{ display: 'grid', gap: 16 }}>
       {/* Top Action Bar */}
       <div
         className="ds-card rw-reader-actions"
@@ -294,10 +301,10 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate('/reports?view=list')}>
             <ArrowLeft size={13} />
-            <span>返回我的报告</span>
+            <span>{t("返回我的报告","Back to reports")}</span>
           </button>
           <button type="button" className="ds-btn ds-btn--ghost" aria-controls="report-toc" aria-expanded={tocOpen} onClick={() => setTocOpen(v => !v)}>
-            <ListTree size={14} />{tocOpen ? '收起目录' : '展开目录'}
+            <ListTree size={14} />{tocOpen ? t('收起目录','Hide contents') : t('展开目录','Show contents')}
           </button>
         </div>
 
@@ -309,7 +316,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
               onClick={() => onNavigate(`/projects?view=summary&projectId=${encodeURIComponent(report.projectId!)}`)}
             >
               <FolderKanban size={13} />
-              <span>继续研究</span>
+              <span>{t("继续研究","Continue research")}</span>
             </button>
           )}
           {studyId && (
@@ -323,20 +330,20 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
               }
             >
               <Search size={13} />
-              <span>回到探索结果</span>
+              <span>{t("回到探索结果","Explore results")}</span>
             </button>
           )}
           <button type="button" className="ds-btn ds-btn--ghost" onClick={() => void handleCopySummary()}>
             {copiedSummary ? <Check size={13} /> : <Copy size={13} />}
-            <span>{copiedSummary ? '已复制摘要' : '复制摘要'}</span>
+            <span>{copiedSummary ? t('已复制摘要','Copied') : t('复制摘要','Copy summary')}</span>
           </button>
           <button type="button" className="ds-btn ds-btn--ghost" onClick={() => window.print()}>
             <Printer size={13} />
-            <span>打印</span>
+            <span>{t("打印完整报告","Print full report")}</span>
           </button>
           <a className="ds-btn" href={reportsApi.exportUrl(report.id)} download style={{ textDecoration: 'none' }}>
             <Download size={13} />
-            <span>导出交互 HTML</span>
+            <span>{t("导出交互 HTML","Export interactive HTML")}</span>
           </a>
         </div>
       </div>
@@ -351,8 +358,8 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
       {/* Main Layout: Sticky TOC + Editorial Research Document */}
       <div className={tocOpen ? 'rw-reader-grid' : 'rw-reader-grid is-wide'}>
         <aside id="report-toc" hidden={!tocOpen} className="ds-card rw-reader-toc">
-          <strong className="rw-reader-overline">报告目录</strong>
-          <nav aria-label="报告目录" style={{ display: 'grid', gap: 3 }}>
+          <strong className="rw-reader-overline">{t("报告目录","Contents")}</strong>
+          <nav aria-label={t("报告目录","Contents")} style={{ display: 'grid', gap: 3 }}>
             {report.sections.map((sec, idx) => (
               <a
                 key={sec.id}
@@ -375,7 +382,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                 <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--wb-purple-deep)', fontWeight: 700 }}>
                   {String(idx + 1).padStart(2, '0')}
                 </span>
-                <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{sec.title}</span>
+                <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{sec.narrative?.heading || sec.title}</span>
               </a>
             ))}
           </nav>
@@ -390,7 +397,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                     openEvidence(report.evidence.map(e=>e.id), '本报告全部代表性原文证据');
                   }}
                 >
-                  查看全部证据清单 →
+                  {t("查看全部证据清单 →","All sources →")}
                 </button>
               </div>
         </aside>
@@ -399,21 +406,24 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
           {/* Editorial Publication Header */}
           <header className="rw-cover">
             <div className="rw-reader-overline">
-              <span>{TEMPLATE_LABELS[report.template] ?? report.template}</span>
-              <span>{report.mode === 'llm_verified' ? 'AI 归纳已校验' : report.mode === 'partial_llm' ? '部分章节已归纳' : '纯数据统计版'}</span>
+              <span>{en ? ({industry:"Industry brief",commerce:"Commerce research",social:"Social listening report",custom:"Custom research"})[report.template] : TEMPLATE_LABELS[report.template] ?? report.template}</span>
+              <span>{report.mode === 'llm_verified' ? t('AI 归纳已校验','Verified AI summary') : report.mode === 'partial_llm' ? t('部分章节已归纳','Partial AI summary') : t('纯数据统计版','Data report')}</span>
               <span>{t("快照","Snapshot")} v{report.reportVersion}</span>
-              <button className="rw-mode-toggle" type="button" aria-pressed={dark} onClick={()=>setDark(!dark)}>{t("深色阅读","Dark mode")}</button>
+              <div role="group" className="rw-themes" aria-label={t('阅读主题','Reading theme')}>
+                {([['light','浅色','Light'],['sepia','纸感','Paper'],['dark','深色阅读','Dark mode']] as const).map(([value,zh,english])=>
+                  <button key={value} className="rw-mode-toggle" type="button" aria-pressed={theme===value} onClick={()=>setTheme(value)}>{t(zh,english)}</button>)}
+              </div>
             </div>
             <h1>{report.title}</h1>
             {purpose && <p className="rw-question">{purpose}</p>}
             <p className="rw-cover-sources">{coverageLine}</p>
             <details>
               <summary>
-                <span>发表时间 {coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : '未知'}</span>
-                <span>{report.sections.length} 章 · {report.evidence.length} 条原文快照</span>
-                <span className="rw-cover-link">范围与口径</span>
+                <span>{t("发表时间","Publication dates")} {coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : t('未知','Unknown')}</span>
+                <span>{report.sections.length} {t('章',report.sections.length===1?'chapter':'chapters')} · {report.evidence.length} {t('条原文快照',report.evidence.length===1?'saved source':'saved sources')}</span>
+                <span className="rw-cover-link">{t("范围与口径","Scope")}</span>
               </summary>
-              <p>按来源独立计算。报告保留生成时的资料快照，后续项目变更不影响原报告。</p>
+              <p>{t("按来源独立计算。报告保留生成时的资料快照，后续项目变更不影响原报告。","Each source is counted independently. Later updates do not change this snapshot.")}</p>
               <ul>
                 {report.scopes.map(scope => <li key={scope.id}>{scope.sourceLabel} · {scope.analyzedCount.toLocaleString()} {scope.analyzedUnit}
                   {(scope.range.from || scope.range.to) && ` · ${formatReportWindow(scope.range)}`}
@@ -429,7 +439,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
           {showBrief && <ReportBrief brief={brief} open={openEvidence} jump={jump} expand={() => jump("executive_summary")}/>}
           <EvidenceBreakdown items={report.evidence} open={openEvidence}/>
           {/* Finding Filter & Search Toolbar */}
-          {totalFindingsCount > 0 && (
+          {report.sections.length > 0 && (
             <div className="rw-filter"
               style={{
                 display: 'flex',
@@ -458,7 +468,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                     className={kindFilter === k ? 'on' : ''}
                     onClick={() => setKindFilter(k)}
                   >
-                    {lbl}
+                    {en ? (k==='all'?'All findings':k) : lbl}
                   </button>
                 ))}
               </div>
@@ -469,12 +479,12 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                   style={{ width: 220, height: 32, fontSize: 12 }}
                   value={findingQuery}
                   onChange={(e) => setFindingQuery(e.target.value)}
-                  placeholder="检索章节、摘要或观点…"
-                  aria-label="检索章节、摘要或观点"
+                  placeholder={t("检索章节、摘要或观点…","Search chapters, tables or findings…")}
+                  aria-label={t("检索章节、摘要或观点","Search report")}
                 />
                 {(kindFilter !== 'all' || findingQuery.trim()) && (
                   <button type="button" className="ds-btn ds-btn--ghost" onClick={() => { setKindFilter('all'); setFindingQuery(''); }}>
-                    清空筛选 · {matchedFindingsCount}/{totalFindingsCount}
+                    {t("清空筛选","Clear filters")}{totalFindingsCount>0 && ` · ${matchedFindingsCount}/${totalFindingsCount}`}
                   </button>
                 )}
               </div>
@@ -483,24 +493,26 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
 
           {/* Sections */}
           {(() => {
-            const q = findingQuery.trim().toLowerCase();
-            const isFiltering = Boolean(q) || kindFilter !== 'all';
+            const q = printing?'':findingQuery.trim().toLowerCase();
+            const kind = printing?'all':kindFilter;
+            const isFiltering = Boolean(q) || kind !== 'all';
             const renderedSections = report.sections
               .map((sec, idx) => {
                 const isExec = sec.id === 'executive_summary';
                 const summaryText = sec.narrative?.summary || sec.stateMessage || '';
                 const paragraphs = splitReadableParagraphs(summaryText);
-                const visibleFindings = (sec.narrative?.findings ?? []).filter(
+                const visibleFindings = distinctFindings(sec.narrative?.findings ?? []).filter(
                   (f) =>
-                    (kindFilter === 'all' || f.kind === kindFilter) &&
+                    (kind === 'all' || f.kind === kind) &&
                     (!q || `${f.title} ${f.text}`.toLowerCase().includes(q)),
                 );
                 const sectionMatchesQuery =
                   !q ||
-                  `${sec.title} ${summaryText}`.toLowerCase().includes(q) ||
+                  `${sec.title} ${sec.narrative?.heading??''} ${summaryText}`.toLowerCase().includes(q) ||
+                  sec.charts.some(c=>c.title.toLowerCase().includes(q)||c.table?.rows.some(row=>row.some(cell=>String(cell).toLowerCase().includes(q)))) ||
                   sec.sourceChecks?.some(check=>check.text.toLowerCase().includes(q)) ||
                   visibleFindings.length > 0;
-                const sectionMatches = sectionMatchesQuery && (kindFilter === 'all' || visibleFindings.length > 0);
+                const sectionMatches = sectionMatchesQuery && (kind === 'all' || visibleFindings.length > 0);
                 return { sec, idx, isExec, paragraphs, visibleFindings, sectionMatches };
               })
               .filter((item) => !isFiltering || item.sectionMatches);
@@ -520,7 +532,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                       setFindingQuery('');
                     }}
                   >
-                    清空筛选条件
+                    {t("清空筛选条件","Clear filters")}
                   </button>
                 </div>
               );
@@ -532,6 +544,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
               const collapsed = !isFiltering && !printing && (fold[sec.id] ?? (isExec && showBrief ||
                 (!groups.some(g => g.decision) && shouldCollapse(sec, report.provenance.detailLevel === 'compact'))));
               const duplicateText = sameObservations(sec.narrative?.summary ?? "", visibleFindings);
+              const limitations = chapterLimitations(sec.warnings,sec.narrative?.limitations);
               const state = (report.provenance.sectionStatuses as Record<string,string> | undefined)?.[sec.id];
               const available = ["ready","exploratory"].includes(sec.state);
               return (
@@ -560,9 +573,9 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                         type="button"
                         className="ds-btn ds-btn--ghost"
                         style={{ fontSize: 11.5 }}
-                        onClick={() => openEvidence(sec.evidenceIds, `${sec.title} · 关联原文证据`, undefined, sec.id)}
+                        onClick={() => openEvidence(sec.evidenceIds, `${sec.narrative?.heading||sec.title} · ${t("关联原文证据","Chapter sources")}`, undefined, sec.id)}
                       >
-                        查看本节证据 ({sec.evidenceIds.length})
+                        {t("查看本节证据","Chapter sources")} ({sec.evidenceIds.length})
                       </button>
                     )}
                     {report.runId && !sec.pinned && (
@@ -641,7 +654,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                 {/* Named Topic Labels Pills */}
                 {sec.narrative?.topicLabels && sec.narrative.topicLabels.length > 0 && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>核心主题归纳：</span>
+                    <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>{t("核心主题归纳：","Topics")}</span>
                     {sec.narrative.topicLabels.map((tl, ti) => (
                       <button
                         key={ti}
@@ -657,7 +670,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                 )}
 
                 {groups.map(({group, decision, metrics, charts}) => (
-                  <div key={group?.scopeId ?? sec.id} style={{ display: 'grid', gap: 12, minWidth: 0 }}>
+                  <div className="rw-scope-results" key={group?.scopeId ?? sec.id} style={{ display: 'grid', gap: 12, minWidth: 0 }}>
                     {group && <div>
                       <h3 style={{ marginBottom: 4 }}>{group.sourceLabel}</h3>
                       <p style={{ margin: 0 }}>{group.sampleCount > 0 && <>{group.denominatorLabel} · {group.sampleCount.toLocaleString()} · </>}{group.stateMessage}</p>
@@ -668,7 +681,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                   <p>{decision.text}</p>
                   <div className="rw-metric-note">{decision.metric.denominator}</div>
                   {decision.proofs.map(point => <div key={point.evidenceId}>{point.label} <EvidenceLinks point={point} live={setPointEvidence} open={openEvidence} en={en}/></div>)}
-                  <ReportChartRenderer chart={decision.table} onSelectEvidence={openEvidence}
+                  <ReportChartRenderer chart={decision.table} language={en?'en':'zh'} onSelectEvidence={openEvidence}
                     onSelectPoint={point => { setDrawerState(null); setPointEvidence(point); }} />
                   {decision.examples.map(item => <blockquote key={item.id}>
                     <button type="button" className="ds-btn ds-btn--ghost"
@@ -721,7 +734,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                           }),
                         }
                       : ch;
-                  return <ReportChartRenderer key={ch.id} chart={mappedChart} onSelectEvidence={openEvidence} onSelectPoint={(point) => {
+                  return <ReportChartRenderer key={ch.id} language={en?'en':'zh'} chart={mappedChart} onSelectEvidence={openEvidence} onSelectPoint={(point) => {
                     setDrawerState(null); setPointEvidence(point);
                   }} />;
                 })}
@@ -755,25 +768,23 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                                 background: meta.bg,
                               }}
                             >
-                              {meta.label}
+                              {en?f.kind:meta.label}
                             </span>
                             <strong style={{ fontSize: 14, color: 'var(--ink)' }}>{f.title}</strong>
                           </div>
                           <p style={{ margin: 0, fontSize: 13.5, color: 'var(--ink-3)', lineHeight: 1.68 }}>{f.text}</p>
                           {f.evidenceIds.length > 0 && (
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8, alignItems: 'center' }}>
-                              <span style={{ fontSize: 11, color: 'var(--muted)' }}>溯源证据：</span>
-                              {f.evidenceIds.map((eid) => (
+                              <span style={{ fontSize: 11, color: 'var(--muted)' }}>{t("溯源证据：","Sources")}</span>
+                              {[...new Set(f.evidenceIds)].map((eid) => (
                                 <button
                                   key={eid}
                                   type="button"
                                   className="tag tag--mint"
                                   style={{ cursor: 'pointer', fontSize: 10.5, fontFamily: 'var(--font-mono)' }}
                                   onClick={() => {
-                                  const source = report.sections.find(s => s.metrics.some(m => f.metricIds.includes(m.id)));
-                                  const refs = source?.metrics.filter(m => f.metricIds.includes(m.id))
-                                    .flatMap(m => [m.population, ...(m.supporting ?? [])]).flatMap(p => p?.savedEvidenceIds.includes(eid) ? [p.evidenceId] : []);
-                                  openEvidence([eid], f.title, refs, source?.id ?? sec.id);
+                                  const {refs,sectionId}=findingContext(report.sections,f,eid,sec.id);
+                                  openEvidence([eid], f.title, refs, sectionId);
                                 }}
                                 >
                                   {eid}
@@ -788,14 +799,19 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                 )}
 
                 {/* Limitations */}
-                {(sec.warnings.length > 0 || (sec.narrative?.limitations?.length ?? 0) > 0) && (
+                {!!limitations.length && (
                   <div style={{ fontSize: 12, color: '#92400e', background: '#fffbeb', border: '1px solid #fde68a', padding: '9px 13px', borderRadius: 8 }}>
-                    <b>口径与局限：</b>
-                    {[...new Set([...(sec.narrative?.limitations ?? []), ...sec.warnings])].slice(0, 4).map(text => text.replace(/[；。]$/, '')).join('；')}
+                    <b>{t('口径与局限','Limitations')} </b>
+                    {limitations.join(t('；',' · '))}
                   </div>
                 )}
+                {printing && sec.method && <p className="rw-metric-note">{t("方法与口径","Method")} · {sec.method}</p>}
                 <footer className="rw-chapter-foot">
                   {sec.method && <details><summary>{t("方法与口径","Method")}</summary><p>{sec.method}</p></details>}
+                  {report.sections[idx+1] && <a href={'#report-sec-'+report.sections[idx+1].id}
+                    onClick={event=>{event.preventDefault();jump(report.sections[idx+1].id)}}>
+                    {t('下一章','Next')} · {report.sections[idx+1].narrative?.heading || report.sections[idx+1].title} →
+                  </a>}
                   <a href="#report-top">{t("回到报告开头","Back to top")} ↑</a>
                 </footer>
                 </div>
@@ -805,12 +821,12 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
           })()}
 
           {/* Collapsible Methodology & Technical Diagnostics */}
-          <details style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '10px 14px', background: 'var(--wb-side)' }}>
+          <details className="rw-diagnostics" style={{ border: '1px solid var(--line)', borderRadius: 8, padding: '10px 14px', background: 'var(--wb-side)' }}>
             <summary style={{ cursor: 'pointer', fontSize: 12.5, fontWeight: 600, color: 'var(--muted)' }}>
-              展开研究方法与技术诊断（引擎、数据版本与模型记录）
+              {t('展开研究方法与技术诊断（引擎、数据版本与模型记录）','Methods, data versions and model information')}
             </summary>
             <div style={{ marginTop: 10, fontSize: 12, color: 'var(--muted)', display: 'grid', gap: 6 }}>
-              <div>报告编号：{report.id} · 模式：{report.mode} · 模型：{provenance.model ?? '纯数据统计'}</div>
+              <div>{t('报告编号','Report')} {report.id} · {t('模式','Mode')} {report.mode} · {t('模型','Model')} {provenance.model ?? (report.mode==='pure_data'?t('纯数据统计','Data only'):t('未记录','Not recorded'))}</div>
               {provenance.usage && (
                 <div>
                   模型调用：{provenance.usage.callCount ?? 0} 次 · {provenance.usage.hasUnknownUsage ? '已知 Token（另有未回报用量）' : '总 Token'}：{Number(provenance.usage.totalTokens ?? 0).toLocaleString()}
@@ -823,6 +839,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
               ))}
             </div>
           </details>
+          {printing && <footer className="rw-metric-note">SIFTLINE · {report.id} · {report.createdAt.slice(0,16).replace('T',' ')} UTC</footer>}
         </article>
       </div>
 
@@ -833,10 +850,10 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
         onClose={() => setPointEvidence(null)} />}
       {drawerState && (
         <Dialog open onOpenChange={open => { if (!open) setDrawerState(null); }}>
-          <DialogContent placement="right" finalFocus={drawerTrigger} data-reading-dark={dark || undefined} className="rw-evidence-panel" showCloseButton={false}>
+          <DialogContent placement="right" finalFocus={drawerTrigger} data-reading-dark={dark || undefined} data-reading-theme={theme} className="rw-evidence-panel" showCloseButton={false}>
             <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
-                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--wb-purple-deep)' }}>EVIDENCE SNAPSHOT · 原文证据快照</div>
+                <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--wb-purple-deep)' }}>{t("EVIDENCE SNAPSHOT · 原文证据快照","Evidence snapshot")}</div>
                 <DialogTitle>{drawerState.title}</DialogTitle>
               </div>
               <button type="button" className="ds-btn ds-btn--quiet" aria-label="关闭证据快照" onClick={() => setDrawerState(null)}>
@@ -850,8 +867,8 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                 style={{ flex: 1, height: 30, fontSize: 12 }}
                 value={drawerSearch}
                 onChange={(e) => setDrawerSearch(e.target.value)}
-                placeholder="在当前证据中搜索关键词或社区…"
-                aria-label="搜索证据快照"
+                placeholder={t("在当前证据中搜索关键词或社区…","Search text or community…")}
+                aria-label={t("搜索证据快照","Search snapshots")}
               />
               <button
                 type="button"
@@ -859,16 +876,24 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                 style={{ height: 30, fontSize: 11.5 }}
                 onClick={() => {
                   setDrawerSearch('');
-                  setDrawerState({ title: `本报告全部原文证据（${report.evidence.length} 条）`, items: report.evidence });
+                  setDrawerSource('');
+                  setDrawerState({ title: t('本报告全部原文证据','All sources'), items: report.evidence });
                 }}
               >
-                全部 ({report.evidence.length})
+                {t("全部","All")} ({report.evidence.length})
               </button>
             </div>
-            <div style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'grid', gap: 10, alignContent: 'start' }}>
+            <div className="rw-source-pick">
+              {drawerSources.length>1&&<select aria-label={t('按来源筛选快照','Filter snapshots by source')} value={drawerSource} onChange={e=>setDrawerSource(e.target.value)}>
+                <option value="">{t('全部来源','All sources')}</option>
+                {drawerSources.map(s=><option key={s} value={s}>{s}</option>)}
+              </select>}
+              <span role="status">{filteredDrawerItems.length} / {drawerState.items.length} {t('条快照','snapshots')}</span>
+            </div>
+            <div key={drawerSource+drawerSearch} style={{ flex: 1, overflowY: 'auto', padding: 16, display: 'grid', gap: 10, alignContent: 'start' }}>
               {filteredDrawerItems.length === 0 ? (
                 <div style={{ padding: 20, textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
-                  暂无匹配的原文证据快照。
+                  {t("暂无匹配的原文证据快照。","No matching snapshots.")}
                 </div>
               ) : (
                 filteredDrawerItems.map((ev) => {
@@ -883,14 +908,14 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                       </div>
                       <EvidencePassages uses={ev.uses} refs={drawerState.refs} sectionId={drawerState.sectionId} />
                       {ev.title && <div style={{ fontWeight: 600, fontSize: 13 }}>{ev.title}</div>}
-                      <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
+                      {!evidenceContexts(ev.uses,drawerState.refs,drawerState.sectionId).some(row=>row.passage?.trim()===evidenceExcerpt(ev).trim())&&<p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-3)', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
                         {evidenceExcerpt(ev)}
-                      </p>
+                      </p>}
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--faint)' }}>
                         <span>{!ev.uses?.length && ev.reason} {!href && (ev.urlReason || t('暂无原文链接','Link unavailable'))}</span>
                         {href && (
                           <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--wb-purple-deep)', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                            <span>原文链接</span>
+                            <span>{t("原文链接","Original")}</span>
                             <ExternalLink size={11} />
                           </a>
                         )}

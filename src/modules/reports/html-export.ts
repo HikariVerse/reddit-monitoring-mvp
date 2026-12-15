@@ -1,4 +1,4 @@
-import { chapterGroups, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from "../../../packages/contracts/src/report-reading";
+import { chapterGroups, chapterLimitations, distinctFindings, findingContext, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from "../../../packages/contracts/src/report-reading";
 import { htmlEscape as esc, briefHtml, sortAttributes, readerStyles } from "./reader-export";
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from "../../../packages/contracts/src/report-presentation";
 import { formatReportWindow, summarizeReportScopes } from "../../../packages/contracts/src/reports";
@@ -277,25 +277,25 @@ export function renderStandaloneReportHtml(
   const purpose = readingPurpose(doc.provenance,doc.title);
   const evidenceById = new Map(doc.evidence.map((e) => [e.id, e]));
   const templateLabels: Record<string, string> = {
-    industry: "行业情报简报",
-    commerce: "电商市场研究报告",
-    social: "社媒舆情洞察报告",
-    custom: "自定义研究报告",
+    industry: t("行业情报简报","Industry brief"),
+    commerce: t("电商市场研究报告","Commerce research"),
+    social: t("社媒舆情洞察报告","Social listening report"),
+    custom: t("自定义研究报告","Custom research"),
   };
   const modeLabels: Record<string, string> = {
-    llm_verified: "AI 归纳已校验",
-    partial_llm: "部分章节 AI 归纳",
-    pure_data: "纯数据统计报告",
+    llm_verified: t("AI 归纳已校验","Verified AI summary"),
+    partial_llm: t("部分章节 AI 归纳","Partial AI summary"),
+    pure_data: t("纯数据统计报告","Data report"),
   };
 
   const coverage = summarizeReportScopes(doc.scopes);
   const coverageLine = reportCoverageLine(doc.scopes) || doc.subtitle;
-  const rangeLabel = coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : "无可用日期";
+  const rangeLabel = coverage.range.from || coverage.range.to ? formatReportWindow(coverage.range) : t("无可用日期","Date unavailable");
 
   const tocHtml = doc.sections
     .map(
       (sec, i) =>
-        `<a href="#sec-${esc(sec.id)}" class="toc-link" data-sec-id="${esc(sec.id)}"><span class="toc-num">${String(i + 1).padStart(2, "0")}</span><span class="toc-text">${esc(sec.title)}</span></a>`,
+        `<a href="#sec-${esc(sec.id)}" class="toc-link" data-sec-id="${esc(sec.id)}"><span class="toc-num">${String(i + 1).padStart(2, "0")}</span><span class="toc-text">${esc(sec.narrative?.heading || sec.title)}</span></a>`,
     )
     .join("");
 
@@ -325,7 +325,7 @@ export function renderStandaloneReportHtml(
         : "";
 
       const topicPills = sec.narrative?.topicLabels?.length
-        ? `<div class="topic-pills"><span class="topic-pills-lbl">归纳主题：</span>${sec.narrative.topicLabels
+        ? `<div class="topic-pills"><span class="topic-pills-lbl">${t("归纳主题：","Topics")}</span>${sec.narrative.topicLabels
             .map(
               (tl) =>
                 `<button type="button" class="topic-pill" data-open-ev="${esc(tl.evidenceIds.join(","))}" data-ev-title="${esc(`主题「${tl.label}」关联证据`)}">${esc(tl.label)}</button>`,
@@ -352,13 +352,13 @@ export function renderStandaloneReportHtml(
             <div class="chart-hd">
               <div>
                 <strong>${esc(ch.title)}</strong>
-                <span class="chart-sub">${esc(ch.subtitle || (ch.denominator ? `口径：${ch.denominator}` : `单位：${ch.unit}`))}</span>
+                <span class="chart-sub">${esc(ch.subtitle || (ch.denominator ? `${t("口径","Scope")} · ${ch.denominator}` : `${t("单位","Unit")} · ${ch.unit}`))}</span>
               </div>
-              ${ch.evidenceIds?.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(ch.evidenceIds.join(","))}" data-ev-title="${esc(ch.title)}">本图已保存代表证据 (${ch.evidenceIds.length})</button>` : ""}
+              ${ch.evidenceIds?.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(ch.evidenceIds.join(","))}" data-ev-title="${esc(ch.title)}">${t("本图已保存代表证据","Saved sources")} (${ch.evidenceIds.length})</button>` : ""}
             </div>
             ${renderOfflineSvgChart(ch, en)}
             ${points.some(Boolean) ? `<p class="chart-sub">${t("已存数量 / 该项全部原文。离线仅能打开已保存的摘录。","Saved excerpts / matching items. Only saved excerpts are available offline.")}</p>` : ''}
-            ${ch.kind !== "table" && points.some((point) => point?.savedEvidenceIds.length) ? `<details><summary>按数据点查看已保存代表原文</summary><div class="topic-pills">${points.map((point) => point?.savedEvidenceIds.length
+            ${ch.kind !== "table" && points.some((point) => point?.savedEvidenceIds.length) ? `<details><summary>${t("按数据点查看已保存代表原文","Saved excerpts by data point")}</summary><div class="topic-pills">${points.map((point) => point?.savedEvidenceIds.length
               ? `<button type="button" class="mini-btn" data-open-ev="${esc(point.savedEvidenceIds.join(','))}" data-ref-ids="${esc(JSON.stringify([point.evidenceId]))}" data-ev-title="${esc(`${point.label} · 已保存代表原文 ${point.savedEvidenceIds.length} / 全部文档 ${point.total}`)}">${esc(point.label)}（${point.savedEvidenceIds.length} / ${point.total}）</button>` : '').join('')}</div></details>` : ''}
           </div>`;
         })
@@ -382,39 +382,40 @@ export function renderStandaloneReportHtml(
         if (!scope) return content;
         return `<div class="scope-result"><h3>${esc(scope.sourceLabel)}</h3>
           <p>${scope.sampleCount > 0 ? `${esc(scope.denominatorLabel)} · ${esc(scope.sampleCount.toLocaleString())} · ` : ""}${esc(scope.stateMessage)}</p>
-          ${scope.evidenceIds.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(scope.evidenceIds.join(","))}" data-ev-title="${esc(scope.sourceLabel)}">查看来源证据</button>` : ""}
+          ${scope.evidenceIds.length ? `<button type="button" class="mini-btn" data-open-ev="${esc(scope.evidenceIds.join(","))}" data-ev-title="${esc(scope.sourceLabel)}">${t("查看来源证据","Source evidence")}</button>` : ""}
           ${content}</div>`;
       }).join("");
 
-      const remaining = sec.narrative?.findings?.filter(f => !repeatsDecision(f,groups)) ?? [];
+      const unique = distinctFindings(sec.narrative?.findings ?? []);
+      const remaining = unique.filter(f => !repeatsDecision(f,groups));
       const findings = remaining.length
         ? `<div class="findings">${remaining
             .map((f) => {
-              const evChips = f.evidenceIds
-                .map(
-                  (eid) =>
-                    `<button type="button" class="ev-chip" data-open-ev="${esc(eid)}" data-ev-title="${esc(f.title)}">${esc(eid)}</button>`,
-                )
+              const evChips = [...new Set(f.evidenceIds)]
+                .map(eid => {
+                  const {refs,sectionId}=findingContext(doc.sections,f,eid,sec.id);
+                  return `<button type="button" class="ev-chip" data-open-ev="${esc(eid)}" data-ref-ids="${esc(JSON.stringify(refs))}" data-module="${esc(sectionId)}" data-ev-title="${esc(f.title)}">${esc(eid)}</button>`;
+                })
                 .join("");
               return `<article class="finding kind-${esc(f.kind)}" data-finding-kind="${esc(f.kind)}">
                 <div class="finding-hd">
-                  <span class="badge badge-${esc(f.kind)}">${esc(KIND_LABELS[f.kind] || f.kind)}</span>
+                  <span class="badge badge-${esc(f.kind)}">${esc(en ? f.kind : KIND_LABELS[f.kind] || f.kind)}</span>
                   <strong>${esc(f.title)}</strong>
                 </div>
                 <p>${esc(f.text)}</p>
-                ${evChips ? `<div class="ev-row"><span>溯源证据：</span>${evChips}</div>` : ""}
+                ${evChips ? `<div class="ev-row"><span>${t("溯源证据：","Sources")}</span>${evChips}</div>` : ""}
               </article>`;
             })
             .join("")}</div>`
         : "";
 
-      const secEvItems = sec.evidenceIds
+      const secEvItems = [...new Set(sec.evidenceIds)]
         .map((eid) => evidenceById.get(eid))
         .filter((e): e is ReportEvidenceItem => Boolean(e))
         .slice(0, 6);
 
       const evAccordion = secEvItems.length
-        ? `<details class="ev-details"><summary>展开本节代表性原文证据（${secEvItems.length} 条）</summary>
+        ? `<details class="ev-details"><summary>${t("本节原文摘录","Chapter excerpts")} (${secEvItems.length})</summary>
             <div class="ev-list">${secEvItems
               .map((ev) => {
                 const href = safeUrl(ev.url);
@@ -422,26 +423,22 @@ export function renderStandaloneReportHtml(
                   <div class="ev-meta"><b>${esc(ev.id)}</b> · ${esc(evidenceSource(ev))}${ev.publishedAt ? ` · ${esc(ev.publishedAt.slice(0, 16).replace("T", " "))} UTC` : ""}</div>
                   ${ev.title ? `<div class="ev-title">${esc(ev.title)}</div>` : ""}
                   <p class="ev-excerpt">${esc(evidenceExcerpt(ev))}</p>
-                  <div class="ev-foot"><span>${esc(ev.reason)}</span>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>` : ""}</div>
+                  <div class="ev-foot"><span>${esc(ev.reason)}</span>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${t("查看原文 ↗","Original ↗")}</a>` : ""}</div>
                 </div>`;
               })
               .join("")}</div>
           </details>`
         : "";
 
-      // AUD-P1-03: Avoid repeating the full generic sample-scope disclaimer on every middle chapter
-      const showFullLimitations = ["executive_summary", "scope_overview", "sources_appendix", "business_actions"].includes(sec.id);
-      const limitations = showFullLimitations
-        ? [...new Set([...(sec.narrative?.limitations ?? []), ...sec.warnings])].slice(0, 4)
-        : [...new Set(sec.warnings)].slice(0, 2);
+      const limitations = chapterLimitations(sec.warnings,sec.narrative?.limitations);
       const limHtml = limitations.length
-        ? `<div class="lim-box"><b>口径与局限：</b>${limitations.map((l) => esc(l)).join("；")}</div>`
+        ? `<div class="lim-box"><b>${t("口径与局限","Limitations")}</b> ${limitations.map((l) => esc(l)).join(t("；"," · "))}</div>`
         : "";
 
       const summaryHtml = formatSummaryParagraphs(sec.narrative?.summary || sec.stateMessage);
       const isExec = sec.id === "executive_summary";
       const collapsed = isExec && brief.notes.length > 0 || (!groups.some(g => g.decision) && shouldCollapse(sec,doc.provenance.detailLevel === "compact"));
-      const duplicate = sameObservations(sec.narrative?.summary ?? "",sec.narrative?.findings ?? []);
+      const duplicate = sameObservations(sec.narrative?.summary ?? "",unique);
       const id = "body-" + esc(sec.id);
       const chapterTag =
         sec.engineSource === "system"
@@ -454,10 +451,10 @@ export function renderStandaloneReportHtml(
       return `<section class="report-sec ${isExec ? "report-sec--exec" : ""}" id="sec-${esc(sec.id)}" data-sec-id="${esc(sec.id)}" tabindex="-1">
         <div class="sec-top">
           <div>
-            <div class="sec-eyebrow">第 ${String(idx + 1).padStart(2, "0")} 章 · ${esc(chapterTag)}</div>
+            <div class="sec-eyebrow">${en?"Chapter "+(idx+1):"第 "+String(idx+1).padStart(2,"0")+" 章 · "+esc(chapterTag)}</div>
             <h2><button type="button" class="chapter-toggle" aria-controls="${id}" aria-expanded="${!collapsed}">${esc(sec.narrative?.heading || sec.title)}</button></h2>
           </div>
-          ${sec.evidenceIds.length > 0 ? `<button type="button" class="mini-btn" data-open-ev="${esc(sec.evidenceIds.join(","))}" data-ev-title="${esc(`${sec.title} · 关联原文证据`)}">本节证据 (${sec.evidenceIds.length})</button>` : ""}
+          ${sec.evidenceIds.length > 0 ? `<button type="button" class="mini-btn" data-open-ev="${esc(sec.evidenceIds.join(","))}" data-ev-title="${esc(`${sec.title} · 关联原文证据`)}">${t("本节证据","Chapter sources")} (${sec.evidenceIds.length})</button>` : ""}
         </div>
         ${(sec.sourceChecks??[]).map(({text,proofs,expected})=>`<div class="sec-summary"><strong>${t("跨来源核查","Source comparison")} · </strong>${esc(text)}
           ${expected!==undefined && expected>proofs.length ? `<small>${t("部分来源未保存对应摘录。","Some excerpts were unavailable.")}</small>` : ""}
@@ -469,8 +466,10 @@ export function renderStandaloneReportHtml(
         ${findings}
         ${evAccordion}
         ${limHtml}
+        ${sec.method ? `<p class="print-method">${t("方法与口径","Method")} · ${esc(sec.method)}</p>` : ""}
         <div class="chapter-links">
           ${sec.method ? `<details><summary>${t("方法与口径","Method")}</summary>${esc(sec.method)}</details>` : ""}
+          ${doc.sections[idx+1] ? `<a class="chapter-jump" href="#sec-${esc(doc.sections[idx+1].id)}">${t("下一章","Next")} · ${esc(doc.sections[idx+1].narrative?.heading||doc.sections[idx+1].title)} →</a>` : ""}
           <a href="#top">${t("回到报告开头","Back to top")} ↑</a>
         </div></div>
       </section>`;
@@ -482,9 +481,9 @@ export function renderStandaloneReportHtml(
       (s) => `<tr>
         <td><code>${esc(s.id)}</code></td>
         <td>${esc(s.sourceLabel)}</td>
-        <td>${esc(s.query || "全范围")}</td>
+        <td>${esc(s.query || t("全范围","Full scope"))}</td>
         <td ${sortAttributes(s.range.from ?? "—")}>${esc(s.range.from?.slice(0, 10) || "—")} ~ ${esc(s.range.to?.slice(0, 10) || "—")}</td>
-        <td ${sortAttributes(s.matchedCount ?? "—")}>${esc(s.matchedCount ?? "未计算")} ${esc(s.matchedUnit)}</td>
+        <td ${sortAttributes(s.matchedCount ?? "—")}>${esc(s.matchedCount ?? t("未计算","Not calculated"))} ${esc(s.matchedUnit)}</td>
         <td ${sortAttributes(s.analyzedCount)}>${esc(s.analyzedCount.toLocaleString())} ${esc(s.analyzedUnit)}</td>
         <td><code>${esc(s.dataVersion)}</code></td>
       </tr>`,
@@ -510,7 +509,7 @@ export function renderStandaloneReportHtml(
   );
 
   const plainExecSummary = safeJsonForScriptTag(
-    `${doc.title}\n${coverageLine}\n\n${doc.sections[0]?.narrative?.summary || doc.summary}`,
+    `${doc.title}\n${coverageLine}\n\n${brief.executive?.narrative?.summary || doc.summary}`,
   );
 
   return `<!doctype html>
@@ -692,23 +691,23 @@ ${readerStyles}
 <div class="layout">
   <aside class="toc">
     <button type="button" class="toc-toggle" id="toc-mobile-toggle" aria-expanded="false">
-      <span>报告目录与阅读工具（${doc.sections.length} 章）</span>
-      <span>展开 / 收起</span>
+      <span>${t("目录和阅读工具","Contents and tools")} · ${doc.sections.length}</span>
+      <span>${t("展开 / 收起","Show / hide")}</span>
     </button>
     <div class="toc-body is-collapsed" id="toc-body">
-      <h3>报告目录 · CONTENTS</h3>
-      <nav id="toc-nav">${tocHtml}</nav>
+      <h3>${t("报告目录 · CONTENTS","Contents")}</h3>
+      <nav id="toc-nav">${tocHtml}<a class="toc-link" href="#sec-scope-table" data-sec-id="scope-table">${t("数据范围快照","Data scopes")}</a></nav>
       <div class="toc-actions">
-        <div class="theme-row" role="group" aria-label="阅读主题">
-          <button type="button" data-set-theme="light" class="on">浅色</button>
-          <button type="button" data-set-theme="sepia">纸感</button>
-          <button type="button" data-set-theme="dark">深色</button>
+        <div class="theme-row" role="group" aria-label="${t("阅读主题","Reading theme")}">
+          <button type="button" data-set-theme="light" aria-pressed="true" class="on">${t("浅色","Light")}</button>
+          <button type="button" data-set-theme="sepia" aria-pressed="false">${t("纸感","Paper")}</button>
+          <button type="button" data-set-theme="dark" aria-pressed="false">${t("深色","Dark")}</button>
         </div>
-        <button type="button" class="tool-btn tool-btn--primary" id="btn-all-ev">查看全部证据（${doc.evidence.length}）</button>
-        <button type="button" class="tool-btn" id="btn-copy-summary">复制核心摘要</button>
-        <textarea hidden id="copy-fallback" aria-label="可复制的报告摘要" readonly rows="6"></textarea>
-        <button type="button" class="tool-btn" id="btn-toggle-ev">展开 / 收起内联证据</button>
-        <button type="button" class="tool-btn" id="btn-print">打印 / 导出 PDF</button>
+        <button type="button" class="tool-btn tool-btn--primary" id="btn-all-ev">${t("查看全部证据","All sources")}（${doc.evidence.length}）</button>
+        <button type="button" class="tool-btn" id="btn-copy-summary">${t("复制核心摘要","Copy summary")}</button>
+        <textarea hidden id="copy-fallback" aria-label="${t("可复制的报告摘要","Report summary")}" readonly rows="6"></textarea>
+        <button type="button" class="tool-btn" id="btn-toggle-ev">${t("展开 / 收起","Show / hide")}内联证据</button>
+        <button type="button" class="tool-btn" id="btn-print">${t("打印完整报告 / 导出 PDF","Print full report / PDF")}</button>
       </div>
     </div>
   </aside>
@@ -719,48 +718,49 @@ ${readerStyles}
         <div class="hero-tags">
           <span class="tag">${esc(templateLabels[doc.template] || doc.template)}</span>
           <span class="tag">${esc(modeLabels[doc.mode] || doc.mode)}</span>
-          <span class="tag">生成于 ${esc(doc.createdAt.slice(0, 16).replace("T", " "))} UTC</span>
+          <span class="tag">${t("生成于","Generated")} ${esc(doc.createdAt.slice(0, 16).replace("T", " "))} UTC</span>
         </div>
         <h1>${esc(doc.title)}</h1>
         ${purpose ? `<p class="hero-purpose">${esc(purpose)}</p>` : ""}
         <p class="hero-sub">${esc(coverageLine || doc.summary)}</p>
         <details class="hero-scope-line">
-          <summary>${esc(rangeLabel)} · ${doc.sections.length} ${t("章","chapters")} · ${doc.evidence.length} ${t("条原文快照","saved sources")} · ${t("研究范围","Scope")}</summary>
+          <summary>${esc(rangeLabel)} · ${doc.sections.length} ${t("章",doc.sections.length===1?"chapter":"chapters")} · ${doc.evidence.length} ${t("条原文快照",doc.evidence.length===1?"saved source":"saved sources")} · ${t("研究范围","Scope")}</summary>
           <ul>${doc.scopes.map((s) => `<li>${esc(s.sourceLabel)} · ${esc(s.analyzedCount)} ${esc(s.analyzedUnit)}
             ${s.range.from || s.range.to ? ` · ${esc(formatReportWindow(s.range))}` : ""}
-            ${s.requestedWindow && (s.requestedWindow.from || s.requestedWindow.to) ? `<div>研究窗口（截止不含） ${esc(formatReportWindow(s.requestedWindow))}</div>` : ""}</li>`).join("")}</ul>
+            ${s.requestedWindow && (s.requestedWindow.from || s.requestedWindow.to) ? `<div>${t("研究窗口（截止不含）","Research window (exclusive end)")} ${esc(formatReportWindow(s.requestedWindow))}</div>` : ""}</li>`).join("")}</ul>
         </details>
       </div>
     </header>
 
     ${briefHtml(brief)}
-    <div class="filter-bar" role="region" aria-label="结论筛选与检索">
+    <div class="filter-bar" role="region" aria-label="${t("结论筛选与检索","Search and filter")}">
       <div class="filter-pills" id="kind-filters">
-        <button type="button" class="fpill on" data-kind="all">全部观点</button>
-        <button type="button" class="fpill" data-kind="observation">观察事实</button>
-        <button type="button" class="fpill" data-kind="interpretation">分析解读</button>
-        <button type="button" class="fpill" data-kind="hypothesis">待验证假设</button>
-        <button type="button" class="fpill" data-kind="recommendation">业务建议</button>
+        <button type="button" class="fpill on" data-kind="all">${t("全部观点","All findings")}</button>
+        <button type="button" class="fpill" data-kind="observation">${t("观察事实","Observations")}</button>
+        <button type="button" class="fpill" data-kind="interpretation">${t("分析解读","Interpretations")}</button>
+        <button type="button" class="fpill" data-kind="hypothesis">${t("待验证假设","Hypotheses")}</button>
+        <button type="button" class="fpill" data-kind="recommendation">${t("业务建议","Recommendations")}</button>
       </div>
       <div class="search-box">
-        <input type="search" id="report-search" placeholder="筛选报告观点与关键词…" aria-label="筛选报告观点" />
+        <input type="search" id="report-search" placeholder="${t("筛选报告观点与关键词…","Search report…")}" aria-label="${t("筛选报告观点","Search report")}" />
         <span class="search-count" id="search-count" aria-live="polite"></span>
-        <button type="button" class="tool-btn" id="clear-filter" hidden>清空筛选</button>
+        <button type="button" class="tool-btn" id="clear-filter" hidden>${t("清空筛选","Clear filters")}</button>
       </div>
     </div>
 
     ${sectionsHtml}
 
-    <section class="report-sec" id="sec-scope-table">
+    <section class="report-sec" id="sec-scope-table" data-sec-id="scope-table" tabindex="-1">
       <div class="sec-eyebrow">PROVENANCE &amp; DATA SCOPES</div>
-      <h2>数据范围快照</h2>
-      <div class="table-wrap">
+      <h2>${t("数据范围快照","Data scopes")}</h2>
+      <div class="table-wrap"${scopesTable ? "" : " hidden"}>
         <table class="sortable-table">
-          <thead><tr><th>范围ID</th><th>资料来源</th><th>检索条件</th><th>实际时间覆盖</th><th>匹配规模</th><th>有效分析量</th><th>数据版本</th></tr></thead>
+          <thead><tr><th>${t("范围ID","Scope ID")}</th><th>${t("资料来源","Source")}</th><th>${t("检索条件","Query")}</th><th>${t("实际时间覆盖","Coverage")}</th><th>${t("匹配规模","Matched")}</th><th>${t("有效分析量","Analyzed")}</th><th>${t("数据版本","Version")}</th></tr></thead>
           <tbody>${scopesTable}</tbody>
         </table>
       </div>
-      <p class="footer-note">本文件为 SIFTLINE 导出的离线交互研究报告快照（报告编号：${esc(doc.id)}，模型：${esc(String(doc.provenance.model ?? "纯数据统计"))}）。零外部脚本依赖，断网可直接查看图表提示、筛选观点与检索证据。</p>
+      ${scopesTable ? "" : `<p>${t("未保存独立范围记录。","No separate scope records were saved.")}</p>`}
+      <p class="footer-note">SIFTLINE · ${esc(doc.id)} · ${esc(String(doc.provenance.model ?? modeLabels[doc.mode] ?? doc.mode))} · ${t("本文件为离线交互研究报告快照，断网可直接查看图表提示、筛选观点与检索证据。","Offline report. Charts, filters and saved excerpts work without a network connection.")}</p>
     </section>
   </main>
 </div>
@@ -768,18 +768,22 @@ ${readerStyles}
 <div id="svg-tooltip" role="tooltip"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
-<div class="drawer-backdrop" id="ev-drawer" role="dialog" aria-modal="true" aria-label="原文证据抽屉">
+<div class="drawer-backdrop" id="ev-drawer" role="dialog" aria-modal="true" aria-label="${t("原文证据抽屉","Evidence panel")}">
   <div class="drawer">
     <div class="drawer-hd">
       <div>
-        <div class="sec-eyebrow">EVIDENCE SNAPSHOT · 原文证据快照</div>
-        <strong id="drawer-title">原文证据</strong>
+        <div class="sec-eyebrow">${t("EVIDENCE SNAPSHOT · 原文证据快照","Evidence snapshot")}</div>
+        <strong id="drawer-title">${t("原文证据","Source evidence")}</strong>
       </div>
-      <button type="button" class="tool-btn" id="drawer-close">关闭 ✕</button>
+      <button type="button" class="tool-btn" id="drawer-close">${t("关闭 ✕","Close ✕")}</button>
     </div>
     <div class="drawer-search">
-      <input type="search" id="drawer-filter" aria-label="搜索证据快照" placeholder="在当前证据中搜索关键词或社区…" />
-      <button type="button" class="tool-btn" id="drawer-show-all">全部 (${doc.evidence.length})</button>
+      <input type="search" id="drawer-filter" aria-label="${t("搜索证据快照","Search snapshots")}" placeholder="${t("在当前证据中搜索关键词或社区…","Search text or community…")}" />
+      <button type="button" class="tool-btn" id="drawer-show-all">${t("全部","All")} (${doc.evidence.length})</button>
+    </div>
+    <div class="drawer-sources">
+      <select id="drawer-source" aria-label="${t("按来源筛选快照","Filter snapshots by source")}"></select>
+      <span id="drawer-count" role="status"></span>
     </div>
     <div class="drawer-bd" id="drawer-body"></div>
   </div>
@@ -821,7 +825,10 @@ ${readerStyles}
   document.querySelectorAll('[data-set-theme]').forEach(btn => {
     btn.addEventListener('click', () => {
       document.documentElement.setAttribute('data-theme', btn.dataset.setTheme);
-      document.querySelectorAll('[data-set-theme]').forEach(b => b.classList.toggle('on', b === btn));
+      document.querySelectorAll('[data-set-theme]').forEach(b => {
+        b.classList.toggle('on', b === btn);
+        b.setAttribute('aria-pressed',String(b===btn));
+      });
     });
   });
 
@@ -830,14 +837,14 @@ ${readerStyles}
   document.getElementById('btn-copy-summary').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(summaryText);
-      showToast('已复制核心研究摘要到剪贴板');
+      showToast('${t("已复制核心研究摘要到剪贴板","Summary copied")}');
     } catch {
       const field = document.getElementById('copy-fallback');
       field.hidden = false;
       field.value = summaryText;
       field.focus();
       field.select();
-      showToast('浏览器无法访问剪贴板，已选中摘要，请手动复制');
+      showToast('${t("浏览器无法访问剪贴板，已选中摘要，请手动复制","Copy the selected summary manually")}');
     }
   });
 
@@ -846,7 +853,7 @@ ${readerStyles}
   document.getElementById('btn-toggle-ev').addEventListener('click', () => {
     evExpanded = !evExpanded;
     document.querySelectorAll('details.ev-details').forEach(d => { d.open = evExpanded; });
-    showToast(evExpanded ? '已展开全部章节原文证据' : '已收起内联原文证据');
+    showToast(evExpanded ? '${t("已展开全部章节原文证据","Excerpts shown")}' : '${t("已收起内联原文证据","Excerpts hidden")}');
   });
 
   // 5. Finding kind filter + full-report keyword search (F05) + mobile TOC toggle (G02)
@@ -917,8 +924,8 @@ ${readerStyles}
     onScroll();
     if (activeKind !== 'all' || q) {
       const parts = [];
-      if (q) parts.push('命中 ' + shownSecs + '/' + reportSecs.length + ' 章');
-      if (activeKind !== 'all') parts.push(shownFindings + '/' + findings.length + ' 条观点');
+      if (q) parts.push(shownSecs + '/' + reportSecs.length + ' ${t("章","chapters")}');
+      if (activeKind !== 'all') parts.push(shownFindings + '/' + findings.length + ' ${t("条观点","findings")}');
       countEl.textContent = parts.join(' · ') || '0 命中';
     } else {
       countEl.textContent = '';
@@ -990,6 +997,7 @@ ${readerStyles}
     ths.forEach((th,col) => {
       if (th.hasAttribute('data-keep')) return;
       const label = th.textContent;
+      th.dataset.printLabel = label;
       const btn = document.createElement('button');
       btn.type='button';
       const mark = document.createElement('span');
@@ -1027,6 +1035,8 @@ ${readerStyles}
   const drawerTitle = document.getElementById('drawer-title');
   const drawerBody = document.getElementById('drawer-body');
   const drawerFilter = document.getElementById('drawer-filter');
+  const sourcePicker = document.getElementById('drawer-source');
+  const drawerCount = document.getElementById('drawer-count');
   let currentDrawerItems = evidenceList;
   let currentRefs = [], currentSection = '';
   function contexts(ev) {
@@ -1037,12 +1047,15 @@ ${readerStyles}
   function renderDrawer(items){
     drawerBody.textContent = '';
     const q = (drawerFilter.value || '').trim().toLowerCase();
-    const list = q ? items.filter(it => (it.id + ' ' + it.title + ' ' + it.excerpt + ' ' + it.community + ' ' + it.sourceLabel + ' ' + it.documentId + ' ' +
-      contexts(it).map(u=>[u.label,u.passage,u.reason].join(' ')).join(' ')).toLowerCase().includes(q)) : items;
+    const selected = sourcePicker.value ? items.filter(it=>(it.sourceLabel||'—')===sourcePicker.value) : items;
+    const list = q ? selected.filter(it => (it.id + ' ' + it.title + ' ' + it.excerpt + ' ' + it.community + ' ' + it.sourceLabel + ' ' + it.documentId + ' ' +
+      contexts(it).map(u=>[u.label,u.passage,u.reason].join(' ')).join(' ')).toLowerCase().includes(q)) : selected;
+    drawerCount.textContent = list.length+' / '+items.length+' ${t("条快照","snapshots")}';
+    drawerBody.scrollTop=0;
     if (!list.length) {
       const empty = document.createElement('div');
       empty.style.cssText = 'padding:24px;text-align:center;color:var(--muted);font-size:13px;';
-      empty.textContent = '暂无匹配的原文证据。';
+      empty.textContent = '${t("暂无匹配的原文证据。","No matching snapshots.")}';
       drawerBody.appendChild(empty);
       return;
     }
@@ -1059,10 +1072,10 @@ ${readerStyles}
       const keys = new Set();
       const more = document.createElement('details');
       const desc = document.createElement('summary');
-      desc.textContent='其他引用';
+      desc.textContent='${t("其他引用","Other references")}';
       more.append(desc);
       parts.forEach((part,idx) => {
-        const text=[part.label||part.reason,part.passage].filter(Boolean).join('\\n');
+        const text=[part.label,part.reason!==part.label?part.reason:'',part.passage].filter(Boolean).join('\\n');
         if(keys.has(text)) return;
         keys.add(text);
         const node = document.createElement('div');
@@ -1080,7 +1093,7 @@ ${readerStyles}
       const ex = document.createElement('p');
       ex.className = 'ev-excerpt';
       ex.textContent = ev.excerpt;
-      card.appendChild(ex);
+      if(!parts.some(p=>p.passage && p.passage.trim()===ev.excerpt.trim())) card.appendChild(ex);
       const ft = document.createElement('div');
       ft.className = 'ev-foot';
       const rs = document.createElement('span'); rs.textContent = ev.uses?.length ? "" : ev.reason;
@@ -1088,7 +1101,7 @@ ${readerStyles}
       if (ev.url) {
         const a = document.createElement('a');
         a.href = ev.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
-        a.textContent = '查看原文 ↗';
+        a.textContent = '${t("查看原文 ↗","Original ↗")}';
         ft.appendChild(a);
       } else if (ev.urlReason) {
         const nr = document.createElement('span');
@@ -1115,9 +1128,12 @@ ${readerStyles}
     currentSection = sectionId || "";
     drawerBody.scrollTop = 0;
     if (!drawerWrap.classList.contains("open")) lastDrawerTrigger = document.activeElement;
-    const picked = ids ? ids.split(',').map(id => evMap.get(id.trim())).filter(Boolean) : evidenceList;
+    const picked = ids ? [...new Set(ids.split(',').map(id => evMap.get(id.trim())).filter(Boolean))] : evidenceList;
+    const sources = [...new Set(picked.map(it=>it.sourceLabel||'—'))];
+    sourcePicker.replaceChildren(new Option('${t("全部来源","All sources")}',''), ...sources.map(s=>new Option(s,s)));
+    sourcePicker.hidden=sources.length<2;
     currentDrawerItems = picked;
-    drawerTitle.textContent = title || '本报告全部原文证据';
+    drawerTitle.textContent = title || '${t("本报告全部原文证据","All sources")}';
     drawerFilter.value = '';
     renderDrawer(currentDrawerItems);
     drawerWrap.classList.add('open');
@@ -1138,9 +1154,10 @@ ${readerStyles}
     btn.addEventListener('click', () => openDrawer(btn.dataset.openEv, btn.dataset.evTitle,btn.dataset.refIds,
       btn.dataset.module || btn.closest('section')?.dataset.secId));
   });
-  document.getElementById('btn-all-ev').addEventListener('click', () => openDrawer(null, '本报告全部原文证据（' + evidenceList.length + ' 条）'));
-  document.getElementById('drawer-show-all').addEventListener('click', () => openDrawer(null, '本报告全部原文证据（' + evidenceList.length + ' 条）'));
+  document.getElementById('btn-all-ev').addEventListener('click', () => openDrawer(null, '${t("本报告全部原文证据","All sources")}（' + evidenceList.length + ' 条）'));
+  document.getElementById('drawer-show-all').addEventListener('click', () => openDrawer(null, '${t("本报告全部原文证据","All sources")}（' + evidenceList.length + ' 条）'));
   drawerFilter.addEventListener('input', () => renderDrawer(currentDrawerItems));
+  sourcePicker.addEventListener('change', () => renderDrawer(currentDrawerItems));
   document.getElementById('drawer-close').addEventListener('click', closeDrawer);
   drawerWrap.addEventListener('click', e => { if (e.target === drawerWrap) closeDrawer(); });
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && drawerWrap.classList.contains('open')) closeDrawer(); });
