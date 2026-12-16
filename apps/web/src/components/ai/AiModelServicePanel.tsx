@@ -180,15 +180,15 @@ export function AiModelServicePanel({ onNavigate }: { onNavigate?: (path: string
 
   const statusTone =
     item?.source === 'disabled'
-      ? { bg: '#FEF3C7', color: '#92400E', border: '#FDE68A', text: t('Disabled', '已停用') }
+      ? { bg: 'var(--ds-warning-surface)', color: 'var(--ds-warning)', border: 'color-mix(in srgb, var(--ds-warning) 30%, transparent)', text: t('Disabled', '已停用') }
       : item?.configured
         ? {
-            bg: '#E8F5EC',
-            color: '#1F6B45',
-            border: '#C6E6D1',
+            bg: 'var(--ds-success-surface)',
+            color: 'var(--ds-success)',
+            border: 'color-mix(in srgb, var(--ds-success) 28%, transparent)',
             text: probeResult?.ok ? t('Connected', '已连接') : t('Configured', '已配置'),
           }
-        : { bg: '#F3F4F6', color: '#4B5563', border: '#E5E7EB', text: t('Unconfigured', '未配置') };
+        : { bg: 'var(--ds-surface-subtle)', color: 'var(--ds-text-secondary)', border: 'var(--ds-border)', text: t('Unconfigured', '未配置') };
 
   const sourceLabel =
     item?.source === 'database'

@@ -30,7 +30,7 @@ export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,c
     queryFn:({signal})=>liveFetch<HistoryData>('/assistant/threads/'+threadId,{signal,cache:'no-store'}),
   })
   const turns=signedIn?(!thread.error&&thread.data?.turns||[]):guest
-  const current=turns.find(t=>t.id===picked)??turns.at(-1)
+  const latestTurn=turns.at(-1)
   const lesson=guideFor(path)
   const target=pageTarget(path)
   const object=target.reportId||target.reportPair||target.studyId||target.projectId
@@ -48,7 +48,7 @@ export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,c
   const ask=useMutation({
     mutationFn:async({question,useModel}:{question:string;useModel:boolean})=>{
       const id=crypto.randomUUID()
-      const payload={id,threadId:threadId??crypto.randomUUID(),path,question,useModel,previousId:current?.id}
+      const payload={id,threadId:threadId??crypto.randomUUID(),path,question,useModel,previousId:latestTurn?.id}
       if(!signedIn)return {...payload,createdAt:new Date().toISOString(),plan:planTurn(question,path),receipts:{}} as AgentTurn
       return (await liveFetch<{turn:AgentTurn}>('/assistant/turns',{method:'POST',body:JSON.stringify(payload)})).turn
     },
@@ -77,13 +77,13 @@ export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,c
   },[])
   useEffect(()=>{if(scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight},[turns.length,ask.isPending])
   const prompts=[target.reportPair?'对照已选报告':lesson.id==='explore'&&target.studyId?'总结当前探索结论':object?'读取本页简报':'本页能做什么？']
-  if(target.evidenceId||object||current?.plan.studyId||current?.plan.reportIds?.length||current?.receipts.analyze)prompts.push('查看证据')
+  if(target.evidenceId||object||latestTurn?.plan.studyId||latestTurn?.plan.reportIds?.length||latestTurn?.receipts.analyze)prompts.push('查看证据')
   if(lesson.id==='ai')prompts.push('AI 动态')
   else prompts.push('资讯简报')
   if(signedIn) {
     prompts.push('最近报告','任务进度')
     if(['reports','projects','news','ai','explore'].includes(lesson.id))prompts.push('创建计划')
-    if(target.studyId||target.projectId||current?.receipts.analyze)prompts.push('保存到项目','生成报告')
+    if(target.studyId||target.projectId||latestTurn?.receipts.analyze)prompts.push('保存到项目','生成报告')
     else if(!object)prompts.push('我的项目')
   }
   const actions=target.reportPair?['比较两份报告的范围与指标','如何核对原始证据？']:lesson.id==='explore'&&target.studyId?['总结当前探索结论并列出核心证据','把本次探索保存为研究并生成报告']:object?['读取本页简报并列出证据','查看任务进度和剩余额度']:
@@ -100,22 +100,31 @@ export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,c
     <div className="fg-scroll" ref={scroll}>
       <button className="fg-context" onClick={()=>go('/docs?guide='+lesson.id)}><BookOpen size={14}/>{lesson.name}{target.topic?' · '+target.topic.slice(0,48):''}</button>
       {history&&turns.length>1?<div className="ast-turns"><h3>按当前权限重新读取</h3>
-        {[...turns].reverse().map(t=><button key={t.id} className="fg-link" onClick={()=>{setPicked(t.id);setHistory(false);ask.reset()}}><span>{t.question}<small>{guideFor(t.path).name} · {new Date(t.createdAt).toLocaleString()}</small></span><ArrowUpRight size={15}/></button>)}
+        {[...turns].reverse().map(t=><button key={t.id} className="fg-link" onClick={()=>{
+          setPicked(t.id);
+          setHistory(false);
+          requestAnimationFrame(()=>document.getElementById('ast-turn-'+t.id)?.scrollIntoView({behavior:'smooth',block:'start'}));
+        }}><span>{t.question}<small>{guideFor(t.path).name} · {new Date(t.createdAt).toLocaleString()}</small></span><ArrowUpRight size={15}/></button>)}
       </div>:awaiting?<p role="status">正在打开会话…</p>:thread.error?<div role="alert"><p>{formatApiError(thread.error)}</p><button onClick={()=>void thread.refetch()}>重新打开</button></div>:
-        ask.isPending?<><div className="fg-question">{ask.variables.question}</div><p role="status">{ask.variables.useModel?'正在向模型请求执行步骤…':'正在核对研究范围…'}</p></>:
-        !current?<div className="ast-start">
+        !turns.length&&!ask.isPending?<div className="ast-start">
           <h2>{target.reportPair?'这两份报告有哪些差异？':object?'这份资料能支持什么判断？':'想研究什么？'}</h2>
           <p>{target.reportPair?'我可以核对你选中的两份报告，匹配相同口径的指标。':object?'我可以读取已保存的结果，找出引用，或把研究整理成报告。':signedIn?'从已有资料开始。你可以一次提出多个要求，保存和生成前再确认。':'可以先了解产品用法或查看公开资讯。登录后可继续研究。'}</p>
           <div>{actions.map(s=><button className="fg-link" key={s} onClick={()=>send(s,model)}><span>{s}</span><ArrowUpRight size={15}/></button>)}</div>
         </div>:
         <div className="space-y-4">
           {turns.map((turnItem) => (
-            <div key={turnItem.id} className="space-y-2 border-b border-border/50 pb-3 last:border-b-0">
+            <div key={turnItem.id} id={'ast-turn-'+turnItem.id} className={`space-y-2 border-b border-border/50 pb-3 last:border-b-0 ${picked===turnItem.id?'rounded-md ring-1 ring-signal/40 px-2 pt-2':''}`}>
               <div className="fg-question">{turnItem.question}</div>
               {turnItem.path!==path&&<small className="ast-prior">这条回答来自{guideFor(turnItem.path).name}。新问题会优先使用当前页面的资料。</small>}
               <ToolResults key={turnItem.id} turn={turnItem} go={go} signedIn={signedIn} replace={replace}/>
             </div>
           ))}
+          {ask.isPending && (
+            <div className="space-y-2">
+              <div className="fg-question">{ask.variables.question}</div>
+              <p role="status">{ask.variables.useModel?'正在向模型请求执行步骤…':'正在核对研究范围…'}</p>
+            </div>
+          )}
         </div>}
     </div>
     <div className="fg-composer">

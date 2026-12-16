@@ -15,7 +15,6 @@ import { AdaptiveLayerLayout } from './AdaptivePanelLayout';
 import { AnalysisChartCard } from './AnalysisChartCard';
 import { buildL2PanelRules, resolvePanelGroup, usePanelPreferences, type EvaluatedPanel } from './panelRegistry';
 
-const SERIES_PALETTE = ['#2563eb', '#7c3aed', '#0d9488', '#ea580c', '#db2777', '#65a30d', '#0284c7', '#9333ea'];
 const ALL_L2_RULES = buildL2PanelRules();
 const ALL_L2_PANEL_IDS = ALL_L2_RULES.map((r) => r.id);
 
@@ -65,7 +64,7 @@ export function L2ComparisonTab({
     if (!items.length) return null;
     const rev = [...items.slice(0, 14)].reverse();
     return {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      tooltip: { ...colors.tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
       grid: { left: 120, right: 44, top: 8, bottom: 16 },
       xAxis: { type: 'value', axisLabel: { fontSize: 10.5 } },
       yAxis: {
@@ -86,10 +85,10 @@ export function L2ComparisonTab({
   };
 
   // L2-01..04 options
-  const unigramOpt = useMemo(() => mkTermOption(a?.unigrams.data.items ?? [], colors.purple), [a?.unigrams.data.items, colors.purple]);
-  const bigramOpt = useMemo(() => mkTermOption(a?.bigrams.data.items ?? [], '#2563eb'), [a?.bigrams.data.items]);
-  const trigramOpt = useMemo(() => mkTermOption(a?.trigrams.data.items ?? [], '#0d9488'), [a?.trigrams.data.items]);
-  const tfidfOpt = useMemo(() => mkTermOption(a?.tfidf.data.items ?? [], '#7c3aed', 'avgScore'), [a?.tfidf.data.items]);
+  const unigramOpt = useMemo(() => mkTermOption(a?.unigrams.data.items ?? [], colors.series[0]), [a?.unigrams.data.items, colors.series, colors.tooltip]);
+  const bigramOpt = useMemo(() => mkTermOption(a?.bigrams.data.items ?? [], colors.series[1]), [a?.bigrams.data.items, colors.series, colors.tooltip]);
+  const trigramOpt = useMemo(() => mkTermOption(a?.trigrams.data.items ?? [], colors.series[2]), [a?.trigrams.data.items, colors.series, colors.tooltip]);
+  const tfidfOpt = useMemo(() => mkTermOption(a?.tfidf.data.items ?? [], colors.series[3], 'avgScore'), [a?.tfidf.data.items, colors.series, colors.tooltip]);
 
   // L2-05 Co-occurrence heatmap
   const coocOpt: EChartOption | null = useMemo(() => {
@@ -132,7 +131,7 @@ export function L2ComparisonTab({
     const rows = a?.objectCounts.data.rows ?? [];
     if (!rows.length) return null;
     return {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      tooltip: { ...colors.tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
       legend: { bottom: 0, textStyle: { fontSize: 11 } },
       grid: { left: 46, right: 16, top: 16, bottom: 38 },
       xAxis: { type: 'category', data: rows.map((r) => r.label), axisLabel: { fontSize: 11, width: 90, overflow: 'truncate' } },
@@ -163,27 +162,28 @@ export function L2ComparisonTab({
     const d = a?.objectTrends.data;
     if (!d || !d.points.length || !d.objects.length) return null;
     return {
-      tooltip: { trigger: 'axis' },
-      legend: { bottom: 0, textStyle: { fontSize: 11 } },
+      tooltip: { ...colors.tooltip, trigger: 'axis' },
+      legend: { bottom: 0, textStyle: { fontSize: 11, color: colors.muted } },
       grid: { left: 44, right: 16, top: 16, bottom: 40 },
-      xAxis: { type: 'category', data: d.points.map((p) => p.bucket), axisLabel: { fontSize: 10.5 } },
+      xAxis: { type: 'category', data: d.points.map((p) => p.bucket), axisLabel: { fontSize: 10.5, color: colors.muted } },
       yAxis: {
         type: 'value',
-        axisLabel: { fontSize: 10.5, formatter: objTrendMode === 'share' ? '{value}%' : '{value}' },
+        splitLine: { lineStyle: { color: colors.gridLine, type: 'dashed' } },
+        axisLabel: { fontSize: 10.5, color: colors.muted, formatter: objTrendMode === 'share' ? '{value}%' : '{value}' },
       },
       series: d.objects.slice(0, 8).map((obj, idx) => ({
         name: obj.label,
         type: 'line' as const,
         smooth: 0.2,
         showSymbol: d.points.length <= 24,
-        itemStyle: { color: SERIES_PALETTE[idx % SERIES_PALETTE.length] },
+        itemStyle: { color: colors.series[idx % colors.series.length] },
         data: d.points.map((p) => {
           const item = p.series.find((s) => s.objectKey === obj.key);
           return objTrendMode === 'share' ? (item?.sharePct ?? 0) : (item?.count ?? 0);
         }),
       })),
     };
-  }, [a?.objectTrends.data, objTrendMode]);
+  }, [a?.objectTrends.data, objTrendMode, colors]);
 
   const platMatrixOpt = useMemo((): EChartOption | null => {
     const d = a?.objectPlatformMatrix.data;
@@ -292,7 +292,7 @@ export function L2ComparisonTab({
     const d = a?.windowComparison.data;
     if (!d || (!d.beforeCount && !d.afterCount)) return null;
     return {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      tooltip: { ...colors.tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
       legend: { bottom: 0, textStyle: { fontSize: 11 } },
       grid: { left: 48, right: 16, top: 18, bottom: 38 },
       xAxis: { type: 'category', data: d.metrics.map((m) => m.label) },
@@ -309,20 +309,20 @@ export function L2ComparisonTab({
     const d = a?.hotTermTrends.data;
     if (!d || !d.buckets.length || !d.series.length) return null;
     return {
-      tooltip: { trigger: 'axis' },
-      legend: { bottom: 0, textStyle: { fontSize: 11 } },
+      tooltip: { ...colors.tooltip, trigger: 'axis' },
+      legend: { bottom: 0, textStyle: { fontSize: 11, color: colors.muted } },
       grid: { left: 40, right: 16, top: 14, bottom: 38 },
-      xAxis: { type: 'category', data: d.buckets, axisLabel: { fontSize: 10.5 } },
-      yAxis: { type: 'value', minInterval: 1 },
+      xAxis: { type: 'category', data: d.buckets, axisLabel: { fontSize: 10.5, color: colors.muted } },
+      yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: colors.gridLine, type: 'dashed' } } },
       series: d.series.map((s, idx) => ({
         name: s.term,
         type: 'line' as const,
         smooth: 0.25,
-        itemStyle: { color: SERIES_PALETTE[idx % SERIES_PALETTE.length] },
+        itemStyle: { color: colors.series[idx % colors.series.length] },
         data: s.points.map((p) => p.count),
       })),
     };
-  }, [a?.hotTermTrends.data]);
+  }, [a?.hotTermTrends.data, colors]);
 
   // L2-14 Anomaly spike detection
   const anomalyOpt: EChartOption | null = useMemo(() => {
@@ -368,7 +368,7 @@ export function L2ComparisonTab({
     const merged = [...d.falling.slice(0, 6).reverse(), ...d.rising.slice(0, 6)];
     if (!merged.length) return null;
     return {
-      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      tooltip: { ...colors.tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },
       grid: { left: 108, right: 42, top: 10, bottom: 18 },
       xAxis: { type: 'value', axisLabel: { formatter: '{value}pp', fontSize: 10 } },
       yAxis: { type: 'category', data: merged.map((m) => m.term), axisLabel: { fontSize: 11 } },

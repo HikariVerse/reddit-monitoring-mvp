@@ -83,7 +83,7 @@ function Periods({study,onEvidence,dates}:Props & {dates:string[]}) {
         <label>{t('Days per period','每期天数')}<select value={days} onChange={e=>{setDays(Number(e.target.value));request.reset()}}>
           {[1,3,7].map(n=><option value={n} key={n}>{n} {t('days','天')}</option>)}
         </select></label>
-        <button className="ds-btn ds-btn--primary" disabled={request.isPending}>{request.isPending?t('Comparing…','正在核对…'):t('Compare','开始对照')}</button>
+        <button className="ds-btn" disabled={request.isPending}>{request.isPending?t('Comparing…','正在核对…'):t('Compare','开始对照')}</button>
       </form>
       {request.error && <p role="alert">{formatApiError(request.error)}</p>}
       {data && <>

@@ -49,11 +49,11 @@ export function RankedSignalBars({
       )}
 
       <div className="ex-viz-bars">
-        {items.map((item) => {
+        {items.map((item, idx) => {
           const pct = Math.max(item.count > 0 ? 4 : 0, Math.round((item.count / max) * 100));
           const clickable = Boolean(item.evidenceId && onOpenEvidence);
           return (
-            <div key={item.label} className={`ex-viz-bar-row ${clickable ? 'is-clickable' : ''}`}>
+            <div key={`${item.label}-${idx}`} className={`ex-viz-bar-row ${clickable ? 'is-clickable' : ''}`}>
               <div className="ex-viz-bar-top">
                 <span className="ex-viz-bar-label" title={item.label}>
                   {item.label}

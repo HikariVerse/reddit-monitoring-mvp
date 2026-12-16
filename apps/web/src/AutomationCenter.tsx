@@ -32,7 +32,7 @@ export default function AutomationCenter({search=window.location.search,onNaviga
   return <Center key={search} search={search} onNavigate={onNavigate}/>;
 }
 
-type EditorProps={plan?:Plan;params:URLSearchParams;close:()=>void;saved:(p:Plan)=>void};
+type EditorProps={plan?:Plan;params:URLSearchParams;close:()=>void;saved:(p:Plan)=>void;onNavigate:(path:string)=>void};
 function Editor(props:EditorProps) {
   const studyId=props.plan?null:props.params.get('studyId');
   const savedId=props.plan||studyId?null:props.params.get('savedQuery');
@@ -51,7 +51,7 @@ function Editor(props:EditorProps) {
   return <PlanForm {...props} seed={seed}/>;
 }
 type AiPreview = {count:number;note:string;samples:{documentId:string;title:string;reason:string;sourceLabel:string}[]};
-function PlanForm({plan,params,close,saved,seed}:EditorProps & {seed?:ResearchSeed}) {
+function PlanForm({plan,params,close,saved,onNavigate,seed}:EditorProps & {seed?:ResearchSeed}) {
   const cfg:Record<string,unknown> = plan?.config ?? seed?.config ?? {};
   const param = (key:string)=>plan?'':params.get(key) || '';
   const projectId = seed ? seed.projectId : plan?.projectId || param('projectId') || undefined;
@@ -189,7 +189,7 @@ function PlanForm({plan,params,close,saved,seed}:EditorProps & {seed?:ResearchSe
       <button type="button" className={button} disabled={timing.isPending} onClick={()=>timing.mutate()}>预览执行时间</button>
       {!collection && !pinned && source!=='monitor' && ['rolling','fixed'].includes(mode) &&
         <button type="button" className={button} disabled={samples.isPending} onClick={()=>samples.mutate(undefined)}>预览当前资料</button>}
-      <button className="ds-btn ds-btn--primary" disabled={busy}>{plan?'保存修改':'保存为暂停计划'}</button>
+      <button className="ds-btn" disabled={busy}>{plan?'保存修改':'保存为暂停计划'}</button>
       <button type="button" className={button} disabled={busy} onClick={close}>取消</button>
     </div>
     <div ref={previewRef} className="auto-result">
@@ -213,7 +213,7 @@ function PlanForm({plan,params,close,saved,seed}:EditorProps & {seed?:ResearchSe
     {aiPreview.error && <p role="alert">{formatApiError(aiPreview.error)}</p>}
     {aiPreview.data && <div className="service-config"><strong>{aiPreview.data.count} 项 AI 事件</strong>
       <p>{aiPreview.data.note}</p>
-      {aiPreview.data.samples.map(s=><p key={s.documentId}><a href={'/ai?event='+encodeURIComponent(s.documentId)}>{s.title}</a> · {s.sourceLabel} · {s.reason}</p>)}
+      {aiPreview.data.samples.map(s=><p key={s.documentId}><a href={'/ai?event='+encodeURIComponent(s.documentId)} onClick={(e)=>{ if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey){ e.preventDefault(); onNavigate('/ai?event='+encodeURIComponent(s.documentId)); } }}>{s.title}</a> · {s.sourceLabel} · {s.reason}</p>)}
     </div>}
     {preview.data && ['platforms','archive','reddit_pool'].includes(source) && <p>归档候选 {preview.data.archiveChannel.matchedThreads} 条 · {preview.data.archiveChannel.message || preview.data.archiveChannel.status}</p>}
     {stories && source==='stories' && <div>{stories.status==='unavailable'?'资料不可用':stories.eventCount+' 个事件 · '+stories.independentSourceCount+' 个来源'}
@@ -255,7 +255,7 @@ function Center({search,onNavigate}:Props) {
   const remove = useDeleteReportScheduleMutation();
   const run = useTriggerReportScheduleMutation();
   const update = useUpdateReportScheduleMutation();
-  const [edit,setEdit] = useState<Plan|'new'|null>(['topic','source','monitorId','projectId','sourceGroup','savedQuery','studyId'].some(k=>params.has(k))?'new':null);
+  const [edit,setEdit] = useState<Plan|'new'|null>(['topic','source','monitorId','projectId','sourceGroup','savedQuery','studyId'].some(k=>params.has(k)) && !params.has('filterProjectId') ? 'new' : null);
   const focusId=params.get('planId') || params.get('editPlan') || '';
   const watch=useWatch(focusId);
   const [history,setHistory] = useState(focusId);
@@ -276,7 +276,9 @@ function Center({search,onNavigate}:Props) {
       void client.invalidateQueries({queryKey:['reportSchedules']});
     },
   });
-  const rows = focusId ? watch.data?.focus && !watch.error ? [watch.data.focus] : [] : list.data?.schedules ?? [];
+  const filterProjectId = params.get('filterProjectId') || '';
+  const allRows = focusId ? watch.data?.focus && !watch.error ? [watch.data.focus] : [] : list.data?.schedules ?? [];
+  const rows = filterProjectId ? allRows.filter((p) => p.projectId === filterProjectId) : allRows;
   const empty = !focusId && !query && !q && !list.error && list.data?.counts.all===0;
   const focusPlan=(id:string)=>onNavigate(automationPath+'&planId='+encodeURIComponent(id));
   const total = list.data?.total ?? 0;
@@ -321,11 +323,11 @@ function Center({search,onNavigate}:Props) {
   return <main className="ds-page management-page service-tools automation-page">
     <PageHeader
       title="自动化中心"
-      description={<>安排报告、分析与采集，查看每次运行和邮件结果。<a href="/docs?guide=automation">使用指南 ↗</a></>}
-      actions={!edit && <button disabled={busy} className="ds-btn ds-btn--primary" onClick={()=>openEditor('new')}><Plus size={15}/>新建周期报告</button>}
+      description={<>安排报告、分析与采集，查看每次运行和邮件结果。<a href="/docs?guide=automation" onClick={(e)=>{ if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey){ e.preventDefault(); onNavigate('/docs?guide=automation'); } }}>使用指南 ↗</a></>}
+      actions={!edit && <button disabled={busy} className="ds-btn" onClick={()=>openEditor('new')}><Plus size={15}/>新建周期报告</button>}
     />
 
-    {edit?<Editor key={edit==='new'?'new':edit.id} plan={edit==='new'?undefined:edit} params={params}
+    {edit?<Editor key={edit==='new'?'new':edit.id} plan={edit==='new'?undefined:edit} params={params} onNavigate={onNavigate}
       close={()=>edit==='new' && !focusId && params.toString()!=='tab=automation'?onNavigate(automationPath):setEdit(null)} saved={saved}/>:<>
       {focusId ? <div className="auto-toolbar">
         <button className={button} onClick={()=>onNavigate(automationPath)}><ChevronLeft size={14}/>全部计划</button>
@@ -487,7 +489,7 @@ function MailPreview({runId,plan}:{runId:string;plan:Plan}) {
               <p>只发送有新增引用且资料未过期的摘要。手动运行和本次预览不会自动发送。可随时撤回，暂停或修改计划也会撤回授权。</p>
               <label><input type="checkbox" checked={confirmed} disabled={action.isPending}
                 onChange={e=>setConfirmed(e.target.checked)}/> 我同意「{plan.name}」将后续摘要发送至 {data.to}</label>
-              <button className="ds-btn ds-btn--primary" disabled={!confirmed || action.isPending}
+              <button className="ds-btn" disabled={!confirmed || action.isPending}
                 onClick={()=>action.mutate('future')}>授权自动邮件</button>
             </div>}
         </>}

@@ -258,7 +258,13 @@ export function MonitorSchedulePanel({
                         type="button"
                         className="ds-btn ds-btn--ghost"
                         disabled={updateMut.isPending}
-                        onClick={() => updateMut.mutate({ id: m.id, payload: { enabled: !m.enabled, revision: m.revision } })}
+                        onClick={() => {
+                          setError('');
+                          updateMut.mutate(
+                            { id: m.id, payload: { enabled: !m.enabled, revision: m.revision } },
+                            { onError: (err) => setError(formatApiError(err)) },
+                          );
+                        }}
                       >
                         {m.enabled ? <Pause size={12} /> : <Play size={12} />}
                         <span>{m.enabled ? t('Pause', '暂停') : t('Resume', '启用')}</span>
@@ -267,7 +273,13 @@ export function MonitorSchedulePanel({
                         type="button"
                         className="ds-btn ds-btn--danger"
                         disabled={deleteMut.isPending}
-                        onClick={() => deleteMut.mutate({ id: m.id, revision: m.revision })}
+                        onClick={() => {
+                          setError('');
+                          deleteMut.mutate(
+                            { id: m.id, revision: m.revision },
+                            { onError: (err) => setError(formatApiError(err)) },
+                          );
+                        }}
                       >
                         <Trash2 size={12} />
                       </button>

@@ -43,7 +43,7 @@ test('Visual density uses measured points and comparable units only',()=>{
   assert.equal(panelView('P01',[{documents:0},{documents:'—'}],true),'rows');
   assert.equal(panelView('P07',[{documents:10}],true,40),'plot');
   assert.equal(panelView('P12',[{mentions:2}],true,1),'rows');
-  assert.equal(panelView('P09',[{documents:2},{documents:8}],true),'compare');
+  assert.equal(panelView('P09',[{documents:2},{documents:8}],true),'plot');
   const meters=panelMeters('P12',[{median:10,mentions:2},{median:30,mentions:6}]);
   assert.deepEqual(meters,{mentions:6});
   assert.deepEqual(panelMeters('P06',[{before:2,after:6,delta:4},{before:8,after:0,delta:-8}]),{before:8,after:8,delta:8});

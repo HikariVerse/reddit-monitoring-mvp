@@ -531,7 +531,7 @@ export function SourcesPage({
         <OpsControlView onNavigate={onNavigate} />
       ) : (
         <div className="collection-stack">
-          {canWrite && !domainView && <section className="source-channel-summary" aria-label={t('Channel readiness', '渠道健康')}>
+          {canWrite && <section className="source-channel-summary" aria-label={t('Channel readiness', '渠道健康')}>
             <div>
               <strong>{t('Channel readiness', '渠道健康')}</strong>
               {networkOff ? <span>{t('Collection networking is off.', '服务端采集联网已关闭。')}</span>
@@ -540,11 +540,11 @@ export function SourcesPage({
                 </span> : <span>{t('Readiness unavailable', '暂无就绪信息')}</span>}
             </div>
             <div className="collection-toolbar">
-              <a className="ds-btn ds-btn--ghost" href={channelsPath}>{t('Manage Credentials', '管理服务商密钥')}</a>
-              <a className="ds-btn ds-btn--ghost" href="/sources?tab=budgets">{t('Provider budgets', '渠道预算')}</a>
+              <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate(channelsPath)}>{t('Manage Credentials', '管理服务商密钥')}</button>
+              <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate('/sources?tab=budgets')}>{t('Provider budgets', '渠道预算')}</button>
             </div>
           </section>}
-          {canWrite && !domainView && (
+          {canWrite && !feedDomain && (
             /* 次要建议：紧凑单行提示条，不占据首屏视觉中心；两个功能入口保持可达 */
             <section className="src-suggest-bar">
               <p className="src-suggest-text">
@@ -895,7 +895,7 @@ export function SourcesPage({
                               : !primary?.enabled ? t('The collection service is unavailable.', '采集服务尚未就绪。')
                                 : t('No collection budget is available.', '采集服务暂无可用预算。')}</p>
                           {canWrite && !networkOff && selectedSource.state === 'active' &&
-                            <a href={primaryBudgetDisabled ? '/sources?tab=budgets' : channelsPath}>{primaryBudgetDisabled
+                            <a href={primaryBudgetDisabled ? '/sources?tab=budgets' : channelsPath} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate(primaryBudgetDisabled ? '/sources?tab=budgets' : channelsPath); } }}>{primaryBudgetDisabled
                               ? t('Review service budget', '查看采集预算') : t('Check provider setup', '检查采集服务设置')}</a>}
                         </div>}
                     {selectedSource.automaticCollectionBlocked && (
@@ -909,8 +909,8 @@ export function SourcesPage({
                         </div>
                         <p>{t('Check the task and provider billing before resuming collection.', '请先查看任务并核对渠道计费记录，再恢复采集。')}</p>
                         <div className="collection-toolbar">
-                          <a href={'/sources?tab=jobs&sourceId=' + selectedSource.id}>{t('Review jobs', '查看任务')}</a>
-                          {canWrite && <><a href={channelsPath}>{t('Check credentials', '检查渠道密钥')}</a><a href="/sources?tab=budgets">{t('Check budgets', '检查渠道预算')}</a></>}
+                          <a href={'/sources?tab=jobs&sourceId=' + selectedSource.id} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate('/sources?tab=jobs&sourceId=' + selectedSource.id); } }}>{t('Review jobs', '查看任务')}</a>
+                          {canWrite && <><a href={channelsPath} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate(channelsPath); } }}>{t('Check credentials', '检查渠道密钥')}</a><a href="/sources?tab=budgets" onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate('/sources?tab=budgets'); } }}>{t('Check budgets', '检查渠道预算')}</a></>}
                         </div>
                         {canWrite && (
                           <div className="collection-toolbar">
@@ -1043,8 +1043,8 @@ export function SourcesPage({
                           </details>
                         </> : <>
                           <p>{t('Receive articles or research data from an external system using a source-scoped key or a JSON import.', '通过限定来源的密钥或 JSON 导入接收外部系统的数据。')}</p>
-                          {canWrite && <div className="collection-source-links"><a href="/settings?tab=keys">{t('Manage source keys', '管理接入密钥')}</a>
-                            <a href={jobsPath}>{t('View delivery records', '查看推送记录')}</a></div>}
+                          {canWrite && <div className="collection-source-links"><a href="/settings?tab=keys" onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate('/settings?tab=keys'); } }}>{t('Manage source keys', '管理接入密钥')}</a>
+                            <a href={jobsPath} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate(jobsPath); } }}>{t('View delivery records', '查看推送记录')}</a></div>}
                           {canWrite && <details className="source-detail-disclosure" open={section === 'plan' || !domainView ? true : undefined}>
                             <summary>{t('Import delivered data', '导入已接收数据')}</summary>
                     {canWrite && selectedSource.deliveryMode === 'push' && (
@@ -1091,8 +1091,8 @@ export function SourcesPage({
                         {selectedSource.target.type === 'feed' && selectedSource.target.list && <dl className="source-technical-details">
                           {Object.entries(selectedSource.target.list).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}
                         </dl>}
-                        <div className="collection-source-links"><a href={'/content?sourceId=' + selectedSource.id}>{t('Stored content', '查看已入库内容')}</a>
-                          {canWrite && isRedditArchiveSource(selectedSource) && <a href={sourcePath(selectedSource.id, 'technical') + '#r4-archive-console'}>{t('Open R4 archive console', '跳转 R4 离线归档控制台')}</a>}
+                        <div className="collection-source-links"><a href={'/content?sourceId=' + selectedSource.id} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate('/content?sourceId=' + selectedSource.id); } }}>{t('Stored content', '查看已入库内容')}</a>
+                          {canWrite && isRedditArchiveSource(selectedSource) && <a href={sourcePath(selectedSource.id, 'technical') + '#r4-archive-console'} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate(sourcePath(selectedSource.id, 'technical') + '#r4-archive-console'); } }}>{t('Open R4 archive console', '跳转 R4 离线归档控制台')}</a>}
                         </div>
                     {actor.clientKind === 'browser' && selectedSource.deliveryMode === 'pull' && supportsRefresh && (
                       <form onSubmit={handleRefreshIds} className="collection-form collection-operation">
@@ -1111,7 +1111,7 @@ export function SourcesPage({
                   })()}
                 </div>
 
-                {!domainView && <div className="ds-card collection-panel">
+                <div className="ds-card collection-panel">
                   <div className="ds-card-hd collection-panel-header">
                     <div>
                       <div className="ds-card-title">{t('Collection Execution & Jobs', '采集任务与执行日志')}</div>
@@ -1126,7 +1126,7 @@ export function SourcesPage({
                       <span>{t('Open Jobs for this Source', '查看该来源任务')}</span>
                     </button>
                   </div>
-                </div>}
+                </div>
               </>
             )}
           </div>
@@ -1140,7 +1140,7 @@ export function SourcesPage({
               </div>
             </div>
             <div className="ds-card-bd">
-              <a className="ds-btn ds-btn--ghost" href={'/settings?tab=keys&archiveSource=' + selectedSource.id}>{t('Set up a scoped archive key', '配置归档专用密钥')}</a>
+              <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onNavigate('/settings?tab=keys&archiveSource=' + selectedSource.id)}>{t('Set up a scoped archive key', '配置归档专用密钥')}</button>
               <R4ArchivePanel key={selectedSource.id} sourceId={selectedSource.id} active={selectedSource.state === 'active'} />
             </div>
           </div>

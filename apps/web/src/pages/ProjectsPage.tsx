@@ -950,6 +950,7 @@ export function ProjectsPage({
             projectTopic={projectStudyQuery.data?.study?.query}
             projectPlatforms={selectedProject.study_snapshot?.platforms
               .flatMap(({ platform }) => platform === 'web' || platform === 'reddit' || platform === 'x' ? [platform] : [])}
+            hideCollectionKind
             onNavigate={go} />
           <ProjectJobsView
             key={selectedProject.id}

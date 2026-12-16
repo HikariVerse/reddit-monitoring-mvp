@@ -95,7 +95,7 @@ const SOLUTIONS_DATA = [
     titleEn: 'Check gaps before collecting',
     descZh: '复用已授权的历史资料。需要补充新讨论时，先查看渠道配置、限额和采集范围。',
     descEn: 'Reuse authorized material first. Review providers, limits and scope before adding new discussions.',
-    route: '/projects?view=resources',
+    route: '/projects?view=list',
     chartType: 'gauge',
   },
   {

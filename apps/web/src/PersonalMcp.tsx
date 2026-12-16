@@ -34,13 +34,13 @@ async function discover(endpoint: string, token: string) {
   return result.tools.map((t:{name:string})=>t.name).join("、");
 }
 
-export default function PersonalMcp() {
+export default function PersonalMcp({ onNavigate }: { onNavigate?: (path: string) => void } = {}) {
   const ticket = new URLSearchParams(window.location.search).get("authorize");
-  if (ticket) return <OAuthConsent key={ticket} ticket={ticket}/>;
-  return <ConnectionsPage/>;
+  if (ticket) return <OAuthConsent key={ticket} ticket={ticket} onNavigate={onNavigate}/>;
+  return <ConnectionsPage onNavigate={onNavigate}/>;
 }
 
-function ConnectionsPage() {
+function ConnectionsPage({ onNavigate }: { onNavigate?: (path: string) => void }) {
   const { data, refetch:refresh, isError } = useQuery<Connections>({
     queryKey:["personal-mcp"], queryFn:({signal})=>request(path,{signal,cache:"no-store"}),
     staleTime:0, gcTime:0, retry:false,
@@ -86,7 +86,7 @@ function ConnectionsPage() {
     <PageHeader
       title="个人 MCP 连接"
       description="每个客户端使用独立凭据。默认只读，授权写入后客户端可以直接执行所选操作。请仅连接可信服务。"
-      actions={<a href="/docs?guide=mcp">接入指南 ↗</a>}
+      actions={<a href="/docs?guide=mcp" onClick={(e) => { if (onNavigate && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate('/docs?guide=mcp'); } }}>接入指南 ↗</a>}
     />
     <label>服务地址 <input readOnly value={endpoint} onFocus={e=>e.target.select()}/></label>
     <OAuthClients refreshKeys={()=>void refresh()}/>
@@ -121,7 +121,7 @@ function ConnectionsPage() {
         <div>允许写入&nbsp;&nbsp;{permission("project.save", canWrite && canSave)}{permission("report.create", canWrite && canReport)}</div>
         <div>自动化&nbsp;&nbsp;{permission("schedule.draft",canWrite && canSchedule)}{permission("schedule.control",canWrite && canSchedule)}</div>
         <p>保存需要读取研究，生成报告还需要读取报告。自动化需要读取计划，来源受限时请使用网页。取消读取时会同时取消对应写入。</p>
-        {canSchedule && <p>{scheduleNotice} <a href="/settings?tab=automation">自动化中心 ↗</a></p>}
+        {canSchedule && <p>{scheduleNotice} <a href="/settings?tab=automation" onClick={(e) => { if (onNavigate && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate('/settings?tab=automation'); } }}>自动化中心 ↗</a></p>}
         {data && <p>今日剩余 {data.writes.remaining} / {data.writes.limit} 次写入，报告任务剩余 {data.reportsRemaining} 次。{data.writes.reason}</p>}
       </div>
       {writes.length>0 && <div key={writes.join()}>

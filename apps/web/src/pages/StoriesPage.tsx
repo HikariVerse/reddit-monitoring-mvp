@@ -124,6 +124,7 @@ export function StoriesPage({
   const scope: 'info' | 'social' =
     rawScope === 'social' || rawScope === 'info' ? rawScope : v2Mode !== null ? 'social' : 'info';
   const invalidSocialDigest = scope === 'social' && rawView === 'digest';
+  const invalidSocialHot = scope === 'social' && rawView === 'hot';
   const view: StoryView = rawView === 'hot' || (rawView === 'digest' && !invalidSocialDigest) ? rawView : 'latest';
   const rawPlatform = sp.get('platform');
   const socialPlatform: '' | 'reddit' | 'x' | 'bluesky' =
@@ -138,12 +139,12 @@ export function StoriesPage({
   const channelScope = !sp.has('scope') && !v2Mode && sourceId ? 'all' : scope;
 
   useEffect(() => {
-    if (!invalidSocialDigest) return;
+    if (!invalidSocialDigest && !invalidSocialHot) return;
     const next = new URLSearchParams(sp);
-    next.set('view', 'latest');
+    next.set('view', invalidSocialHot ? 'hot-v2' : 'latest');
     next.delete('date');
     onNavigate(`${basePath}?${next}`, { replace: true });
-  }, [basePath, invalidSocialDigest, onNavigate, sp]);
+  }, [basePath, invalidSocialDigest, invalidSocialHot, onNavigate, sp]);
 
   const asOf = !v2Mode && view !== 'digest' ? sp.get('asOf') || undefined : undefined;
   const drillTerm = sp.get('storyTerm') ?? '';
@@ -436,6 +437,7 @@ export function StoriesPage({
           next.set('storyFrom', fromIso);
           next.set('storyTo', toIso);
           next.set('storyBucketLabel', label);
+          if (next.get('view') === 'hot-v2' || next.get('view') === 'stream') next.set('view', 'latest');
         }
       });
     },
@@ -462,6 +464,7 @@ export function StoriesPage({
         if (prev !== key) {
           next.set(paramKey, key);
           next.set('drillDimLabel', label);
+          if (next.get('view') === 'hot-v2' || next.get('view') === 'stream') next.set('view', 'latest');
         }
       });
     },

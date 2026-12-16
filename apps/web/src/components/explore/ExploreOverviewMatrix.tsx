@@ -161,7 +161,12 @@ export function ExploreOverviewMatrix({
               <span>{t('Detected Meanings Across Platforms', '多词义跨平台分布对比（点击即可下钻隔离）')}</span>
             </h3>
             <span className="ex-plat-note">
-              {t('Counts reflect disambiguated core items across authorized sources.', '按各词义特征自动区分样本，点击「聚焦此词义」可纯净重算全套图表')}
+              {matrix?.sampledCount && matrix.sampledCount < totalAnalyzed
+                ? t(
+                    `Estimated from ${matrix.sampledCount.toLocaleString()} sampled items; click Isolate to rerun all charts cleanly.`,
+                    `基于前 ${matrix.sampledCount.toLocaleString()} 条抽样正文估算分布；点击「聚焦此词义」按全量范围纯净重算`,
+                  )
+                : t('Counts reflect disambiguated core items across authorized sources.', '按各词义特征自动区分样本，点击「聚焦此词义」可纯净重算全套图表')}
             </span>
           </div>
           <div style={{ overflowX: 'auto' }}>
@@ -200,7 +205,7 @@ export function ExploreOverviewMatrix({
                       <button
                         type="button"
                         className="ex-meaning-num-btn"
-                        disabled={row.byPlatform.web === 0}
+                        disabled={row.byPlatform.web === 0 || !platformList.some((p) => p.platform === 'web' && p.study)}
                         onClick={() => onSelectPlatform('web')}
                       >
                         {row.byPlatform.web.toLocaleString()}
@@ -210,7 +215,7 @@ export function ExploreOverviewMatrix({
                       <button
                         type="button"
                         className="ex-meaning-num-btn"
-                        disabled={row.byPlatform.reddit === 0}
+                        disabled={row.byPlatform.reddit === 0 || !platformList.some((p) => p.platform === 'reddit' && p.study)}
                         onClick={() => onSelectPlatform('reddit')}
                       >
                         {row.byPlatform.reddit.toLocaleString()}
@@ -220,7 +225,7 @@ export function ExploreOverviewMatrix({
                       <button
                         type="button"
                         className="ex-meaning-num-btn"
-                        disabled={row.byPlatform.x === 0}
+                        disabled={row.byPlatform.x === 0 || !platformList.some((p) => p.platform === 'x' && p.study)}
                         onClick={() => onSelectPlatform('x')}
                       >
                         {row.byPlatform.x.toLocaleString()}
@@ -231,7 +236,14 @@ export function ExploreOverviewMatrix({
                         <button
                           type="button"
                           className="ex-meaning-drill"
-                          onClick={() => onDrillMeaning({ id: row.id, label: row.label, includeTerms: row.topTerms })}
+                          onClick={() =>
+                            onDrillMeaning({
+                              id: row.id,
+                              label: row.label,
+                              includeTerms: row.topTerms,
+                              ...(row.excludeTerms?.length ? { excludeTerms: row.excludeTerms } : {}),
+                            })
+                          }
                         >
                           <span>{t('Isolate', '聚焦此词义')}</span>
                           <ArrowRight size={11} />

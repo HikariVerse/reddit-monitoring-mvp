@@ -124,7 +124,7 @@ export function ReportIntentAssistant({
   };
 
   const addCustom = () => {
-    const clean = customTerm.trim();
+    const clean = customTerm.trim().slice(0, 80);
     if (!clean || activeTerms.includes(clean)) {
       setCustomTerm('');
       return;
@@ -211,6 +211,7 @@ export function ReportIntentAssistant({
             <input
               type="text"
               value={customTerm}
+              maxLength={80}
               onChange={(e) => setCustomTerm(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {

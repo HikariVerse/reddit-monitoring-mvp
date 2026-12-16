@@ -554,7 +554,7 @@ export function AvailableResourcesView({ onNavigate }: { onNavigate: (path: stri
                     {b.visibility === 'shared' ? t('Shared', '共享') : t('Private', '私有')}
                   </span>
                   <span className="tabular-nums">{b.itemCount.toLocaleString()} {t('items', '条')}</span>
-                  <button type="button" className="ds-btn ds-btn--outline" disabled={!b.itemCount}
+                  <button type="button" className="ds-btn ds-btn--ghost" disabled={!b.itemCount}
                     onClick={() => onNavigate('/content?batchIds=' + encodeURIComponent(b.id))}>
                     {t('Inspect items', '查看批次原文')} <ArrowRight size={14} aria-hidden />
                   </button>

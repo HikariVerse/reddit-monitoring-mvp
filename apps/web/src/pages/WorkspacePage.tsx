@@ -99,7 +99,7 @@ export function WorkspacePage({
         actions={
           <button
             type="button"
-            className="ds-btn ds-btn--outline rs-head-btn"
+            className="ds-btn ds-btn--ghost rs-head-btn"
             onClick={() => (onNavigate ? onNavigate('/explore') : onRunSavedQuery(''))}
           >
             <ArrowUpRight size={13} />
@@ -145,7 +145,7 @@ export function WorkspacePage({
             placeholder={t('Search saved queries…', '搜索已保存查询…')}
             aria-label={t('Search saved queries', '搜索保存的查询')}
           />
-          <button type="button" className="ds-btn ds-btn--outline" onClick={() => onRunSavedQuery('')}>
+          <button type="button" className="ds-btn ds-btn--ghost" onClick={() => onRunSavedQuery('')}>
             <Plus size={14}/>{t('New content filter', '新建内容筛选')}
           </button>
         </div>

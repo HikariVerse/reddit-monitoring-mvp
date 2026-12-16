@@ -1,7 +1,5 @@
 import { PageHeader } from '@/components/ui/page-layout';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { inferReportPurpose } from '../../../../../packages/contracts/src/report-purpose';
-import { PurposeBrief } from './PurposeBrief';
 import { ReportIntentAssistant } from './ReportIntentAssistant';
 import { commerceSectionOrder } from '../../../../../packages/contracts/src/report-reading';
 import {
@@ -254,7 +252,6 @@ export function ReportWizardView({
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [focusInput, setFocus] = useState<string | undefined>(sp.get('question')?.slice(0,600));
-  const [delivery,setDelivery]=useState<NonNullable<ReportRunCreateInputType['delivery']>>('standard');
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   // Advanced & Context settings
@@ -302,7 +299,6 @@ export function ReportWizardView({
   const currentProject=projects.find(p=>p.id===projectId);
   const focus = focusInput ?? studyQuery.data?.request.purpose ?? snapshot?.retrieval?.purpose
     ?? currentProject?.research_goal ?? '';
-  const reading=inferReportPurpose(focus);
   const isBulletin = effectiveSource === 'stories';
   const pageScope = isBulletin ? feedSelection : undefined;
   const bulletinScope = {storyView, storyDate:storyDate || null, sourceGroup, feedSelection:pageScope};
@@ -338,28 +334,21 @@ export function ReportWizardView({
     ...collectionRows.filter((item) => item.action.enabled).map((item) => ({ ...item, action: { ...item.action, confirmed: true } })),
   ];
   const hasSelectedCollection = selectedCollectionItems.length > 0;
-  const queryPlan = pageScope ? undefined : retrievalPlan ?? (englishQuery.trim() && (primarySource === 'platforms' || primarySource === 'reddit_pool')
-    ? { aliases: [], related: [], exclusions: [], archiveQuery: englishQuery.trim() } : undefined);
+  const queryPlan = pageScope
+    ? undefined
+    : retrievalPlan
+      ? (!retrievalPlan.archiveQuery && englishQuery.trim() && (primarySource === 'platforms' || primarySource === 'reddit_pool')
+          ? { ...retrievalPlan, archiveQuery: englishQuery.trim() }
+          : retrievalPlan)
+      : (englishQuery.trim() && (primarySource === 'platforms' || primarySource === 'reddit_pool')
+          ? { aliases: [], related: [], exclusions: [], archiveQuery: englishQuery.trim() }
+          : undefined);
   const canExpand = Boolean(modulesQuery.data?.llm.configured) && retrievalWidth !== 'exact' && !queryPlan && effectiveSource === 'platforms';
   const availability = reportReadiness(effectiveSource, discovery, snapshot);
   const detailLevel = detailChoice ?? (availability === 'limited' && !hasSelectedCollection ? 'compact' : 'full');
   const noMaterial = (availability === 'empty' || availability === 'unavailable') && !selectedCollectionItems.some(item => item.role === 'core');
-  const canBrief=template==='commerce' && !isBulletin && effectiveSource!=='monitor' && mode!=='continuous' && !extraCollect;
-  const brief=canBrief && delivery!=='standard';
-  const digest=brief && (delivery==='results' || reading.kind==='digest');
-  const fixedProject=effectiveSource==='project' && Boolean(projectId);
-  const shortTopic=fixedProject && !urlDraftId && !urlTopic ? '' : topic.trim();
-  const briefTitle=(shortTopic || currentProject?.name || '已有研究').slice(0,100)+' · '+
-    (digest?'检索简报':reading.kind==='open'?focus.trim().slice(0,85) || '问题短报':reading.label);
-  const question=digest ? '只导出检索结果' : focus.trim();
-  const needsCheck=brief && !snapshot && !fixedProject && !discovery;
-  const projectEmpty=fixedProject && currentProject?.dataset_mode==='batch' && !currentProject.data_summary?.item_count && !currentProject.data_summary?.archive_ref_count;
-  const readyToCheck=(!fixedProject || !!currentProject && !projectEmpty) && (digest || !!question && !reading.ambiguity)
-    && (snapshot || fixedProject || !!shortTopic) && (effectiveSource!=='platforms'||platforms.length>0)
-    && (!fromDate || !toDate || fromDate<=toDate);
-  const blocked=discovering || verifyingPhrase || (brief
-    ? !readyToCheck || !fixedProject && (availability==='pending' || noMaterial)
-    : !modules.length || availability==='pending' || noMaterial);
+  const question = focus.trim();
+  const blocked = discovering || verifyingPhrase || !modules.length || availability === 'pending' || noMaterial;
   const availabilityHint = availability === 'unavailable'
     ? '部分来源未完成检查，其他来源也没有可用结果。请重新匹配或调整范围。'
     : '当前范围没有匹配资料。请修改关键词、扩大时间范围或保存草稿。';
@@ -438,8 +427,10 @@ export function ReportWizardView({
       } else setFeedSelection(undefined);
       if (typeof inp.topic === 'string') setTopic(inp.topic);
       if (typeof inp.focus === 'string') setFocus(inp.focus);
-      if (inp.delivery === 'standard') setDelivery('standard');
-      if (typeof inp.skipLlm === 'boolean') setWithAnalysis(!inp.skipLlm);
+      if (typeof inp.skipLlm === 'boolean') {
+        const legacyBrief = inp.delivery === 'decision' || inp.delivery === 'results';
+        if (!legacyBrief) setWithAnalysis(!inp.skipLlm);
+      }
       if (inp.mode === 'recent' || inp.mode === 'comprehensive' || inp.mode === 'continuous') setMode(inp.mode);
       if (inp.scheduleCadence === 'weekly' || inp.scheduleCadence === 'daily') setScheduleCadence(inp.scheduleCadence);
       if (inp.detailLevel === 'compact' || inp.detailLevel === 'full') setDetailChoice(inp.detailLevel);
@@ -539,12 +530,12 @@ export function ReportWizardView({
       const res = await reportsApi.discoverResources(
         {
           topic: topic.trim(),
-          useModelTerms: !brief && canExpand && useModelTerms,
+          useModelTerms: canExpand && useModelTerms,
           ...storyRequest,
           retrievalWidth,
           retrievalPlan: queryPlan,
           sourceIds: scopeSourceIds, batchIds: scopeBatchIds, archiveRefId: scopeArchiveRefId,
-          question: digest ? undefined : focus.trim() || undefined,
+          question: focus.trim() || undefined,
           template,
           mode,
           englishQuery: (opts?.overrideEnglish ?? englishQuery).trim() || undefined,
@@ -608,14 +599,14 @@ export function ReportWizardView({
       const res = await upsertDraftMut.mutateAsync({
         id: draftId, revision:draftRevision,
         template,
-        title: brief ? briefTitle : effectiveTitle,
-        input: { topic:brief ? shortTopic : topic, focus, delivery:brief ? digest ? 'results' : 'decision' : 'standard', mode, feedSelection:pageScope, studyId: urlStudyId, monitorId: urlMonitorId, language, skipLlm: brief || !writeWithAI, detailLevel: detailChoice, scheduleCadence, storyDate, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms:!brief && useModelTerms, retrievalWidth, retrievalPlan,
+        title: effectiveTitle,
+        input: { topic, focus, delivery: 'standard', mode, feedSelection:pageScope, studyId: urlStudyId, monitorId: urlMonitorId, language, skipLlm: !writeWithAI, detailLevel: detailChoice, scheduleCadence, storyDate, fromDate, toDate, englishQuery, platforms, subredditsText, sourceGroup, storyView, sampleLimit, profile, useModelTerms, retrievalWidth, retrievalPlan,
           extraCollect, coreCollectSelected, collectionRows, collectPlatform, collectTargetType, collectTargetValue, collectLimit, collectLookbackDays,
           sourceIds: scopeSourceIds, batchIds: scopeBatchIds, archiveRefId: scopeArchiveRefId, supplementalMaterial: scopeSupplementalMaterial, includeComments, ...scopeExecution },
         // Scope restrictions survive draft handoff and resume; association alone does not expand them.
         discovery: null,
         plan: { primarySource, selectedBatchIds, extraCollect, collectPlatform, collectTargetValue, collectLimit },
-        sections: brief ? [] : selectedSections,
+        sections: selectedSections,
         projectId: projectId || null,
       });
       setDraftId(res.draft.id);
@@ -676,14 +667,14 @@ export function ReportWizardView({
         draftId, draftRevision,
         idempotencyKey,
         template,
-        title: brief ? briefTitle : effectiveTitle,
-        topic: brief ? shortTopic : effectiveSource === 'stories' ? topic.trim() : topic.trim() || effectiveTitle,
+        title: effectiveTitle,
+        topic: effectiveSource === 'stories' ? topic.trim() : topic.trim() || effectiveTitle,
         question: question || undefined,
         focus: question || undefined,
-        language: brief ? 'zh' : language,
-        delivery: brief ? digest ? 'results' : 'decision' : 'standard',
-        skipLlm: brief || !writeWithAI,
-        detailLevel:brief ? 'compact' : detailLevel,
+        language,
+        delivery: 'standard',
+        skipLlm: !writeWithAI,
+        detailLevel,
         mode,
         tracking: mode === 'continuous' && confirmPaidOrTracking ? { confirmed: true, cadence: scheduleCadence } : undefined,
         projectId: projectId || null,
@@ -704,10 +695,10 @@ export function ReportWizardView({
         monitorId: urlMonitorId || null,
         sampleLimit,
         profile,
-        useModelTerms: !brief && canExpand && useModelTerms,
+        useModelTerms: canExpand && useModelTerms,
         retrievalWidth: effectiveSource === 'platforms' || isBulletin ? retrievalWidth : undefined,
         includeComments,
-        sections: !brief && selectedSections.length ? selectedSections : undefined,
+        sections: selectedSections.length ? selectedSections : undefined,
         ...(hasSelectedCollection
           ? {
               collectionActions: selectedCollectionItems,
@@ -749,74 +740,6 @@ export function ReportWizardView({
       <button className="ds-btn" onClick={() => onNavigate('/reports')}>返回报告工作台</button></div>
   );
 
-  const selectFormat=(next:'standard'|'decision'|'results')=>{
-    if(next==='decision' && reading.kind==='digest') setFocus('');
-    setDelivery(next);
-    setNotice(null);
-    setDiscoveryErr(null);
-    goBack();
-    if(snapshot)setStep(3);
-  };
-  if(brief){
-    const busy=discovering || createRunMut.isPending || upsertDraftMut.isPending;
-    const clearCheck=()=>{setDiscovery(null);setSubmitErr(null);setDiscoveryErr(null);setNotice(null);};
-    const issue=submitErr || discoveryErr || (projectEmpty ? '项目暂无启用资料，请先在项目中引入可用批次。'
-      : fixedProject && !currentProject && !projectsQuery.isPending ? '无法读取此项目，请检查权限。'
-      : fromDate && toDate && fromDate>toDate ? '结束日期不能早于开始日期。'
-      : noMaterial ? availabilityHint : '');
-    return <PurposeBrief reading={reading} question={focus} digest={digest} choose={selectFormat}
-      changeQuestion={value=>{clearCheck();setFocus(value);}}
-      busy={busy} ready={needsCheck ? readyToCheck : !blocked} needsCheck={needsCheck} issue={issue}
-      result={effectiveSource==='platforms'?discovery:null} notice={notice}
-      back={()=>onNavigate('/reports')} save={()=>void handleSaveDraft()}
-      submit={()=>void (needsCheck?runDiscovery():handleSubmitRun())}
-      scope={snapshot?<ReportStudyScope snapshot={snapshot}
-        onOpen={()=>onNavigate('/explore?studyId='+encodeURIComponent(urlStudyId))}/>:fixedProject?
-        <div className="pb-range">
-          <strong>{currentProject?.name || '正在读取项目…'}</strong>
-          <button type="button" className="pb-standard" onClick={()=>onNavigate('/projects?view=batches&projectId='+encodeURIComponent(projectId))}>查看项目资料 ↗</button>
-          <p>{currentProject?.dataset_mode==='batch'?(currentProject.enabled_batch_count ?? 0)+' 份启用批次':(currentProject?.source_ids.length ?? 0)+' 个绑定来源'}
-            {shortTopic?' · 检索词「'+shortTopic+'」':' · 使用当前可见范围，不按项目名额外筛选'}</p>
-        </div>:
-        <div className="pb-range">
-          {!urlDraftId && !projectId && projects.length>0 && <label className="pb-scope">
-            资料范围
-            <select aria-label="资料范围" className="wb-select" value="" disabled={busy} onChange={event=>{
-              const target=projects.find(p=>p.id===event.target.value);
-              if(!target)return;
-              const next=new URLSearchParams({projectId:target.id,delivery:digest?'results':'decision'});
-              if(target.study_snapshot)next.set('studyId',target.study_snapshot.studyId);
-              if(focus.trim())next.set('question',focus.trim());
-              onNavigate('/reports/new?'+next.toString());
-            }}>
-              <option value="">按关键词检索已有资料</option>
-              {projects.map(p=><option key={p.id} value={p.id}>{p.name} · {p.study_snapshot?'复用分析快照':'项目资料'}</option>)}
-            </select>
-          </label>}
-          <label htmlFor="pb-topic">研究关键词</label>
-          <input type="text" id="pb-topic" disabled={busy} className="wb-input" value={topic} maxLength={300}
-            placeholder="商品、型号或品类，例如 running shoes" onChange={e=>{
-              clearCheck();setTopic(e.target.value);setRetrievalPlan(undefined);setEnglishQuery('');setSelectedBatchIds([]);
-            }}/>
-          {effectiveSource==='platforms'?(['web','reddit','x'] as const).map(k=><label key={k} className="pb-check-source">
-            <input type="checkbox" checked={platforms.includes(k)} disabled={busy || (platforms.length===1 && platforms.includes(k))}
-              onChange={()=>{clearCheck();setPlatforms(prev=>prev.includes(k)?prev.filter(p=>p!==k):[...prev,k]);}}/>
-            {EXPLORE_PLATFORMS[k][1]}</label>):<span>{SOURCE_MODE_OPTIONS.find(s=>s.id===effectiveSource)?.label}</span>}
-          {effectiveSource==='platforms' && platforms.includes('reddit') && <label className="pb-check-source">
-            <input type="checkbox" disabled={busy} checked={includeComments} onChange={e=>{clearCheck();setIncludeComments(e.target.checked);}}/>纳入 Reddit 评论
-          </label>}
-          <div className="pb-dates">
-            <label>开始日期（UTC）<input type="date" className="wb-input" disabled={busy} value={fromDate} onChange={e=>{clearCheck();setFromDate(e.target.value);}}/></label>
-            <label>结束日期（UTC）<input type="date" className="wb-input" disabled={busy} value={toDate} onChange={e=>{clearCheck();setToDate(e.target.value);}}/></label>
-          </div>
-          <p>按关键词匹配已有资料，候选数量不代表有效样本。{subredditsText && '版块范围 · '+subredditsText}
-            {scopeBatchIds?.length?' · 指定 '+scopeBatchIds.length+' 份批次':''}{scopeSourceIds?.length?' · 指定 '+scopeSourceIds.length+' 个来源':''}
-            {retrievalPlan?' · 沿用自定义检索词':''}</p>
-          {(discovery || discoveryErr) && <button type="button" className="pb-standard" disabled={busy} onClick={()=>void runDiscovery()}>重新匹配</button>}
-        </div>}
-    />;
-  }
-
   return (
     <div className="ds-page report-wizard">
       <PageHeader
@@ -827,7 +750,6 @@ export function ReportWizardView({
           </button>
         }
         actions={<>
-          {canBrief && <button type="button" className="ds-btn ds-btn--ghost" disabled={upsertDraftMut.isPending || createRunMut.isPending} onClick={()=>selectFormat('decision')}>改用问题短报</button>}
           <button type="button" className="ds-btn ds-btn--ghost" disabled={!modules.length || upsertDraftMut.isPending} onClick={() => void handleSaveDraft()}>
             <Save size={13} />
             <span>保存草稿</span>

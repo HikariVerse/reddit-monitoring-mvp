@@ -219,6 +219,23 @@
   --ds-info: var(--sem-blue);
   --ds-info-surface: var(--sem-blue-bg);
 
+  /* Compatibility aliases so module-local & legacy CSS stay reactive to active theme tokens */
+  --surface: var(--ds-surface);
+  --surface-2: var(--ds-surface-subtle);
+  --bg-soft: var(--ds-surface-subtle);
+  --wb-paper: var(--ds-surface);
+  --card: var(--ds-surface);
+  --panel: var(--ds-surface);
+  --signal: var(--ds-signal);
+  --border: var(--ds-border);
+  --control-border: var(--ds-control-border);
+  --text: var(--ds-text);
+  --wb-text: var(--ds-text);
+  --warn: var(--ds-warning);
+  --coral: var(--ds-danger);
+  --wb-coral: var(--ds-danger);
+  --shadow-1: 0 1px 3px rgba(var(--ink-rgb), 0.06);
+
   /* ======================================================================
    * Motion Tokens（DESIGN.md V3.2 Motion & Micro-interaction）
    * 动效只服务于操作反馈、空间连续性与状态理解；禁止装饰性循环动画。
@@ -232,6 +249,9 @@
   --ds-ease-standard: cubic-bezier(0.2, 0, 0, 1);   /* 标准过渡 */
   --ds-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);   /* 进入动画 */
   --ds-ease-exit: cubic-bezier(0.4, 0, 1, 1);       /* 退出动画 */
+  --ease-standard: var(--ds-ease-standard);
+  --ease-enter: var(--ds-ease-enter);
+  --ease-exit: var(--ds-ease-exit);
 
   /* 常用组合，避免各页面重复拼装 */
   --transition-hover:

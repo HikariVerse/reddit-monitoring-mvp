@@ -95,7 +95,7 @@ export function SignalHeatPanel({
     'Weighted by source and recency. Change compares eligible sources to 6h ago.',
     '按来源和时间加权，涨跌幅对比 6 小时前可比来源的热度',
   );
-  const hotParams = new URLSearchParams({ scope: channelScope, view: 'hot' });
+  const hotParams = new URLSearchParams({ scope: channelScope, view: channelScope === 'social' ? 'hot-v2' : 'hot' });
   if (channelScope === 'social' && socialPlatform) hotParams.set('platform', socialPlatform);
   const hotTarget = `/app/feed?${hotParams}`;
 

@@ -88,6 +88,10 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
   }, []);
 
   useEffect(() => {
+    setActiveEventId(readEventIdFromSearch(search));
+  }, [search]);
+
+  useEffect(() => {
     const onPop = () => {
       if(window.location.pathname!=='/ai')return;
       const restored=calendarScope(window.location.search);
@@ -146,9 +150,16 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
               <Newspaper size={14} /> {t('Official Updates', '官方动态')}
               {updatesQ.isSuccess && <b>{updates.length}</b>}
             </a>
-            {onNavigate && <button type="button" className="ai-pill-btn" onClick={()=>onNavigate(aiPlanPath({
-              vendor:selectedVendor,eventType:selectedEventType,eventStatus:selectedStatus,q:searchQuery,from:timeline.from,to:timeline.to,precision,
-            }))}>{t('Schedule calendar report','订阅日历报告')}</button>}
+            {onNavigate && <button type="button" className="ai-pill-btn" onClick={()=>{
+              const target = aiPlanPath({
+                vendor:selectedVendor,eventType:selectedEventType,eventStatus:selectedStatus,q:searchQuery,from:timeline.from,to:timeline.to,precision,
+              });
+              if (!actor && onOpenAuth) {
+                onOpenAuth('login', t('Sign in to schedule AI calendar reports.', '请先登录后订阅 AI 发布日历报告'), target);
+                return;
+              }
+              onNavigate(target);
+            }}>{t('Schedule calendar report','订阅日历报告')}</button>}
             {isAdmin && onNavigate && (
               <button
                 type="button"

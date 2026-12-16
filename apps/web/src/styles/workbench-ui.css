@@ -440,6 +440,9 @@
     --motion-chart: 0ms;
   }
 
+  .app-shell *,
+  .app-shell *::before,
+  .app-shell *::after,
   [data-research-workspace] *,
   [data-research-workspace] *::before,
   [data-research-workspace] *::after {

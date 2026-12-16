@@ -923,8 +923,35 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     const candidates = trialTerms(body, retrieval, modelExpansion);
     if (candidates.length) retrieval.trialTerms = candidates;
   }
-  const meaningExclusions = body.selectedMeaning?.excludeTerms?.filter((t) => t.trim().length > 0) ?? [];
-  const mergedExclusions = [...new Set([...(body.retrievalPlan?.exclusions ?? []), ...meaningExclusions])];
+  const staticMeaningEntry = body.selectedMeaning ? queryMeanings(originalQuery) : undefined;
+  const staticMeaningChoice = body.selectedMeaning
+    ? staticMeaningEntry?.meanings.find((m) => m.id === body.selectedMeaning!.id)
+    : undefined;
+  const domainMeaningChoice = body.selectedMeaning
+    ? GENERIC_DOMAIN_SENSES.find((m) => m.id === body.selectedMeaning!.id)
+    : undefined;
+  const canonicalMeaningIncludes = [
+    ...new Set([
+      ...(staticMeaningChoice?.includeTerms ?? domainMeaningChoice?.includeTerms ?? []),
+      ...(body.selectedMeaning?.includeTerms ?? []),
+    ].map((t) => t.trim()).filter(Boolean)),
+  ];
+  const canonicalMeaningExcludes = [
+    ...new Set([
+      ...(staticMeaningChoice?.excludeTerms ?? domainMeaningChoice?.excludeTerms ?? []),
+      ...(body.selectedMeaning?.excludeTerms ?? []),
+    ].map((t) => t.trim()).filter(Boolean)),
+  ];
+  if (body.selectedMeaning && !booleanQuery && !body.archiveRefId && plannedArchiveQuery) {
+    const englishSenseTerms = canonicalMeaningIncludes
+      .filter((t) => /^[a-z0-9][a-z0-9\s-]{1,40}$/i.test(t) && t.toLowerCase() !== originalQuery.toLowerCase())
+      .slice(0, 6)
+      .map((t) => (/\s|-/.test(t) ? `"${t.replace(/"/g, "")}"` : t));
+    if (englishSenseTerms.length > 0) {
+      plannedArchiveQuery = `(${plannedArchiveQuery}) AND (${englishSenseTerms.join(" OR ")})`;
+    }
+  }
+  const mergedExclusions = [...new Set([...(body.retrievalPlan?.exclusions ?? []), ...canonicalMeaningExcludes])];
   // Exact mode forbids recall expansion, but admission still needs the user's purpose.
   const researchContext = (targetAdmission || useResearchPlan && retrievalWidth !== "exact" || mergedExclusions.length > 0) && originalQuery
     ? { query: originalQuery, purpose: alignedTopic ? question || undefined : body.purpose,
@@ -942,7 +969,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     .update(commerceVersion === 2 ? 'commerce-v2' : '')
     .update(windowVersion === 2 ? 'target-window-v2' : '')
     .update(body.analysisFocus ? JSON.stringify(['panels-v1',body.analysisFocus,plannedPanels]) : '')
-    .update(body.selectedMeaning ? JSON.stringify(['meaning-v1', body.selectedMeaning.id, body.selectedMeaning.includeTerms ?? [], body.selectedMeaning.excludeTerms ?? []]) : '')
+    .update(body.selectedMeaning ? JSON.stringify(['meaning-v2', body.selectedMeaning.id, canonicalMeaningIncludes, canonicalMeaningExcludes]) : '')
     .update(selectionVersion ?? "v3.1").update(conditionPlan ?? "").update(body.retrievalPlan ? JSON.stringify(body.retrievalPlan) : '')
     .update(body.supplementalMaterial?.length ? JSON.stringify(body.supplementalMaterial) : '').digest("hex");
 
@@ -977,25 +1004,36 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     checkCancellation();
     if (options?.replay && options.replay.studyId !== response.studyId) fail(409, "study_evidence_snapshot_changed");
     if (trialTerm) fail(503,"trial_worker_unavailable");
+    const enrichedResponse: ExploreAnalyzeResponse =
+      body.selectedMeaning && !response.meaningMatrix
+        ? {
+            ...response,
+            meaningMatrix: {
+              selectedMeaningId: body.selectedMeaning.id,
+              selectedMeaningLabel: body.selectedMeaning.label,
+              rows: [],
+            },
+          }
+        : response;
     progress?.update({ delegatedToPython:false, stage:"finalizing", activity:"saving", stageLabel:"正在保存分析与证据",
-      percent:99, currentPanel:null, completedPanels:response.panels.map(panel=>panel.panel_id) });
+      percent:99, currentPanel:null, completedPanels:enrichedResponse.panels.map(panel=>panel.panel_id) });
     if (bridge.studyStore) {
       const saving=Date.now();
       return bridge.studyStore.saveStudy({
-        studyId: response.studyId,
+        studyId: enrichedResponse.studyId,
         ownerUserId: actor.userId,
         projectId: body.projectId ?? null,
         archiveRefId: body.archiveRefId ?? null,
         sourceMode: body.sourceMode,
         scopeHash,
-        dataVersion: response.dataVersion,
+        dataVersion: enrichedResponse.dataVersion,
         request: { ...body, cutoff: redditPool || alignedSelection ? cutoff : body.cutoff, researchAccess, modelExpansion, selectionVersion, conditionPlan, windowVersion: appliedWindowVersion, commerceVersion, wordFormsVersion: forms?.version },
-        response,
+        response: enrichedResponse,
         onlineInput,
       }).finally(()=>progress?.record('saveMs',saving));
     }
-    registerStudyOwner(response.studyId, actor.userId);
-    return response;
+    registerStudyOwner(enrichedResponse.studyId, actor.userId);
+    return enrichedResponse;
   };
 
   if (body.sourceMode === "platforms") {
@@ -1060,17 +1098,21 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         const savedChild = await loadAuthorizedStudy(pool, bridge, actor, evReq.studyId);
         return readStudyEvidence(pool, bridge, actor, savedChild, evReq);
       }).catch(() => null);
+      const fallbackFromDate = body.from?.slice(0, 10);
+      const rawFallbackTo = body.to ? new Date(Date.parse(body.to) - 86_400_000).toISOString().slice(0, 10) : undefined;
+      const fallbackToDate =
+        rawFallbackTo && fallbackFromDate && rawFallbackTo < fallbackFromDate ? fallbackFromDate : rawFallbackTo;
       const docsForMatrix = studyDocs?.documents.length
         ? studyDocs.documents
         : (await quickSearch(pool, actor, {
             query: body.query.trim(),
-            platforms,
-            fromDate: body.from?.slice(0, 10),
-            toDate: body.to ? new Date(Date.parse(body.to) - 86_400_000).toISOString().slice(0, 10) : undefined,
+            platforms: usable.map((u) => u.platform),
+            fromDate: fallbackFromDate,
+            toDate: fallbackToDate,
           }).catch(() => null))?.documents ?? [];
       if (docsForMatrix.length) {
         const rows = buildMeaningMatrix(body.query.trim(), docsForMatrix);
-        if (rows.length > 0) meaningMatrix = { rows };
+        if (rows.length > 0) meaningMatrix = { sampledCount: docsForMatrix.length, rows };
       }
     }
     return finalizeAndPersist({
@@ -1100,13 +1142,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     const rawFirst = await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: primaryLimit }, onlineTerms, snapshotIds, forms);
     const filterBySelectedMeaning = <T extends { title?: string; text: string }>(docs: T[]): T[] => {
       if (!body.selectedMeaning) return docs;
-      const staticEntry = queryMeanings(originalQuery);
-      const staticChoice = staticEntry?.meanings.find((m) => m.id === body.selectedMeaning!.id);
-      const domainChoice = GENERIC_DOMAIN_SENSES.find((m) => m.id === body.selectedMeaning!.id);
-      const targetRegex = staticChoice?.match ?? domainChoice?.match;
-      const otherStaticRegexes = staticEntry?.meanings.filter((m) => m.id !== body.selectedMeaning!.id).map((m) => m.match) ?? [];
-      const excludeLower = (body.selectedMeaning.excludeTerms ?? []).map((t) => t.toLowerCase()).filter(Boolean);
-      const includeLower = (body.selectedMeaning.includeTerms ?? []).map((t) => t.toLowerCase()).filter(Boolean);
+      const targetRegex = staticMeaningChoice?.match ?? domainMeaningChoice?.match;
+      const otherStaticRegexes = staticMeaningEntry?.meanings.filter((m) => m.id !== body.selectedMeaning!.id).map((m) => m.match) ?? [];
+      const excludeLower = canonicalMeaningExcludes.map((t) => t.toLowerCase()).filter(Boolean);
+      const includeLower = canonicalMeaningIncludes.map((t) => t.toLowerCase()).filter(Boolean);
       return docs.filter((doc) => {
         const ctx = `${doc.title ?? ""}\n${doc.text}`;
         const lower = ctx.toLowerCase();
@@ -1117,8 +1156,9 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         return true;
       });
     };
+    const filteredFirstDocs = body.selectedMeaning ? filterBySelectedMeaning(rawFirst.docs) : rawFirst.docs;
     const first = body.selectedMeaning
-      ? { ...rawFirst, docs: filterBySelectedMeaning(rawFirst.docs), rawCount: filterBySelectedMeaning(rawFirst.docs).length }
+      ? { ...rawFirst, docs: filteredFirstDocs, rawCount: filteredFirstDocs.length }
       : rawFirst;
     checkCancellation();
     const terms = !secondaryLimit ? [] : currentSelection
@@ -1133,12 +1173,15 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     }
     const coreSupplied = coreBatches.length ? await loadAuthorizedPgDocuments(pool, actor, { ...request, query: '',
       batchIds: coreBatches, limit: Math.min(200, cap) }, undefined, snapshotIds) : { docs: [], dataVersion: '', isSampled: false };
-    const primaryDocs = [...new Map([...first.docs, ...coreSupplied.docs].map((doc) => [doc.document_id, doc])).values()];
+    const filteredCoreSupplied = body.selectedMeaning ? filterBySelectedMeaning(coreSupplied.docs) : coreSupplied.docs;
+    const primaryDocs = [...new Map([...first.docs, ...filteredCoreSupplied].map((doc) => [doc.document_id, doc])).values()];
     const second = terms.length ? await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: secondaryLimit }, terms, snapshotIds)
       : { docs: [], dataVersion: '', isSampled: false };
+    const filteredSecondDocs = body.selectedMeaning ? filterBySelectedMeaning(second.docs) : second.docs;
     const supplied = relatedBatches.length ? await loadAuthorizedPgDocuments(pool, actor, { ...request, query: '',
       batchIds: relatedBatches, limit: Math.min(120, cap) }, undefined, snapshotIds) : { docs: [], dataVersion: '', isSampled: false };
-    const docs = [...new Map([...primaryDocs, ...second.docs, ...supplied.docs].map((doc) => [doc.document_id, doc])).values()];
+    const filteredSuppliedDocs = body.selectedMeaning ? filterBySelectedMeaning(supplied.docs) : supplied.docs;
+    const docs = [...new Map([...primaryDocs, ...filteredSecondDocs, ...filteredSuppliedDocs].map((doc) => [doc.document_id, doc])).values()];
     const version = createHash("sha256").update(JSON.stringify([first.dataVersion, coreSupplied.dataVersion, second.dataVersion, supplied.dataVersion])).digest("hex").slice(0, 24);
     const result = { ...first, docs, rawCount: docs.length, isSampled: first.isSampled || coreSupplied.isSampled || second.isSampled || supplied.isSampled,
       ...(relatedBatches.length || coreBatches.length ? { primaryDocumentIds: primaryDocs.map((doc) => doc.document_id) } : {}),

@@ -1,15 +1,5 @@
 /* Modern BI-grade visual polish, layout hierarchy & micro-interactions for Explore */
-
-/* Keep usage guide open by default before results; smoothly tuck it beneath the 14-dimension tree once results load */
-.explore-guide-slot:not(:empty) + .explore-side-help {
-  margin-top: 10px;
-  border-top: 1px solid var(--line, #e8eeea);
-  padding-top: 8px;
-  opacity: 0.72;
-}
-.explore-guide-slot:not(:empty) + .explore-side-help[open] > *:not(summary) {
-  display: none;
-}
+/* Usage guide stays open by default before results (WorkbenchShell), and hides cleanly via explore.css once results populate .explore-guide-slot. */
 
 @keyframes exPanelReveal {
   from {
@@ -232,7 +222,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 13px 16px;
-  border-radius: 14px;
+  border-radius: var(--ds-radius-panel);
   border: 1px solid color-mix(in srgb, var(--ex-border, #dce3de) 88%, transparent);
   background: var(--ex-surface, #ffffff);
   box-shadow:
@@ -377,7 +367,7 @@
 
 /* ================= Sleek Polysemy Disambiguation Card ================= */
 .ex-meaning-card {
-  border-radius: 14px;
+  border-radius: var(--ds-radius-panel);
   border: 1px solid color-mix(in srgb, var(--ex-primary, #236b58) 20%, var(--ex-border, #dce3de));
   background: linear-gradient(
     180deg,
@@ -586,7 +576,7 @@
 }
 
 .ex-modern-panels .analysis-panel {
-  border-radius: 14px !important;
+  border-radius: var(--ds-radius-panel) !important;
   border: 1px solid color-mix(in srgb, var(--ex-border, #dce3de) 78%, transparent) !important;
   box-shadow: 0 2px 10px -4px rgba(15, 23, 42, 0.05) !important;
   transition: border-color 180ms ease, box-shadow 180ms ease !important;
@@ -615,7 +605,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 9px 11px;
-  border-radius: 10px;
+  border-radius: var(--ds-radius-panel);
   background: var(--ex-bg-soft, #f5f8f6);
   border: 1px solid color-mix(in srgb, var(--ex-border-soft, #e8eeea) 90%, transparent);
 }
@@ -650,7 +640,7 @@
   flex-direction: column;
   gap: 5px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: var(--ds-radius-panel);
   background: color-mix(in srgb, var(--ex-bg-soft, #f5f8f6) 55%, transparent);
   transition: background 140ms ease;
 }
@@ -752,7 +742,7 @@
   flex-direction: column;
   gap: 8px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--ds-radius-panel);
   background: var(--ex-bg-soft, #f5f8f6);
   border: 1px solid color-mix(in srgb, var(--ex-border-soft, #e8eeea) 85%, transparent);
 }
@@ -780,13 +770,13 @@
 }
 
 .ex-sent-net.is-pos {
-  background: rgba(22, 128, 97, 0.12);
+  background: var(--ds-success-surface);
   color: var(--ds-success);
 }
 
 .ex-sent-net.is-neg {
-  background: rgba(201, 74, 72, 0.12);
-  color: #b83d3b;
+  background: var(--ds-danger-surface);
+  color: var(--ds-danger);
 }
 
 .ex-sent-meter {
@@ -811,11 +801,11 @@
 }
 
 .ex-sent-seg.is-pos {
-  background: linear-gradient(90deg, #168061 0%, #2aa37f 100%);
+  background: linear-gradient(90deg, var(--ds-success) 0%, color-mix(in srgb, var(--ds-success) 72%, #ffffff) 100%);
 }
 
 .ex-sent-seg.is-neg {
-  background: linear-gradient(90deg, #c94a48 0%, #df6d64 100%);
+  background: linear-gradient(90deg, var(--ds-danger) 0%, color-mix(in srgb, var(--ds-danger) 74%, #ffffff) 100%);
 }
 
 .ex-sent-meter-legend {
@@ -840,8 +830,8 @@
   display: inline-block;
 }
 
-.ex-sent-meter-legend .is-pos i { background: #168061; }
-.ex-sent-meter-legend .is-neg i { background: #c94a48; }
+.ex-sent-meter-legend .is-pos i { background: var(--ds-success); }
+.ex-sent-meter-legend .is-neg i { background: var(--ds-danger); }
 
 .ex-sent-tiles {
   display: grid;
@@ -855,7 +845,7 @@
   align-items: flex-start;
   gap: 3px;
   padding: 10px 12px;
-  border-radius: 11px;
+  border-radius: var(--ds-radius-panel);
   border: 1px solid transparent;
   text-align: left;
   cursor: pointer;
@@ -873,21 +863,21 @@
 }
 
 .ex-sent-tile.is-pos {
-  background: rgba(22, 128, 97, 0.07);
-  border-color: rgba(22, 128, 97, 0.18);
-  color: #146950;
+  background: var(--ds-success-surface);
+  border-color: color-mix(in srgb, var(--ds-success) 24%, transparent);
+  color: var(--ds-success);
 }
 
 .ex-sent-tile.is-neg {
-  background: rgba(201, 74, 72, 0.07);
-  border-color: rgba(201, 74, 72, 0.18);
-  color: #a93735;
+  background: var(--ds-danger-surface);
+  border-color: color-mix(in srgb, var(--ds-danger) 24%, transparent);
+  color: var(--ds-danger);
 }
 
 .ex-sent-tile.is-neu {
-  background: rgba(100, 116, 139, 0.07);
-  border-color: rgba(100, 116, 139, 0.16);
-  color: #475569;
+  background: var(--ds-surface-subtle);
+  border-color: var(--ds-border);
+  color: var(--ds-text-secondary);
 }
 
 .ex-sent-tile-top {
@@ -936,7 +926,7 @@
   align-items: center;
   gap: 6px;
   padding: 8px 10px;
-  border-radius: 12px;
+  border-radius: var(--ds-radius-panel);
   background: var(--ex-bg-soft, #f3f6f4);
 }
 

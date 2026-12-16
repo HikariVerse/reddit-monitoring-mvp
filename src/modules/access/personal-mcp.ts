@@ -39,7 +39,7 @@ const tools = [
   ["studies", "study", "查看最近十项研究中当前可读的快照、样本数和研究 ID", [], []],
   ["study", "study", "按 studies 返回的 ID 读取研究发现、口径和证据引用", ["id"], []],
   ["search_content", "study", "按关键词检索授权范围内的站内原始内容、词义分类与讨论线索", ["query"], ["limit"]],
-  ["start_explore", "study", "按关键词发起一次多平台探索分析，返回 studyId、样本数与探索页面链接", ["query"], ["purpose"]],
+  ["start_explore", "project.save", "按关键词发起一次多平台探索分析并保存快照（不调用模型扩词），返回 studyId、样本数与探索页面链接", ["query"], ["purpose"]],
   ["evidence", "study", "按 study 返回的引用分页核查原始证据。用引用中的 studyId 作为 id，引用 id 作为 evidenceId。", ["id", "evidenceId"], ["offset","limit"]],
   ["save_study", "project.save", "保存到自己的私有项目。省略 projectId 时复用已绑定项目或新建私有项目。重复调用不会移动或重命名项目。", ["studyId"], ["projectId", "name"]],
   ["create_report", "report.create", "从现有快照生成纯数据报告，消耗一次报告和 MCP 写入额度。每次新建使用唯一 requestId，重试保持全部参数不变。不会采集或调用模型。", ["studyId","requestId"], ["title"]],
@@ -92,7 +92,7 @@ async function execute(pool: Pool, archive: ArchiveRuntimeFacade, actor: Actor, 
   if (name === "report" || name === "study") return readBrief(pool, archive, actor, origin, name, id);
   if (name === "search_content") {
     const res = await quickSearch(pool, actor, { query: args.query });
-    const limit = Math.min(20, Math.max(1, Number(args.limit ?? 10)));
+    const limit = Math.min(20, Math.max(1, Number(args.limit ?? 5)));
     return {
       query: res.query,
       totalReturned: Math.min(limit, res.documents.length),
@@ -111,6 +111,7 @@ async function execute(pool: Pool, archive: ArchiveRuntimeFacade, actor: Actor, 
       sourceMode: "platforms",
       platforms: ["web", "reddit", "x"],
       profile: "fast",
+      useModelTerms: false,
       limit: 500,
     });
     return {
@@ -285,7 +286,7 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
       const allowed = tools.filter(([, scope]) => actor.scopes.includes(scope));
       const automation=scheduleTools(actor);
       if (msg.method === "tools/list") return ok({ tools: [...automation,...allowed.map(([name, scope, description, required, optional]) => ({
-        name, description, annotations: { readOnlyHint: !isWrite(scope), destructiveHint: false, idempotentHint: true, openWorldHint: false },
+        name, description, annotations: { readOnlyHint: !isWrite(scope), destructiveHint: false, idempotentHint: name !== "start_explore", openWorldHint: false },
         inputSchema: { type: "object", required, additionalProperties: false,
           properties: Object.fromEntries([...required, ...optional].map(k => [k,toolField(k)])) },
       }))] });

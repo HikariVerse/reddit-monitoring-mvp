@@ -410,44 +410,43 @@ export function WorkbenchShell({
 
   const paletteCommands = useMemo(
     () => [
-      { group: t('Reports', '报告'), label: t('Report Workbench', '报告工作台'), kbd: 'G B', run: () => navigateAndClose('/reports') },
-      { group: t('Reports', '报告'), label: t('Create New Report', '创建研究报告'), kbd: 'N R', run: () => navigateAndClose('/reports/new') },
-      { group: t('Reports', '报告'), label: t('My Reports & Schedules', '我的报告与周期计划'), kbd: 'G L', run: () => navigateAndClose('/reports?view=list') },
-      { group: t('Feed', '信息流'), label: t('Feed overview', '信息流总览'), kbd: 'G I', run: () => navigateAndClose('/app/feed?view=overview') },
-      { group: t('Feed', '信息流'), label: t('Latest stories', '资讯精选'), kbd: 'G H', run: () => navigateAndClose('/app/feed') },
-      { group: t('Feed', '信息流'), label: t('48h Momentum', '48 小时热度'), kbd: 'G T', run: () => navigateAndClose('/app/feed?view=hot') },
-      { group: t('Feed', '信息流'), label: t('08:00 Daily Digest', '08:00 日报'), kbd: 'G D', run: () => navigateAndClose('/app/feed?view=digest') },
-      { group: t('Social Media', '社媒动态'), label: t('Social For You', '社媒推荐流'), kbd: 'G F', run: () => navigateAndClose('/app/feed?scope=social&view=stream') },
-      { group: t('Social Media', '社媒动态'), label: t('Social Hot Board', '社媒热榜'), kbd: 'G X', run: () => navigateAndClose('/app/feed?scope=social&view=hot-v2') },
-      { group: t('Feed', '信息流'), label: t('Product Overview', '产品介绍'), kbd: 'G P', run: () => navigateAndClose('/product') },
-      { group: t('Feed', '信息流'), label: t('Product Docs', '产品文档'), kbd: 'G ?', run: () => navigateAndClose('/docs') },
-      { group: t('Feed', '信息流'), label: t('Product Guide', '产品使用说明'), kbd: 'G U', run: () => navigateAndClose('/guide') },
-      { group: t('Navigate', '页面跳转'), label: t('All Research Studies', '全部研究'), kbd: 'G O', run: () => navigateAndClose('/projects?view=list') },
-      { group: t('Navigate', '页面跳转'), label: t('Task Records', '任务记录'), kbd: 'G J', run: () => navigateAndClose('/projects?view=my-jobs') },
+      { group: t('Reports', '报告'), label: t('Report Workbench', '报告工作台'), run: () => navigateAndClose('/reports') },
+      { group: t('Reports', '报告'), label: t('Create New Report', '创建研究报告'), run: () => navigateAndClose('/reports/new') },
+      { group: t('Reports', '报告'), label: t('My Reports & Schedules', '我的报告与周期计划'), run: () => navigateAndClose('/reports?view=list') },
+      { group: t('Feed', '信息流'), label: t('Feed overview', '信息流总览'), run: () => navigateAndClose('/app/feed?view=overview') },
+      { group: t('Feed', '信息流'), label: t('Latest stories', '资讯精选'), run: () => navigateAndClose('/app/feed') },
+      { group: t('Feed', '信息流'), label: t('48h Momentum', '48 小时热度'), run: () => navigateAndClose('/app/feed?view=hot') },
+      { group: t('Feed', '信息流'), label: t('08:00 Daily Digest', '08:00 日报'), run: () => navigateAndClose('/app/feed?view=digest') },
+      { group: t('Social Media', '社媒动态'), label: t('Social For You', '社媒推荐流'), run: () => navigateAndClose('/app/feed?scope=social&view=stream') },
+      { group: t('Social Media', '社媒动态'), label: t('Social Hot Board', '社媒热榜'), run: () => navigateAndClose('/app/feed?scope=social&view=hot-v2') },
+      { group: t('Feed', '信息流'), label: t('Product Overview', '产品介绍'), run: () => navigateAndClose('/product') },
+      { group: t('Feed', '信息流'), label: t('Product Docs', '产品文档'), run: () => navigateAndClose('/docs') },
+      { group: t('Feed', '信息流'), label: t('Product Guide', '产品使用说明'), run: () => navigateAndClose('/guide') },
+      { group: t('Navigate', '页面跳转'), label: t('All Research Studies', '全部研究'), run: () => navigateAndClose('/projects?view=list') },
+      { group: t('Navigate', '页面跳转'), label: t('Task Records', '任务记录'), run: () => navigateAndClose('/projects?view=my-jobs') },
       { group: t('Navigate', '页面跳转'), label: t('Explore', '智能洞察探索'), run: () => navigateAndClose('/explore') },
-      { group: t('Navigate', '页面跳转'), label: t('Content Search', '原文检索'), kbd: 'G E', run: () => navigateAndClose('/content') },
+      { group: t('Navigate', '页面跳转'), label: t('Content Search', '原文检索'), run: () => navigateAndClose('/content') },
       ...(canWrite
         ? [
-            { group: t('Navigate', '页面跳转'), label: t('Sources & Collection Jobs', '来源与采集任务'), kbd: 'G S', run: () => navigateAndClose('/sources') },
+            { group: t('Navigate', '页面跳转'), label: t('Sources & Collection Jobs', '来源与采集任务'), run: () => navigateAndClose('/sources?tab=sources&domain=research') },
             { group: t('Navigate', '页面跳转'), label: t('Quotas & Plan Governance', '配额与套餐治理'), run: () => navigateAndClose('/sources?tab=budgets') },
-            { group: t('Navigate', '页面跳转'), label: t('AI Model Services', 'AI 模型服务'), kbd: 'G L', run: () => navigateAndClose('/sources?tab=models') },
-            { group: t('Navigate', '页面跳转'), label: t('Automation & Rollup Ops', '全站监测与水合总控'), kbd: 'G V', run: () => navigateAndClose('/sources?tab=ops') },
+            { group: t('Navigate', '页面跳转'), label: t('AI Model Services', 'AI 模型服务'), run: () => navigateAndClose('/sources?tab=models') },
+            { group: t('Navigate', '页面跳转'), label: t('Automation & Rollup Ops', '全站监测与水合总控'), run: () => navigateAndClose('/sources?tab=ops') },
           ]
         : []),
-      { group: t('Navigate', '页面跳转'), label: t('Bookmarks & Saved Queries', '收藏与查询'), kbd: 'G W', run: () => navigateAndClose('/workspace') },
+      { group: t('Navigate', '页面跳转'), label: t('Bookmarks & Saved Queries', '收藏与查询'), run: () => navigateAndClose('/workspace') },
       {
         group: t('Navigate', '页面跳转'),
         label: canWrite ? t('Account, Invites & Keys', '账户与机器密钥') : t('Account & Quota Policy', '账户与个人配额'),
-        kbd: 'G A',
         run: () => navigateAndClose(canWrite ? '/settings' : '/settings?tab=quota'),
       },
       ...(canWrite
-        ? [{ group: t('Navigate', '页面跳转'), label: t('AI Release Review Queue', 'AI 发布审核队列'), kbd: 'G Q', run: () => navigateAndClose('/admin/queue') }]
+        ? [{ group: t('Navigate', '页面跳转'), label: t('AI Release Review Queue', 'AI 发布审核队列'), run: () => navigateAndClose('/admin/queue') }]
         : []),
       { group: t('Navigate','页面跳转'), label:t('Automation','自动化中心'), kbd:'',run:()=>navigateAndClose('/settings?tab=automation') },
       { group: t('Navigate','页面跳转'), label:t('Personal MCP','个人 MCP'), kbd:'',run:()=>navigateAndClose('/settings?tab=mcp') },
-      { group: t('Navigate', '页面跳转'), label: t('Research assistant', '研究助手'), kbd: 'G N', run: () => navigateAndClose('/assistant') },
-      { group: t('Feed', '信息流'), label: t('AI Release Intelligence', 'AI 发布情报'), kbd: 'G R', run: () => navigateAndClose('/ai') },
+      { group: t('Navigate', '页面跳转'), label: t('Research assistant', '研究助手'), run: () => navigateAndClose('/assistant') },
+      { group: t('Feed', '信息流'), label: t('AI Release Intelligence', 'AI 发布情报'), run: () => navigateAndClose('/ai') },
       { group: t('Actions', '快捷操作'), label: t('Filter Pain Signals Only', '一键筛选痛点讨论'), kbd: '⚡', run: () => navigateAndClose('/content?signal=pain') },
       { group: t('Actions', '快捷操作'), label: t('Open Color Skin Studio (17 Presets)', '切换界面皮肤色调 (17 套预设)'), kbd: '🎨', run: () => setStudioOpen(true) },
       { group: t('Actions', '快捷操作'), label: t('Switch Brand Logo Mark (30 Concepts)', '切换品牌标志图标 (30 选 1)'), kbd: '✦', run: () => setSwitcherOpen(true) },
@@ -750,7 +749,7 @@ export function WorkbenchShell({
                       : activeDomain === 'assistant'
                         ? t('Read sources, follow research and generate reports.', '查阅原文、跟进研究任务和生成报告。')
                         : activeDomain === 'research'
-                          ? t('Manage studies, reusable materials, bookmarks & task history.', '集中管理全部研究、可用资料、收藏查询与任务记录。')
+                          ? t('Manage studies, evidence library, stored content & task history.', '集中管理全部研究、原始证据库、站内原文检索与任务记录。')
                           : t('Browse curated stories, trending topics & daily digests.', '浏览精选资讯、热门话题、社媒动态与每日简报。')}
             </p>
             {activeDomain === 'research' && actor && (
@@ -888,6 +887,14 @@ export function WorkbenchShell({
                   {savedAssetCount + annotationCount + savedQueries.length > 0 && (
                     <em className="ni-count">{savedAssetCount + annotationCount + savedQueries.length}</em>
                   )}
+                </button>
+                <button
+                  type="button"
+                  className={`nav-item ${route === '/content' ? 'is-active' : ''}`}
+                  onClick={() => navigateAndClose('/content')}
+                >
+                  <Search size={17} className="nav-ic" aria-hidden="true" />
+                  <span>{t('Content Search', '原文检索')}</span>
                 </button>
                 <button
                   type="button"

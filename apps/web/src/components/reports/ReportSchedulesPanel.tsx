@@ -19,12 +19,14 @@ export function ReportSchedulesPanel({
   projectName,
   projectTopic,
   projectPlatforms,
+  hideCollectionKind = false,
   onNavigate,
 }: {
   projectId?: string;
   projectName?: string;
   projectTopic?: string;
   projectPlatforms?: readonly ExploreResearchPlatform[];
+  hideCollectionKind?: boolean;
   onNavigate: (path: string) => void;
 }) {
   const { t } = useI18n();
@@ -121,7 +123,7 @@ export function ReportSchedulesPanel({
           <button
             type="button"
             className="ds-btn ds-btn--ghost"
-            onClick={() => onNavigate(projectId ? `/settings?tab=automation&projectId=${encodeURIComponent(projectId)}` : '/settings?tab=automation')}
+            onClick={() => onNavigate(projectId ? `/settings?tab=automation&filterProjectId=${encodeURIComponent(projectId)}` : '/settings?tab=automation')}
           >
             <span>配置日报/周报邮箱推送</span>
           </button>
@@ -146,7 +148,9 @@ export function ReportSchedulesPanel({
                 setName(`${projectName || ''} ${planLabels[next]}`.trim());
                 setConfirmCollection(false);
               }}>
-                {Object.entries(planLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                {Object.entries(planLabels)
+                  .filter(([value]) => !hideCollectionKind || value !== 'collection')
+                  .map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </div>}
             {kind === 'report' && <div className="wb-field">
@@ -285,8 +289,13 @@ export function ReportSchedulesPanel({
                   style={{ fontSize: 11.5 }}
                   disabled={triggerMut.isPending || s.lastStatus === 'project_removed'}
                   onClick={async () => {
-                    const res = await triggerMut.mutateAsync(s.id);
-                    if (res.runId) onNavigate(`/reports/runs/${encodeURIComponent(res.runId)}`);
+                    setErr(null);
+                    try {
+                      const res = await triggerMut.mutateAsync(s.id);
+                      if (res.runId) onNavigate(`/reports/runs/${encodeURIComponent(res.runId)}`);
+                    } catch (e) {
+                      setErr(formatApiError(e));
+                    }
                   }}
                 >
                   <Zap size={12} />
@@ -297,7 +306,14 @@ export function ReportSchedulesPanel({
                   className="ds-btn ds-btn--ghost"
                   style={{ fontSize: 11.5 }}
                   disabled={updateMut.isPending || s.lastStatus === 'project_removed'}
-                  onClick={() => void updateMut.mutateAsync({ id: s.id, body: { enabled: !s.enabled } })}
+                  onClick={async () => {
+                    setErr(null);
+                    try {
+                      await updateMut.mutateAsync({ id: s.id, body: { enabled: !s.enabled } });
+                    } catch (e) {
+                      setErr(formatApiError(e));
+                    }
+                  }}
                 >
                   {s.enabled ? <Pause size={12} /> : <Play size={12} />}
                   <span>{s.enabled ? '暂停' : '恢复'}</span>
@@ -307,9 +323,13 @@ export function ReportSchedulesPanel({
                   className="ds-btn ds-btn--quiet"
                   aria-label={`删除周期计划 ${s.name}`}
                   disabled={deleteMut.isPending}
-                  onClick={() => {
-                    if (window.confirm(`确定删除周期计划“${s.name}”？`)) {
-                      void deleteMut.mutateAsync(s.id);
+                  onClick={async () => {
+                    if (!window.confirm(`确定删除周期计划“${s.name}”？`)) return;
+                    setErr(null);
+                    try {
+                      await deleteMut.mutateAsync(s.id);
+                    } catch (e) {
+                      setErr(formatApiError(e));
                     }
                   }}
                 >

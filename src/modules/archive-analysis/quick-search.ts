@@ -240,7 +240,14 @@ export function buildMeaningMatrix(
         .sort((a, b) => b[1] - a[1])
         .slice(0, 4)
         .map(([term]) => term);
-      return { id: sense.id, label: sense.label, total, byPlatform, topTerms };
+      return {
+        id: sense.id,
+        label: sense.label,
+        total,
+        byPlatform,
+        topTerms,
+        ...(sense.excludeTerms.length ? { excludeTerms: sense.excludeTerms } : {}),
+      };
     })
     .filter((row) => row.total > 0)
     .sort((a, b) => b.total - a.total);

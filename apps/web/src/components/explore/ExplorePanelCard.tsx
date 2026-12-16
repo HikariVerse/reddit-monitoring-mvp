@@ -14,6 +14,7 @@ import { topicExpressions, demandZh as DEMAND_LABELS } from '../../../../../pack
 import { directSignals, intent } from '../../../../../packages/contracts/src/explore-intent';
 import type { ExportTableColumn } from '@/lib/researchExport';
 import { useChartColors } from '../charts/chartUtils';
+import { mixHex } from '../../styles/themes';
 import type { EChartOption } from '../charts/EChartBox';
 import { AnalysisChartCard } from '../research/AnalysisChartCard';
 import { ResearchAssetButton } from './ResearchAssetButton';
@@ -881,7 +882,7 @@ export function ExplorePanelCard({
         grid: { left: 48, right: 20, top: 42, bottom: 30 },
         xAxis: { type: 'category', data: Array.from({ length: 24 }, (_, h) => `${h}h`), axisLine: { show: false }, axisTick: { show: false }, axisLabel: { fontSize: 10, color: colors.muted } },
         yAxis: { type: 'category', data: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], axisLine: { show: false }, axisTick: { show: false }, axisLabel: { fontSize: 10.5, color: colors.muted } },
-        visualMap: { min: 0, max: maxVal, show: true, orient:'horizontal', itemHeight:72, itemWidth:8, top:0, right:8, inRange: { color: ['#eef6f3', '#9fd3c3', '#3b9b82', '#1f6e59'] } },
+        visualMap: { min: 0, max: maxVal, show: true, orient:'horizontal', itemHeight:72, itemWidth:8, top:0, right:8, inRange: { color: [mixHex(colors.primary, '#ffffff', 0.88), mixHex(colors.primary, '#ffffff', 0.55), colors.primary, mixHex(colors.primary, '#000000', 0.22)] } },
         series: [{ type: 'heatmap', data: heatData, itemStyle: { borderRadius: 4, borderColor: '#ffffff', borderWidth: 2 } }],
       } : null;
       return {
@@ -1117,7 +1118,7 @@ export function ExplorePanelCard({
         customBody: labels.length > 0 ? (
           <SentimentVisualCard
             totalDocs={totalDocs}
-            explicitCount={den}
+            explicitCount={den || (posDocs + negDocs)}
             positiveCount={posDocs}
             negativeCount={negDocs}
             netSentiment={typeof sl08?.data?.net_sentiment === 'number' ? sl08.data.net_sentiment : undefined}
@@ -1143,7 +1144,7 @@ export function ExplorePanelCard({
           : den > 0
           ? t(
               `Of ${totalDocs.toLocaleString()} total docs, ${negDocs.toLocaleString()} are negative (${negFullShare}). Among ${den.toLocaleString()} explicit opinion docs, ${posRate} are positive and ${negRate} are negative${typeof sl08?.data?.net_sentiment === 'number' ? ` (net sentiment ${sl08.data.net_sentiment.toFixed(2)})` : ''}.`,
-              `全部 ${totalDocs.toLocaleString()} 条核心样本中，负面 ${negDocs.toLocaleString()} 条（占总样本 ${negFullShare}）。在 ${den.toLocaleString()} 条单向正负评价中（覆盖 ${pctStr(den/totalDocs)}），正面占 ${posRate}，负面占 ${negRate}${typeof sl08?.data?.net_sentiment === 'number' ? `，净情感指数 ${sl08.data.net_sentiment.toFixed(2)}` : ''}。点击扇区可回查对应极性原文。`,
+              `全部 ${totalDocs.toLocaleString()} 条核心样本中，负面 ${negDocs.toLocaleString()} 条（占总样本 ${negFullShare}）。在 ${den.toLocaleString()} 条单向正负评价中（覆盖 ${pctStr(den/totalDocs)}），正面占 ${posRate}，负面占 ${negRate}${typeof sl08?.data?.net_sentiment === 'number' ? `，净情感指数 ${sl08.data.net_sentiment.toFixed(2)}` : ''}。点击下方极性卡片可回查对应原文。`,
             )
           : t('No single-direction opinions. See the label counts.', '没有单向正负评价，无法计算正负占比。请按实际分类核对。')),
         trace: negDocs ? '回查原文证据 · 单向负面' : '回查原文证据 · ' + sentName(labels[0]?.label ?? ''),

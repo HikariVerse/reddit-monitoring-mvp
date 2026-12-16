@@ -21,7 +21,7 @@
 
 .collection-panel {
   min-width: 0;
-  border-radius: 10px;
+  border-radius: var(--ds-radius-panel);
 }
 
 .collection-panel-header {
@@ -512,7 +512,7 @@
 .research-intake-heading { margin-block-end: 16px; }
 .research-intake-heading h1 { margin: 0 0 4px; font-size: 1.55rem; line-height: 1.25; }
 .research-intake-heading p, .research-intake-panel p { margin: 0; color: var(--ink-3); }
-.research-intake-panel { display: grid; gap: 16px; padding: clamp(18px, 2.5vw, 28px); background: var(--wb-card); border: 1px solid var(--wb-border); border-radius: var(--radius-wb-card, 14px); }
+.research-intake-panel { display: grid; gap: 16px; padding: clamp(18px, 2.5vw, 28px); background: var(--wb-card); border: 1px solid var(--wb-border); border-radius: var(--ds-radius-panel); }
 .research-intake-panel h2, .research-intake-panel h3 { margin: 0; }
 .research-intake-panel h2 { font-size: 1.18rem; }
 .intake-steps { display: flex; flex-wrap: wrap; gap: 8px 24px; list-style: none; margin: 0; padding: 0 0 14px; border-bottom: 1px solid var(--wb-border); }

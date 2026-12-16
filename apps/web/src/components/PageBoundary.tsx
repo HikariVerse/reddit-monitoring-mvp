@@ -26,7 +26,7 @@ export class PageBoundary extends Component<Props,State>{
         {en?'Reloading can discard unsaved edits. No action will be resubmitted automatically.':'重新加载可能丢失未保存的编辑。已提交的操作不会自动重发。'}
       </p>
       <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
-        <button type="button" className="ds-btn ds-btn--primary" onClick={()=>window.location.reload()}><RefreshCw size={16}/>{en?'Reload page':'重新加载本页'}</button>
+        <button type="button" className="ds-btn" onClick={()=>window.location.reload()}><RefreshCw size={16}/>{en?'Reload page':'重新加载本页'}</button>
         <a href="/docs" target="_blank" rel="noopener" className="ds-btn ds-btn--ghost"><BookOpen size={16}/>{en?'Help center':'打开帮助中心'}</a>
       </div>
     </section>

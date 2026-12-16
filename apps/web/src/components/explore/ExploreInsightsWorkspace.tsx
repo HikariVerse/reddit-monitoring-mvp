@@ -73,9 +73,7 @@ function rememberScope(studyId:string, platform:ExploreResearchPlatform|null, em
   window.history.replaceState(window.history.state,'',url);
 }
 
-import type {SelectedReportScope} from '../../../../../packages/contracts/src/report-selection';
 type WorkspaceProps = {
-  initialSelection?:SelectedReportScope;
   embedded?: boolean;
   initialProjectId?: string;
   initialArchiveRefId?: string;
@@ -127,7 +125,6 @@ export function ExploreInsightsWorkspace({
   initialIntersections,
   savedProjectStudy,
   initialRequest: suppliedRequest,
-  initialSelection,
   initialQuery,
   initialSavedQuery,
   initialPlatforms,
@@ -180,11 +177,19 @@ export function ExploreInsightsWorkspace({
   const prepareReport = useMutation({
     mutationFn: async () => {
       const request = buildResearchRequest();
+      const mergedPlan: ResearchRetrievalPlan | undefined = request.selectedMeaning
+        ? {
+            aliases: request.retrievalPlan?.aliases ?? [],
+            related: [...new Set([...(request.retrievalPlan?.related ?? []), ...(request.selectedMeaning.includeTerms ?? [])])].slice(0, 8),
+            exclusions: [...new Set([...(request.retrievalPlan?.exclusions ?? []), ...(request.selectedMeaning.excludeTerms ?? [])])].slice(0, 8),
+            ...(request.retrievalPlan?.archiveQuery ? { archiveQuery: request.retrievalPlan.archiveQuery } : {}),
+          }
+        : request.retrievalPlan;
       return reportsApi.upsertDraft({ template: 'commerce', title: request.query.slice(0, 160), input: {
-        delivery:request.purpose?.trim() ? 'decision' : undefined,
+        delivery: 'standard',
         topic: request.query, focus: request.purpose ?? '', platforms: request.platforms, fromDate, toDate,
         subredditsText: request.subreddits?.join(', ') ?? '', profile: request.profile, sampleLimit: request.limit, retrievalWidth: request.retrievalWidth,
-        useModelTerms: request.useModelTerms, retrievalPlan: request.retrievalPlan, analysisFocus:request.analysisFocus,
+        useModelTerms: request.useModelTerms, retrievalPlan: mergedPlan, analysisFocus:request.analysisFocus,
         sourceIds: request.sourceIds, batchIds: request.batchIds, archiveRefId: request.archiveRefId,
         includeComments: request.includeComments, supplementalMaterial: request.supplementalMaterial,
         groupBy: request.groupBy, accelMode: request.accelMode, useV2Sentiment: request.useV2Sentiment,
@@ -223,8 +228,8 @@ export function ExploreInsightsWorkspace({
   const archiveScope = archiveReferences.data?.references.find(ref => ref.id === archiveRefId)?.scope;
   const boundMonths = archiveScope?.months.join(', ');
   const [subredditsText, setSubredditsText] = useState(initialRequest?.subreddits?.join(', ') ?? '');
-  const [fromDate, setFromDate] = useState(initialSelection?.request.fromDate ?? savedWindow?.fromDate ?? initialRequest?.from?.slice(0, 10) ?? '');
-  const [toDate, setToDate] = useState(initialSelection?.request.toDate ?? savedWindow?.toDate ?? (initialRequest?.to ? new Date(Date.parse(initialRequest.to) - 86_400_000).toISOString().slice(0, 10) : ''));
+  const [fromDate, setFromDate] = useState(savedWindow?.fromDate ?? initialRequest?.from?.slice(0, 10) ?? '');
+  const [toDate, setToDate] = useState(savedWindow?.toDate ?? (initialRequest?.to ? new Date(Date.parse(initialRequest.to) - 86_400_000).toISOString().slice(0, 10) : ''));
   const [groupBy, setGroupBy] = useState<ExploreGroupBy>(initialRequest?.groupBy ?? 'group');
   const [profile, setProfile] = useState<ExploreProfile>(initialSavedQuery?.profile ?? initialRequest?.profile ?? 'fast');
   const [analysisFocus,setAnalysisFocus]=useState<ExploreAnalyzeRequest['analysisFocus']>(initialRequest?.analysisFocus);
@@ -506,6 +511,7 @@ export function ExploreInsightsWorkspace({
       sourceMode:hasOriginProject ? (initialArchiveRefId?'archive':'project_content') : undefined,
     };
     setQueryText(scope.query ?? '');
+    setSelectedMeaning(scope.selectedMeaning ? { ...scope.selectedMeaning } : null);
     setPurpose(scope.purpose ?? '');
     setRetrievalPlan(scope.retrievalPlan);
     setUseModelTerms(Boolean(scope.useModelTerms));
@@ -599,7 +605,11 @@ export function ExploreInsightsWorkspace({
   if (denied) return <section className="explore-page-wrap">
     <p role="alert">{t('Study unavailable. Check access and snapshot expiry.','研究暂不可用，请核对资料权限和快照有效期。')}</p>
     <button type="button" className="ds-btn" onClick={()=>location.reload()}>{t('Reload','重新读取')}</button>
-    <a href="/explore" className="ds-btn ds-btn--ghost">{t('New study','新建研究')}</a>
+    {onNavigate ? (
+      <button type="button" className="ds-btn ds-btn--ghost" onClick={()=>onNavigate('/explore')}>{t('New study','新建研究')}</button>
+    ) : (
+      <a href="/explore" className="ds-btn ds-btn--ghost">{t('New study','新建研究')}</a>
+    )}
   </section>;
 
   const searchFirst=!embedded&&!hasOriginProject&&!initialSavedQuery&&!initialStudyId&&!result&&!analyzeMut.isPending&&resolvedSourceMode==='platforms';

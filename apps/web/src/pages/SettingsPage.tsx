@@ -128,16 +128,27 @@ function ActiveAccountColumn({
         <div className="ds-card-bd">
           <h2 className="ds-card-title">{t('Email verification & password', '账户邮箱验证与密码安全')}</h2>
           {siteKey ? (
-            <AccountEmailStart siteKey={siteKey} purpose="verify" />
+            <>
+              <AccountEmailStart siteKey={siteKey} purpose="verify" />
+              {actor.role === 'viewer' ? (
+                <AccountPasswordForm />
+              ) : (
+                <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 12, marginBottom: 0 }}>
+                  {t(
+                    'Privileged accounts (Owner / Admin) must update passwords through the administrator recovery workflow.',
+                    '所有者与管理员账号受特权安全策略保护，需通过管理员运维/恢复流程修改登录密码。',
+                  )}
+                </p>
+              )}
+            </>
           ) : (
-            <p style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 12 }}>
+            <p style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 0 }}>
               {t(
-                'Account email verification requires Turnstile configuration on this deployment.',
-                '当前环境未启用人机校验，暂不支持在线发送验证邮件；您仍可在下方修改登录密码。',
+                'Self-service email verification and password change require account email / Turnstile to be enabled on this deployment.',
+                '当前部署未启用账户邮件与人机校验服务，暂不支持在线自助验证邮箱或修改密码；请联系系统管理员处理。',
               )}
             </p>
           )}
-          <AccountPasswordForm />
         </div>
       </section>
     </div>

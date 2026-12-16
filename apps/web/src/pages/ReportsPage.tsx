@@ -1,4 +1,3 @@
-import { SelectedBrief } from '../components/reports/SelectedBrief';
 import { ReportDetailView } from '../components/reports/ReportDetailView';
 import { ReportLibraryView } from '../components/reports/ReportLibraryView';
 import { ReportRunProgressView } from '../components/reports/ReportRunProgressView';
@@ -17,10 +16,6 @@ export function ReportsPage({
   const view = sp.get('view') || '';
 
   if (rawPathname === '/reports/new') {
-    if(sp.has('selection')){
-      const selection=sp.get('selection')!;
-      return <SelectedBrief key={selection} selection={selection} onNavigate={onNavigate}/>;
-    }
     return <ReportWizardViewWrapper search={search} onNavigate={onNavigate} />;
   }
   const runMatch = /^\/reports\/runs\/([a-f0-9-]{36})$/i.exec(rawPathname);

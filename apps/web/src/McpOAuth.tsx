@@ -16,7 +16,7 @@ type Client = {id:string; label:string; redirectUri:string; scopes:string[]; res
 type Registration = {enabled:boolean;local:boolean;resource:string;clients:Client[]};
 type Consent = Omit<Client,"id"> & {account:string;clientId:string};
 
-export function OAuthConsent({ticket}:{ticket:string}) {
+export function OAuthConsent({ticket,onNavigate}:{ticket:string;onNavigate?:(path:string)=>void}) {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
   const path = base+"/requests/"+encodeURIComponent(ticket);
@@ -41,7 +41,7 @@ export function OAuthConsent({ticket}:{ticket:string}) {
     }
   }
   return <section className="ds-page service-tools">
-    <header><h2><ShieldCheck/>确认 MCP 授权</h2><a href="/settings?tab=mcp">返回我的连接</a></header>
+    <header><h2><ShieldCheck/>确认 MCP 授权</h2><a href="/settings?tab=mcp" onClick={(e)=>{if(onNavigate&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();onNavigate('/settings?tab=mcp');}}}>返回我的连接</a></header>
     {isError || window.top!==window.self || (data && data.resource!==endpoint())
       ? <p role="alert">请求已过期、账户不匹配或地址不正确。请回到客户端重新发起授权。</p>
       : !data || !callback ? <p>正在核对客户端…</p>

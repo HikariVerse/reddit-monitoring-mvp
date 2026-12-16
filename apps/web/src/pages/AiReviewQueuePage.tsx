@@ -45,7 +45,10 @@ export function AiReviewQueuePage({ actor, onNavigate }: AiReviewQueuePageProps)
   const { t } = useI18n();
   const isAdmin = actor.clientKind === 'browser' && actor.role !== 'viewer';
 
-  const [tab, setTab] = useState<'ops' | 'queue' | 'published' | 'sources'>('ops');
+  const [tab, setTab] = useState<'ops' | 'queue' | 'published' | 'sources'>(() => {
+    const raw = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null;
+    return raw === 'ops' || raw === 'published' || raw === 'sources' ? raw : 'queue';
+  });
   const [statusFilter, setStatusFilter] = useState<string>('pending');
   const [vendorFilter, setVendorFilter] = useState<string>('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());

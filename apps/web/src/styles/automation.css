@@ -30,17 +30,17 @@
   gap: 10px;
   grid-template-columns:minmax(0,1fr);
   overflow-wrap: anywhere;
-  background: white;
-  border: 1px solid var(--ink-12);
-  border-radius: 14px;
+  background: var(--ds-surface);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-panel);
   padding: clamp(14px,2vw,22px);
 }
 .auto-item:has([aria-expanded=true]) {border-color:var(--wb-purple)}
 .auto-head, .auto-envelope {display:grid;grid-template-columns: repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px}
 .auto-head strong {font-size:14px}
 .auto-head p, .auto-item .auto-mail-state, .auto-item .auto-run p {font-size:13px;color:var(--muted)}
-.auto-state {font-size:12px;font-weight:500;border-radius:20px;padding:2px 9px;background:#f2f4f7;color:var(--muted)}
-.auto-state.active {background:#e6f7ef;color:#166349}
+.auto-state {font-size:12px;font-weight:500;border-radius:var(--ds-radius-chip);padding:2px 9px;background:var(--ds-surface-subtle);color:var(--ds-text-muted)}
+.auto-state.active {background:var(--ds-success-surface);color:var(--ds-success)}
 .auto-actions .ds-btn--quiet {margin-left:auto}
 .auto-mail-state {border-top:1px solid var(--ink-12);padding-top:10px}
 .auto-mail-state button {color:var(--wb-purple-deep);padding:0 4px;text-decoration:underline}
@@ -52,7 +52,7 @@
 .auto-envelope aside, .auto-consent {display:grid;gap:10px;align-content:start;min-width:0}
 .auto-consent {border-top:1px solid var(--ink-12);padding-top:12px}
 .auto-consent label {cursor:pointer}
-.automation-page [role=alert] {background:#fff2ed;color:#91391e;padding:10px 14px;border-radius:8px}
+.automation-page [role=alert] {background:var(--ds-danger-surface);color:var(--ds-danger);padding:10px 14px;border-radius:var(--ds-radius-panel)}
 @media(max-width:630px){
   .auto-search {width:100%}
   .auto-actions {gap:6px}

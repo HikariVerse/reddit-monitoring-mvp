@@ -4,7 +4,6 @@ import { ExploreProgressPanel } from '../components/explore/ExploreProgressPanel
 import { useSavedQueriesQuery } from '../api/hooks';
 import { useExploreStudy } from '../api/exploreStudy';
 import { ApiError } from '../contracts/api';
-import { selectedScope } from '../lib/selectedReport';
 import { Button } from '../components/ui/button';
 
 const ArchiveSearchPage = lazy(() => import('../components/ArchiveWorkspace').then(({ ArchiveSearchPage }) => ({ default: ArchiveSearchPage })));
@@ -16,10 +15,6 @@ export function ExplorePage({ search, onNavigate }: { search: string; onNavigate
       <ArchiveSearchPage project={params.get('projectId') ?? ''} refId={params.get('archiveRefId')} onNavigate={onNavigate} />
     </Suspense>;
   }
-  const selection=selectedScope(params.get('selection'));
-  if(selection)return <ExploreInsightsWorkspace key={search} initialSelection={selection}
-    initialQuery={selection.request.query} initialPlatforms={selection.request.platforms?.filter(p=>p!=='bluesky')}
-    onNavigate={onNavigate}/>;
   const runId=params.get('runId');
   if (runId && /^[a-zA-Z0-9_-]{4,80}$/.test(runId)) return <div className="ds-page">
     <ExploreProgressPanel runId={runId} query="恢复分析进度" sourceLabel="探索" resume={studyId=>{

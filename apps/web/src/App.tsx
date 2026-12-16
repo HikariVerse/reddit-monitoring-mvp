@@ -1,6 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageBoundary } from './components/PageBoundary';
-import { clearSelectedReports } from './lib/selectedReport';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, Lock, RefreshCw } from 'lucide-react';
 import { formatApiError, useCapabilitiesQuery, useLogoutMutation, useSessionQuery } from './api/hooks';
@@ -191,10 +190,19 @@ export function App() {
   }, []);
 
   const navigate = useCallback((pathWithQuery: string, options?: { replace?: boolean }) => {
+    const prevPath = `\\`;
+    const prevHash = window.location.hash;
     if (options?.replace) window.history.replaceState(null, '', pathWithQuery);
     else window.history.pushState(null, '', pathWithQuery);
+    const nextPath = `\\`;
+    const nextHash = window.location.hash;
     setLoc(parseLocation());
-    if (!options?.replace) window.scrollTo({ top: 0, behavior: 'auto' });
+    if (nextHash && (nextHash !== prevHash || nextPath === prevPath)) {
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    }
+    if (!options?.replace && !(nextHash && nextPath === prevPath)) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }, []);
 
   const openContentDetail = useCallback((contentId: string) => {
@@ -242,7 +250,6 @@ export function App() {
   useEffect(() => {
     const nextUid = actor?.userId ?? null;
     if (prevUserIdRef.current !== nextUid) {
-      clearSelectedReports();
       prevUserIdRef.current = nextUid;
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== 'session' });
     }
@@ -264,6 +271,14 @@ export function App() {
   const [thread,setThread]=useState<{owner:string;path:string;page?:string;id?:string;guest:AgentTurn[];open:boolean}>({owner:identity,path:'/assistant',guest:[],open:false});
   const matched = thread.owner===identity;
   const full = loc.pathname==='/assistant';
+  useEffect(() => {
+    if (loc.pathname === '/assistant') return;
+    setThread((prev) =>
+      prev.page && prev.page !== currentFullPath
+        ? { ...prev, open: false, path: snapshot(currentFullPath, selection.current), page: currentFullPath }
+        : prev,
+    );
+  }, [currentFullPath, loc.pathname]);
   const context = matched && (full||thread.open) ? thread.path : snapshot(currentFullPath,null);
   const id=matched?thread.id:undefined;
   const guest=matched?thread.guest:[];
@@ -280,7 +295,7 @@ export function App() {
     setGuest:(items:AgentTurn[])=>setThread({owner:identity,path:context,page:currentFullPath,guest:items,open:!full}),
     go:(url:string)=>{close();navigate(url)},
   };
-  const drawer = !full&&matched&&thread.open&&!authModal.open ?
+  const drawer = !full&&matched&&thread.open&&thread.page===currentFullPath&&!authModal.open ?
     <Suspense fallback={null}><AssistantPage {...assistantProps} close={close}/></Suspense>:null;
   const tab = new URLSearchParams(loc.search).get('tab');
   const library = new URLSearchParams(loc.search).has('doc')||new URLSearchParams(loc.search).has('library');
@@ -703,7 +718,7 @@ function isPublicSitePath(pathname: string): boolean {
               )}
 
               {workbenchRoute === '/settings' && actor && (
-                tab==='mcp'?<PersonalMcp key={identity+loc.search}/>:tab==='automation'?<AutomationCenter key={identity+loc.search} search={loc.search} onNavigate={navigate}/>:<SettingsPage actor={actor} initialQueryString={loc.search} onNavigate={navigate} />
+                tab==='mcp'?<PersonalMcp key={identity+loc.search} onNavigate={navigate}/>:tab==='automation'?<AutomationCenter key={identity+loc.search} search={loc.search} onNavigate={navigate}/>:<SettingsPage actor={actor} initialQueryString={loc.search} onNavigate={navigate} />
               )}
 
               {workbenchRoute === '/admin/queue' && actor && (

@@ -271,6 +271,7 @@ export const ExploreAnalyzeResponse = Type.Object({
   meaningMatrix: Type.Optional(Type.Object({
     selectedMeaningId: Type.Optional(Type.String()),
     selectedMeaningLabel: Type.Optional(Type.String()),
+    sampledCount: Type.Optional(Type.Integer({ minimum: 0 })),
     rows: Type.Array(Type.Object({
       id: Type.String(),
       label: Type.String(),
@@ -281,6 +282,7 @@ export const ExploreAnalyzeResponse = Type.Object({
         x: Type.Integer({ minimum: 0 }),
       }),
       topTerms: Type.Array(Type.String()),
+      excludeTerms: Type.Optional(Type.Array(Type.String())),
     })),
   })),
 });

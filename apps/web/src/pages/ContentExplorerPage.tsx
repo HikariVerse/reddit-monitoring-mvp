@@ -414,11 +414,13 @@ export function ContentExplorerPage({
   const [exportFormat, setExportFormat] = useState<'json' | 'csv'>('json');
   const [maxRows, setMaxRows] = useState(10000);
   const [exporting, setExporting] = useState(false);
-  const [exportFeedback, setExportFeedback] = useState<{
-    message: string;
-    nextCursor?: string | null;
-    isError?: boolean;
-  } | null>(null);
+  const [exportFeedbackState, setExportFeedbackState] = useState<{
+    key: string;
+    value: { message: string; nextCursor?: string | null; isError?: boolean } | null;
+  }>({ key: '', value: null });
+  const exportFeedback = exportFeedbackState.key === filterKey ? exportFeedbackState.value : null;
+  const setExportFeedback = (value: { message: string; nextCursor?: string | null; isError?: boolean } | null) =>
+    setExportFeedbackState({ key: filterKey, value });
 
   const runExport = async (overrideCursor?: string) => {
     if (filterValidationMsg || evidenceMode) return;

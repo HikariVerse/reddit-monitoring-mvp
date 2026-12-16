@@ -97,10 +97,9 @@ export function ObservationChart({ observations }: { observations: ContentObserv
           const groupSeries = series.filter((s) => s.metricKey === metricKey);
           const option: EChartsOption = {
             tooltip: {
+              ...colors.tooltip,
               trigger: 'axis',
-              backgroundColor: '#1b221a',
-              borderWidth: 0,
-              textStyle: { color: '#fff', fontSize: 10.5 },
+              textStyle: { color: colors.ink, fontSize: 10.5 },
               formatter: (params: unknown) => {
                 const list = (Array.isArray(params) ? params : [params]) as Array<{
                   seriesName?: string;
