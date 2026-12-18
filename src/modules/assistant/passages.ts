@@ -6,7 +6,7 @@ import type {ArchiveRuntimeFacade} from '../archive-analysis/index';
 import {readBrief,evidencePage} from '../access/reading-brief';
 import {fail} from '../../shared/errors';
 
-export type Passage = {number:number;source:string;text:string;href:string;day?:string;matches?:string[]};
+export type Passage = {number:number;source:string;text:string;href:string;day?:string;matches?:string[];indexTerms?:string};
 export type DocumentTarget={kind:'report'|'study';id:string};
 export type EvidencePack={title:string;fingerprint:string;passages:Passage[];sampled:boolean;groups:number};
 export type SearchPurpose='relevant'|'alternative'|'broaden';
@@ -44,18 +44,28 @@ export const words=(s:string)=>{
   return [...terms].slice(0,90);
 };
 
+// Index verified fact labels locally. Never add generated translations to the quoted text.
+export function factLabels(facts:ReadonlyArray<{ref:string;object:string;theme:string;scene:string;argument:string;effect:string;exclude?:string;duplicateOf?:string}>){
+  const labels=new Map<string,string>();
+  for(const f of facts)if(!f.exclude&&!f.duplicateOf){
+    labels.set(f.ref, [labels.get(f.ref),f.object,f.theme,f.scene,f.argument,f.effect].join(' ').toLowerCase());
+  }
+  return labels;
+}
+
 // Prefer substantive overlap, then spread examples across sources. A marker of
 // disagreement only affects retrieval and must never be presented as a conclusion.
 export function rankPassages(items:readonly Passage[],q:string,goal:SearchPurpose,limit:number,seen:Set<number>=new Set()) {
   const terms=words(q);
   const candidates=items.filter(p=>!seen.has(p.number)).map(p=>{
     const body=p.text.normalize('NFKC').toLowerCase();
-    const matches=terms.filter(word=>body.includes(word)).slice(0,18);
+    const matches=terms.filter(word=>body.includes(word)||p.indexTerms?.includes(word)).slice(0,18);
     const overlap=matches.length;
     const alternative=/(?:\b(?:but|however|except|still|never|not|instead|unlike|although)\b|但|相反|并非|没有|仍然|未能|反而|却|也有)/iu.test(body);
     const score=goal==='broaden'?Math.min(overlap,1):overlap*2+(goal==='alternative'&&alternative?2.5:0);
-    return {p:{...p,matches},score};
-  });
+    const {indexTerms,...passage}=p;
+    return {p:{...passage,matches},score,linked:indexTerms!==undefined,overlap};
+  }).filter(c=>!c.linked||goal==='broaden'||c.overlap);
   const picked:Passage[]=[];
   const counts=new Map<string,number>();
   const score=(x:(typeof candidates)[number])=>x.score-(counts.get(x.p.source)??0)*(goal==='broaden'?2:0.35);
@@ -75,8 +85,9 @@ export async function readPack(deps:Reader,actor:Actor,doc:DocumentTarget,questi
   if(doc.kind==='study'&&doc.id.startsWith('atlas_')){
     const {readArtifact}=await import('../research/service.js')
     const item=await readArtifact({pool,archiveRuntime:archive},actor,doc.id)
+    const labels=factLabels(item.knowledge.facts)
     const passages:Passage[]=item.knowledge.evidence.map((e:any,i:number)=>({
-      number:i+1,source:'Reddit · '+e.role,text:cleanExcerpt([e.title,e.context,e.body].filter(Boolean).join(' · '),720),
+      indexTerms:labels.get(e.ref)??'',number:i+1,source:'Reddit · '+e.role,text:cleanExcerpt([e.title,e.context,e.body].filter(Boolean).join(' · '),720),
       day:e.date,href:'/explore?view=atlas&studyId='+encodeURIComponent(doc.id)+'&window='+i
     }))
     return {title:cleanExcerpt(brief.title,120),passages,sampled:true,groups:new Set(item.knowledge.evidence.map((e:any)=>e.thread)).size,

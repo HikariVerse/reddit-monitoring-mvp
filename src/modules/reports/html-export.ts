@@ -724,7 +724,7 @@ ${readerStyles}
           <span class="tag">${esc(modeLabels[doc.mode] || doc.mode)}</span>
           <span class="tag">${t("生成于","Generated")} ${esc(doc.createdAt.slice(0, 16).replace("T", " "))} UTC</span>
         </div>
-        ${doc.provenance?.atlasStudyId ? '<h1>'+esc(doc.sections.find(section=>section.id==='executive_summary')?.title||doc.title)+'</h1><p>'+esc(doc.title)+'</p><p class="lead">'+esc(brief.executive?.narrative?.summary||doc.summary)+'</p>':'<h1>'+esc(doc.title)+'</h1>'}
+        ${doc.provenance?.atlasStudyId ? '<h1>'+esc(doc.sections.find(section=>section.id==='executive_summary')?.title||doc.title)+'</h1><p>'+esc(doc.title)+'</p>'+ (doc.sections.some(s=>s.id==='atlas_review')?'<p role="note"><strong>'+t('待复核','Review required')+' · '+esc(doc.sections.find(s=>s.id==='atlas_review')?.narrative?.summary||'')+'</strong></p>':'')+'<p class="lead">'+esc(brief.executive?.narrative?.summary||doc.summary)+'</p>':'<h1>'+esc(doc.title)+'</h1>'}
         ${purpose ? `<p class="hero-purpose">${esc(purpose)}</p>` : ""}
         <p class="hero-sub">${esc(coverageLine || doc.summary)}</p>
         <details class="hero-scope-line">

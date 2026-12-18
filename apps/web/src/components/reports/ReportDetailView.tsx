@@ -464,6 +464,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
             {studyId?.startsWith('atlas_') ? <>
               <h1>{report.sections.find(section=>section.id==='executive_summary')?.title || report.title}</h1>
               <p className="rw-question">{report.title}</p>
+              {report.sections.find(s=>s.id==='atlas_review')?.narrative?.summary && <p role="note" style={{color:'var(--ds-warning)',fontWeight:600}}>{t('待复核','Review required')} · {report.sections.find(s=>s.id==='atlas_review')?.narrative?.summary}</p>}
               <p style={{lineHeight:1.85,padding:'14px 18px',borderInlineStart:'3px solid currentColor',background:'color-mix(in srgb,currentColor 5%,transparent)'}}>{brief.executive?.narrative?.summary||report.summary}</p>
             </> : <h1>{report.title}</h1>}
             {purpose && !studyId?.startsWith('atlas_') && <p className="rw-question">{purpose}</p>}

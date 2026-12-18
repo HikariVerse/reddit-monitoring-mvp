@@ -1,4 +1,5 @@
 import {atlasCharts} from '../../../packages/contracts/src/atlas-charts'
+import {displayArgument} from './wording'
 import {review} from './review'
 import type {AdaptedAnalysisBundle,ReportSectionData,ReportScopeSummary} from '../reports/types'
 type Row=Record<string,any>
@@ -16,7 +17,7 @@ export function atlasBundle(a:Row,access:ReportScopeSummary['researchAccess']):A
   if(!evidence.some(x=>x.id===key)){
    const f=byId.get(k)!,e=byRef.get(f.ref)!
    evidence.push({id:key,scopeId:id,moduleId:'atlas',title:e.title,excerpt:f.quote,sourceLabel:'Atlas · Reddit',platform:'reddit',
-    publishedAt:e.date,url:null,documentId:e.source,threadId:e.thread,community:e.sub,reason:f.argument})
+    publishedAt:e.date,url:null,documentId:e.source,threadId:e.thread,community:e.sub,reason:displayArgument(f)})
   }
   return key
  }
@@ -58,7 +59,7 @@ export function atlasBundle(a:Row,access:ReportScopeSummary['researchAccess']):A
    })
    s.evidenceIds=[...new Set(s.evidenceIds)]
  }
- if(checks.notes.length) section('atlas_review','自动稿复核',checks.notes.join('。'),['未核实的意向、主体和原因不得直接用于决策。'])
+ if(checks.notes.length) section('atlas_review','自动稿复核',checks.notes.join(' · '),['未核实的意向、主体和原因不得直接用于决策。'])
  if(d.report.next)section('business_actions','下一步验证',d.report.next,[])
  return {studyId:id,scopes:[scope],evidence,dataVersion:scope.dataVersion,sectionsById:sections}
 }

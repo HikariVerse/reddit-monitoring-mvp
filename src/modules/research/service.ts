@@ -1,7 +1,8 @@
+import {displayArgument} from './wording'
 import {catalog} from './catalog'
 import {startSupplement,supplement} from './supplement'
 import type {ExploreAnalyzeResponse} from '../../../packages/contracts/src/explore'
-import {review,windows} from './review'
+import {review,windows,readingCopy} from './review'
 import {createHmac,randomUUID} from 'node:crypto'
 import {Type as T} from '@sinclair/typebox'
 import type {FastifyInstance} from 'fastify'
@@ -11,7 +12,7 @@ import {researchFilters,researchIntent,submitResearch,limits,operatorNames,type 
 import {startOrReuseReportRun,type ReportOrchestratorDeps as Deps} from '../reports/orchestrator'
 import {hydrateActorByUserId} from '../reports/report-actor'
 import {transaction} from '../../storage/db'
-import {fail} from '../../shared/errors'
+import {AppError,fail} from '../../shared/errors'
 import {inferIntent} from './intent'
 import {compute,hash,paidAllowed,modelReady,budgetLimit} from './worker'
 type Row=Record<string,any>
@@ -34,7 +35,9 @@ export async function readArtifact(d:Deps,a:Actor,id:string){
  WHERE s.owner_user_id=$1 AND s.study_id=$2 AND s.expires_at>now()`,[a.userId,id])
  if(!r)fail(404,'research_not_found')
  if(r.grant_id!==sourceId||sourceId!==r.manifest.source||(!r.manifest.r4Study&&r.data_version!==r.manifest.version))fail(409,'archive_version_changed')
- if(r.disposition==='approved'&&!review(r.knowledge,r.consumer).canApprove)r.disposition='partial'
+ const checks=review(r.knowledge,r.consumer)
+ if(r.disposition==='approved'&&!checks.canApprove)r.disposition='partial'
+ r.knowledge.report=readingCopy(r.knowledge,checks)
  return r
 }
 export async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
@@ -208,11 +211,18 @@ export function registerResearch(app:FastifyInstance,d:Deps){
  api.get('/v1/research/studies',{config:read},async r=>{
    const a=r.actor!,sourceId=await source(d,a)
    const current=await catalog().catch(()=>null)
-   const {rows}=await d.pool.query(`SELECT x.study_id as id,x.manifest->>'question' as question,x.disposition,x.created_at,x.origin_run_id as run,d.id as report
+   const {rows}=await d.pool.query(`SELECT s.project_id IS NOT NULL AS linked,x.study_id as id,x.manifest->>'question' as question,x.disposition,x.created_at,x.origin_run_id as run,d.id as report
    FROM research_artifact x JOIN report_explore_study s USING(study_id) LEFT JOIN LATERAL (SELECT id FROM report_document WHERE owner_user_id=$1 AND deleted_at IS NULL
      AND provenance_json->>'atlasStudyId'=x.study_id ORDER BY created_at DESC LIMIT 1) d ON true
    WHERE s.owner_user_id=$1 AND s.expires_at>now() AND x.manifest->>'source'=$2 AND s.request_json#>>'{researchAccess,archiveSourceId}'=$2 ORDER BY x.created_at DESC LIMIT 50`,[a.userId,sourceId])
-   return {items:rows,canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:modelReady()&&a.role==='owner',modelLimit:Math.min(budgetLimit(),3000000),canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
+   const items=[]
+   for(const {linked,...item} of rows){
+     // The source grant is shared. Linked studies also depend on live project visibility.
+     if(linked)try{await d.archiveRuntime!.assertStudyAccess(a,item.id)}
+     catch(err){if(err instanceof AppError&&[403,404].includes(err.statusCode))continue;throw err}
+     items.push(item)
+   }
+   return {items,canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:modelReady()&&a.role==='owner',modelLimit:Math.min(budgetLimit(),3000000),canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
  })
  api.post('/v1/research/studies/:id/project',{config:write,schema:{params}},async r=>{
    if(process.env.ATLAS_WRITE!=='1')fail(403,'research_read_only')
@@ -241,7 +251,7 @@ export function registerResearch(app:FastifyInstance,d:Deps){
  api.get('/v1/research/studies/:id/knowledge',{config:read,schema:{params,querystring:T.Object({text:T.Optional(T.String({maxLength:120})),offset:T.Optional(T.Integer({minimum:0})),fact:T.Optional(T.String({maxLength:50}))})}},async r=>{
    const x=await readArtifact(d,r.actor!,r.params.id),q=r.query,n=q.offset||0
    const a=x.knowledge.facts.filter((f:Row)=>valid(f)&&(!q.fact||f.id===q.fact)&&(!q.text||JSON.stringify(f).toLowerCase().includes(q.text.toLowerCase())))
-   return {total:a.length,items:a.slice(n,n+40).map((f:Row)=>({fact:f,window:x.knowledge.evidence.find((e:Row)=>e.ref===f.ref)}))}
+   return {total:a.length,items:a.slice(n,n+40).map((f:Row)=>({fact:{...f,argument:displayArgument(f)},window:x.knowledge.evidence.find((e:Row)=>e.ref===f.ref)}))}
  })
  api.post('/v1/research/studies/:id/analysis/:op',{config:read,schema:{params:T.Object({...params.properties,op:T.String()}),body:T.Object({filters:T.Optional(researchFilters)},{additionalProperties:false})}},async r=>{
   const a=r.actor!,{id,op}=r.params
