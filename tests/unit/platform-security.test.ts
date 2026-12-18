@@ -60,11 +60,13 @@ test("both scrypt generations verify and extra concurrent work is rejected", asy
   assert.deepEqual(await Promise.all([first, second]), [true, false]);
 });
 
-test("account limiter keeps account budgets independent and bounds new-account state", () => {
+test("account limiter keeps account budgets independent, preserves locked accounts, and resists random-email DoS", () => {
   const limit = createLoginThrottle(sessionSecret);
   for (let i = 0; i < 10; i++) assert.equal(limit(login.email), 0);
   assert.ok(limit(login.email) > 0);
   for (let i = 0; i < 4095; i++) assert.equal(limit(i + "@example.test"), 0);
-  assert.ok(limit("additional@example.test") > 0);
+  // Random-email flood must not globally lock out legitimate fresh logins
+  assert.equal(limit("additional@example.test"), 0);
+  // Actively locked account must remain locked despite 4095+ random probes
   assert.ok(limit(login.email) > 0);
 });

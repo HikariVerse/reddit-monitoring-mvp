@@ -20,7 +20,7 @@ export function createLoginThrottle(key: string) {
     }
     if (account) accounts.delete(digest);
     if (accounts.size >= maxAccounts) {
-      // Sweep expired entries first so legitimate accounts are never globally DoS'd
+      // 1. Sweep expired entries first
       let removed = 0;
       for (const [k, entry] of accounts) {
         if (entry.expiresAt <= now) {
@@ -29,10 +29,23 @@ export function createLoginThrottle(key: string) {
           if (removed >= 64) break;
         }
       }
-      // If still full with active entries, evict oldest (LRU) entry instead of blocking all logins
+      // 2. Evict oldest non-locked entry (preserving actively locked brute-force accounts)
       if (accounts.size >= maxAccounts) {
-        const oldestKey = accounts.keys().next().value;
-        if (oldestKey !== undefined) accounts.delete(oldestKey);
+        let evicted = false;
+        for (const [k, entry] of accounts) {
+          if (entry.attempts < maxAttempts) {
+            accounts.delete(k);
+            evicted = true;
+            break;
+          }
+        }
+        // 3. Only fail closed if all 4,096 slots are actively locked accounts
+        if (!evicted) {
+          const oldest = accounts.values().next().value;
+          if (oldest && oldest.expiresAt > now) {
+            return Math.ceil((oldest.expiresAt - now) / 1000);
+          }
+        }
       }
     }
     accounts.set(digest, { expiresAt: now + windowMs, attempts: 1 });

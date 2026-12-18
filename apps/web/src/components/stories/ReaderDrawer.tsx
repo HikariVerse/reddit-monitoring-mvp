@@ -239,6 +239,15 @@ export function ReaderDrawer({
             )}
             <div className="reading-row">
               {full?.platform === 'web' && full.kind === 'article' && <BriefExport kind="news" id={full.id} />}
+              {title && (
+                <a
+                  href={`/explore?q=${encodeURIComponent(title.slice(0, 48))}`}
+                  className="reading-action"
+                  onClick={() => onClose()}
+                >
+                  {t('Deep Explore', '带词深度探索')} <ArrowUpRight size={14} aria-hidden />
+                </a>
+              )}
               {onBrowseSource && preview.sourceId && (
                 <button type="button" className="reading-action"
                   disabled={editor.pending}

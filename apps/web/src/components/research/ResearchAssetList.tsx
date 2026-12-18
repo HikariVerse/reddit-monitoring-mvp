@@ -4,7 +4,8 @@ import type { ResearchAsset } from '../../../../../packages/contracts/src/worksp
 import { liveFetch } from '@/api/client';
 import { useProjectsQuery } from '@/api/hooks';
 import { useI18n } from '@/i18n/translations';
-import { ArrowRight, FileText, Star } from 'lucide-react';
+import { ArrowRight, Download, FileText, Sparkles, Star } from 'lucide-react';
+import { triggerBlobDownload } from '@/lib/researchExport';
 import { Button } from '../ui/button';
 import { Empty } from '../ui/empty';
 
@@ -13,6 +14,7 @@ export function ResearchAssetList({ onNavigate }: { onNavigate?: (path: string) 
   const [search, setSearch] = useState('');
   const [kind, setKind] = useState('all');
   const [offset, setOffset] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const client = useQueryClient();
   const projects = useProjectsQuery(true);
   const query = useQuery({ queryKey: ['research-assets', search, kind, offset], queryFn: ({ signal }) => {
@@ -25,13 +27,98 @@ export function ResearchAssetList({ onNavigate }: { onNavigate?: (path: string) 
   const remove = useMutation({ mutationFn: (id: string) => liveFetch(`/workspace/assets/${id}`, { method: 'DELETE' }),
     onSuccess: () => { void client.invalidateQueries({ queryKey: ['research-assets'] }); } });
   const assets = query.data?.assets ?? [];
+  const selectedAssets = assets.filter((a) => selectedIds.includes(a.id));
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
+  };
+  const exportSelectedMarkdown = () => {
+    if (!selectedAssets.length) return;
+    const lines = [
+      `# SIFTLINE 精选研究证据摘录（共 ${selectedAssets.length} 条）`,
+      `导出时间：${new Date().toLocaleString('zh-CN')}`,
+      '',
+      ...selectedAssets.flatMap((asset, idx) => [
+        `## ${idx + 1}. ${asset.title}`,
+        `- 类型：${asset.kind === 'finding' ? '研究发现' : '原文证据'} · 收藏日期：${asset.createdAt.slice(0, 10)} · 关联记录：${asset.count} 条`,
+        ...(asset.excerpt ? [`> ${asset.excerpt.replace(/\n+/g, '\n> ')}`] : []),
+        ...(asset.result ? [`- 指标口径：${asset.result.title}（${asset.result.unit}）`] : []),
+        '',
+      ]),
+    ];
+    triggerBlobDownload(`siftline-evidence-${new Date().toISOString().slice(0, 10)}.md`, lines.join('\n'), 'text/markdown;charset=utf-8');
+  };
+  const generateReportFromSelected = () => {
+    if (!selectedAssets.length || !onNavigate) return;
+    const uniqueStudies = [...new Set(selectedAssets.map((a) => a.studyId).filter(Boolean))];
+    const topicSeed = selectedAssets
+      .map((a) => a.title.split(/[·—|]/)[0].trim())
+      .filter(Boolean)
+      .slice(0, 3)
+      .join(' / ')
+      .slice(0, 120);
+    const questionSeed = `重点围绕以下 ${selectedAssets.length} 条精选证据展开分析：${selectedAssets
+      .slice(0, 5)
+      .map((a) => `「${a.title.slice(0, 36)}」`)
+      .join('、')}`;
+    const sp = new URLSearchParams({ from: 'evidence', topic: topicSeed || '精选证据专题研究', question: questionSeed });
+    if (uniqueStudies.length === 1) sp.set('studyId', uniqueStudies[0]);
+    onNavigate(`/reports/new?${sp.toString()}`);
+  };
   return <section className="space-y-4" aria-label={t('Saved findings and evidence', '收藏的发现与原文')}>
     <div className="ws-toolbar">
       <input aria-label={t('Search favorites', '搜索收藏')} className="wb-input ws-toolbar-search" maxLength={256} value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} placeholder={t('Search title or excerpt', '搜索标题或摘录')} />
       <select aria-label={t('Favorite category', '收藏分类')} className="wb-select" value={kind} onChange={(event) => { setKind(event.target.value); setOffset(0); }}>
         <option value="all">{t('All favorites', '全部收藏')}</option><option value="finding">{t('Findings', '研究发现')}</option><option value="evidence">{t('Source evidence', '原文证据')}</option>
       </select>
+      {assets.length > 0 && (
+        <Button
+          type="button"
+          variant="outline"
+          size="xs"
+          onClick={() =>
+            setSelectedIds(selectedAssets.length === assets.length ? [] : assets.map((a) => a.id))
+          }
+        >
+          {selectedAssets.length === assets.length ? t('Deselect all', '取消全选') : t('Select all', '全选当前页')}
+        </Button>
+      )}
     </div>
+    {selectedAssets.length > 0 && (
+      <div
+        role="region"
+        aria-label={t('Batch evidence actions', '精选证据批量操作')}
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          padding: '10px 14px',
+          borderRadius: 10,
+          border: '1px solid rgba(33, 94, 83, 0.28)',
+          background: 'var(--wb-tint)',
+        }}
+      >
+        <span style={{ fontSize: 13, fontWeight: 600 }}>
+          {t(`Selected ${selectedAssets.length} evidence items`, `已勾选 ${selectedAssets.length} 条证据`)}
+        </span>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <Button type="button" variant="outline" size="xs" onClick={exportSelectedMarkdown}>
+            <Download size={12} />
+            <span>{t('Export Selected (MD)', '导出精选证据 (MD)')}</span>
+          </Button>
+          {onNavigate && (
+            <Button type="button" size="xs" onClick={generateReportFromSelected}>
+              <Sparkles size={12} />
+              <span>{t('Create Report from Selected', '基于所选证据生成报告')}</span>
+            </Button>
+          )}
+          <Button type="button" variant="ghost" size="xs" onClick={() => setSelectedIds([])}>
+            {t('Clear', '清空')}
+          </Button>
+        </div>
+      </div>
+    )}
     {query.isPending && <p role="status">{t('Loading favorites…', '正在读取收藏…')}</p>}
     {(query.isError || update.isError || remove.isError) && <p role="alert">{t('Unable to complete this action. Reload and retry.', '当前操作失败，请重新加载后重试。')}</p>}
     {Boolean(query.data?.unavailable) && <p role="status" className="text-xs text-muted-foreground">{t('Some favorites are unavailable because their source permission or snapshot changed.', '部分收藏因来源权限或快照变化暂不可用，未显示其研究内容。')}</p>}
@@ -64,6 +151,13 @@ export function ResearchAssetList({ onNavigate }: { onNavigate?: (path: string) 
         {assets.map((asset) => (
           <article className="asset-card" key={asset.id}>
             <div className="asset-card-top">
+              <input
+                type="checkbox"
+                aria-label={`${t('Select', '勾选')} ${asset.title}`}
+                checked={selectedIds.includes(asset.id)}
+                onChange={() => toggleSelect(asset.id)}
+                style={{ cursor: 'pointer', accentColor: 'var(--brand)' }}
+              />
               <span className="asset-card-icon" aria-hidden="true">
                 {asset.kind === 'finding' ? <Star size={14} /> : <FileText size={14} />}
               </span>

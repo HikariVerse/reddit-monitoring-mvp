@@ -19,6 +19,7 @@ import {
   type ExportTableColumn,
   type ExportTraceMetadata,
 } from '@/lib/researchExport';
+import { exportDomVisualToPng } from '@/lib/exportVisualPng';
 import { useI18n } from '@/i18n/translations';
 import { type EChartInstance, type EChartOption } from '../charts/EChartBox';
 import { ResearchChartViewport } from '../charts/ResearchChartViewport';
@@ -122,6 +123,7 @@ export function AnalysisChartCard({
   const [copied, setCopied] = useState(false);
   const [exportNote, setExportNote] = useState<string | null>(null);
   const chartRef = useRef<EChartInstance | null>(null);
+  const customBodyRef = useRef<HTMLDivElement | null>(null);
 
   const effectiveSummary = summaryOverride ?? block?.summaryText ?? '';
   const isEmpty = !isLoading && !error && (block?.status === 'empty' || (rows.length === 0 && !customBody));
@@ -179,6 +181,12 @@ export function AnalysisChartCard({
 
   const handleExportPng = () => {
     setExportNote(null);
+    const slug = (block?.analysisId ?? 'analysis').toLowerCase();
+    const file = `siftline-${slug}-${traceMeta.dataVersion}.png`;
+    if (customBody && viewMode === 'chart' && customBodyRef.current) {
+      void exportDomVisualToPng(customBodyRef.current, file, traceMeta, columns, rows, effectiveSummary);
+      return;
+    }
     const chart = chartRef.current;
     if (!chart || chart.isDisposed()) {
       setExportNote(t('Switch to Chart view to export PNG image.', '请先切换到「图表」视图再导出 PNG 图像。'));
@@ -189,8 +197,6 @@ export function AnalysisChartCard({
       pixelRatio: 2,
       backgroundColor: '#ffffff',
     });
-    const slug = (block?.analysisId ?? 'analysis').toLowerCase();
-    const file=`siftline-${slug}-${traceMeta.dataVersion}.png`;
     if (!exportScope) return triggerDataUrlDownload(file,dataUrl);
     const source=new Image();
     source.onload=()=>{
@@ -309,7 +315,7 @@ export function AnalysisChartCard({
                   <Download size={12} />
                   <span>{t('Export Summary (TXT)', '导出文字报告 (TXT)')}</span>
                 </DropdownMenuItem>
-                {!tableOnly && !customBody && (
+                {!tableOnly && (
                   <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem disabled={viewMode !== 'chart'} onClick={handleExportPng}>
@@ -412,7 +418,9 @@ export function AnalysisChartCard({
             </Table>
           </div>
         ) : customBody ? (
-          customBody
+          <div ref={customBodyRef} className="analysis-custom-body">
+            {customBody}
+          </div>
         ) : option ? (
           <ResearchChartViewport
             option={option}

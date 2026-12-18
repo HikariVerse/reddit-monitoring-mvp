@@ -1,6 +1,6 @@
 import { FeedExcerpt } from '../feed/FeedExcerpt';
 import { useState } from 'react';
-import { ArrowUpRight, Bookmark, Layers } from 'lucide-react';
+import { ArrowUpRight, Bookmark, Compass, Layers } from 'lucide-react';
 import type { StoryItem } from '../../contracts/api';
 import { useI18n } from '../../i18n/translations';
 import { formatStoryTimeInfo } from '../../lib/homeFeedPresentation';
@@ -77,6 +77,14 @@ export function EditorialStoryCard({
           </div>
 
           <div className="sh-row-actions">
+            <a
+              href={`/explore?q=${encodeURIComponent(title.slice(0, 48))}`}
+              className="sh-icon-btn"
+              title={t('Deep Explore this topic', '带词深度探索此话题')}
+              aria-label={t(`Deep explore: ${title}`, `深度探索：${title}`)}
+            >
+              <Compass size={14} aria-hidden="true" />
+            </a>
             {href && (
               <a
                 href={href}

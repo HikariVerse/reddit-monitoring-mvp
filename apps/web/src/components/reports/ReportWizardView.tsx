@@ -39,7 +39,9 @@ import {
   type ReportTemplateType,
   type ResourceDiscoveryResponse,
 } from '../../api/reports';
-import { formatApiError, useProjectsQuery } from '../../api/hooks';
+import { formatApiError, useProjectsQuery, useSessionQuery } from '../../api/hooks';
+import { useSubscriptionQuery } from '../../api/subscription';
+import { UpgradeNudgeBanner } from '../UpgradeNudgeBanner';
 import { useExploreStudy } from '../../api/exploreStudy';
 import { ReportStudyScope } from './ReportStudyScope';
 import { apiClient } from '../../api/client';
@@ -1606,6 +1608,15 @@ export function ReportWizardView({
               {detailLevel === 'compact' && <p className="rw-material-notice" role="status">
                 {availability === 'limited' && '资料较少，建议先看原文与初步发现。'}精简版保留范围和证据，省略资料不足或无法计算的分析章节，并在范围说明中列出。
               </p>}
+
+              <ReportCostEstimateBox
+                writeWithAI={writeWithAI}
+                modelName={modulesQuery.data?.llm.model}
+                sectionCount={selectedSections.length}
+                detailLevel={detailLevel}
+                sampleLimit={sampleLimit}
+                onNavigate={onNavigate}
+              />
               <details className="rw-module-picker" open={template === 'custom' || undefined}>
                 <summary>调整报告章节与顺序 · 已选 {selectedSections.length} 章</summary>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -1761,6 +1772,97 @@ export function ReportWizardView({
           );
         })()}
       </div>
+    </div>
+  );
+}
+
+function ReportCostEstimateBox({
+  writeWithAI,
+  modelName,
+  sectionCount,
+  detailLevel,
+  sampleLimit,
+  onNavigate,
+}: {
+  writeWithAI: boolean;
+  modelName?: string | null;
+  sectionCount: number;
+  detailLevel: 'full' | 'compact';
+  sampleLimit: number;
+  onNavigate: (path: string) => void;
+}) {
+  const sessionQ = useSessionQuery();
+  const subQ = useSubscriptionQuery(sessionQ.data?.user?.userId);
+  const plan = subQ.data;
+  const perSection = detailLevel === 'full' ? 1600 : 900;
+  const maxTokens = writeWithAI
+    ? Math.round(2500 + Math.max(1, sectionCount) * perSection + Math.min(sampleLimit, 2000) * 1.2)
+    : 0;
+  const minTokens = writeWithAI ? Math.round(maxTokens * 0.55) : 0;
+  // Approximate cost band (¥0.01–0.04 per 1K tokens for mainstream DeepSeek / GPT-4o-mini class APIs)
+  const lowCny = writeWithAI ? Math.max(0.05, (minTokens / 1000) * 0.01).toFixed(2) : '0.00';
+  const highCny = writeWithAI ? Math.max(0.12, (maxTokens / 1000) * 0.035).toFixed(2) : '0.00';
+  const remainingReports = plan ? Math.max(0, plan.dailyReports - plan.reportsUsed) : null;
+  const quotaExhausted = Boolean(plan && plan.reportsUsed >= plan.dailyReports);
+
+  return (
+    <div style={{ display: 'grid', gap: 10, marginTop: 4 }}>
+      <div
+        role="region"
+        aria-label="运行消耗与配额预估"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+          gap: 10,
+          padding: '12px 14px',
+          borderRadius: 10,
+          border: '1px solid var(--wb-border)',
+          background: 'var(--paper-2)',
+          fontSize: 12,
+        }}
+      >
+        <div>
+          <div style={{ color: 'var(--muted)', marginBottom: 3 }}>预计模型 Token</div>
+          <strong style={{ fontSize: 13.5, fontVariantNumeric: 'tabular-nums' }}>
+            {writeWithAI ? `${minTokens.toLocaleString()} – ${maxTokens.toLocaleString()}` : '0（纯数据报告）'}
+          </strong>
+          <div style={{ color: 'var(--faint)', fontSize: 11, marginTop: 2 }}>
+            {writeWithAI ? (modelName || '已配置模型') : '不调用外部大模型'}
+          </div>
+        </div>
+        <div>
+          <div style={{ color: 'var(--muted)', marginBottom: 3 }}>参考边际算力费用</div>
+          <strong style={{ fontSize: 13.5, color: 'var(--brand)', fontVariantNumeric: 'tabular-nums' }}>
+            {writeWithAI ? `约 ¥${lowCny} – ¥${highCny}` : '¥0.00'}
+          </strong>
+          <div style={{ color: 'var(--faint)', fontSize: 11, marginTop: 2 }}>
+            {sectionCount} 章 · 样本上限 {sampleLimit.toLocaleString()} 条
+          </div>
+        </div>
+        <div>
+          <div style={{ color: 'var(--muted)', marginBottom: 3 }}>今日报告剩余配额</div>
+          <strong
+            style={{
+              fontSize: 13.5,
+              color: quotaExhausted ? 'var(--sem-red)' : 'var(--ink)',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {plan ? `${remainingReports} / ${plan.dailyReports} 份` : '读取中…'}
+          </strong>
+          <div style={{ color: 'var(--faint)', fontSize: 11, marginTop: 2 }}>
+            {plan ? `当前方案：${plan.tier.toUpperCase()}` : '按日自动重置'}
+          </div>
+        </div>
+      </div>
+
+      {quotaExhausted && plan && (
+        <UpgradeNudgeBanner
+          title={`今日研究报告额度已用完（${plan.reportsUsed} / ${plan.dailyReports}）`}
+          description="升级 Pro 可将每日研究报告上限提升 10 倍至 100 份/日，并支持小时级自动化定时交付。"
+          onNavigate={onNavigate}
+        />
+      )}
     </div>
   );
 }

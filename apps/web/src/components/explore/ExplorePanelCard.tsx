@@ -2055,7 +2055,7 @@ export function ExplorePanelCard({
 
   return (
     <AnalysisChartCard
-      key={JSON.stringify([studyId,topic,panel.panel_id,metricId,detailLabel,view,topicFilter,priceCohortIndex])}
+      key={`${studyId ?? 'none'}:${panel.panel_id}`}
       summaryOverride={!built.rows.length && !built.customBody && emptyHint ? [emptyHint,current?.reason].filter(Boolean).join(' ') : undefined}
       className="explore-analysis"
       scopeNote={metricId==='SL02'?t('All admitted archive threads','全库准入主帖（检索命中率分母）'):built.population !== undefined ? t('Archive match ledger','归档主帖命中台账') :

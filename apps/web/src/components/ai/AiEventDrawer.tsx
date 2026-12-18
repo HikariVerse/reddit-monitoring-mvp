@@ -3,7 +3,7 @@ import '../../styles/workbench-ui.css';
 import { Drawer, DrawerContent, DrawerTitle } from '../ui/drawer';
 import { aiLabel, displayEventDate, eventStatuses, eventTypes, sourceTiers } from './aiReading';
 import { useEffect, useState } from 'react';
-import { BookOpen, Check, Copy, ExternalLink, ShieldCheck } from 'lucide-react';
+import { BookOpen, Check, Compass, Copy, ExternalLink, ShieldCheck } from 'lucide-react';
 import { useAiEventDetailQuery } from '../../api/ai-client';
 import { useI18n } from '../../i18n/translations';
 import { safeHttpUrl } from '../../lib/sourceLabels';
@@ -94,6 +94,18 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent,o
             </div>
             <div className="ai-inline-actions">
               <BriefExport kind="ai" id={ev.id}/>
+              <button
+                type="button"
+                className="ai-pill-btn"
+                onClick={() => {
+                  const q = [ev.vendorName, ev.title.slice(0, 32)].filter(Boolean).join(' ');
+                  onClose();
+                  window.location.assign(`/explore?q=${encodeURIComponent(q)}`);
+                }}
+              >
+                <Compass size={13} />
+                <span>{t('Deep Explore', '深度探索此事件')}</span>
+              </button>
               {onFollow && <button type="button" className="ai-pill-btn" onClick={()=>onFollow(ev.vendorSlug)}>
                 {t('Filter calendar and updates','日历与公告只看')} {ev.vendorName}
               </button>}
