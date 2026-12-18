@@ -79,7 +79,21 @@ async function main(){
    await sleep(5500)
   }
  }
- if(['gate','bench'].includes(mode))await require('./atlas-gate.cjs')({mode,call,base,sleep,root,origin,cookie})
+ if(mode==='exports'){
+  const summaries=[]
+  const {records}=JSON.parse(fs.readFileSync(base+'results.json'))
+  for(const item of records){
+   const res=await fetch(root+'/reports/'+item.report+'/export',{headers:{cookie,origin}})
+   assert(res.ok,'export status '+res.status)
+   const html=await res.text()
+   assert(html.includes('<html')&&html.includes(item.headline)&&!html.includes(process.env.ADMIN_BOOTSTRAP_PASSWORD))
+   fs.writeFileSync(base+'report-'+item.n+'.html',html)
+   summaries.push({n:item.n,id:item.report,study:item.study,bytes:Buffer.byteLength(html)})
+   fs.writeFileSync(base+'exports.json',JSON.stringify(summaries,null,2))
+  }
+  console.log('native HTML',summaries.length)
+ }
+ if(['gate','bench','machine'].includes(mode))await require('./atlas-gate.cjs')({mode,call,base,sleep,root,origin,cookie})
  if(mode==='increment')await require('./atlas-increment.cjs')({call,base,sleep})
  if(mode==='channels')await require('./atlas-channels.cjs')({call,root,origin,cookie,base})
  if(mode==='demo')await trial(0,true)

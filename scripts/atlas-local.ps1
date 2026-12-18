@@ -1,4 +1,4 @@
-param([ValidateSet("init","api","web","check","accept","smoke","demo","channels","fixture","increment","image","gate","bench","recover","rollback")][string]$Mode="init")
+param([ValidateSet("init","api","web","check","accept","smoke","demo","channels","fixture","increment","image","gate","bench","recover","rollback","machine","exports")][string]$Mode="init")
 $ErrorActionPreference="Stop"
 Set-Location (Split-Path $PSScriptRoot)
 $root=(Get-Location).Path

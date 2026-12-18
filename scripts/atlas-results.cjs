@@ -34,6 +34,7 @@ async function check(n){
   for(const k of [...f.support,...f.against]){assert(facts.has(k));citations++}
   assert.equal(f.threads,new Set(f.support.map(k=>facts.get(k).thread)).size)
  }
+ d.id=result.id
  const {rows:[s]}=await pool.query("select response_json as baseline from report_explore_study where study_id=$1",[d.id])
  const previous=s.baseline
  const candidates=[...d.facts].sort((a,b)=>digest([n,a.id]).localeCompare(digest([n,b.id])))
@@ -50,7 +51,7 @@ async function check(n){
    const e=d.evidence.find(x=>x.ref===f.ref)
    samples.push({n,id:f.id,stratified:draw.includes(f),mode:f.mode,object:f.object,theme:f.theme,claim:f.claim,reason:f.argument,quote:f.quote,day:e.date,body:e.body||e.title,subject:null,condition:null,action:null,result:null})
  }
- const control={summary:previous.summary||previous.retrieval?.purpose||previous.query,findings:previous.findings||previous.insights||previous.summaryCards||previous.conclusions||previous.semanticContext?.consumer?.counts||[]}
+ const control={summary:previous.summary||previous.retrieval?.purpose||previous.query,findings:previous.findings||previous.insights||previous.summaryCards||previous.conclusions||previous.semanticContext?.consumer?.counts||previous.panels?.map(p=>({title:p.title,metrics:p.metrics}))||[]}
  const treatment={summary:d.report.summary,findings:d.report.findings.map(f=>({title:f.title,detail:f.why,action:f.action,limit:f.boundary}))}
  const flip=parseInt(digest([n,final.id]).slice(-1),16)%2
  pairs.push({n,question:intent.question,versions:flip?[control,treatment]:[treatment,control],score:null})

@@ -2,11 +2,13 @@ const fs=require('fs'),assert=require('node:assert/strict')
 module.exports=async({call,base,sleep,root,origin,cookie,mode})=>{
  const json=name=>JSON.parse(fs.readFileSync(base+name+'.json','utf8'))
  const x=json('frozen-v1-2'), id=x.result.id, path='/research/studies/'+id
- const receipt={}
+ const receipt=mode==='machine'?json('gate'):{}
+ if(mode==='machine')receipt.unconfirmed=receipt.machine
  const check=async(name,f)=>{
+  if(mode==='machine'&&name!=='machine')return
   try{receipt[name]=await f();console.log('PASS',name)}
   catch(e){receipt[name]={error:e.message.slice(0,200)};process.exitCode=1;console.log('FAIL',name,e.message.slice(0,200))}
-  fs.writeFileSync(base+mode+'.json',JSON.stringify(receipt,null,2))
+  fs.writeFileSync(base+(mode==='machine'?'gate':mode)+'.json',JSON.stringify(receipt,null,2))
  }
  if(mode==='bench'){
   const poll=async (name,fn,n)=>check(name,async()=>{
@@ -78,7 +80,7 @@ module.exports=async({call,base,sleep,root,origin,cookie,mode})=>{
    throw Error('timeout')
  })
  await check('machine',async()=>{
-  const key=await call('/personal-mcp',{label:'Atlas local write check',days:1,scopes:['study','report','report.create']})
+  const key=await call('/personal-mcp',{label:'Atlas local write check',days:1,confirmWrites:true,scopes:['study','report','report.create']})
   try{
    const requestId=crypto.randomUUID()
    const run=async()=>{
