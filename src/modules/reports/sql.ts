@@ -381,6 +381,10 @@ export function createPgExploreStudyStore(pool: Pool, beforeProjectSave?: (
 }
 
 export async function pruneExpiredExploreStudies(pool: Pool): Promise<number> {
+  // Preserve usage receipts. Only release expired recoverable content on terminal runs.
+  await pool.query(`UPDATE research_step s SET payload=NULL FROM report_run r
+    WHERE s.run_id=r.id AND s.payload IS NOT NULL AND s.expires_at<now()
+    AND s.state IN ('succeeded','rejected','canceled') AND r.state IN ('failed','canceled','ready','pure_data_ready')`);
   const { rowCount } = await pool.query(
     `DELETE FROM report_explore_study WHERE expires_at < NOW() - INTERVAL '1 hour'`,
   );
@@ -703,7 +707,7 @@ async function assertScopeAccessReverified(
     if (actor.allowedSourceIds !== null && scope.sourceIds?.some((id) => !actor.allowedSourceIds?.includes(id))) {
       fail(403, "report_source_revoked");
     }
-    if (scope.sourceKind === "archive" && archiveRuntime) {
+    if (scope.sourceKind === "archive" && archiveRuntime && !(scope.studyId?.startsWith('atlas_') && scope.researchAccess?.archiveSourceId)) {
       let statusPromise = memo?.archiveStatus;
       if (!statusPromise) {
         statusPromise = archiveRuntime.checkStatus(actor);

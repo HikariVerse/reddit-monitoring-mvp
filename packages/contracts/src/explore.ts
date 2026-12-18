@@ -157,6 +157,7 @@ export const ExploreSourceProfile = Type.Object({
     Type.Literal("duckdb_potion_worker"),
     Type.Literal("python_potion_worker"),
     Type.Literal("pg_builtin_fast"),
+    Type.Literal("atlas"),
   ]),
   engineLabel: Type.String(),
   potionModelReady: Type.Boolean(),

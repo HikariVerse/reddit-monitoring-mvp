@@ -893,7 +893,7 @@ export async function executeReportRun(
         });
         return;
       }
-      if (!bundle.scopes.some((scope) => scope.analyzedCount > 0)) {
+      if (!atlas && !bundle.scopes.some((scope) => scope.analyzedCount > 0)) {
         await updateRunState(pool, runId, {
           state: "needs_action", stageLabel: "当前范围暂无可分析资料", errorCode: "research_no_usable_material",
           errorMessage: bundle.scopes.some(scope=>(scope.matchedCount??0)>0) ? "检索命中了资料，但没有记录通过研究范围核对。请检查品类别名、原文语言和排除条件。" : "当前授权范围未找到有效样本，请调整关键词、时间或确认补充资料。",

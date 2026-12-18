@@ -429,7 +429,12 @@ export async function registerArchiveAnalysisModule(
     expandResearchTerms: options?.expandResearchTerms,
     summarizeEvidence: options?.summarizeEvidence,
     refreshEvidenceActor: options?.refreshEvidenceActor,
-    authorizeArchiveSource: async (db, actor) => (await requireSource(db, actor)).id,
+    authorizeArchiveSource: async (db, actor) => {
+      if (!config.enabled) fail(503, 'archive_disabled')
+      const source = await authorizedSource(db, actor, config)
+      if (!source) fail(403, 'archive_forbidden')
+      return source.id
+    },
     checkArchiveStatus: async (db, actor) => {
       try {
         const source = await requireSource(db, actor);

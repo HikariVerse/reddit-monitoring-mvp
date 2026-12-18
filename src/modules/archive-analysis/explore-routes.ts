@@ -1584,7 +1584,13 @@ export async function executeExploreEvidence(
   if(body.evidenceId.startsWith('ax_')&&body.studyId.startsWith('atlas_')){
     if(process.env.ATLAS_ENABLED!=='1')fail(404,'research_unavailable')
     const {pointEvidence}=await import('../research/points.js')
-    return pointEvidence(pool,actor.userId,body,await bridge.checkArchiveStatus(pool,actor))
+    // The persisted snapshot is owned and re-authorized above. Its coordinates
+    // refer to that version, not a fresh R4 query or the latest month's corpus.
+    if(!saved?.request.researchAccess?.archiveSourceId)fail(403,'study_source_revoked')
+    const {rows:[snapshot]}=await pool.query('SELECT manifest FROM research_artifact WHERE study_id=$1',[body.studyId])
+    if(!snapshot)fail(404,'evidence_not_found')
+    return pointEvidence(pool,actor.userId,body,{available:true,sourceId:saved.request.researchAccess.archiveSourceId,
+      version:snapshot.manifest.r4Study?snapshot.manifest.version:saved.dataVersion})
   }
   return readStudyEvidence(pool,bridge,actor,saved,body,options);
 }

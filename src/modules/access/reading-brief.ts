@@ -113,15 +113,17 @@ async function checkedStudy(archive:ArchiveRuntimeFacade,actor:Actor,id:string) 
 
 export async function recentStudies(pool:Pool,archive:ArchiveRuntimeFacade,actor:Actor,origin:string) {
   const {rows}=await pool.query<{study_id:string}>(
-    `SELECT study_id FROM report_explore_study WHERE owner_user_id=$1 AND expires_at>now()
-      ORDER BY created_at DESC,study_id LIMIT 10`,[actor.userId]);
+    `SELECT s.study_id FROM report_explore_study s WHERE s.owner_user_id=$1 AND s.expires_at>now()
+      AND NOT EXISTS (SELECT 1 FROM research_artifact a WHERE a.manifest->>'r4Study'=s.study_id)
+      AND NOT EXISTS (SELECT 1 FROM research_supplement a WHERE a.linked_study=s.study_id)
+      ORDER BY s.created_at DESC,s.study_id LIMIT 10`,[actor.userId]);
   const studies=[];
   for (const {study_id:id} of rows) {
     try {
       const {response:r,projectId}=await checkedStudy(archive,actor,id);
       const atlas=id.startsWith('atlas_')?await (await import('../research/service.js')).readArtifact({pool,archiveRuntime:archive},actor,id):null
         studies.push({id,projectId,title:atlas?.manifest.question||r.retrieval?.purpose || r.query,generatedAt:r.generatedAt,url:atlas?origin+'/explore?view=atlas&studyId='+id:explore(origin,id),
-        source:r.sourceProfile.sourceLabel,analyzed:r.sourceProfile.analyzedDocuments});
+        source:r.sourceProfile.sourceLabel,analyzed:atlas?.knowledge.quality.evidence??r.sourceProfile.analyzedDocuments});
     } catch (e) {
       if (!(e instanceof AppError && [403,404].includes(e.statusCode))) throw e;
     }
@@ -133,7 +135,7 @@ export async function evidencePage(archive:ArchiveRuntimeFacade, actor:Actor, or
   evidenceId:string, offset:number, limit:number) {
   await checkedStudy(archive,actor,studyId);
   const result=await archive.resolveEvidence(actor,{studyId,evidenceId,offset,limit});
-  const url=explore(origin,studyId,evidenceId);
+  const url=studyId.startsWith('atlas_')?origin+'/explore?view=atlas&studyId='+encodeURIComponent(studyId)+'&point='+encodeURIComponent(evidenceId):explore(origin,studyId,evidenceId);
   return {studyId,evidenceId,state:result.state,reason:result.reason,total:result.total,offset:result.offset,
     nextOffset:result.has_more && result.items.length ? result.offset+result.items.length : null,
     selection:result.selection,url,limitation:"此页为证据集合的节选，数量以 total 为准。",
