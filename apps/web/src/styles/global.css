@@ -216,7 +216,7 @@ textarea {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  z-index: 1200;
+  z-index: var(--z-dialog);
   animation: fadeSlideIn 180ms var(--ease-sem);
 }
 
@@ -375,7 +375,7 @@ textarea {
   font-size: 13px;
   font-weight: 500;
   box-shadow: var(--shadow-md);
-  z-index: 1500;
+  z-index: var(--z-toast);
   display: flex;
   align-items: center;
   gap: 10px;

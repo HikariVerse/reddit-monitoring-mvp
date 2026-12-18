@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { BookOpen, ExternalLink, Newspaper } from 'lucide-react';
 import type { AiOfficialUpdateItem, AiVendorItem } from '../../api/ai-client';
 import { useI18n } from '../../i18n/translations';
@@ -27,6 +28,7 @@ export function AiOfficialUpdates({
   onOpenContent,
 }: AiOfficialUpdatesProps) {
   const { t } = useI18n();
+  const [renderNow] = useState(() => Date.now());
 
   return (
     <section className="ai-section" id="official-updates" aria-label={t('Official AI Updates', '官方一手更新')}>
@@ -82,7 +84,7 @@ export function AiOfficialUpdates({
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {u.publishedAt && Date.now()-Date.parse(u.publishedAt)>30*86400000 &&
+                {u.publishedAt && renderNow-Date.parse(u.publishedAt)>30*86400000 &&
                   <span className="ai-old-note">{t('Over 30 days old · check the release calendar','已超过 30 天，请核对最新日历')}</span>}
                 {u.linkedEvents.length > 0 && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

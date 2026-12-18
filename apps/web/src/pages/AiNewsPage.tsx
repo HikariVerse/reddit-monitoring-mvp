@@ -87,9 +87,11 @@ export function AiNewsPage({ actor = null, search = '', onNavigate, onOpenAuth }
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
   }, []);
 
-  useEffect(() => {
+  const [prevSearch, setPrevSearch] = useState(search);
+  if (search !== prevSearch) {
+    setPrevSearch(search);
     setActiveEventId(readEventIdFromSearch(search));
-  }, [search]);
+  }
 
   useEffect(() => {
     const onPop = () => {

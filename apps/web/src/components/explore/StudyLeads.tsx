@@ -4,7 +4,7 @@ import {useI18n} from '@/i18n/translations';
 import {Button} from '../ui/button';
 import {Popover,PopoverContent,PopoverTrigger} from '../ui/popover';
 
-export function StudyDates({from,to,apply}:{from:string;to:string;apply:(from:string,to:string)=>void}) {
+export function StudyDates({from,to,onApply}:{from:string;to:string;onApply:(from:string,to:string)=>void}) {
   const {t}=useI18n();
   const [open,setOpen]=useState(false);
   const [start,setStart]=useState(from);
@@ -18,7 +18,7 @@ export function StudyDates({from,to,apply}:{from:string;to:string;apply:(from:st
       <CalendarDays size={14}/>{current}<ChevronDown size={13}/>
     </PopoverTrigger>
     <PopoverContent align="end" className="study-date-popover w-80 max-w-[92vw] p-4">
-      <form onSubmit={e=>{e.preventDefault();if(!invalid&&!identical){setOpen(false);apply(start,end);}}}>
+      <form onSubmit={e=>{e.preventDefault();if(!invalid&&!identical){setOpen(false);onApply(start,end);}}}>
         <strong>{t('Research window · UTC','研究日期 · UTC')}</strong>
         <p>{t('Rerun the same query and sources with these dates.','保留关键词和来源，用新日期重新检索原文和分析结果。')}</p>
         <label>{t('From','开始日期')}<input type="date" value={start} max="9999-12-31" min="0001-01-01"

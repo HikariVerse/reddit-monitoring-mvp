@@ -166,7 +166,6 @@ export function ExploreInsightsWorkspace({
     return m ? { id: m.id, label: m.label, includeTerms: m.includeTerms, excludeTerms: m.excludeTerms } : null;
   });
   const [dateProblem,setDateProblem]=useState(false);
-  const dateRun=useRef<{runId:string;platform:ExploreResearchPlatform|null;from:string;to:string} | null>(null);
   const [purpose, setPurpose] = useState(initialSavedQuery?.purpose ?? initialRequest?.purpose ??
     savedProjectStudy?.retrieval?.purpose ?? savedProjectStudy?.platformStudies?.find(s=>s.study?.retrieval?.purpose)?.study?.retrieval?.purpose ?? '');
   const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>(initialRequest?.retrievalWidth ?? 'balanced');
@@ -254,6 +253,7 @@ export function ExploreInsightsWorkspace({
   );
 
   const effectiveRestored = displayedResult ? null : savedProjectStudy ?? null;
+  const research = displayedResult ?? effectiveRestored;
   const resolvedSourceMode = sourceMode ?? effectiveRestored?.sourceProfile.sourceMode ?? defaultSourceMode;
   const effectiveProjectId = projectId || projects[0]?.id || '';
 
@@ -273,15 +273,16 @@ export function ExploreInsightsWorkspace({
   });
 
   const resultBar=useRef<HTMLDivElement>(null);
+  type DateChange = { runId: string; platform: ExploreResearchPlatform | null; from: string; to: string };
   const analyzeMut = useMutation({
-    mutationFn: (payload: ExploreAnalyzeRequest) =>
+    mutationFn: ({ payload }: { payload: ExploreAnalyzeRequest; dateChange: DateChange | null }) =>
       liveFetch<ExploreAnalyzeResponse>('/explore/analyze', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
     retry: false,
-    onSuccess: (study, request) => {
-      const change=dateRun.current?.runId===request.runId?dateRun.current:null;
+    onSuccess: (study, { payload: request, dateChange }) => {
+      const change = dateChange?.runId === request.runId ? dateChange : null;
       const reading=change?.platform && study.platformStudies?.some(s=>s.platform===change.platform && s.study)
         ? change.platform : null;
       if(change){
@@ -308,23 +309,22 @@ export function ExploreInsightsWorkspace({
         retainProject.mutate({ studyId: study.studyId, id: destination, name: (originProject.name || study.query || 'Research').slice(0, 80) });
       }
     },
-    onError: (_,request)=>{
-      if(dateRun.current?.runId===request.runId && research){
+    onError: (_, { payload: request, dateChange }) => {
+      if (dateChange?.runId === request.runId && research) {
         setDateProblem(true);
-        rememberScope(research.studyId,activePlatform,embedded);
+        rememberScope(research.studyId, activePlatform, embedded);
       }
     },
     onSettled: () => {
-      dateRun.current=null;
       setActiveRun(null);
     },
   });
 
-  const research = displayedResult ?? effectiveRestored;
   // Account changes clear non-session queries. Keep this review local to the
   // original parent snapshot, including when navigating back from a project.
-  const reviewKey=useMemo(()=>['explore-review',research?.studyId ?? initialStudyId ?? null] as const,
-    [research?.studyId,initialStudyId]);
+  const researchStudyId = research?.studyId ?? null;
+  const reviewKey=useMemo(()=>['explore-review',researchStudyId ?? initialStudyId ?? null] as const,
+    [researchStudyId,initialStudyId]);
   type History={exposures:Exposure[]; review:ReviewState};
   const trackExposure=useCallback((study:string,ref:string,page:ExploreEvidenceResponse,filtered:readonly string[])=>{
     queryClient.setQueryData<History>(reviewKey,old=>{
@@ -363,20 +363,19 @@ export function ExploreInsightsWorkspace({
     },
   });
 
-  const panelMap = Object.fromEntries((result?.panels ?? []).map(panel=>[panel.panel_id,panel])) as
-    Record<ExplorePanelId,ExplorePanelResult|undefined>;
+  const panelMap = Object.fromEntries((result?.panels ?? []).map((panel) => [panel.panel_id, panel])) as Record<
+    ExplorePanelId,
+    ExplorePanelResult | undefined
+  >;
 
   const relevant = (plan?.panels ?? []).filter(pid => panelMap[pid]);
   const sequence = composeReading(platformResult ? [platformResult] : []);
   const preferred = sequence.selected.filter(pid=>relevant.includes(pid));
-  const topicRecommendation = useMemo(
-    () => recommendExplorePanels(
-      research?.query ?? queryText,
-      research?.meaningMatrix?.selectedMeaningId ?? lastScope?.selectedMeaning?.id,
-      panelMap,
-      result?.sourceProfile.sampleUnit === 'article_event',
-    ),
-    [research?.query, queryText, research?.meaningMatrix?.selectedMeaningId, lastScope?.selectedMeaning?.id, panelMap, result?.sourceProfile.sampleUnit],
+  const topicRecommendation = recommendExplorePanels(
+    research?.query ?? queryText,
+    research?.meaningMatrix?.selectedMeaningId ?? lastScope?.selectedMeaning?.id,
+    panelMap,
+    result?.sourceProfile.sampleUnit === 'article_event',
   );
   const scenario = EXPLORE_SCENARIO_LIST.find(sc => sc.id === activeScenario);
   const recommended = topicRecommendation.panels.length ? topicRecommendation.panels : preferred.length ? preferred : sequence.focus ? relevant.filter(pid=>pid===sequence.focus) : relevant.slice(0,1);
@@ -458,9 +457,9 @@ export function ExploreInsightsWorkspace({
     onNavigate?.(`/reports/new?${sp.toString()}`);
   };
   const openReport = research && onNavigate ? () => reportFrom(research) : undefined;
-  const runExplore = (overridesReq?: Partial<ExploreAnalyzeRequest>,dates?:{from:string;to:string}) => {
+  const runExplore = (overridesReq?: Partial<ExploreAnalyzeRequest>, dates?: { from: string; to: string }) => {
     const payload = { ...buildResearchRequest(overridesReq), refresh: Boolean(research), runId: createRunId() };
-    dateRun.current=dates?{...dates,platform:activePlatform,runId:payload.runId}:null;
+    const dateChange: DateChange | null = dates ? { ...dates, platform: activePlatform, runId: payload.runId } : null;
     setDateProblem(false);
     if(!embedded && window.location.pathname==='/explore') {
       const url=new URL(window.location.href);
@@ -469,7 +468,7 @@ export function ExploreInsightsWorkspace({
     }
     const meta = EXPLORE_SOURCE_OPTIONS.find((source) => source.mode === payload.sourceMode);
     setActiveRun({ runId: payload.runId, query: payload.query, platforms: payload.sourceMode === "platforms" ? platforms : undefined, sourceLabel: meta ? t(meta.titleEn, meta.titleZh) : payload.sourceMode });
-    analyzeMut.mutate(payload);
+    analyzeMut.mutate({ payload, dateChange });
   };
 
   const resetFilters = () => {
@@ -980,7 +979,7 @@ export function ExploreInsightsWorkspace({
                 <StudyDates
                   from={fromDate}
                   to={toDate}
-                  apply={(from, to) => runExplore({
+                  onApply={(from, to) => runExplore({
                     ...lastScope,
                     from: from ? from + 'T00:00:00.000Z' : null,
                     to: to ? new Date(Date.parse(to + 'T00:00:00Z') + 86400000).toISOString() : null,

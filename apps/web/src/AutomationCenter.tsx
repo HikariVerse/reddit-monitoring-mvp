@@ -13,7 +13,8 @@ import { reportsApi, useReportSchedulesQuery, useReportRunsQuery, useCreateRepor
   useUpdateReportScheduleMutation, useDeleteReportScheduleMutation, useTriggerReportScheduleMutation,
   type ScheduleStatus, type ReportScheduleDto as Plan } from './api/reports';
 
-import { automationPath, useWatch, WatchBoard, StartPlans, browserZone, shortClock } from './components/AutomationWatch';
+import { WatchBoard, StartPlans } from './components/AutomationWatch';
+import { automationPath, useWatch, browserZone, shortClock } from './lib/automationWatch';
 import './styles/service-tools.css'
 import './styles/automation.css';
 import { Check, ChevronLeft, ChevronRight, Clock3, Mail, MailCheck, Pencil, Plus, Search, Trash2 } from 'lucide-react';
@@ -81,9 +82,13 @@ function PlanForm({plan,params,close,saved,onNavigate,seed}:EditorProps & {seed?
   const bounds = {windowMode:pinned?'rolling':mode,windowHours:hours,windowDays:mode==='recent_days'?days:undefined,
     windowStart:mode==='fixed'?from:mode==='cumulative' && cfg.windowMode==='cumulative'?cfg.windowStart:undefined,
     windowEnd:mode==='fixed'?to:undefined};
-  const timing = useMutation({mutationFn:()=>liveFetch<{times:string[];windows:{from:string;to:string}[];preserved:boolean}>('/reports/schedules/preview',{
-    method:'POST',body:JSON.stringify({scheduleId:plan?.id,...bounds,timezone:zone,cadence:freq,intervalMinutes:freq==='custom_interval'?interval:undefined})
-  })});
+  const [timingCheckedAt, setTimingCheckedAt] = useState(0);
+  const timing = useMutation({
+    mutationFn: () => liveFetch<{ times: string[]; windows: { from: string; to: string }[]; preserved: boolean }>('/reports/schedules/preview', {
+      method: 'POST', body: JSON.stringify({ scheduleId: plan?.id, ...bounds, timezone: zone, cadence: freq, intervalMinutes: freq === 'custom_interval' ? interval : undefined }),
+    }),
+    onSuccess: () => setTimingCheckedAt(Date.now()),
+  });
   const create = useCreateReportScheduleMutation();
   const update = useUpdateReportScheduleMutation();
   const busy = create.isPending || update.isPending;
@@ -127,7 +132,7 @@ function PlanForm({plan,params,close,saved,onNavigate,seed}:EditorProps & {seed?
       <span className="auto-state">{plan?'版本 '+plan.revision:'暂停草稿 · 默认关闭模型写作'}</span></header>
     {plan && <p>{plan.enabled?'修改后按新设置执行':'修改后保持暂停'}
       {plan.mailAuthorizedAt && ' · 修改计划会撤回邮件授权'}</p>}
-    <div className="auto-group-title">01　资料与内容 · {aiFilters?'AI 发布日历':pinned?'研究快照':sourceNames[source] || source} {projectId} {monitorId}</div>
+    <div className="auto-group-title">01 资料与内容 · {aiFilters?'AI 发布日历':pinned?'研究快照':sourceNames[source] || source} {projectId} {monitorId}</div>
     {aiFilters && <div className="service-config">
       <strong>{aiFilters.vendor || '全部厂商'} · {aiFilters.eventType || '全部类型'} · {aiFilters.eventStatus || '全部状态'}{aiFilters.precision==='day'?' · 仅精确到日':''}</strong>
       <p>按时间范围覆盖的 UTC 日历日查询已公开事件，最多取最新 100 项。只带入日历条件，不含榜单、官方动态或单个事件详情。</p>
@@ -164,7 +169,7 @@ function PlanForm({plan,params,close,saved,onNavigate,seed}:EditorProps & {seed?
         <label className="wb-field">资讯排序<select className="wb-select" value={hot?'hot':'latest'} onChange={e=>setHot(e.target.value==='hot')}><option value="latest">最新</option><option value="hot">热点</option></select></label>
       </>}
     </div>
-    <div className="auto-group-title">02　执行与取样</div>
+    <div className="auto-group-title">02 执行与取样</div>
     <div className="wb-grid-2">
       <label className="wb-field">运行频率<select className="wb-select" value={freq} onChange={e=>setFreq(e.target.value as Plan['cadence'])}>
         {Object.entries(cadence).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
@@ -184,7 +189,7 @@ function PlanForm({plan,params,close,saved,onNavigate,seed}:EditorProps & {seed?
     </div>
     <p>{freq==='daily'?'每天当地时间 08:00 执行。':freq==='custom_interval'?'按固定分钟间隔执行。':'按启用时的当地时间推算下一次。'}
       {zone!==browserZone && <button type="button" className="auth-link" onClick={()=>{setZone(browserZone);timing.reset();samples.reset();}}>使用本机时区 · {browserZone}</button>}</p>
-    <div className="auto-group-title">03　预览与保存</div>
+    <div className="auto-group-title">03 预览与保存</div>
     <div style={row}>
       <button type="button" className={button} disabled={timing.isPending} onClick={()=>timing.mutate()}>预览执行时间</button>
       {!collection && !pinned && source!=='monitor' && ['rolling','fixed'].includes(mode) &&
@@ -199,7 +204,7 @@ function PlanForm({plan,params,close,saved,onNavigate,seed}:EditorProps & {seed?
         const window = timing.data!.windows[i];
         return <li key={time}><strong>{shortClock(time,zone)}</strong>
           {browserZone!==zone && <div>本机 · {shortClock(time,browserZone)}</div>}
-          {new Date(time).getTime()<=Date.now() && <div>已到期，等待后台处理</div>}
+          {timingCheckedAt > 0 && new Date(time).getTime() <= timingCheckedAt && <div>已到期，等待后台处理</div>}
           {!collection && !pinned && source!=='monitor' && <div>资料范围 · {local(window.from,zone)} 至 {local(window.to,zone)}</div>}
         </li>;
       })}</ol>
@@ -259,13 +264,8 @@ function Center({search,onNavigate}:Props) {
   const focusId=params.get('planId') || params.get('editPlan') || '';
   const watch=useWatch(focusId);
   const [history,setHistory] = useState(focusId);
-  const [editLink,setEditLink]=useState(params.has('editPlan'));
-  useEffect(()=>{
-    if(editLink && watch.data?.focus){
-      setEditLink(false);
-      if(watch.data.focus.lastStatus!=='project_removed')setEdit(watch.data.focus);
-    }
-  },[editLink,watch.data]);
+  const [editLinkDismissed,setEditLinkDismissed]=useState(!params.has('editPlan'));
+  const resolvedEdit = edit ?? (!editLinkDismissed && watch.data?.focus && watch.data.focus.lastStatus !== 'project_removed' ? watch.data.focus : null);
   const [notice,setNotice] = useState('');
   const client = useQueryClient();
   const revoke = useMutation({
@@ -291,11 +291,11 @@ function Center({search,onNavigate}:Props) {
     },250);
     return ()=>window.clearTimeout(timer);
   },[query]);
-  useEffect(()=>{
-    if (list.data && offset>0 && offset>=list.data.total)
-      setOffset(Math.max(0,Math.ceil(list.data.total/pageSize)-1)*pageSize);
-  },[offset,list.data]);
+  const clampedOffset = list.data && offset > 0 && offset >= list.data.total
+    ? Math.max(0, Math.ceil(list.data.total / pageSize) - 1) * pageSize
+    : offset;
   function openEditor(value:Plan|'new') {
+    setEditLinkDismissed(true);
     setEdit(value);
     setNotice('');
     window.scrollTo({top:0});
@@ -316,19 +316,20 @@ function Center({search,onNavigate}:Props) {
   function saved(p:Plan) {
     if(focusId && focusId!==p.id){focusPlan(p.id);return;}
     setNotice(p.name+' 已保存'+(!p.enabled?'，目前已暂停。':'。'));
+    setEditLinkDismissed(true);
     setEdit(null);
-    if (edit==='new') {setQuery('');setQ('');setOffset(0);setStatus('all');}
+    if (resolvedEdit==='new') {setQuery('');setQ('');setOffset(0);setStatus('all');}
     setHistory(p.id);
   }
   return <main className="ds-page management-page service-tools automation-page">
     <PageHeader
       title="自动化中心"
       description={<>安排报告、分析与采集，查看每次运行和邮件结果。<a href="/docs?guide=automation" onClick={(e)=>{ if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey){ e.preventDefault(); onNavigate('/docs?guide=automation'); } }}>使用指南 ↗</a></>}
-      actions={!edit && <button disabled={busy} className="ds-btn" onClick={()=>openEditor('new')}><Plus size={15}/>新建周期报告</button>}
+      actions={!resolvedEdit && <button disabled={busy} className="ds-btn" onClick={()=>openEditor('new')}><Plus size={15}/>新建周期报告</button>}
     />
 
-    {edit?<Editor key={edit==='new'?'new':edit.id} plan={edit==='new'?undefined:edit} params={params} onNavigate={onNavigate}
-      close={()=>edit==='new' && !focusId && params.toString()!=='tab=automation'?onNavigate(automationPath):setEdit(null)} saved={saved}/>:<>
+    {resolvedEdit?<Editor key={resolvedEdit==='new'?'new':resolvedEdit.id} plan={resolvedEdit==='new'?undefined:resolvedEdit} params={params} onNavigate={onNavigate}
+      close={()=>{setEditLinkDismissed(true); if(resolvedEdit==='new' && !focusId && params.toString()!=='tab=automation') onNavigate(automationPath); else setEdit(null);}} saved={saved}/>:<>
       {focusId ? <div className="auto-toolbar">
         <button className={button} onClick={()=>onNavigate(automationPath)}><ChevronLeft size={14}/>全部计划</button>
         {watch.isLoading?'正在读取计划…':watch.error?'计划不可见或已删除，请返回全部计划。':'计划追踪'}
@@ -398,9 +399,9 @@ function Center({search,onNavigate}:Props) {
         })}
       </div>
       {!focusId && total>pageSize && <nav className="auto-pagination" aria-label="计划分页">
-        <button className={button} disabled={!offset} onClick={()=>setOffset(offset-pageSize)}><ChevronLeft size={15}/>上一页</button>
-        <span>{offset+1}–{Math.min(total,offset+pageSize)} / {total}</span>
-        <button className={button} disabled={offset+pageSize>=total} onClick={()=>setOffset(offset+pageSize)}>下一页<ChevronRight size={15}/></button>
+        <button className={button} disabled={!clampedOffset} onClick={()=>setOffset(Math.max(0, clampedOffset-pageSize))}><ChevronLeft size={15}/>上一页</button>
+        <span>{clampedOffset+1}–{Math.min(total,clampedOffset+pageSize)} / {total}</span>
+        <button className={button} disabled={clampedOffset+pageSize>=total} onClick={()=>setOffset(clampedOffset+pageSize)}>下一页<ChevronRight size={15}/></button>
       </nav>}
     </>}
   </main>;

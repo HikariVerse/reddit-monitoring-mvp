@@ -68,6 +68,38 @@ import {
   SOURCE_MODE_LABELS,
 } from "./explore-guidance";
 
+export function buildBoundedArchiveMeaningQuery(
+  baseQuery: string,
+  includeTerms: readonly string[],
+  originalQuery: string,
+  maxLen = 256,
+): string {
+  const trimmedBase = baseQuery.trim();
+  if (!trimmedBase) return "";
+  const lowerOrig = originalQuery.trim().toLowerCase();
+  const candidates = includeTerms
+    .map((t) => t.trim())
+    .filter((t) => /^[a-z0-9][a-z0-9\s-]{1,40}$/i.test(t) && t.toLowerCase() !== lowerOrig)
+    .map((t) => (/\s|-/.test(t) ? `"${t.replace(/"/g, "")}"` : t));
+  const unique = [...new Set(candidates)].slice(0, 6);
+  if (unique.length === 0) return trimmedBase.slice(0, maxLen);
+
+  // Prefix `(${trimmedBase}) AND (` + `)` overhead = 9 chars
+  const overhead = trimmedBase.length + 9;
+  if (overhead >= maxLen) return trimmedBase.slice(0, maxLen);
+
+  const kept: string[] = [];
+  let used = overhead;
+  for (const term of unique) {
+    const addLen = (kept.length > 0 ? 4 : 0) + term.length; // " OR " = 4
+    if (used + addLen > maxLen) continue;
+    kept.push(term);
+    used += addLen;
+  }
+  if (kept.length === 0) return trimmedBase.slice(0, maxLen);
+  return `(${trimmedBase}) AND (${kept.join(" OR ")})`;
+}
+
 export type ExploreStoredRequest = ExploreAnalyzeRequest & {
   wordFormsVersion?: string;
   /** Legacy saved studies, read only. */
@@ -943,13 +975,12 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     ].map((t) => t.trim()).filter(Boolean)),
   ];
   if (body.selectedMeaning && !booleanQuery && !body.archiveRefId && plannedArchiveQuery) {
-    const englishSenseTerms = canonicalMeaningIncludes
-      .filter((t) => /^[a-z0-9][a-z0-9\s-]{1,40}$/i.test(t) && t.toLowerCase() !== originalQuery.toLowerCase())
-      .slice(0, 6)
-      .map((t) => (/\s|-/.test(t) ? `"${t.replace(/"/g, "")}"` : t));
-    if (englishSenseTerms.length > 0) {
-      plannedArchiveQuery = `(${plannedArchiveQuery}) AND (${englishSenseTerms.join(" OR ")})`;
-    }
+    plannedArchiveQuery = buildBoundedArchiveMeaningQuery(
+      plannedArchiveQuery,
+      canonicalMeaningIncludes,
+      originalQuery,
+      256,
+    );
   }
   const mergedExclusions = [...new Set([...(body.retrievalPlan?.exclusions ?? []), ...canonicalMeaningExcludes])];
   // Exact mode forbids recall expansion, but admission still needs the user's purpose.
@@ -1139,7 +1170,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       : secondaryTerms.length ? Math.min(120, Math.max(25, Math.floor(cap / 4))) : 0;
     const primaryLimit = currentSelection ? cap : cap - secondaryLimit;
     const snapshotIds = alignedSelection ? options?.replay?.request.researchAccess?.onlineDocumentIds : undefined;
-    const rawFirst = await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: primaryLimit }, onlineTerms, snapshotIds, forms);
+    const fetchPrimaryLimit = body.selectedMeaning
+      ? Math.min(Math.max(primaryLimit * 3, 600), 2400)
+      : primaryLimit;
+    const rawFirst = await loadAuthorizedPgDocuments(pool, actor, { ...request, limit: fetchPrimaryLimit }, onlineTerms, snapshotIds, forms);
     const filterBySelectedMeaning = <T extends { title?: string; text: string }>(docs: T[]): T[] => {
       if (!body.selectedMeaning) return docs;
       const targetRegex = staticMeaningChoice?.match ?? domainMeaningChoice?.match;
@@ -1156,7 +1190,9 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         return true;
       });
     };
-    const filteredFirstDocs = body.selectedMeaning ? filterBySelectedMeaning(rawFirst.docs) : rawFirst.docs;
+    const filteredFirstDocs = body.selectedMeaning
+      ? filterBySelectedMeaning(rawFirst.docs).slice(0, primaryLimit)
+      : rawFirst.docs;
     const first = body.selectedMeaning
       ? { ...rawFirst, docs: filteredFirstDocs, rawCount: filteredFirstDocs.length }
       : rawFirst;

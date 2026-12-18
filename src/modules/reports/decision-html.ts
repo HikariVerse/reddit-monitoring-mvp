@@ -166,8 +166,8 @@ export function decisionHtml(doc:OfflineBrief,brief:DecisionReport,permittedIds:
     }).join("")}</tbody></table>
     ${rate?'<p class="detail">这里统计的是资料条数，不能作为订单退货率的分母。</p>':""}</section>`:"";
   const links=[...groupLinks,steps.length?'<a href="#next">后续核查</a>':"",coverage?'<a href="#coverage">核查范围</a>':""].filter(Boolean);
-  const denominator=brief.coverage.slice(0,3).map(row=>`${esc(reportSourceName(row.label))} 核查 ${esc(row.reviewed)} / ${esc(row.available)}`).join("　")+
-    (brief.coverage.length>3?`　<a href="#coverage">另有 ${brief.coverage.length-3} 组</a>`:"");
+  const denominator=brief.coverage.slice(0,3).map(row=>`${esc(reportSourceName(row.label))} 核查 ${esc(row.reviewed)} / ${esc(row.available)}`).join(" &ensp; ")+
+    (brief.coverage.length>3?` &ensp; <a href="#coverage">另有 ${brief.coverage.length-3} 组</a>`:"");
   return page(doc.title,`<header><b>SIFTLINE</b><span>${esc(purposeLabels[brief.purpose])}</span>
     ${!digest?`<span>${esc(statusLabels[brief.status])}</span>`:""}<time>${esc(doc.createdAt.slice(0,10))}</time></header>
     <h1>${esc(doc.title)}</h1>${question?`<p class="question">${question}</p>`:""}

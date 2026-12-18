@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { createPool, transaction } from "../../storage/db";
+import { rotateAiCredentialKeyWithClient } from "../ai/index";
 import { decryptCredentialSecret, deriveCredentialKey, encryptCredentialSecret } from "./credentials";
 
 export async function rotateCredentialKey(pool: Pool, activeKey: Buffer, nextKey: Buffer, apply: boolean) {
@@ -20,7 +21,8 @@ export async function rotateCredentialKey(pool: Pool, activeKey: Buffer, nextKey
         );
       }
     }
-    return rows.rows.length;
+    const aiRows = await rotateAiCredentialKeyWithClient(client, activeKey, nextKey, apply);
+    return rows.rows.length + aiRows;
   });
 }
 

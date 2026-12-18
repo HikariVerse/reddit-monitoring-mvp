@@ -1,5 +1,5 @@
 import { lookup, Resolver } from "node:dns/promises";
-import type { Pool } from "pg";
+import type { Pool, PoolClient } from "pg";
 import type { Actor } from "../../../packages/contracts/src/access";
 import { httpsUrl, isPublicIp, read as ssrfRead } from "../../connectors/web/http";
 import {
@@ -619,6 +619,32 @@ export function createAiCredentialVault(pool: Pool, sessionSecret: string, env =
   }
 
   return { reload, ensureLoaded, resolve, listStatuses, save, remove, testConnection };
+}
+
+export async function rotateAiCredentialKeyWithClient(
+  client: PoolClient,
+  activeKey: Buffer,
+  nextKey: Buffer,
+  apply: boolean,
+): Promise<number> {
+  if (apply) await client.query("LOCK TABLE ai_provider_credential IN ACCESS EXCLUSIVE MODE");
+  const rows = await client.query<{ provider: string; encrypted_secret: string }>(
+    "SELECT provider, encrypted_secret FROM ai_provider_credential WHERE encrypted_secret <> '' ORDER BY provider",
+  );
+  for (const row of rows.rows) {
+    const plaintext = decryptCredentialSecret(row.encrypted_secret, activeKey);
+    const rotated = encryptCredentialSecret(plaintext, nextKey);
+    if (decryptCredentialSecret(rotated, nextKey) !== plaintext) {
+      throw new Error("AI credential verification failed");
+    }
+    if (apply) {
+      await client.query(
+        "UPDATE ai_provider_credential SET encrypted_secret=$2, revision=revision+1, updated_at=NOW() WHERE provider=$1",
+        [row.provider, rotated],
+      );
+    }
+  }
+  return rows.rows.length;
 }
 
 export type AiCredentialVault = ReturnType<typeof createAiCredentialVault>;

@@ -13,14 +13,26 @@ export function createLoginThrottle(key: string) {
     if (account && account.expiresAt > now) {
       if (account.attempts >= maxAttempts) return Math.ceil((account.expiresAt - now) / 1000);
       account.attempts++;
+      // Refresh LRU insertion order on active hits
+      accounts.delete(digest);
+      accounts.set(digest, account);
       return 0;
     }
     if (account) accounts.delete(digest);
     if (accounts.size >= maxAccounts) {
-      for (const [oldest, entry] of accounts) {
-        if (entry.expiresAt > now) return Math.ceil((entry.expiresAt - now) / 1000);
-        accounts.delete(oldest);
-        break;
+      // Sweep expired entries first so legitimate accounts are never globally DoS'd
+      let removed = 0;
+      for (const [k, entry] of accounts) {
+        if (entry.expiresAt <= now) {
+          accounts.delete(k);
+          removed++;
+          if (removed >= 64) break;
+        }
+      }
+      // If still full with active entries, evict oldest (LRU) entry instead of blocking all logins
+      if (accounts.size >= maxAccounts) {
+        const oldestKey = accounts.keys().next().value;
+        if (oldestKey !== undefined) accounts.delete(oldestKey);
       }
     }
     accounts.set(digest, { expiresAt: now + windowMs, attempts: 1 });

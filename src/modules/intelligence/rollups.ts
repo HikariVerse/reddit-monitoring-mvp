@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from "pg";
+import { transaction } from "../../storage/db";
 import { contentVisibility, getUserRoleStatus } from "../collection/index";
 import { queryScopedBucketStats, queryScopedTextSamples, type RawBucketStats } from "../content/index";
 import { extractCooccurringTerms } from "./metrics";
@@ -140,12 +141,14 @@ export async function refreshMonitorRollups(
     })),
   ];
 
-  // Clear stale buckets inside this lookback window before upserting refreshed rollups.
-  await pool.query(
-    "DELETE FROM intel_rollup_bucket WHERE scope_kind='monitor' AND scope_id=$1 AND bucket_at >= $2",
-    [monitorId, from.toISOString()],
-  );
-  await upsertRollupBuckets(pool, rows);
+  // Clear stale buckets and upsert refreshed rollups atomically to avoid empty/partial reads.
+  await transaction(pool, async (client) => {
+    await client.query(
+      "DELETE FROM intel_rollup_bucket WHERE scope_kind='monitor' AND scope_id=$1 AND bucket_at >= $2",
+      [monitorId, from.toISOString()],
+    );
+    await upsertRollupBuckets(client, rows);
+  });
   return rows.length;
 }
 

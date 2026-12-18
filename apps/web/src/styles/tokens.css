@@ -269,11 +269,11 @@
     opacity var(--motion-slow) var(--ease-standard),
     transform var(--motion-slow) var(--ease-standard);
 
-  /* 层级：弹层与浮层 */
+  /* 层级：弹层与浮层（统一高于历史侧栏/弹层 600–960） */
   --z-sticky: 20;
-  --z-drawer: 60;
-  --z-popover: 70;
-  --z-dialog: 80;
-  --z-toast: 90;
-  --z-tooltip: 100;
+  --z-drawer: 1020;
+  --z-popover: 1040;
+  --z-dialog: 1060;
+  --z-toast: 1500;
+  --z-tooltip: 1550;
 }

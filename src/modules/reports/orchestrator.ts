@@ -1546,15 +1546,34 @@ export async function triggerReportScheduleOnce(
     ? Math.max(0, Math.min(600, Math.trunc(cfg.waitForCollectionMaxSeconds)))
     : 0;
   if (kind !== "collection" && schedule.project_id && waitMaxSec > 0) {
-    const deadline = Date.now() + waitMaxSec * 1000;
-    while (Date.now() < deadline) {
+    const queryInflight = async (): Promise<number> => {
       const { rows: [inflight] } = await pool.query<{ n: number }>(
-        `SELECT COUNT(*)::int AS n FROM source_collection_job
-         WHERE project_id = $1 AND status IN ('queued', 'running', 'dispatching')`,
+        `SELECT COUNT(*)::int AS n
+         FROM source_collection_job j
+         JOIN monitor_project_source mps ON mps.collection_source_id = j.collection_source_id
+         WHERE mps.project_id = $1 AND j.status IN ('queued', 'running', 'retrying')`,
         [schedule.project_id],
       );
-      if (!inflight?.n) break;
-      await new Promise((r) => setTimeout(r, Math.min(5000, Math.max(250, deadline - Date.now()))));
+      return inflight?.n ?? 0;
+    };
+    if (!slotOverride) {
+      const waitDeadlineMs = schedule.next_run_at.getTime() + waitMaxSec * 1000;
+      if (now.getTime() < waitDeadlineMs && (await queryInflight()) > 0) {
+        const retryAt = new Date(Math.min(waitDeadlineMs, now.getTime() + 30_000));
+        await pool.query(
+          `UPDATE report_schedule
+           SET last_status = 'waiting_collection', last_error = NULL,
+               retry_after = $2, updated_at = NOW()
+           WHERE id = $1 AND enabled AND next_run_at = $3 AND revision = $4`,
+          [schedule.id, retryAt.toISOString(), dueSlot, schedule.revision],
+        );
+        return { runId: null, status: "skipped", skippedReason: "waiting_for_collection" };
+      }
+    } else {
+      const deadline = Date.now() + Math.min(waitMaxSec, 15) * 1000;
+      while (Date.now() < deadline && (await queryInflight()) > 0) {
+        await new Promise((r) => setTimeout(r, Math.min(2000, Math.max(250, deadline - Date.now()))));
+      }
     }
   }
   if (kind === "report" && cfg.skipLlm !== true && schedule.max_daily_tokens > 0) {

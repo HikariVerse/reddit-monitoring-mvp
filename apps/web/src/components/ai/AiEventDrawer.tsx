@@ -19,6 +19,7 @@ interface AiEventDrawerProps {
 
 export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent,onFollow }: AiEventDrawerProps) {
   const { t, lang } = useI18n();
+  const [renderNow] = useState(() => Date.now());
   const detailQ = useAiEventDetailQuery(eventId);
   const [share, setShare] = useState<'copied' | 'failed'>();
   useEffect(() => {
@@ -89,7 +90,7 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent,o
                   t('A release entry describes that date. Check later changes below.','发布记录对应当时状态，当前可用性需结合后续变更核对。')}</p>
               {ev.effectiveOn && <p>{t('Effective','生效日期')} · {ev.effectiveOn}</p>}
               {ev.publishedAt && <p>{t('Catalog checked','台账核验于')} · {ev.publishedAt.slice(0,10)}
-                {Date.now()-Date.parse(ev.publishedAt)>90*86400000 && t(' · over 90 days ago',' · 距今已超过 90 天')}</p>}
+                {renderNow-Date.parse(ev.publishedAt)>90*86400000 && t(' · over 90 days ago',' · 距今已超过 90 天')}</p>}
             </div>
             <div className="ai-inline-actions">
               <BriefExport kind="ai" id={ev.id}/>

@@ -58,6 +58,10 @@ import { EXPLORE_PLATFORMS, type ExploreResearchPlatform } from '../explore/expl
 import { reportReadiness } from './reportReadiness';
 // ResearchScopeFields still shares platform and date controls with Explore.
 import '../../styles/explore.css';
+
+function createRunIdempotencyKey(): string {
+  return `run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
 import './report-wizard.css';
 import { BulletinFields, BulletinReview } from './BulletinFields';
 import { describeBulletin, readBulletinPath } from '../../../../../packages/contracts/src/feed-scope';
@@ -613,7 +617,7 @@ export function ReportWizardView({
       setDraftRevision(res.draft.revision);
       setNotice('草稿已保存，可随时从报告工作台恢复。');
     } catch (err) {
-      setIdempotencyKey(`run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+      setIdempotencyKey(createRunIdempotencyKey());
       setSubmitErr(formatApiError(err));
     }
   };
@@ -708,7 +712,7 @@ export function ReportWizardView({
 
       onNavigate(`/reports/runs/${encodeURIComponent(res.run.id)}`);
     } catch (err) {
-      setIdempotencyKey(`run_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+      setIdempotencyKey(createRunIdempotencyKey());
       setSubmitErr(formatApiError(err));
     }
   };

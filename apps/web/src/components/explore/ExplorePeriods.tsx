@@ -17,6 +17,7 @@ export function ExplorePeriods({study,onEvidence}:Props) {
 
 function Periods({study,onEvidence,dates}:Props & {dates:string[]}) {
   const {t}=useI18n();
+  const [renderNow]=useState(()=>Date.now());
   const [end,setEnd]=useState(dates.at(-1)!);
   const [days,setDays]=useState(dates.length>13?7:dates.length>5?3:1);
   const lifecycle=study.panels.flatMap(p=>p.metrics).find(metric=>metric.metric_id==='SL17')?.data.lifecycles;
@@ -100,7 +101,7 @@ function Periods({study,onEvidence,dates}:Props & {dates:string[]}) {
         {peak && <div className="ep-lead">
           <strong>{peak.date} · {t('Most recorded in this comparison','对照期内记录最多')}</strong>
           {peak.evidenceId && <button type="button" onClick={()=>inspect(peak)}>{t('Read day sample','核对当日原文')}</button>}
-          {Date.parse(peak.date)+86400000<=Date.now() && <a target="_blank" rel="noopener noreferrer"
+          {Date.parse(peak.date)+86400000<=renderNow && <a target="_blank" rel="noopener noreferrer"
             href={'/app/feed?scope=info&view=digest&date='+new Date(Date.parse(peak.date)+86400000).toISOString().slice(0,10)}>
             {t('Check the same day’s news ↗','查同期资讯早报 ↗')}</a>}
         </div>}
