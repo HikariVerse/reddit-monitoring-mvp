@@ -5,6 +5,9 @@ export const operatorNames=['compare','paths','needs','opportunities','stances',
 const op=T.Union(operatorNames.map(k=>T.Literal(k)))
 export const researchIntent=T.Object({
  question:T.String({minLength:2,maxLength:600}), topic:T.Optional(text(256)),
+ aliases:T.Optional(T.Array(text(80),{maxItems:8,uniqueItems:true})),
+ excludeTerms:T.Optional(T.Array(text(80),{maxItems:8,uniqueItems:true})),
+ maxMicroCny:T.Optional(T.Integer({minimum:100000,maximum:3000000})),
  depth:T.Union([T.Literal('quick'),T.Literal('standard'),T.Literal('deep')]),
  strategy:T.Union([T.Literal('fresh'),T.Literal('reuse'),T.Literal('extend')]),
  objective:T.Union([T.Literal('analysis'),T.Literal('report')]),baseStudyId:T.Optional(text()),

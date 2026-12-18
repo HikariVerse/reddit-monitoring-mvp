@@ -157,5 +157,10 @@ def plan(req):
     if req.end:p['end']=req.end
     if req.capabilities:p['operators']=req.capabilities
     p['limits']={k:getattr(req,k) or v for k,v in zip(['candidates','excerpts','rounds'],SIZES[req.depth])}
-    p['limits'].update(seconds=req.seconds,communities=req.communities,budget=req.budget)
+    constraints=req.edit.get('limits',{})
+    aliases=constraints.get('aliases',[])
+    anchors=constraints.get('anchors',[])
+    if aliases or anchors:
+        p['terms']=list(dict.fromkeys(anchors+aliases+p['terms']))[:15]
+    p['limits'].update(anchors=anchors,aliases=aliases,seconds=req.seconds,communities=req.communities,budget=req.budget)
     return Plan(**p).model_dump(mode='json')

@@ -24,10 +24,10 @@ $env:ARCHIVE_ANALYSIS_TIMEOUT_MS='140000'
 $env:ATLAS_ENABLED=$env:ATLAS_ENABLED ?? '1'
 $env:ATLAS_WRITE=$env:ATLAS_WRITE ?? '1'
 $env:ATLAS_SCHEDULE=$env:ATLAS_SCHEDULE ?? '1'
-$env:ATLAS_BLIND=if($env:ATLAS_ACCEPTANCE -eq 'r14-local-only'){'1'}else{'0'}
+if(!$env:ATLAS_MODEL_ENABLED){$env:ATLAS_MODEL_ENABLED='0'}
 $env:ATLAS_DEBUG='0'
 $env:REPORT_EMAIL_ENABLED='false'
-if($env:ATLAS_BLIND -ne '1'){Remove-Item Env:DEEPSEEK_API_KEY -ErrorAction SilentlyContinue}
+if($env:ATLAS_MODEL_ENABLED -ne '1'){Remove-Item Env:DEEPSEEK_API_KEY -ErrorAction SilentlyContinue}
 $env:ATLAS_DATA=$env:ATLAS_DATA ?? 'D:\reddit-data\open-packages'
 $env:ATLAS_MODEL=$env:ATLAS_MODEL ?? 'D:\reddit-data\AtlasLab\v2.1'
 $env:ATLAS_PYTHON=$env:ATLAS_PYTHON ?? "$env:ATLAS_MODEL\.venv\Scripts\python.exe"

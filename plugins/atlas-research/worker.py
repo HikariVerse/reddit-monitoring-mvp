@@ -16,10 +16,14 @@ def compute(data):
         save(job_path(parent)/'result.json',base)
     else:parent=None
     profile=arg['depth']
+    local=arg.get('terms') or [arg['topic']]
+    edit={'limits':{'anchors':arg.get('anchors',[]),'aliases':arg.get('aliases',[])}}
+    if arg['modelPolicy']=='off' and not base:
+        edit.update(terms=local,subjects=local,queries=[arg['question']])
     req=Request(question=arg['question'],provider='deepseek' if arg['modelPolicy']=='approved' else 'local',
         depth=profile,strategy=arg['strategy'],parent=parent,capabilities=arg.get('operators',[]),
         start=arg['start'],end=arg['end'],communities=arg.get('communities',[]),budget=3,
-        excerpts=arg['limit'],edit={} if arg['modelPolicy']=='approved' else {'terms':[arg['topic']],'queries':[arg['question']]})
+        excerpts=arg['limit'],edit=edit)
     doc=study(req,lambda pct,msg:emit(op='progress',progress=pct,message=msg))
     valid=filtered(doc)
     ev={r['ref']:r for r in doc['evidence']}
@@ -33,6 +37,7 @@ def compute(data):
         assert f['support'] and all(i in by for i in f['support']+f['against'])
     # The report may only make bounded claims. Keep failed checks visible.
     reasons=[]
+    if any(x.get('missingAnchor') for x in doc['coverage']):reasons.append('指定型号及已确认别名未命中，事件和后续行为均未核实。请核对拼写和日期。')
     if not valid or not report['findings']: reasons.append('当前样本只支持材料核查，未形成可引用结论')
     if any(x.get('origin')=='local' for x in valid):reasons.append('本地线索未经多事实核验')
     for body in [report['headline'],report['summary']]+[f['title']+' '+f['why'] for f in report['findings']]:

@@ -12,7 +12,8 @@ import {startOrReuseReportRun,type ReportOrchestratorDeps as Deps} from '../repo
 import {hydrateActorByUserId} from '../reports/report-actor'
 import {transaction} from '../../storage/db'
 import {fail} from '../../shared/errors'
-import {compute,hash,paidAllowed} from './worker'
+import {inferIntent} from './intent'
+import {compute,hash,paidAllowed,modelReady,budgetLimit} from './worker'
 type Row=Record<string,any>
 const enabled=()=>process.env.ATLAS_ENABLED==='1'
 async function source(d:Deps,a:Actor){
@@ -35,26 +36,31 @@ export async function readArtifact(d:Deps,a:Actor,id:string){
  if(r.grant_id!==sourceId||sourceId!==r.manifest.source||(!r.manifest.r4Study&&r.data_version!==r.manifest.version))fail(409,'archive_version_changed')
  return r
 }
-async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
+export async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
  if((i.strategy==='fresh')===!!i.baseStudyId||i.strategy==='reuse'&&i.modelPolicy!=='off')fail(422,'invalid_strategy')
  if(process.env.ATLAS_WRITE!=='1')fail(403,'research_read_only')
  if(i.modelPolicy==='off'&&i.maxTokens||i.modelPolicy==='approved'&&!i.maxTokens)fail(422,'token_limit_required')
  if(i.modelPolicy==='approved'&&i.strategy!=='fresh')fail(403,'research_not_approved')
  const base=i.baseStudyId?await readArtifact(d,a,i.baseStudyId):null
  if(i.strategy==='reuse'&&base&&i.question.trim()!==base.manifest.question)fail(409,'reuse_question_changed')
- if(i.strategy==='reuse'&&base)return {...base.manifest,strategy:'reuse',baseStudyId:i.baseStudyId,objective:i.objective,modelPolicy:'off',maxTokens:0,template:i.template||base.manifest.template}
+ if(i.strategy==='reuse'&&base)return {...base.manifest,strategy:'reuse',baseStudyId:i.baseStudyId,objective:i.objective,modelPolicy:'off',maxTokens:0,maxMicroCny:0,template:i.template||base.manifest.template}
  const s=await status(d,a)
  const start=i.scope.fromUtc||s.months.slice().sort()[0]+'-01T00:00:00Z'
  const end=i.scope.toExclusiveUtc||new Date(Date.parse(s.months.slice().sort().at(-1)+'-01T00:00:00Z')+32*86400000).toISOString().slice(0,7)+'-01T00:00:00Z'
  if(!(Date.parse(end)>Date.parse(start))||Date.parse(start)%86400000||Date.parse(end)%86400000)fail(422,'whole_utc_days_required')
  const q=i.question.trim()
- if(i.strategy==='fresh'&&i.modelPolicy==='off'&&!i.topic?.trim()&&!/[a-z]{2,}/i.test(q))fail(422,'请补充英文主题词以检索英文语料')
  if(q.length<2)fail(422,'invalid_question')
- const arg={...i,topic:i.topic?.trim()||q.match(/[a-z][a-z0-9-]+/i)?.[0]||q.slice(0,256),question:q,version:s.version,source:s.sourceId,
+ const {terms,intent,template,anchors}=inferIntent(q,i.topic,i.aliases)
+ if(i.strategy==='fresh'&&i.modelPolicy==='off'&&!terms.some(t=>/[a-z]/i.test(t)))fail(422,'本地索引需要英文对象词，请补充别名或选择智能研究自动规划')
+ const maxMicroCny=i.modelPolicy==='approved'?i.maxMicroCny??3000000:0
+ const arg={...i,terms,anchors,intent,template:i.template||template,maxMicroCny,
+   topic:(i.topic?.trim()||terms.join(' / ')||q).slice(0,256),question:q,version:s.version,source:s.sourceId,
    start:new Date(start).toISOString().slice(0,10),end:new Date(Date.parse(end)-1).toISOString().slice(0,10),
    comments:i.scope.includeComments,communities:i.scope.communities||[],limit:limits[i.depth][1]}
  if(i.strategy!=='reuse'&&(!s.months.includes(arg.start.slice(0,7))||!s.months.includes(arg.end.slice(0,7))))fail(422,'outside_archive')
  if(i.modelPolicy==='approved'&&(a.role!=='owner'||!paidAllowed(arg)))fail(403,'research_not_approved')
+ if(i.modelPolicy==='approved'&&maxMicroCny>budgetLimit())fail(429,'research_allowance')
+ if(base&&i.strategy==='extend'&&(hash(arg.excludeTerms||[])!==hash(base.manifest.excludeTerms||[])||hash(arg.aliases||[])!==hash(base.manifest.aliases||[])))fail(409,'extend_scope_changed')
  if(base&&i.strategy==='extend'&&(arg.start!==base.manifest.start||arg.end<=base.manifest.end||arg.end.slice(0,7)>s.months.slice().sort().at(-1)!))fail(409,'请选择现有归档中更晚的结束日期')
  if(base&&i.strategy==='extend'&&(arg.topic!==base.manifest.topic||arg.depth!==base.manifest.depth||arg.question!==base.manifest.question||arg.comments!==base.manifest.comments||hash(arg.communities)!==hash(base.manifest.communities)))fail(409,'extend_scope_changed')
  return arg
@@ -181,7 +187,7 @@ export function registerResearch(app:FastifyInstance,d:Deps){
   const k=r.headers['idempotency-key']
   if(typeof k!=='string'||!/^[a-zA-Z0-9_-]{4,110}$/.test(k))fail(400,'idempotency_required')
   const run=await startOrReuseReportRun(d,actor,{title:p.question.slice(0,100),topic:p.topic,question:p.question,
-    template:p.template||'commerce',primarySource:'archive',idempotencyKey:'atlas_'+k,skipLlm:true,useModelTerms:false},
+    template:p.template||'commerce',primarySource:'archive',idempotencyKey:'atlas_'+(p.modelPolicy==='approved'?hash(r.body.planToken):k),skipLlm:true,useModelTerms:false},
     {executionKind:p.objective,atlas:p})
   return res.code(202).send({runId:run.id,state:run.state,pollUrl:'/v1/reports/runs/'+run.id})
  })
@@ -192,7 +198,7 @@ export function registerResearch(app:FastifyInstance,d:Deps){
    FROM research_artifact x JOIN report_explore_study s USING(study_id) LEFT JOIN LATERAL (SELECT id FROM report_document WHERE owner_user_id=$1 AND deleted_at IS NULL
      AND provenance_json->>'atlasStudyId'=x.study_id ORDER BY created_at DESC LIMIT 1) d ON true
    WHERE s.owner_user_id=$1 AND s.expires_at>now() AND x.manifest->>'source'=$2 AND s.request_json#>>'{researchAccess,archiveSourceId}'=$2 ORDER BY x.created_at DESC LIMIT 50`,[a.userId,sourceId])
-   return {items:rows,canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:process.env.ATLAS_BLIND==='1'&&a.role==='owner',canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
+   return {items:rows,canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:modelReady()&&a.role==='owner',modelLimit:Math.min(budgetLimit(),3000000),canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
  })
  api.post('/v1/research/studies/:id/basic',{config:write,schema:{params}},async r=>startSupplement(d,r.actor!,r.params.id))
  api.get('/v1/research/studies/:id/basic',{config:read,schema:{params}},async r=>{

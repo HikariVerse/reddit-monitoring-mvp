@@ -131,6 +131,9 @@ def learn(req,p,update):
     for rnd in range(1,steps+1):
         t=time.time()
         query=spec(p,follow)
+        anchors=limits.get('anchors',[])
+        if anchors:
+            query['terms']=anchors+limits.get('aliases',[])
         if incremental:
             query['start']=(datetime.date.fromisoformat(old['plan']['end'])+datetime.timedelta(days=1)).isoformat()
         update(6+int(65*(rnd-1)/steps),f'第 {rnd} 轮 · 检索与去重')
@@ -140,6 +143,13 @@ def learn(req,p,update):
         if req.strategy!='enrich' and len(fresh)+len(selected)<qty:
             groups=fetch([query])[0]
             new=candidates(groups,dict(p,start=query['start']),rnd)
+            if anchors:
+                def normalized(s):return re.sub('[^a-z0-9]','',s.lower())
+                keys=[normalized(t) for t in query['terms'] if normalized(t)]
+                new={k:r for k,r in new.items() if any(x in normalized(r['title']+' '+r['context']+' '+r['body']) for x in keys)}
+                if not new and not pool:
+                    log.append(dict(round=rnd,terms=query['terms'],months=[{k:v for k,v in g.items() if k!='rows'} for g in groups],missingAnchor=True,stop='对象未核实，未发送正文',facts=0,selected=0,rejects={}))
+                    break
             pool.update({k:v for k,v in new.items() if k not in pool})
         mid=time.time()
         n=qty-len(selected)-len(fresh)

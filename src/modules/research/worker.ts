@@ -9,12 +9,15 @@ import {sharedModelBudget,estimateMaximumTokens} from '../reports/token-budget'
 import {readReportLlmConfig} from '../reports/llm'
 import type {ReportOrchestratorDeps} from '../reports/orchestrator'
 import {fail} from '../../shared/errors'
-import blind from '../../../scripts/atlas-questions.json'
 
 export const hash=(x:unknown)=>createHash('sha256').update(JSON.stringify(x)).digest('hex')
 type Payload=Record<string,any>
-export const paidAllowed=(arg:Payload)=>process.env.ATLAS_BLIND==='1' && !!process.env.DEEPSEEK_API_KEY &&
- blind.slice(10,18).some(([d,q])=>q===arg.question&&d===arg.depth)&&arg.strategy==='fresh'&&!arg.communities?.length&&arg.start==='2026-08-01'&&arg.end==='2026-10-31'&&arg.comments===true&&!arg.operators
+export function budgetLimit(){
+ const cap=Number(process.env.ATLAS_BUDGET_MICRO_CNY)
+ return Number.isSafeInteger(cap)&&cap>0?cap:0
+}
+export const modelReady=()=>process.env.ATLAS_MODEL_ENABLED==='1'&&!!process.env.DEEPSEEK_API_KEY&&budgetLimit()>0
+export const paidAllowed=(arg:Payload)=>modelReady()&&arg.strategy==='fresh'&&arg.modelPolicy==='approved'&&arg.maxTokens>0
 const stages=['plan','focus','challenge','extract','ground-keyed','concepts','lexical-scope','admission','actions','predicate','brief','review']
 export async function generate(deps:ReportOrchestratorDeps,id:string,arg:Payload,m:Payload,verify:()=>Promise<void>){
  const {pool}=deps
@@ -48,12 +51,9 @@ export async function generate(deps:ReportOrchestratorDeps,id:string,arg:Payload
    await c.query('SELECT pg_advisory_xact_lock(728419,186)')
    const blocked=await c.query("SELECT 1 FROM research_step WHERE run_id=$1 AND (state='uncertain' OR (step_key LIKE 'plan:%' AND $2='plan')) LIMIT 1",[id,m.stage])
    if(blocked.rowCount)fail(409,'research_reconciliation_required')
-   const duplicate=await c.query("SELECT 1 FROM research_step s JOIN report_run r ON r.id=s.run_id WHERE s.usage_id IS NOT NULL AND r.plan_json->'atlas'->>'question'=$1 AND s.run_id<>$2 LIMIT 1",[arg.question,id])
-   if(duplicate.rowCount)fail(409,'question_already_metered')
-   const {rows:[x]}=await c.query(`SELECT count(distinct run_id) as n,coalesce(sum(micro_cny),0) as billed,
-     coalesce(sum(micro_cny) filter(where run_id=$1),0) as cost,coalesce(sum(tokens) filter(where run_id=$1),0) as tok,
-     bool_or(run_id=$1) as active FROM research_step WHERE usage_id IS NOT NULL`,[id])
-   if((!x.active&&+x.n>=18)||+x.billed+cap+12019920>50000000||+x.cost+cap>3000000||+x.tok+ceiling>arg.maxTokens)fail(429,'research_allowance')
+   const {rows:[x]}=await c.query(`SELECT coalesce(sum(micro_cny),0) as billed,
+     coalesce(sum(micro_cny) filter(where run_id=$1),0) as cost,coalesce(sum(tokens) filter(where run_id=$1),0) as tok FROM research_step WHERE usage_id IS NOT NULL`,[id])
+   if(+x.billed+cap>budgetLimit()||+x.cost+cap>Math.min(3000000,arg.maxMicroCny??3000000)||+x.tok+ceiling>arg.maxTokens)fail(429,'research_allowance')
    const {rows:[y]}=await c.query(`SELECT count(*) AS n,max(times) AS sends FROM
     (SELECT k,count(*) times FROM (SELECT unnest(sent_keys) k FROM research_step WHERE run_id=$1 UNION ALL SELECT unnest($2::text[])) s GROUP BY k) a`,[id,refs])
    if(+y.n>Math.min(1350,arg.limit)||+y.sends>3)fail(429,'research_fragment_limit')
@@ -129,7 +129,7 @@ async function runWorker(deps:ReportOrchestratorDeps,id:string,input:Payload,ver
     p.stdout.on('data',d=>pieces.push(d));p.stderr.resume()
     p.stdin.on('error',()=>{});p.on('error',reject)
     p.on('close',code=>{try{if(code)throw Error('r4_candidate_failed');resolve(JSON.parse(Buffer.concat(pieces).toString()))}catch(e){reject(e)}})
-    p.stdin.end(JSON.stringify(m.plans))
+    p.stdin.end(JSON.stringify([{...m.plans[0],communities:arg.communities||[],exclude_terms:arg.excludeTerms||[]}]))
    })
  }
  try{

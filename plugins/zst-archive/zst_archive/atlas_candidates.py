@@ -35,7 +35,8 @@ def sample(sets,n):
             if len(ordered)==n:return list(ordered)
     return list(ordered)
 def fetch(plans,n=550):
-    files=[cache/(key([p,n,months,revision])+'.json') for p in plans]
+    comments=os.getenv('ATLAS_COMMENTS')!='0'
+    files=[cache/(key([p,n,months,revision,comments,'scope2'])+'.json') for p in plans]
     todo=[i for i,f in enumerate(files) if not f.exists()]
     if not todo: return [json.loads(f.read_text('utf8')) for f in files]
     c=duckdb.connect(config={'threads':4,'memory_limit':'8GB'})
@@ -48,24 +49,44 @@ def fetch(plans,n=550):
             if not p['start'][:7]<=m<=p['end'][:7]: continue
             sets=search(m,p['terms'])
             allids=set().union(*sets)
+            matched=len(allids)
             if p.get('exclude_terms'):
                 allids.difference_update(*search(m,p['exclude_terms']))
-            ids=sample([s & allids for s in sets],p.get('n',n))
+            included=len(allids)
+            communities=[x.strip().lower().removeprefix('r/') for x in p.get('communities',[])]
+            before=datetime.date.fromisoformat(p['start'])
+            after=datetime.date.fromisoformat(p['end'])+datetime.timedelta(days=1)
+            epoch=datetime.date(1970,1,1)
+            # Skip the additional scan for unconstrained full months.
+            if allids and (communities or before.isoformat()>m+'-01' or after.isoformat()[:7]==m):
+                path=(root/m/'corpus/posts.parquet').as_posix()
+                c.execute('create or replace temp table hits as select unnest(?::uinteger[]) as k',[sorted(allids)])
+                allids={r[0] for r in c.execute("""select doc_id from read_parquet(?) join hits on k=doc_id
+                    where created_utc>=? and created_utc<? and (? or lower(community) in (select unnest(?::varchar[])))""",
+                    [path,(before-epoch).days*86400,(after-epoch).days*86400,not communities,communities]).fetchall()}
+            eligible=[s & allids for s in sets]
+            ids=sample(eligible,p.get('n',n))
             for k in ids: mapping[k].append(i)
-            output[i].append(dict(month=m,counts=list(map(len,sets)),hits=len(allids),sample=len(ids),rows=[]))
+            output[i].append(dict(month=m,counts=list(map(len,eligible)),matched=matched,excluded=matched-included,outOfScope=included-len(allids),hits=len(allids),unsampled=len(allids)-len(ids),sample=len(ids),rows=[]))
         print('FTS',m,len(mapping),round(time.time()-start,2),file=sys.stderr,flush=True)
         if not mapping: continue
         d=(root/m/'corpus').as_posix()
         c.execute('create or replace temp table ids as select unnest(?::uinteger[]) as k',[sorted(mapping)])
-        posts={}
+        posts=defaultdict(list)
         for k,id,t,sub,score,title,body in c.execute(f"select doc_id,content_key,created_utc,community,score,title,body from '{d}/posts.parquet' join ids on doc_id=k").fetchall():
             post=dict(id=id,date=date(t),sub=sub,score=score,title=title,text=body,comments=[])
-            posts[k]=post
             for i in mapping[k]:
-                if plans[i]['start']<=post['date']<=plans[i]['end']: output[i][-1]['rows'].append(post)
+                assert plans[i]['start']<=post['date']<=plans[i]['end']
+                item=dict(post,comments=[])
+                posts[k].append((plans[i],item))
+                output[i][-1]['rows'].append(item)
         assert len(posts)==len(mapping)
+        if not comments:continue
         for k,id,parent,t,score,op,body in c.execute(f"select post_doc_id,comment_id,parent_key,created_utc,score,is_op,body from '{d}/comments.parquet' join ids on post_doc_id=k order by 1,4,2").fetchall():
-            posts[k]['comments'].append(dict(id=id,parent=parent,date=date(t),score=score,op=op,text=body))
+            day=date(t)
+            for plan,post in posts[k]:
+                if plan['start']<=day<=plan['end']:
+                    post['comments'].append(dict(id=id,parent=parent,date=day,score=score,op=op,text=body))
         print('read',m,round(time.time()-start,2),file=sys.stderr,flush=True)
     for i in todo:
         for group in output[i]: group['rows'].sort(key=lambda x:x['id'])
