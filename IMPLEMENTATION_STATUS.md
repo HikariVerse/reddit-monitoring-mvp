@@ -1,5 +1,18 @@
 # Atlas × SIFTLINE 产品化执行记录
 
+2026-12-19 本地验收。已验收表示该项机制在注明的范围内有运行证据。自动稿仍可能需要业务复核。目录中的早期报告保留当时结论，阅读请以本页指明的版本为准。
+
+## 版本和复现
+
+- 0be8fd8 建立台账，a65ade5 完成独立交付，b7dfb55 接入新题、检索和计费，e7ddc43 核验语义，b4a9c5f 改造工作台与报告，4ed8b35 打通各入口。f33d5cd 进一步修正动作对象、意向错配、复核提示、项目权限和跨语言检索。
+- 本机运行目录下的 `output/product/start.ps1` 只启动本地模式。验收专用启动器沿用原开发账号，在独立验收库读取快照，使用回环端口 15993 和 31993。该脚本及验收数据不进入 Git。无邮件，不留启用的测试计划。
+- 生产代码使用 ATLAS_ENABLED、ATLAS_WRITE、ATLAS_SCHEDULE 分别控制入口、写入和计划。归档与模型路径使用 ATLAS_DATA、ATLAS_MODEL、ATLAS_PYTHON。正式付费新题还需启用 ATLAS_MODEL_ENABLED、设置独立的正整数累计预算 ATLAS_BUDGET_MICRO_CNY、服务端密钥和可用的报告模型环境配置。一次性验收许可不用于日常运行。关闭模型不影响已保存成果。
+- 回退时先暂停计划与新写入，核对运行中任务和模型预留，保留新表和数据，切回 d803a54 只读服务。两版分别对同一验收库实测过登录、读写隔离和来源授权。未演练双版本同时写入。
+- `output/product/evidence` 内的 FS1、FS2、FS3、GS4 是最终研究，FR1、FR2、FR3、GR4 是对应原生 JSON 及离线 HTML。I5 是负控。B1–4、C4 是正式网页提交记录。I1–4 和早期 P、V 版本保留用于追查修正过程。原版在 `output/product/original`，截图在 `output/product/screens`。
+- 全量 PG16 回归 114 项，后续再跑 Atlas 权限和预算集成 2 项，最终单测 301 项，Python 关系核验 6 项。构建、类型、架构与文档校验通过。API 和网页 lint 共 36 项警告，另有大包提示。详见本机日志 postgres-final.log、pg-final-claims.log、unit-final-claims.log、claims.log 和构建日志。
+
+## 验收范围
+
 基线 d803a54，独立分支 codex/atlas-productization。审计依据 ../atlas-siftline-audit-1219。新题验收授权上限 12 题、30 元，两版共用 DeepSeek Flash 限额，归档窗口最多 710 字符，禁邮件。
 
 |任务编号|状态|实际实现|验收证据|剩余事项|下一步|
