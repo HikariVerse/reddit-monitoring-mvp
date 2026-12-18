@@ -215,7 +215,9 @@ export async function readBrief(pool: Pool, archive: ArchiveRuntimeFacade, actor
     const findings=report.findings.map((f:any)=>{
       const eid=f.point?.evidenceId
       if(eid)refs.set(eid,{id:eid,title:f.title,source:'Reddit',url:link+'&point='+eid,studyId:id,total:f.point.total})
-      return {status:'探索',title:f.title,detail:[f.why,f.boundary].join(' '),panel:f.section,reference:eid?id+'/'+eid:undefined,counts:[]}
+      const counter=f.againstPoint
+      if(counter)refs.set(counter.evidenceId,{id:counter.evidenceId,title:'反例 · '+f.title,source:'Reddit',url:link+'&point='+counter.evidenceId,studyId:id,total:counter.total})
+      return {status:'探索',title:f.title,detail:[f.why,f.boundary,f.action,f.test].filter(Boolean).join(' '),panel:f.section,reference:eid?id+'/'+eid:undefined,counts:[]}
     })
     const p=result.sourceProfile,title=entry.manifest.question
     const windows=[{studyId:id,source:'Reddit',range:p.timeRange,raw:doc.quality.evidence,analyzed:doc.quality.sources,unit:'发言',sampled:true,engine:'AtlasLab 2.1',dataVersion:result.dataVersion,warnings:doc.quality.warnings,findings}]

@@ -42,7 +42,7 @@ export async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
  if(process.env.ATLAS_WRITE!=='1')fail(403,'research_read_only')
  if(i.modelPolicy==='off'&&i.maxTokens||i.modelPolicy==='approved'&&!i.maxTokens)fail(422,'token_limit_required')
  if(i.modelPolicy==='approved'&&i.strategy!=='fresh')fail(403,'research_not_approved')
- const base=i.baseStudyId?await readArtifact(d,a,i.baseStudyId):null
+ const base = i.baseStudyId?await readArtifact(d,a,i.baseStudyId):null
  if(i.strategy==='reuse'&&base&&i.question.trim()!==base.manifest.question)fail(409,'reuse_question_changed')
  if(i.strategy==='reuse'&&base)return {...base.manifest,strategy:'reuse',baseStudyId:i.baseStudyId,objective:i.objective,modelPolicy:'off',maxTokens:0,maxMicroCny:0,template:i.template||base.manifest.template}
  const s=await status(d,a)
@@ -61,6 +61,7 @@ export async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
  if(i.strategy!=='reuse'&&(!s.months.includes(arg.start.slice(0,7))||!s.months.includes(arg.end.slice(0,7))))fail(422,'outside_archive')
  if(i.modelPolicy==='approved'&&(a.role!=='owner'||!paidAllowed(arg)))fail(403,'research_not_approved')
  if(i.modelPolicy==='approved'&&maxMicroCny>budgetLimit())fail(429,'research_allowance')
+ if(base&&i.strategy==='extend'&&base.manifest.version!==s.version)fail(409,'archive_version_changed')
  if(base&&i.strategy==='extend'&&(hash(arg.excludeTerms||[])!==hash(base.manifest.excludeTerms||[])||hash(arg.aliases||[])!==hash(base.manifest.aliases||[])))fail(409,'extend_scope_changed')
  if(base&&i.strategy==='extend'&&(arg.start!==base.manifest.start||arg.end<=base.manifest.end||arg.end.slice(0,7)>s.months.slice().sort().at(-1)!))fail(409,'请选择现有归档中更晚的结束日期')
  if(base&&i.strategy==='extend'&&(arg.topic!==base.manifest.topic||arg.depth!==base.manifest.depth||arg.question!==base.manifest.question||arg.comments!==base.manifest.comments||hash(arg.communities)!==hash(base.manifest.communities)))fail(409,'extend_scope_changed')
@@ -78,7 +79,7 @@ export function findingPoints(id:string,doc:Row){
   return {n,refs}
  })
 }
-export async function registerPoints(db:{query:Function},id:string,doc:Row,parts:Row){
+export async function registerPoints(db:Pick<Deps['pool'],'query'>,id:string,doc:Row,parts:Row){
  const facts=new Map<string,Row>(doc.facts.filter((f:Row)=>!f.duplicateOf).map((f:Row)=>[f.id,f]))
  const points:Row[]=[]
  for(const part of Object.values(parts)){
@@ -108,10 +109,11 @@ export async function executeResearch(d:Deps,actor:Actor,id:string,arg:Row,progr
   if(s.version!==arg.version||s.sourceId!==arg.source)fail(409,'archive_version_changed')
   const run=(await pool.query('SELECT cancel_requested,state FROM report_run WHERE id=$1 AND owner_user_id=$2',[id,a.userId])).rows[0]
   if(!run||run.cancel_requested||run.state==='canceled')fail(409,'research_canceled')
+  if(arg.monitorRoot&&process.env.ATLAS_SCHEDULE!=='1')fail(403,'research_schedule_disabled')
   if(arg.modelPolicy==='approved'&&a.role!=='owner')fail(403,'not_approved')
  }
  await verify()
- const previous=(await pool.query('select study_id from research_artifact where origin_run_id=$1',[id])).rows[0]
+ const previous=(await pool.query('SELECT study_id from research_artifact where origin_run_id=$1',[id])).rows[0]
  if(previous)return readArtifact(d,actor,previous.study_id)
  const parent=arg.baseStudyId?await readArtifact(d,actor,arg.baseStudyId):null
  if(arg.strategy==='reuse')return parent
@@ -211,6 +213,12 @@ export function registerResearch(app:FastifyInstance,d:Deps){
      AND provenance_json->>'atlasStudyId'=x.study_id ORDER BY created_at DESC LIMIT 1) d ON true
    WHERE s.owner_user_id=$1 AND s.expires_at>now() AND x.manifest->>'source'=$2 AND s.request_json#>>'{researchAccess,archiveSourceId}'=$2 ORDER BY x.created_at DESC LIMIT 50`,[a.userId,sourceId])
    return {items:rows,canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:modelReady()&&a.role==='owner',modelLimit:Math.min(budgetLimit(),3000000),canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
+ })
+ api.post('/v1/research/studies/:id/project',{config:write,schema:{params}},async r=>{
+   if(process.env.ATLAS_WRITE!=='1')fail(403,'research_read_only')
+   const x=await readArtifact(d,r.actor!,r.params.id)
+   const {saveResearchProject}=await import('../access/research-actions.js')
+   return saveResearchProject(d.pool,d.archiveRuntime!,r.actor!,{studyId:x.study_id,name:x.manifest.question.slice(0,80)})
  })
  api.post('/v1/research/studies/:id/basic',{config:write,schema:{params}},async r=>startSupplement(d,r.actor!,r.params.id))
  api.get('/v1/research/studies/:id/basic',{config:read,schema:{params}},async r=>{

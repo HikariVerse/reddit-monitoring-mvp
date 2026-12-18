@@ -393,7 +393,9 @@ export async function executeReportRun(
       progress.percent=100
       progress.analyzedDocuments=atlas.knowledge.quality.evidence
       if(analysisOnly){
-        await updateRunState(pool,runId,{state:'ready',stageLabel:'研究快照已就绪',finishedAt:true,stepProgress:progress})
+        const delta=atlas.knowledge.quality.delta
+        const label=delta?(delta.added?'新增 '+delta.added+' 条精读材料，待复核':'没有新增命中，保留上期结论'):'研究快照已就绪'
+        await updateRunState(pool,runId,{state:'ready',stageLabel:label,finishedAt:true,stepProgress:progress})
         return
       }
       plan.primarySource='explore_study'
@@ -1339,6 +1341,7 @@ export async function startOrReuseReportRun(
     .update(input.aiFilters ? JSON.stringify(input.aiFilters) : "")
     .update(brief ? JSON.stringify([input.delivery,input.question,input.focus,input.selectedScope]) : "")
     .update(input.analysisFocus ?? "")
+    .update(extra?.atlas?JSON.stringify(extra.atlas):'')
     .update(input.primarySource === "explore_study" ? input.reuseStudyId! : "")
     .update(input.retrievalPlan ? JSON.stringify(input.retrievalPlan) : '')
     .digest("hex")
@@ -1525,7 +1528,9 @@ export async function recoverInterruptedReportRuns(deps: ReportOrchestratorDeps)
   await recoverModelHolds(deps.pool);
   if(process.env.ATLAS_ENABLED==='1'){
     await deps.pool.query("UPDATE research_step s SET state='uncertain',updated_at=now() FROM report_model_usage u WHERE s.usage_id=u.id AND s.state='running' AND u.status='unknown'")
-    await deps.pool.query("UPDATE research_step SET payload=NULL WHERE expires_at<now() AND payload IS NOT NULL")
+    await deps.pool.query(`UPDATE research_step s SET payload=NULL FROM report_run r
+      WHERE s.run_id=r.id AND s.expires_at<now() AND s.payload IS NOT NULL
+      AND r.state IN ('failed','canceled','ready','pure_data_ready')`)
   }
   let after: string | null = null;
   let queued = 0;
@@ -1657,6 +1662,16 @@ export async function triggerReportScheduleOnce(
       return { runId: null, status: "skipped", skippedReason: "daily_token_budget_exceeded" };
     }
   }
+  const rolling=cfg.atlasMode==='incremental'
+  const atlas=rolling?await (await import('../research/recurring.js')).nextWindow(deps,actor,schedule.id,String(cfg.reuseStudyId)):undefined
+  if(rolling&&!atlas){
+    const next=await computeNextRunAt(pool,schedule.cadence,schedule.interval_minutes,schedule.timezone,now)
+    await pool.query(`UPDATE report_schedule SET last_status='no_new_data',last_error=NULL,
+      next_run_at=CASE WHEN $3::boolean THEN next_run_at ELSE $4 END,updated_at=now()
+      WHERE id=$1 AND revision=$2 AND ($3::boolean OR next_run_at=$5)`,
+      [schedule.id,schedule.revision,!!slotOverride,next,dueSlot??null])
+    return {runId:null,status:'skipped',skippedReason:'no_new_data'}
+  }
   const window = await scheduleWindow(pool, schedule, end);
   const runInput: ReportRunCreateInputType = {
     template: schedule.template,
@@ -1698,7 +1713,8 @@ export async function triggerReportScheduleOnce(
     collectionAction,
   };
 
-  const run = await startOrReuseReportRun(deps, actor, runInput, { scheduleId: schedule.id, scheduleSlot: slot, executionKind: kind,
+  if(atlas)Object.assign(runInput,{primarySource:'archive',reuseStudyId:undefined,question:atlas.question,topic:atlas.topic,skipLlm:true,useModelTerms:false})
+  const run = await startOrReuseReportRun(deps, actor, runInput, { scheduleId: schedule.id, scheduleSlot: slot, executionKind: atlas?'analysis':kind,atlas:atlas??undefined,
     onInserted: (client, runId) => bindScheduleRun(client, runId, schedule, dueSlot),
   });
   if (!slotOverride) {

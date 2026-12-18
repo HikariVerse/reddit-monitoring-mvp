@@ -802,7 +802,7 @@ test("PG16 HTTP workbench: auth, mixed ingest, permissions, replay, NULL cursors
       const concurrent = await fetch(`${address}/v1/content/export`, { headers: { cookie } });
       assert.equal(concurrent.status, 429);
       assert.equal(concurrent.headers.get("retry-after"), "5");
-      assert.match((await concurrent.json()).error.message, /export is in progress/);
+      assert.match((await concurrent.json()).error.message, /export is (?:still )?in progress/);
       await reader.cancel();
       let active = 1;
       for (let attempt = 0; attempt < 50 && active; attempt++) {

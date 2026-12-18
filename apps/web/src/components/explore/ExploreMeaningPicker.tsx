@@ -41,7 +41,7 @@ export function ExploreMeaningPicker({
         method: 'POST',
         signal,
         body: JSON.stringify({
-          query: debounced,
+          query: debounced,extended:true,
           platforms: [...platforms],
           ...(fromDate ? { fromDate } : {}),
           ...(toDate ? { toDate } : {}),

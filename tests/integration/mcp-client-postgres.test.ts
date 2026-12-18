@@ -53,7 +53,7 @@ test("official MCP client saves a study and generates a pure data report once wi
   assert.equal(grant.statusCode,200,grant.body);
   const client = await connect(grant.json().token);
   const writes = (await client.listTools()).tools.filter(x=>!x.annotations?.readOnlyHint);
-  assert.deepEqual(writes.map(x=>x.name),["save_study","create_report"]);
+  assert.deepEqual(writes.map(x=>x.name),["start_explore","save_study","create_report"]);
   const call = (name:string,args:Record<string,string>) => client.callTool({name,arguments:args});
   const data = async (name:string,args:Record<string,string>) => {
     const reply = await call(name,args);

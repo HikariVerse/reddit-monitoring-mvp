@@ -36,7 +36,7 @@ test("suggestions only reveal context-backed choices from authorized matching ma
     assert.equal(result.headers["cache-control"],"private, no-store");
     return result.json();
   };
-  const company={id:"company",label:"苹果公司"},fruit={id:"fruit",label:"水果"};
+  const company={id:"company",label:"苹果公司 / 数码产品"},fruit={id:"fruit",label:"苹果水果 / 食品"};
   assert.deepEqual(await suggest({query:"Ａｐｐｌｅ"}),{choices:[company,fruit]});
   assert.deepEqual(await suggest({query:"苹果"}),{choices:[company,fruit]});
   assert.deepEqual(await suggest({query:"apple",platforms:["x"]}),{choices:[]});

@@ -17,6 +17,16 @@ export function cleanExcerpt(input:string,max=460){
     .replace(/\s+/gu,' ').trim().slice(0,max);
 }
 const synonyms=[
+  ['交通','通勤','地铁','列车','公交','subway','train','metro','transit','bus','commute'],
+  ['关门','车门','关闭','夹住','door','doors','shut','closing','closed','stuck'],
+  ['折叠','收纳','折起','fold','folded','folding','storage','compact'],
+  ['旅行','航班','登机','飞机','机舱','flight','airplane','plane','cabin','travel','overhead'],
+  ['更换','换成','改用','迁移','转用','换到','switched','moved','replaced','instead','went from'],
+  ['退订','取消','停用','cancelled','canceled','cancel','unsubscribe','quit','dropped'],
+  ['订阅','续费','续订','subscription','renew','subscribe','keep paying'],
+  ['广告','ads','advertising','ad-free'],['图书','借阅','借书','library','libraries','borrow','libby'],
+  ['分享','家人','家庭','family','household','sharing'],['否定','反例','never','didn’t',"didn't",'however','but'],
+  ['研磨','磨豆','grind','grinder','grinding'],['清洁','清洗','clean','wash'],
   ['退货','退换','退款','return','refund','exchange'],
   ['不适','舒适','舒适度','佩戴','磨脚','fit','comfort','comfortable','pressure','hurt','blister'],
   ['尺码','尺寸','大小','size','sizing','narrow','wide'],
@@ -25,7 +35,7 @@ const synonyms=[
   ['问题','缺点','障碍','抱怨','痛点','problem','issue','broke','difficulty','failed'],
   ['好评','优点','喜欢','满意','great','excellent','prefer','love','recommend'],
 ];
-const words=(s:string)=>{
+export const words=(s:string)=>{
   const tokens=s.normalize('NFKC').toLowerCase().match(/[a-z0-9][a-z0-9-]+|[\u4e00-\u9fff]+/gu)??[];
   const terms=new Set(tokens.flatMap(t=>/[\u4e00-\u9fff]/.test(t)&&t.length>2?
     [...t.matchAll(/(?=([\u4e00-\u9fff]{2}))/g)].map(hit=>hit[1]):[t]));
@@ -62,6 +72,16 @@ type Reader={pool:Pool;archive:ArchiveRuntimeFacade;origin:string};
 export async function readPack(deps:Reader,actor:Actor,doc:DocumentTarget,question:string):Promise<EvidencePack>{
   const {origin,pool,archive}=deps;
   const brief=await readBrief(pool,archive,actor,origin,doc.kind,doc.id);
+  if(doc.kind==='study'&&doc.id.startsWith('atlas_')){
+    const {readArtifact}=await import('../research/service.js')
+    const item=await readArtifact({pool,archiveRuntime:archive},actor,doc.id)
+    const passages:Passage[]=item.knowledge.evidence.map((e:any,i:number)=>({
+      number:i+1,source:'Reddit · '+e.role,text:cleanExcerpt([e.title,e.context,e.body].filter(Boolean).join(' · '),720),
+      day:e.date,href:'/explore?view=atlas&studyId='+encodeURIComponent(doc.id)+'&window='+i
+    }))
+    return {title:cleanExcerpt(brief.title,120),passages,sampled:true,groups:new Set(item.knowledge.evidence.map((e:any)=>e.thread)).size,
+      fingerprint:createHash('sha256').update(JSON.stringify([item.result_digest,passages])).digest('hex')}
+  }
   const passages: Passage[]=[];
   const seen=new Set<string>();
   let sampled=false;

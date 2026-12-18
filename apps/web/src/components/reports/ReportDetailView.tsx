@@ -461,9 +461,12 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
                   <button key={value} className="rw-mode-toggle" type="button" aria-pressed={theme===value} onClick={()=>setTheme(value)}>{t(zh,english)}</button>)}
               </div>
             </div>
-            <h1>{report.title}</h1>
-            {typeof (report.provenance as any)?.atlasStudyId==='string' && <button className="ds-btn" onClick={()=>onNavigate('/explore?view=atlas&studyId='+(report.provenance as any).atlasStudyId)}>查看开放知识与引用 ↗</button>}
-            {purpose && <p className="rw-question">{purpose}</p>}
+            {studyId?.startsWith('atlas_') ? <>
+              <h1>{report.sections.find(section=>section.id==='executive_summary')?.title || report.title}</h1>
+              <p className="rw-question">{report.title}</p>
+              <p style={{lineHeight:1.85,padding:'14px 18px',borderInlineStart:'3px solid currentColor',background:'color-mix(in srgb,currentColor 5%,transparent)'}}>{brief.executive?.narrative?.summary||report.summary}</p>
+            </> : <h1>{report.title}</h1>}
+            {purpose && !studyId?.startsWith('atlas_') && <p className="rw-question">{purpose}</p>}
             <p className="rw-cover-sources">{coverageLine}</p>
             <details>
               <summary>

@@ -27,7 +27,7 @@ function Orders({themes}:{themes:string[]}){
     '总退货率变化 '+change.toFixed(2)+' 个百分点',
     b.cause+'退回 '+a.k+'/'+a.n+' → '+b.k+'/'+b.n+'，占订单比例变化 '+delta.toFixed(2)+' 个百分点',
     '按输入单价估算该原因退货成本 '+a.loss.toFixed(2)+' → '+b.loss.toFixed(2)+' '+b.currency,
-    link?'同名场景待验证 · '+topics[link][1]:'未匹配到同名研究场景，请检查原因口径。','两期变化无法证明改动效果。'].join('　/　'));
+    link?'同名场景待验证 · '+topics[link][1]:'未匹配到同名研究场景，请检查原因口径。','两期变化无法证明改动效果。'].join(' / '));
   }catch(error){show(error instanceof Error?error.message:'无法读取文件')}
  }
  const [data,set]=useState(['','','','']);
@@ -50,10 +50,10 @@ function Orders({themes}:{themes:string[]}){
  </div>;
 }
 
-export function ConsumerBoard({review,source,onOpen,archived=false}:{
+export function ConsumerBoard({review:input,source,onOpen,archived=false}:{
  review:ConsumerReview;source:string;archived?:boolean;onOpen:(id:string,title:string,event:{saved?:string[]})=>void
 }){
- review=scopedConsumer(review);
+ const review=scopedConsumer(input);
  const view=readConsumer(review);
  const [mode,changeMode]=useState('target');
  const trace=review.trace;
@@ -98,15 +98,15 @@ export function ConsumerBoard({review,source,onOpen,archived=false}:{
    exportText(['# '+source+' · '+jobs[job],view.headline,view.note,
     '以下为筛选后的代表材料，非订单统计。原始分析计数未随筛选改变。',
     ...checklist.flatMap(k=>['## '+topics[k][0]+' · '+(status[keyFor(k)]||states[0]),topics[k][job+1],notes[keyFor(k)]||'',
-    ...relevant.filter(e=>e.topic===k).map(e=>'- '+getTitle(e)+' · '+evidence(e)+'\n  > '+e.quote.replace(/\s+/g,' ').replace(/[<>\[\]]/g,' '))])
+    ...relevant.filter(e=>e.topic===k).map(e=>'- '+getTitle(e)+' · '+evidence(e)+'\n  > '+e.quote.replace(/\s+/g,' ').replace(/[<>[\]]/g,' '))])
    ].join('\n\n'));
  }
  return <section className="consumer-board" aria-label="消费者经历与验证任务">
   <div className="cb-lead">
-    <div><span className="cb-tag"><ScanSearch size={15}/> {source}　/　{view.title}</span>
+    <div><span className="cb-tag"><ScanSearch size={15}/> {source} / {view.title}</span>
     <h2>{view.headline}</h2>
     <p>{view.detail}</p>
-    <div className="cb-scope">{review.posts.toLocaleString()} 篇主帖　·　{review.comments.toLocaleString()} 条评论　·　合并 {review.merged} 条重复或同类记录</div></div>
+    <div className="cb-scope">{review.posts.toLocaleString()} 篇主帖 · {review.comments.toLocaleString()} 条评论 · 合并 {review.merged} 条重复或同类记录</div></div>
     <aside><strong>判断边界</strong><p>{view.note}</p>
      <button type="button" onClick={()=>{if(tab===2)setTab(0);toggle(tab===2?false:!orders)}} aria-expanded={orders}>{tab===2?'订单核算在下方':orders?'收起订单核算':'核对订单退货率'} <ArrowUpRight size={14}/></button>
     </aside>
@@ -121,10 +121,10 @@ export function ConsumerBoard({review,source,onOpen,archived=false}:{
   </div>}
   <nav className="cb-nav" aria-label="研究工作区">{['判断与依据','跨案例核查','执行与复盘'].map((name,i)=>
    <button type="button" key={name} aria-pressed={tab===i} onClick={()=>setTab(i)}><small>0{i+1}</small> {name}</button>)}</nav>
-  {trace&&<details className="cb-method"><summary>分析过程　{trace.device} · {trace.densePassages??trace.reranked} 段语义分析　/　{(trace.checked??0)+(trace.probes??0)} 项推理核查</summary>
-   <p>{trace.version}　·　{trace.model}　·　检索用时 {(trace.elapsedMs/1000).toFixed(1)} 秒</p>
+  {trace&&<details className="cb-method"><summary>分析过程 {trace.device} · {trace.densePassages??trace.reranked} 段语义分析 / {(trace.checked??0)+(trace.probes??0)} 项推理核查</summary>
+   <p>{trace.version} · {trace.model} · 检索用时 {(trace.elapsedMs/1000).toFixed(1)} 秒</p>
    <p>可用片段 {trace.passages} → 稳定抽样 {trace.screened} → 精排 {trace.reranked}。{trace.reused?`复用 ${trace.reused} 个向量。`:""}{trace.fallback?'多语言模型不可用，已退回本地词面或静态向量检索。':''}</p>
-   <p>英文推理 · {trace.inference??'未运行'}　{trace.inferenceDevice}。只核对所引片段是否支持行为陈述，未核查的记录保留为候选。处理量包含正反假设。原始归档可能已筛选评论。</p>
+   <p>英文推理 · {trace.inference??'未运行'} {trace.inferenceDevice}。只核对所引片段是否支持行为陈述，未核查的记录保留为候选。处理量包含正反假设。原始归档可能已筛选评论。</p>
   </details>}
   {tab===0&&view.plan&&view.lead&&<section className="cb-next">
    <div><small>本次建议核查</small><h3>{view.plan.target}</h3><p>{view.plan.evidence}</p></div>
@@ -138,7 +138,7 @@ export function ConsumerBoard({review,source,onOpen,archived=false}:{
     <p>对比提及{(review.task==='opportunity'?['workaround','switch','need']:review.task==='returns'?['returned','exchange']:review.task==='repair'?['failed','relapse']:review.task==='buy'?['bought','paid']:view.primary).map(k=>actions[k]).join('、')}的讨论和未识别到这些行为的讨论。先发现候选词，再用另一批讨论复核，剔除了 {comparison.removed} 串作者重叠的材料。</p>
     {comparison.factors.map(f=><article className="cb-factor" key={f.term}>
       <div><strong>{f.term}</strong><small>两批中均更常伴随目标行为出现</small></div>
-      {[2,3].map(i=><div key={i}><span>{i===2?'行为组':'对照组'}　{f.counts[i]} / {comparison.totals[i]} 串</span>
+      {[2,3].map(i=><div key={i}><span>{i===2?'行为组':'对照组'} {f.counts[i]} / {comparison.totals[i]} 串</span>
        <i><b style={{width:100*f.counts[i]/comparison.totals[i]+'%'}}/></i></div>)}
       <button type="button" onClick={()=>onOpen(archived?f.example.id:f.ref.id,f.term,f)}>核查差异 ↗</button></article>)}
     <small>{comparison.factors.length?'展示复核组中的提及比例。差异只用来提出假设，可能由品牌、社区或时间差异引起。':comparison.tested?'没有候选词在另一批讨论中重复出现相同方向的差异，暂不建议据此做产品改动。':'两组可比材料不足，暂不判断哪些表达更常与该行为一起出现。'}</small>
@@ -159,7 +159,7 @@ export function ConsumerBoard({review,source,onOpen,archived=false}:{
    <div className="cb-tabs">{evidenceRoutes.map(([k,v])=><button type="button" key={k} aria-pressed={mode===k} onClick={()=>changeMode(k)}>{v}</button>)}</div>
    <p>{mode==='clusters'?'在语义相近的独立讨论中发现共同词，再回扫有效样本。数量表示提及该词的讨论串。':'这些是单独检索的候选片段。只有同款、相近条件下出现不同结果，才可能构成反例。'}</p>
    {(mode==='clusters'?trace?.clusters:trace?.matches.filter(m=>m.route===mode))?.map(m=><article key={m.ref.id} className="cb-match">
-    <strong>{'term' in m?m.term+'　·　'+m.threads+' 串':m.day+'　'+(m.opposite==='support'?'相反陈述有支持，需核对场景':m.check?verification[m.check]:'待核查')}</strong>
+    <strong>{'term' in m?m.term+' · '+m.threads+' 串':m.day+' '+(m.opposite==='support'?'相反陈述有支持，需核对场景':m.check?verification[m.check]:'待核查')}</strong>
     <blockquote>{m.quote}</blockquote>
     <button type="button" onClick={()=>onOpen('example' in m?m.example.id:m.ref.id,'核对摘录',m)}>核对原文 <ArrowUpRight size={14}/></button>
     {!archived&&'term' in m&&<button type="button" onClick={()=>onOpen(m.ref.id,m.term,m)}>检查全部提及</button>}</article>)}
@@ -171,11 +171,11 @@ export function ConsumerBoard({review,source,onOpen,archived=false}:{
    <p>选择场景查看摘录与任务。有效、无效和复发可能来自不同人、不同处理方法，不能据此比较成功率。</p>
    <div className="cb-strip">{groups.map(({k,c,total})=><button key={k} type="button" aria-pressed={condition===k}
      onClick={()=>{pick(condition===k?'':k);select('');search('');more(4)}}>
-     <strong>{topics[k]?.[0]}　{total>0?total+' 条相关行为':'补充线索'}</strong>
+     <strong>{topics[k]?.[0]} {total>0?total+' 条相关行为':'补充线索'}</strong>
      <span>{Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([a,n])=>actions[a]+' '+n).join(' · ')}</span>
-     <small>有效 {c.helped??0}　无效 {c.failed??0}　复发 {c.relapse??0}</small>
+     <small>有效 {c.helped??0} 无效 {c.failed??0} 复发 {c.relapse??0}</small>
    </button>)}</div>
-   {condition&&<p><b>{topics[condition][0]}　</b>{topics[condition][1]}。{topics[condition][3]}。</p>}
+   {condition&&<p><b>{topics[condition][0]} </b>{topics[condition][1]}。{topics[condition][3]}。</p>}
   </div>}
   {tab===0&&<div className="cb-body">
     <aside><h3>行为线索 <small>记录数</small></h3>
@@ -188,9 +188,9 @@ export function ConsumerBoard({review,source,onOpen,archived=false}:{
      <input aria-label="筛选代表经历" type="search" placeholder="型号、场景、月份…" value={find} onChange={e=>search(e.target.value)}/></div>
      {!relevant.length&&<p>没有对应的代表摘录。请调整筛选或核查原始资料。</p>}
      {relevant.slice(0,limit).map(e=><article key={e.ref.id}>
-       <div className="cb-row"><strong>{e.product||'型号待核'}　<small>{topics[e.topic]?.[0]}</small></strong><span>{actions[e.kind]}</span></div>
+       <div className="cb-row"><strong>{e.product||'型号待核'} <small>{topics[e.topic]?.[0]}</small></strong><span>{actions[e.kind]}</span></div>
        <blockquote>{e.quote}</blockquote>
-       {e.cause&&<p><b>当事人给出的原因片段</b>　{e.cause}</p>}
+       {e.cause&&<p><b>当事人给出的原因片段</b> {e.cause}</p>}
        <p>{e.check?verification[e.check]:'规则候选，尚未通过语义核验'}</p>
        <div className="cb-meta">{[e.additional?'独立抽样补入':'',e.day,e.community,roles[e.role],e.duration,e.money].filter(Boolean).join(' · ')}
        <button type="button" onClick={()=>onOpen(e.ref.id,getTitle(e),e)}>核对原文 <ArrowUpRight size={13}/></button></div>

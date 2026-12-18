@@ -3,21 +3,21 @@ import * as echarts from 'echarts/core'
 import {GraphChart,SankeyChart} from 'echarts/charts'
 import Chart from '../components/charts/EChartCanvas'
 import {ReportChartRenderer} from '../components/reports/ReportChartRenderer'
+import {ApiError} from '../contracts/api'
 import {liveFetch} from '../api/client'
 import './atlas.css'
 echarts.use([GraphChart,SankeyChart])
-type Row=Record<string,any>
-import {atlasCharts,atlasNames as names} from '../../../../packages/contracts/src/atlas-charts'
+import {type AtlasRecord as Row,atlasCharts,atlasNames as names} from '../../../../packages/contracts/src/atlas-charts'
 import {Orbit,ArrowRight,ChevronRight} from 'lucide-react'
 const goId=(id:string)=>'/explore?view=atlas&studyId='+encodeURIComponent(id)
-const api=(path:string,body?:any,key?:string)=>liveFetch<any>('/research/'+path,body?{method:'POST',body:JSON.stringify(body),headers:key?{'Idempotency-Key':key}:{}}:{})
+const api=(path:string,body?:unknown,key?:string)=>liveFetch<Row>('/research/'+path,body?{method:'POST',body:JSON.stringify(body),headers:key?{'Idempotency-Key':key}:{}}:{})
 function Visualization({part,open}:{part:Row,open:(p:Row)=>void}){
  const [amount,more]=useState(24)
  const rows:Row[]=part.rows.slice(0,amount),op=part.operator
  if(!rows.length)return <p>当前条件没有满足要求的记录。可切换到证据构成或放宽筛选。</p>
  const charts=atlasCharts(part,undefined,amount)
  const graph=op==='network',flow=op==='paths'
- const nodes=new Set<string>(),links:any[]=[]
+ const nodes=new Set<string>(),links:Row[]=[]
  if(graph||flow&&rows.some(r=>r.outcome!=='未交代结果'))for(const r of rows){
   const path=graph?[r.left,r.right]:[r.trigger,r.action,r.outcome]
   const tags=path.map((t,i)=>(graph?(i===0?r.sourceType:r.targetType):String(i))+'丨'+(t||'未交代'))
@@ -26,10 +26,10 @@ function Visualization({part,open}:{part:Row,open:(p:Row)=>void}){
  }
  const option={color:['#13786e','#4879ac','#d38c3e','#945c8e'],tooltip:{trigger:'item',renderMode:'richText'},series:[{type:graph?'graph':'sankey',layout:graph?'circular':'none',roam:graph,
  top:38,bottom:38,left:'15%',right:'20%',data:[...nodes].map(name=>({name,symbolSize:20})),links,
- lineStyle:{color:graph?'#639598':'gradient',opacity:0.58,width:3,curveness:.2},emphasis:{focus:'adjacency'},label:{show:true,position:'right',formatter:(p:any)=>p.name.split('丨').at(-1)}}]}
+ lineStyle:{color:graph?'#639598':'gradient',opacity:0.58,width:3,curveness:.2},emphasis:{focus:'adjacency'},label:{show:true,position:'right',formatter:(p:{name:string})=>p.name.split('丨').at(-1)}}]}
  const props={language:'zh' as const,onSelectPoint:open,onSelectEvidence:()=>{}}
  return <>
- {(flow||graph)&&links.length>1&&<><Chart option={option} height={365} ariaLabel={names[op]} onEvents={{click:(p:any)=>p.data?.point&&open(p.data.point)}}/><small>点击连线查原声。线条表示同条事实中的关联，不能据此推算转化率或因果。</small></>}
+ {(flow||graph)&&links.length>1&&<><Chart option={option} height={365} ariaLabel={names[op]} onEvents={{click:(p:unknown)=>{const point=(p as Row)?.data?.point;if(point)open(point)}}}/><small>点击连线查原声。线条表示同条事实中的关联，不能据此推算转化率或因果。</small></>}
  {charts.map(chart=><div key={chart.id} className={chart.kind==='table'?'ax-table':''}><ReportChartRenderer chart={chart} {...props}/></div>)}
   {rows.length<part.rows.length&&<button onClick={()=>more(amount+24)}>再看 24 组</button>}<small>按串数排列，展示前 {rows.length} 组，共 {part.rows.length} 组。串可跨组，支持与质疑可在同一串出现。</small></>
 }
@@ -76,8 +76,8 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  const fail=(e:unknown)=>setError(e instanceof Error?e.message:'请求失败')
  function action(fn:()=>Promise<void>){setBusy(true);setError('');fn().catch(fail).finally(()=>setBusy(false))}
  function open(p:Row,offset=0){
-   action(async()=>{const d=await liveFetch<any>('/explore/evidence',{method:'POST',body:JSON.stringify({studyId:sid,evidenceId:p.evidenceId,offset,limit:10})})
-    setPage(d);setEvidence(p);modal.current?.showModal()})
+   action(async()=>{const d=await liveFetch<Row>('/explore/evidence',{method:'POST',body:JSON.stringify({studyId:sid,evidenceId:p.evidenceId,offset,limit:10})})
+    setPage(d);setEvidence(p);modal.current?.showModal();modal.current?.scrollTo(0,0)})
  }
  function inspect(id:string){
   action(async()=>{const d=await api('studies/'+sid+'/knowledge?fact='+encodeURIComponent(id))
@@ -85,7 +85,7 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  }
  useEffect(()=>{
   let cancel=false
-  api('studies').then(d=>{setItems(d.items);setCaps(d)}).catch(fail)
+  api('studies').then(d=>{setItems(d.items);setCaps(d)}).catch(e=>{if(!sid&&!run&&e instanceof ApiError&&[403,404].includes(e.status))go('/explore?view=basic');else fail(e)})
   if(sid)api('studies/'+sid+'?fields=manifest,parent,disposition,plan,quality,coverage,report,analysis,charts,usage,review,basic,relations').then(s=>{
     if(cancel)return
     setStudy(s);setQ(s.manifest.question);setTopic(s.manifest.topic);setDepth(s.manifest.depth)
@@ -105,7 +105,7 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
   }).catch(fail)
   async function poll(){
    if(cancel)return
-   const {run:r}=await liveFetch<any>('/reports/runs/'+run)
+   const {run:r}=await liveFetch<Row>('/reports/runs/'+run)
    if(cancel)return
    setStatus(r)
    if(['ready','pure_data_ready'].includes(r.state)&&r.stepProgress?.studyId)go(goId(r.stepProgress.studyId))
@@ -147,7 +147,7 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  <label>交付内容<select aria-label="交付内容" value={objective} onChange={e=>setObjective(e.target.value)}><option value="report">研究与报告</option><option value="analysis">仅研究快照</option></select></label>
  {objective==='report'&&<label>报告分类<select aria-label="报告分类" value={section} onChange={e=>setSection(e.target.value)}><option value="">自动识别</option><option value="commerce">电商选品</option><option value="industry">行业调研</option><option value="social">舆情观察</option><option value="custom">自定义</option></select></label>}
  </div>
- <details><summary>检索范围与别名　·　{start||caps.months?.[0]} — {until||caps.months?.at(-1)}　{comments?'含评论':'仅主帖'}</summary>
+ <details><summary>检索范围与别名 · {start||caps.months?.[0]} — {until||caps.months?.at(-1)} {comments?'含评论':'仅主帖'}</summary>
  <div className="ax-row ax-controls"><label>开始日期<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>结束日期（含）<input type="date" value={until} onChange={e=>setUntil(e.target.value)}/></label><label><input type="checkbox" checked={comments} onChange={e=>setComments(e.target.checked)}/> 包含评论</label></div>
  <div className="ax-row ax-controls"><label>英文对象或别名<input value={topic} placeholder="多个词组用逗号分隔" onChange={e=>setTopic(e.target.value)}/></label><label>排除词<input value={exclude} placeholder="可选，逗号分隔" onChange={e=>setExclude(e.target.value)}/></label><label>社区<input placeholder="默认全部" value={subs} onChange={e=>setSubs(e.target.value)}/></label></div></details>
  <div className="ax-row ax-foot"><span>{paid?'预览免费，确认后才会外发材料并计费。':'只找线索，需英文对象词。智能抽取支持纯中文提问。'}</span>
@@ -155,18 +155,18 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
   {run&&<section aria-live="polite"><small>研究任务</small><h1>{status?.stageLabel||'正在恢复进度'}</h1><progress max={100} value={status?.stepProgress?.percent}/>{status?.stepProgress?.studyId&&<button onClick={()=>go(goId(status.stepProgress.studyId))}>打开已保存的快照</button>}<p>{status?.errorMessage||'可离开此页面，返回任务链接继续查看。'}</p>
  <button onClick={()=>go('/reports/runs/'+run)}>管理任务</button></section>}
  {plan&&<section className="ax-preview" ref={el=>{if(el&&!el.dataset.shown){el.dataset.shown='yes';el.scrollIntoView({block:'nearest'})}}}>
- <small>{plan.plan.intent}　·　{plan.intent.strategy==='reuse'?'复用固定快照':plan.intent.strategy==='extend'?'追加新日期':'新研究'}　·　归档版本 {plan.plan.version.slice(0,10)}</small>
+ <small>{plan.plan.intent} · {plan.intent.strategy==='reuse'?'复用固定快照':plan.intent.strategy==='extend'?'追加新日期':'新研究'} · 归档版本 {plan.plan.version.slice(0,10)}</small>
  <h2>{plan.plan.question}</h2>
- <p>对象　{plan.plan.terms?.join('、')||'授权后自动生成英文检索方案'}</p>
+ <p>对象 {plan.plan.terms?.join('、')||'授权后自动生成英文检索方案'}</p>
  <p>{plan.plan.start} 至 {plan.plan.end} · {plan.plan.comments?'含评论':'仅帖子'} · {plan.plan.communities?.join(' / ')||'全部社区'}</p>
  {plan.intent.strategy!=='reuse'&&<p>每月候选上限 {plan.limits[0]} · 精读上限 {plan.limits[1]} 条 · 最多 {plan.intent.modelPolicy==='approved'?plan.limits[2]:1} 轮</p>}
  {plan.intent.modelPolicy==='approved'?<div className="ax-note"><b>DeepSeek Flash · 单题费用上限 ¥{plan.plan.maxMicroCny/1e6}</b><p>本次将问题、归档短摘录（每条至多 710 字符，含标题和上下文，另含日期和角色）及研究中间结果发送至 api.deepseek.com。可能包含发言人自述。按用量记账，超限中止。</p></div>:<p>本地执行 · ¥0 · 不发给模型</p>}
  <div className="ax-row"><button disabled={!caps.canWrite||busy} className="primary" onClick={submit}>{plan.intent.modelPolicy==='approved'?'授权本次研究并开始':plan.intent.objective==='analysis'?'确认并创建快照':'确认并生成报告'}</button><button onClick={()=>setPlan(undefined)}>返回调整</button></div></section>}
  {!sid&&!run&&items.length>0&&<div className="ax-history"><h2>最近研究</h2>{items.slice(0,historySize).map(i=><button onClick={()=>go(goId(i.id))} key={i.id}><span>{i.question}</span><small>{i.created_at.slice(0,10)} · {i.disposition==='approved'?'已核验':'待复核'}</small><ChevronRight size={16}/></button>)}{items.length>historySize&&<button onClick={()=>setHistorySize(historySize+8)}>显示更多研究</button>}</div>}
-  {study&&<><section><small>{study.manifest.start} — {study.manifest.end}　/　{({quick:'快速',standard:'标准',deep:'深入'} as Row)[study.manifest.depth]}　/　{study.disposition==='approved'?'自动研究稿':'部分结果 · 待复核'}</small>
+  {study&&<><section><small>{study.manifest.start} — {study.manifest.end} / {({quick:'快速',standard:'标准',deep:'深入'} as Row)[study.manifest.depth]} / {study.disposition==='approved'?'自动研究稿':'部分结果 · 待复核'}</small>
  <h1>{report.headline}</h1><p>{study.manifest.question}</p>{qual.retained>0&&<div className="ax-stats">{[['精读发言',qual.evidence],[qual.pending?'可检索条目':'保留事实',qual.retained],[qual.pending?'已索引发言':'有事实的发言',qual.sources],['不同讨论串',qual.threads]].map(([name,n])=><div key={name}><strong>{n}</strong><small>{name}</small></div>)}</div>}
  <p className="ax-lead">{report.summary}</p>{!qual.retained&&<p>{report.next}</p>}
- {study.review?.notes?.length>0&&<div className="ax-note"><b>审阅提示</b>　{study.review.notes.join(' · ')}</div>}
+ {study.review?.notes?.length>0&&<div className="ax-note"><b>审阅提示</b> {study.review.notes.join(' · ')}</div>}
  {study.relations?.length>0&&<div className="ax-row ax-relations">{study.relations.map((r:Row)=><button key={r.role} onClick={()=>open(r.point)}>{r.role} · {r.point.total} 条发言 ↗</button>)}</div>}
  <div className="ax-row">{current?.report&&<button className="primary" onClick={()=>go('/reports/'+current.report)}>阅读报告 ↗</button>}
  <button disabled={!caps.canWrite||busy} onClick={()=>action(async()=>{const p=await api('studies/'+sid+'/project',{});go('/projects?view=overview&projectId='+p.projectId)})}>保存至研究空间</button>
@@ -174,17 +174,17 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  <button disabled={!caps.canWrite||busy} onClick={()=>preview('reuse')}>复用快照成文</button>
  {caps.canSchedule&&<select aria-label="周计划更新方式" value={scheduleMode} onChange={e=>scheduleAs(e.target.value)}><option value="snapshot">固定快照成文</option><option value="incremental">追加新日期 · 本地</option></select>}
  <button disabled={caps.canSchedule!==true||!caps.canWrite||busy||(scheduleMode==='snapshot'&&study.disposition!=='approved')} onClick={()=>action(async()=>{
-   const result=await liveFetch<any>('/reports/schedules',{method:'POST',body:JSON.stringify({name:(scheduleMode==='snapshot'?'复核 · ':'增量 · ')+study.manifest.question.slice(0,110),template:study.manifest.template||'commerce',cadence:'weekly',enabled:false,config:{kind:'report',atlasMode:scheduleMode,topic:study.manifest.topic,primarySource:'explore_study',reuseStudyId:sid,skipLlm:true}})})
+   const result=await liveFetch<Row>('/reports/schedules',{method:'POST',body:JSON.stringify({name:(scheduleMode==='snapshot'?'复核 · ':'增量 · ')+study.manifest.question.slice(0,110),template:study.manifest.template||'commerce',cadence:'weekly',enabled:false,config:{kind:'report',atlasMode:scheduleMode,topic:study.manifest.topic,primarySource:'explore_study',reuseStudyId:sid,skipLlm:true}})})
    setError('已保存未启用的周计划 · '+result.schedule.name+'，可在自动化中心管理。')
  })}>保存周计划草稿</button><button onClick={()=>window.print()}>打印研究稿</button>{study.parent&&<button onClick={()=>go(goId(study.parent))}>父研究</button>}</div>
  <details><summary>交付范围与周期更新</summary><p><b>{study.manifest.question}</b></p><p>{study.report.summary}</p><small>自动稿仅限站内复核。固定快照只重新成文。增量计划只检索未覆盖的日期，不自动外发或产生模型费用。</small></details>
  <SourceReview study={study} months={caps.months||[]} inspect={inspect}/>
  <details><summary>方法、用量与增量研究</summary><p>{study.plan.terms.join(' · ')}</p><p>{study.plan.required}</p><p>请求 {study.usage.calls} 次 · {study.usage.tokens||0} tokens · 按账本估算 ¥{(Number(study.usage.micro_cny)/1e6).toFixed(4)}</p>
  {qual.delta&&<p>新增 {qual.delta.added} · 沿用 {qual.delta.same} · 移除 {qual.delta.removed}</p>}
- {study.coverage.map((c:Row)=><p key={c.round}>第 {c.round} 轮 · 选取 {c.selected} · {c.facts} 条候选事实　{c.stop}</p>)}
+ {study.coverage.map((c:Row)=><p key={c.round}>第 {c.round} 轮 · 选取 {c.selected} · {c.facts} 条候选事实 {c.stop}</p>)}
  {caps.months?.length&&new Date(Date.parse(study.manifest.end)+86400000).toISOString().slice(0,7)>caps.months.at(-1)?<p>已覆盖当前归档末尾，等待下一期数据。</p>:<div className="ax-row">扩展至（不含）<input type="date" value={until} onChange={e=>{setUntil(e.target.value);setPlan(undefined)}}/><button disabled={!caps.canWrite||busy||!until||until<=study.manifest.end} onClick={()=>preview('extend')}>增量检索 · 本地</button></div>}</details></section>
  {qual.retained>0&&<div className="ax-row"><button className="chosen" onClick={()=>document.getElementById('ax-panel')?.scrollIntoView()}>查看证据分布 ↓</button><small>{study.charts.map((c:Row)=>names[c.key]).join(' · ')}</small></div>}
- {report.findings.map((f:Row,i:number)=><section className="ax-finding" key={i}><small>0{i+1}　/　{f.section}　·　{f.threads} 串</small><h2>{f.title}</h2><p>{f.why}</p>
+ {report.findings.map((f:Row,i:number)=><section className="ax-finding" key={i}><small>0{i+1} / {f.section} · {f.threads} 串</small><h2>{f.title}</h2><p>{f.why}</p>
  {f.boundary&&<p className="ax-note">{f.boundary}</p>}{(f.action||f.test)&&<div className="ax-verify">{f.action&&<div><small>业务建议</small><p>{f.action}</p></div>}{f.test&&<div><small>验证方法</small><p>{f.test}</p></div>}</div>}<div className="ax-row">{[...f.support,...f.against].map((k:string,j:number)=><button key={k} onClick={()=>inspect(k)}>{f.support.includes(k)?'支持':'反例'} {j+1} ↗</button>)}</div></section>)}
  {qual.retained>0&&<section id="ax-panel"><h2>按问题探索证据</h2><div className="ax-row">{Object.entries(names).filter(([k])=>study.charts.some((c:Row)=>c.key===k)||k===op).map(([k,t])=><button disabled={busy} key={k} onClick={()=>choose(k)} className={op===k?'chosen':''}>{t}</button>)}</div>
  <div className="ax-row"><input aria-label="限定对象或场景" placeholder="限定对象或场景" value={word} onChange={e=>setWord(e.target.value)}/><label><input type="checkbox" checked={direct} onChange={e=>setDirect(e.target.checked)}/> 直接匹配</label><label><input type="checkbox" checked={personal} onChange={e=>setPersonal(e.target.checked)}/> 亲历或已行动</label><button disabled={busy||!op} onClick={()=>choose(op)}>应用筛选</button></div>
@@ -194,8 +194,8 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  {study.basic?.state==='ready'?<button onClick={()=>go('/explore?studyId='+study.basic.studyId)}>打开基础分析 · {study.basic.documents} 篇</button>:<button disabled={busy||!caps.canWrite} onClick={()=>action(async()=>{const basic=await api('studies/'+sid+'/basic',study.basic.state==='running'?undefined:{});setStudy({...study,basic})})}>{study.basic?.state==='running'?'刷新状态':study.basic?.state==='failed'?'重试基础分析':'计算基础统计'}</button>}</details>
  {report.next&&qual.retained>0&&<section><small>下一步验证</small><h2>{report.next}</h2></section>}</>}
  </main></div>
- <dialog ref={modal} className="ax-dialog"><div className="ax-head"><b>原声核对 · {page?.total} 条发言</b><button onClick={()=>modal.current?.close()}>关闭</button></div>
- {page?.items.map((x:Row,i:number)=><article key={i}><small>{x.day} · r/{x.group}</small><h3>{x.title}</h3>{x.claim.context&&<p>上文　{x.claim.context}</p>}<p>{x.text}</p>{x.claim.facts.map((f:Row)=><blockquote key={f.id}><mark>{f.raw}</mark><p>{f.relation?.role}　{f.mode}　{f.argument}</p>{f.relation&&<small>{f.relation.reason}　{Object.values(f.relation.slots||{}).join(' · ')}</small>}</blockquote>)}</article>)}
+ <dialog ref={modal} className="ax-dialog"><div className="ax-head"><b>原声核对 · {page?.total} 条发言{page?.offset>0?' · 从第 '+(page?.offset+1)+' 条开始':''}</b><button onClick={()=>modal.current?.close()}>关闭</button></div>
+ {page?.items.map((x:Row,i:number)=><article key={i}><small>{x.day} · r/{x.group}</small><h3>{x.title}</h3>{x.claim.context&&<p>上文 {x.claim.context}</p>}<p>{x.claim.facts.length?x.text:<mark>{x.text}</mark>}</p>{x.claim.facts.map((f:Row)=><blockquote key={f.id}><mark>{f.raw}</mark><p>{f.relation?.role} {f.mode} {f.argument}</p>{f.relation&&<small>{f.relation.reason} {Object.values(f.relation.slots||{}).join(' · ')}</small>}</blockquote>)}</article>)}
  <div className="ax-row">{evidence&&page&&page.offset>0&&<button onClick={()=>open(evidence,Math.max(0,page.offset-10))}>上一页</button>}{evidence&&page?.has_more&&<button onClick={()=>open(evidence,page.offset+10)}>下一页</button>}</div></dialog>
  </div>
 }

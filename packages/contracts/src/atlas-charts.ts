@@ -1,5 +1,6 @@
 // One ordered set of cells for the interactive study, report reader and offline export.
-type Row=Record<string,any>
+export type AtlasRecord=Record<string,any>
+type Row=AtlasRecord
 export const atlasNames:Record<string,string>={compare:'同条件对比',paths:'行为与结果',needs:'场景需求',opportunities:'验证机会',stances:'观点交锋',timeline:'发言时间',network:'属性关系',segments:'社区切片',signals:'少数信号',audit:'证据构成'}
 export function atlasLabel(r:Row){
  if(r.sides)return r.sides.map((s:Row)=>s.object).join(' / ')+' · '+r.scene+' · '+r.theme

@@ -1676,9 +1676,10 @@ export function registerExploreRoutes(app: FastifyInstance, pool: Pool, bridge: 
   const api = app.withTypeProvider<TypeBoxTypeProvider>();
   const read = { auth: { access: "authenticated", browserOnly: true } } as const;
 
-  api.post("/v1/explore/suggestions", { config: read, schema: { body: QuickSearchRequest } }, async (request, reply) => {
+  api.post("/v1/explore/suggestions", { config: read, schema: { body: Type.Object({...QuickSearchRequest.properties,extended:Type.Optional(Type.Boolean())},{additionalProperties:false}) } }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
-    return meaningSuggestions(pool, request.actor!, request.body);
+    const {extended,...input}=request.body;
+    return meaningSuggestions(pool, request.actor!, input,extended);
   });
 
   api.post("/v1/explore/quick-search", { config: read, schema: { body: QuickSearchRequest } }, async (request, reply) => {

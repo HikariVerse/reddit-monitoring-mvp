@@ -37,7 +37,11 @@ export function atlasBundle(a:Row,access:ReportScopeSummary['researchAccess']):A
    top.evidenceIds.push(...support,...against)
    const bind={scopeIds:[id],metricIds:[metric],evidenceIds:support}
    top.narrative!.findings.push({...bind,title:f.title,text:f.why,kind:'interpretation'})
-   if(f.boundary)top.narrative!.findings.push({...bind,title:against.length?'反例与边界':'适用边界',text:f.boundary,kind:'observation',evidenceIds:against.length?against:support})
+   if(f.boundary){
+     const counter=metric+'_counter'
+     if(against.length&&f.againstPoint)top.metrics.push({id:counter,label:'反例 · '+f.title,value:f.againstPoint.total,formatted:String(f.againstPoint.total),unit:'条',denominator:'反向发言',evidenceIds:against,population:{...f.againstPoint,label:'反例 · '+f.title,savedEvidenceIds:against},detailOnly:true})
+     top.narrative!.findings.push({...bind,title:against.length?'反例与边界':'适用边界',text:f.boundary,kind:'observation',metricIds:against.length?(f.againstPoint?[counter]:[]):[metric],evidenceIds:against.length?against:support})
+   }
    if(f.action)top.narrative!.findings.push({...bind,title:'业务建议 · '+f.section,text:f.action,kind:'recommendation'})
    if(f.test)top.narrative!.findings.push({...bind,title:'验证方案 · '+f.section,text:f.test,kind:'hypothesis'})
  }

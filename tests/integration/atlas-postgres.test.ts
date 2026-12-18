@@ -4,6 +4,7 @@ import {randomUUID} from 'node:crypto'
 import {testDatabase} from '../helpers/database'
 import {bootstrapOwner} from '../../src/modules/access/sql'
 import {pointEvidence} from '../../src/modules/research/points'
+import {pruneExpiredExploreStudies} from '../../src/modules/reports/sql'
 import {registerPoints} from '../../src/modules/research/service'
 import {runMigrations} from '../../src/storage/schema/run-migrations'
 
@@ -38,7 +39,12 @@ test('Atlas checks principal, source version, expiry, exact intersection, pagina
  await assert.rejects(read(user,src,['ax_unknown']))
  await pool.query("UPDATE report_explore_study SET expires_at=now()-interval '1 minute' WHERE study_id=$1",[id])
  await assert.rejects(read())
- await pool.query('DELETE FROM report_explore_study WHERE study_id=$1',[id])
+ const child='atlas_'+randomUUID()
+ await pool.query("INSERT INTO report_explore_study(study_id,owner_user_id,source_mode,scope_hash,data_version,request_json,response_json) VALUES($1,$2,'archive',$3,'v1','{}','{}')",[child,user,hash])
+ await pool.query("INSERT INTO research_artifact(study_id,parent_study_id,schema_version,engine_version,acl_digest,input_digest,result_digest,disposition,manifest,knowledge) VALUES($1,$2,'1','atlas-2.1',$3,$3,$3,'partial','{}','{}')",[child,id,hash])
+ await pool.query("UPDATE report_explore_study SET expires_at=now()-interval '2 hours' WHERE study_id=$1",[id])
+ assert.equal(await pruneExpiredExploreStudies(pool),1)
+ assert.equal((await pool.query("SELECT parent_study_id FROM research_artifact WHERE study_id=$1",[child])).rows[0].parent_study_id,null)
  await assert.rejects(read())
  assert.equal((await pool.query('select 1 from research_point')).rowCount,0)
 })
@@ -80,4 +86,12 @@ test('Atlas gateway quarantines broken JSON, blocks unknown replay and enforces 
  await assert.rejects(request('after'))
  assert.equal(api.mock.calls.length,3)
  assert.equal((await pool.query("select 1 from research_step where state='uncertain'")).rowCount,1)
+ const before=await pool.query("SELECT count(*) receipts, sum(micro_cny) debit FROM research_step")
+ await pool.query("UPDATE research_step SET expires_at=now()-interval '1 hour'")
+ await pruneExpiredExploreStudies(pool)
+ assert.ok((await pool.query("SELECT 1 FROM research_step WHERE payload IS NOT NULL")).rowCount)
+ await pool.query("UPDATE report_run SET state='failed',finished_at=now() WHERE id=$1",[run.id])
+ await pruneExpiredExploreStudies(pool)
+ assert.equal((await pool.query("SELECT 1 FROM research_step WHERE payload IS NOT NULL")).rowCount,0)
+ assert.deepEqual((await pool.query("SELECT count(*) receipts, sum(micro_cny) debit FROM research_step")).rows,before.rows)
 })

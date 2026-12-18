@@ -72,7 +72,7 @@ export async function generate(deps:ReportOrchestratorDeps,id:string,arg:Payload
   await hold.settle(a+b,false);paid=true
   const choice=r.choices[0]
   let obj
-  try{if(choice.finish_reason==='stop')obj=JSON.parse(choice.message.content)}catch{}
+  try{if(choice.finish_reason==='stop')obj=JSON.parse(choice.message.content)}catch{ /* malformed response is quarantined below */ }
   if(!obj||Array.isArray(obj)||typeof obj!=='object'||m.stage==='extract'&&!Array.isArray(obj.facts)||m.stage==='ground-keyed'&&!Array.isArray(obj.ok)||m.stage==='relations'&&(!obj.rows||typeof obj.rows!=='object'||Array.isArray(obj.rows)))obj=null
   await pool.query('UPDATE research_step SET state=$3,micro_cny=$4,tokens=$5,payload=$6,updated_at=now() WHERE run_id=$1 AND step_key=$2',
    [id,step,obj?'succeeded':'rejected',2*a+8*b,a+b,obj])

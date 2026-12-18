@@ -134,7 +134,7 @@ test("MCP SDK OAuth discovery, consent, exact PKCE binding and self-service revo
   const connected=new Client({name:"oauth-read",version:"1"});
   await connected.connect(transport());
   assert.deepEqual((await connected.listTools()).tools.map(tool=>tool.name),
-    ["schedules","schedule","create_schedule","edit_schedule","studies","study","evidence","save_study"]);
+    ["schedules","schedule","create_schedule","edit_schedule","studies","study","search_content","start_explore","evidence","save_study"]);
   const plans=await connected.callTool({name:"schedules",arguments:{}});
   assert.equal((plans.structuredContent as {total:number}).total,0);
   await connected.close();

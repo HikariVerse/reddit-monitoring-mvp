@@ -22,7 +22,7 @@ test("renewal requests are self-scoped, templates revisioned and multi-group mem
     const headers={origin,cookie:res.headers["set-cookie"]!.toString().split(";")[0]};
     return async (path:string,payload?:Record<string,unknown>,expected=200)=>{
       const reply=await app.inject({method:payload?(path==="-template"?"PATCH":"POST"):"GET",
-        url:"/v1/access/subscription"+path,headers,payload});
+        url:path==="/preference"?"/v1/workspace/subscription-preference":"/v1/access/subscription"+path,headers,payload});
       assert.equal(reply.statusCode,expected,reply.body);
       return reply.json();
     };

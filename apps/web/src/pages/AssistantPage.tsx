@@ -141,7 +141,7 @@ export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,c
           )}
         </div>
       )}
-      <div className="ast-prompts">{prompts.map(s=><button key={s} disabled={ask.isPending||awaiting} onClick={()=>send(s,model)}>{s}</button>)}</div>
+      <div className="ast-prompts">{signedIn&&draft.trim().length>=2&&<button type="button" disabled={ask.isPending||awaiting} onClick={()=>go('/explore?'+new URLSearchParams({view:'atlas',q:draft.trim()}))}>以此问题发起智能研究 ↗</button>}{prompts.map(s=><button key={s} disabled={ask.isPending||awaiting} onClick={()=>send(s,model)}>{s}</button>)}</div>
       <form onSubmit={e=>{e.preventDefault();send(draft,model)}}>
         <textarea rows={2} maxLength={600} value={draft} aria-label="问题" disabled={ask.isPending}
           placeholder={object?'例如，列出前三条原文依据':'输入问题或任务，例如「搜索 旅行背包」'} onChange={e=>setDraft(e.target.value)}

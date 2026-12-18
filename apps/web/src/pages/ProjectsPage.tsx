@@ -65,6 +65,7 @@ import {
   type SignalType,
   validateFilterInput,
 } from '../contracts/api';
+import AtlasPage from './AtlasPage'
 import { useI18n } from '../i18n/translations';
 
 interface ProjectsPageProps {
@@ -906,6 +907,8 @@ export function ProjectsPage({
           </button>
         </div>
       ) : !legacyAnalysis && selectedProject && activeView === 'overview' && !projectStudyQuery.isError && projectStudyQuery.data?.study ? (
+        projectStudyQuery.data.study.studyId.startsWith('atlas_')?
+        <AtlasPage key={projectStudyQuery.data.study.studyId} owner={actor.userId} search={'?view=atlas&studyId='+projectStudyQuery.data.study.studyId} go={go}/> :
         <ExploreInsightsWorkspace embedded key={selectedProject.id+":"+projectStudyQuery.data.study.studyId} initialProjectId={selectedProject.id}
           savedProjectStudy={projectStudyQuery.data.study} initialRequest={projectStudyQuery.data.request} onNavigate={go} />
       ) : !legacyAnalysis && selectedProject && activeView === 'overview' && projectStudyQuery.isLoading ? (

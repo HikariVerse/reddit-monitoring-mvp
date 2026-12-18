@@ -251,8 +251,10 @@ export function WorkbenchShell({
     [recentReportRuns],
   );
 
-  const [collapsed, setCollapsed] = useState(route==='/explore');
-  useEffect(()=>{setCollapsed(route==='/explore')},[route]);
+  const [sidePreference,chooseSide]=useState<{key:string;value:boolean}>()
+  const sideKey=route+window.location.pathname
+  const collapsed=sidePreference?.key===sideKey?sidePreference.value:
+    route==='/explore'||/^\/reports\/[a-f0-9-]{36}$/.test(window.location.pathname)
   const [recentOpen, setRecentOpen] = useState(true);
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [mobileSideOpen, setMobileSideOpen] = useState(false);
@@ -351,7 +353,7 @@ export function WorkbenchShell({
         return;
       }
       if (!typing && e.key === '[') {
-        setCollapsed((v) => !v);
+        chooseSide({key:sideKey,value:!collapsed});
       }
     };
     window.addEventListener('keydown', onKey);
@@ -391,7 +393,7 @@ export function WorkbenchShell({
 
   const navigateDomain = useCallback(
     (path: string) => {
-      setCollapsed(path==='/explore');
+      chooseSide(undefined);
       setOpenPop(null);
       onNavigate(path);
     },
@@ -667,7 +669,7 @@ export function WorkbenchShell({
                 <button
                   type="button"
                   className="rail-btn rail-tool"
-                  onClick={() => setCollapsed((v) => !v)}
+                  onClick={() => chooseSide({key:sideKey,value:!collapsed})}
                   aria-label={t('Toggle sidebar', '折叠侧边栏')}
                   aria-expanded={!collapsed}
                 />

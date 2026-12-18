@@ -1,3 +1,4 @@
+import {words} from '../assistant/passages'
 type Row=Record<string,any>
 const good=(r:Row)=>!r.exclude&&!r.duplicateOf
 // Keep independent R4 samples and Atlas denominators separate.
@@ -45,8 +46,14 @@ export function review(doc:Row,consumer?:Row) {
 export function windows(doc:Row,text:string,offset:number,month?:string){
  const q=text.trim().toLowerCase()
  const accepted=new Set(doc.facts.filter(good).map((x:Row)=>x.ref))
- const selected=doc.evidence.filter((e:Row)=>(!month||e.date.startsWith(month))&&(e.body||e.title).toLowerCase().includes(q))
+ const tokens=words(q)
+ const selected=doc.evidence.map((e:Row,index:number)=>{
+  const body=[e.title,e.context,e.body].join(' ').toLowerCase()
+  const exact=body.includes(q)
+  const hits=tokens.filter(k=>body.includes(k))
+  return {...e,index,score:exact?100:hits.length,hits}
+ }).filter((e:Row)=>(!month||e.date.startsWith(month))&&e.score>0).sort((a:Row,b:Row)=>b.score-a.score)
  return {total:selected.length,threads:new Set(selected.map((r:Row)=>r.thread)).size,offset,
-  items:selected.slice(offset,offset+8).map((e:Row)=>({title:e.title,group:e.sub,day:e.date,text:e.body||e.title,role:e.role,
+  items:selected.slice(offset,offset+8).map((e:Row)=>({index:e.index,hits:e.hits,title:e.title,group:e.sub,day:e.date,text:e.body||e.title,role:e.role,
     inherited:e.round===0,indexed:accepted.has(e.ref)}))}
 }

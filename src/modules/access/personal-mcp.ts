@@ -18,7 +18,11 @@ import { personalPrincipal } from "./personal-principal";
 import { checkMcpGrant, isWrite, McpScopes } from "./mcp-grants";
 import { oauthConfig, registerMcpOAuth } from "./mcp-oauth";
 import { getEffectiveEntitlements } from "./subscriptions";
-import { readResearchRun, saveResearchProject, startResearchReport } from "./research-actions";
+import {prepare,readArtifact} from '../research/service'
+import {hash} from '../research/worker'
+import {windows} from '../research/review'
+import {startOrReuseReportRun} from '../reports/orchestrator'
+import { currentActor,recordWrite,readResearchRun, saveResearchProject, startResearchReport } from "./research-actions";
 import { executeSchedule, scheduleTools } from "./mcp-schedules";
 
 async function news(pool: Pool, actor: Actor, topic?: string) {
@@ -39,6 +43,8 @@ const tools = [
   ["studies", "study", "查看最近十项研究中当前可读的快照、样本数和研究 ID", [], []],
   ["study", "study", "按 studies 返回的 ID 读取研究发现、口径和证据引用", ["id"], []],
   ["search_content", "study", "按关键词检索授权范围内的站内原始内容、词义分类与讨论线索", ["query"], ["limit"]],
+  ["research", "report.create", "从自然语言问题创建 Atlas 本地研究和报告。仅检索英文对象词，不调用外部模型。需要 study 权限，纯中文可传 topic。", ["question","requestId"], ["topic"]],
+  ["follow_up", "study", "按新问题检索授权研究全部精读窗口，返回可定位发言的链接。未命中不表示全库没有。", ["id","question"], ["offset"]],
   ["start_explore", "project.save", "按关键词发起一次多平台探索分析并保存快照（不调用模型扩词），返回 studyId、样本数与探索页面链接", ["query"], ["purpose"]],
   ["evidence", "study", "按 study 返回的引用分页核查原始证据。用引用中的 studyId 作为 id，引用 id 作为 evidenceId。", ["id", "evidenceId"], ["offset","limit"]],
   ["save_study", "project.save", "保存到自己的私有项目。省略 projectId 时复用已绑定项目或新建私有项目。重复调用不会移动或重命名项目。", ["studyId"], ["projectId", "name"]],
@@ -46,6 +52,7 @@ const tools = [
 ] as const;
 
 const fields: Record<string, {description: string; maxLength?: number; format?: string}> = {
+  question: {description:"自然语言研究问题",maxLength:600},
   studyId: { description: "研究链接中 studyId 参数的值" },
   projectId: { description: "自己的私有项目 ID", format: "uuid" },
   runId: { description: "create_report 返回的 runId 或 report_runs 中的 id", format: "uuid" },
@@ -71,6 +78,25 @@ function invalidParameter(key:string, value:unknown) {
 async function execute(pool: Pool, archive: ArchiveRuntimeFacade, actor: Actor, origin: string,
   name: string, args: Record<string, string>) {
   const { id, evidenceId, topic } = args;
+  if(name==='follow_up'){
+    if(args.question.length>120)fail(400,'follow_up_too_long')
+    const entry=await readArtifact({pool,archiveRuntime:archive},actor,id)
+    const selected=windows(entry.knowledge,args.question,Number(args.offset)||0)
+    return {...selected,scope:'只检索本次研究窗口，命中不代表核验通过',catalog:entry.knowledge.evidence.length,
+      items:selected.items.map((e:any)=>({...e,url:origin+'/explore?view=atlas&studyId='+encodeURIComponent(id)+'&window='+e.index}))}
+  }
+  if(name==='research'){
+    if(!actor.scopes.includes('study'))fail(403,'study_scope_required')
+    const requester=await currentActor(pool,actor,'report.create')
+    const deps={pool,archiveRuntime:archive}
+    const plan=await prepare(deps,requester,{question:args.question,topic:args.topic,depth:'quick',strategy:'fresh',objective:'report',
+     modelPolicy:'off',maxTokens:0,scope:{sourceMode:'archive',includeComments:true}})
+    const key='mcp_atlas_'+hash([requester.sessionId,args.requestId])
+    const run=await startOrReuseReportRun(deps,requester,{idempotencyKey:key,title:plan.question.slice(0,100),template:plan.template,
+      question:plan.question,topic:plan.topic,primarySource:'archive',skipLlm:true,useModelTerms:false},
+      {executionKind:'report',atlas:plan,onInserted:(client,runId)=>recordWrite(client,requester,'report.create',runId,key)})
+    return {runId:run.id,state:run.state,model:'off',url:origin+'/explore?view=atlas&run='+run.id}
+  }
   if (name === "save_study") {
     const saved = await saveResearchProject(pool, archive, actor, {
       studyId:args.studyId, projectId:args.projectId, name:args.name,
@@ -283,7 +309,9 @@ export function registerPersonalMcp(app: FastifyInstance, pool: Pool, archive: A
         capabilities: { tools: {} }, serverInfo: { name: "siftline", version: "1.0.0" },
       });
       if (msg.method === "ping") return ok({});
-      const allowed = tools.filter(([, scope]) => actor.scopes.includes(scope));
+      const allowed = tools.filter(([name, scope]) => actor.scopes.includes(scope)&&
+        (name!=='follow_up'||process.env.ATLAS_ENABLED==='1')&&
+        (name!=='research'||(actor.scopes.includes('study')&&process.env.ATLAS_ENABLED==='1'&&process.env.ATLAS_WRITE==='1')));
       const automation=scheduleTools(actor);
       if (msg.method === "tools/list") return ok({ tools: [...automation,...allowed.map(([name, scope, description, required, optional]) => ({
         name, description, annotations: { readOnlyHint: !isWrite(scope), destructiveHint: false, idempotentHint: name !== "start_explore", openWorldHint: false },

@@ -153,9 +153,10 @@ function meaning(forms:ReturnType<typeof queryForms>,context:string){
   return matches?.length===1 ? matches[0].id : undefined;
 }
 
-export async function meaningSuggestions(pool:Pool,actor:Actor,input:QuickSearchRequest):Promise<MeaningSuggestions>{
+export async function meaningSuggestions(pool:Pool,actor:Actor,input:QuickSearchRequest,extended=false):Promise<MeaningSuggestions>{
   const normalized=normalizeScope(input);
   const {forms,terms,query}=normalized;
+  if(!forms&&!extended)return {choices:[]};
   const {sql,values}=quickScope(actor,normalized);
   // Return only matching context internally, never complete source rows or identities.
   // The limit, ordering and 130-character lead-in mirror the optional quick preview.
@@ -175,8 +176,8 @@ export async function meaningSuggestions(pool:Pool,actor:Actor,input:QuickSearch
       if (m) counts.set(m, (counts.get(m) ?? 0) + 1);
     }
     const matched = forms.meanings.filter((choice) => (counts.get(choice.id) ?? 0) > 0);
-    // If the headword is a known polyseme (e.g. Apple), always expose its canonical senses even if stored count is 0 on one side.
-    const list = matched.length >= 2 ? matched : forms.meanings;
+    if(!extended)return {choices:matched.map(({id,label})=>({id,label}))};
+    const list=matched;
     return {
       choices: list.map(({ id, label, includeTerms, excludeTerms }) => ({
         id,

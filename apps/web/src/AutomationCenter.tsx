@@ -61,6 +61,8 @@ function PlanForm({plan,params,close,saved,onNavigate,seed}:EditorProps & {seed?
   const projectId = seed ? seed.projectId : plan?.projectId || param('projectId') || undefined;
   const monitorId = seed?undefined:plan?.monitorId || param('monitorId') || undefined;
   const source = String(cfg.primarySource ?? (monitorId?'monitor':projectId && plan?.template!=='industry'?'project':'stories'));
+  const atlasSource=String(seed?.studyId??cfg.reuseStudyId??'').startsWith('atlas_')
+  const [atlasMode,setAtlasMode]=useState(String(cfg.atlasMode??'snapshot'))
   const [pinned,setPinned] = useState(source==='explore_study'||!!seed?.blocked);
   const aiFilters = (cfg.aiFilters ?? (!seed && !projectId && !monitorId && param('source')==='ai_events'?{
     precision:param('precision')==='day'?'day':undefined,vendor:param('vendor')||undefined,eventType:param('eventType')||undefined,eventStatus:param('eventStatus')||undefined,
@@ -124,7 +126,7 @@ function PlanForm({plan,params,close,saved,onNavigate,seed}:EditorProps & {seed?
       ...(freq==='custom_interval'&&interval!==plan?.intervalMinutes?{intervalMinutes:interval}:{}),
       ...(freq!==plan?.cadence?{cadence:freq}:{}),...(zone!==plan?.timezone?{timezone:zone}:{}),
       config:pinned?{...(!plan?{}:cfg),kind:'report',primarySource:'explore_study',reuseStudyId:seed?.studyId??cfg.reuseStudyId,
-        topic,skipLlm:true,useModelTerms:false}: {...cfg,...(!plan?{kind:'report',primarySource:source,skipLlm:true,useModelTerms:false}:{}),
+        topic,skipLlm:true,useModelTerms:false,...(atlasSource?{atlasMode}:{})}: {...cfg,...(!plan?{kind:'report',primarySource:source,skipLlm:true,useModelTerms:false}:{}),
         ...(!collection?{topic:topic.trim(),windowMode:mode,windowDays:bounds.windowDays,windowStart:bounds.windowStart,windowEnd:bounds.windowEnd,
           ...(aiFilters?{aiFilters}:source==='stories'?{feedSelection:selection,sourceGroup:group.trim(),storyView:hot?'hot':'latest'}:{})}:{})}};
     if(plan) update.mutate({id:plan.id,body:{...body,ifRevision:plan.revision}},{onSuccess:r=>saved(r.schedule)});
@@ -146,7 +148,8 @@ function PlanForm({plan,params,close,saved,onNavigate,seed}:EditorProps & {seed?
         <option value="fixed">固定原研究成员（{seed.count} 条）</option>
       </select>
     </label>}
-    {pinned?<p>仅复用原研究快照，每次核验访问权限。资料不会更新，快照过期后无法生成。{seed?.blocked && '这项研究包含无法完整迁移的条件，仅可固定成员。'}</p>:
+    {pinned&&atlasSource&&<label className="wb-field">研究更新方式<select className="wb-select" value={atlasMode} onChange={e=>setAtlasMode(e.target.value)}><option value="snapshot">固定快照重复成文</option><option value="incremental">追加新日期 · 本地检索</option></select></label>}
+    {pinned&&atlasSource&&atlasMode==='incremental'?<p>只检索快照结束日之后的归档材料。没有新日期就跳过，不自动投递。版本变化需要复核。</p>:pinned?<p>仅复用原研究快照，每次核验访问权限。资料不会更新，快照过期后无法生成。{seed?.blocked && '这项研究包含无法完整迁移的条件，仅可固定成员。'}</p>:
       source!=='monitor'&&source!=='stories'&&<div className="service-config">
         <strong>每次重新取样 · {scope.platforms?.join(' / ')||sourceNames[source]||source}</strong>
         <p>{cfg.analysisFocus==='price'?'价格专题 · ':cfg.analysisFocus==='events'?'事件专题 · ':cfg.analysisFocus==='feedback'?'反馈专题 · ':''}{scope.question} {scope.subreddits?.join(' / ')}</p>
@@ -386,7 +389,7 @@ function Center({search,onNavigate}:Props) {
               </div>
             </div>
             <div className="auto-scope">{p.config.aiFilters?'AI 发布日历':sourceNames[String(p.config.primarySource)] || (p.config.reuseStudyId?'研究快照':p.projectId?'项目资料':'资讯')}
-              {p.config.topic?' · '+String(p.config.topic):''} · {p.config.reuseStudyId?'固定成员':p.config.windowMode==='fixed'?'固定日期':p.config.windowMode==='recent_days'?'最近 '+String(p.config.windowDays)+' 日':p.config.windowMode==='period'?'上一周期':p.config.windowMode==='cumulative'?'累计资料':'回溯 '+p.windowHours+' 小时'}</div>
+              {p.config.topic?' · '+String(p.config.topic):''} · {p.config.atlasMode==='incremental'?'按新日期追加 · 仅站内':p.config.reuseStudyId?'固定快照 · 重复成文':p.config.windowMode==='fixed'?'固定日期':p.config.windowMode==='recent_days'?'最近 '+String(p.config.windowDays)+' 日':p.config.windowMode==='period'?'上一周期':p.config.windowMode==='cumulative'?'累计资料':'回溯 '+p.windowHours+' 小时'}</div>
             {p.lastError && <div role="alert">{p.lastError}
               {p.retryAfter && p.enabled && <p>原排期保留，系统将在 {local(p.retryAfter,p.timezone)} 后重试。可先核对来源与日期。</p>}
               {detached && <p>关联项目已移除，请重新选择资料创建计划。</p>}

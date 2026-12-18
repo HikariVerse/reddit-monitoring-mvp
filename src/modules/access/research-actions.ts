@@ -112,7 +112,7 @@ export async function startResearchReport(pool: Pool, archive: ArchiveRuntimeFac
     "SELECT plan_json->>'projectId' AS project_id FROM report_run WHERE owner_user_id=$1 AND idempotency_key=$2",
     [actor.userId,idempotencyKey]);
   const run = await startOrReuseReportRun({pool, archiveRuntime:archive}, actor, {
-    idempotencyKey, template:"commerce", primarySource:"explore_study", reuseStudyId:studyId,
+    idempotencyKey, template:entry?.manifest.template||"commerce", primarySource:"explore_study", reuseStudyId:studyId,
     projectId: previous ? previous.project_id : study.projectId, topic,
     title: title?.trim() || (topic || "研究").slice(0,180) + " · 数据报告",
     skipLlm:true, useModelTerms:false,
