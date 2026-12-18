@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import { ArrowUpRight, CheckCheck, ClipboardList, Download, ScanSearch } from 'lucide-react';
-import {actions,readConsumer,topics,type ConsumerReview} from '../../../../packages/contracts/src/consumer';
+import {actions,scopedConsumer,readConsumer,topics,type ConsumerReview} from '../../../../packages/contracts/src/consumer';
 import './consumer-board.css';
 import {compareOrders,orderTemplate} from '../../../../packages/contracts/src/order-check';
 
@@ -53,6 +53,7 @@ function Orders({themes}:{themes:string[]}){
 export function ConsumerBoard({review,source,onOpen,archived=false}:{
  review:ConsumerReview;source:string;archived?:boolean;onOpen:(id:string,title:string,event:{saved?:string[]})=>void
 }){
+ review=scopedConsumer(review);
  const view=readConsumer(review);
  const [mode,changeMode]=useState('target');
  const trace=review.trace;

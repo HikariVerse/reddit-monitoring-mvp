@@ -85,6 +85,7 @@ class Plan(BaseModel):
     actions:list[str]
     operators:list[str]
     required:str
+    must:list[str]=[]
     strict:bool=False
     start:datetime.date
     end:datetime.date
@@ -132,7 +133,7 @@ def ask(req,stage,prompt,data,limit,refs=()):
 SIZES={'quick':(180,80,1),'standard':(520,300,2),'deep':(1400,1350,3)}
 def plan(req):
     if req.provider=='deepseek':
-        p=ask(req,'plan','''规划一项商业研究，档案为2026年8到10月英文Reddit。按问题和预期决策生成 {"title":"中文短标题","decision":"真实决策","subjects":["规范对象，英文品牌或简明中文事件"],"aliases":{"规范对象":["英文名及常用型号缩写"]},"terms":["纯英文对象检索短式"],"queries":["完整英文语义追问"],"conditions":["短中文适用场景"],"aspects":["简短中文属性或争议维度"],"actions":["可能出现的实际动作动词短语"],"operators":["分析能力"],"required":"证据准入与反例要求","strict":false,"start":"2026-08-01","end":"2026-10-31"}。6-10个检索式，每式1-3个实词AND，多个检索式OR。必须有仅对象广义词及具体型号，双对象须给共现式，另给4个细分语义问题含反例。conditions/aspects/actions分别6至10个短词供归纳起点，不限制新发现。竞品时以比较对象为subjects，舆情以主张或事件为对象。strict仅在明确只限已发生行为时为true。结合场景选3-7项最有用的分析能力。'''+dump(OPS),clean(req.question),1750)
+        p=ask(req,'plan','''规划一项商业研究，档案为2026年8到10月英文Reddit。按问题和预期决策生成 {"title":"中文短标题","decision":"真实决策","subjects":["规范对象，英文品牌或简明中文事件"],"aliases":{"规范对象":["英文名及常用型号缩写"]},"terms":["纯英文对象检索短式"],"queries":["完整英文语义追问"],"conditions":["短中文适用场景"],"aspects":["简短中文属性或争议维度"],"actions":["可能出现的实际动作动词短语"],"operators":["分析能力"],"must":["中文短语表示每项必须由本人原话证明的事实条件，没有则空数组"],"required":"证据准入与反例要求","strict":false,"start":"2026-08-01","end":"2026-10-31"}。6-10个检索式，每式1-3个实词AND，多个检索式OR。必须有仅对象广义词及具体型号，双对象须给共现式，另给4个细分语义问题含反例。conditions/aspects/actions分别6至10个短词供归纳起点，不限制新发现。竞品时以比较对象为subjects，舆情以主张或事件为对象。must最多五个，用户明确限定的子型号、人群、场景、动因、完成行为、方向必须分项列出；不要把可选例子、正反两种结论或研究方法当作条件。开放探索不要人为设置条件。strict仅在明确只限已发生行为时为true。结合场景选3-7项最有用的分析能力。'''+dump(OPS),clean(req.question),1750)
     else:
         old=existing(req)
         if old and 'subjects' in old['plan']:p=old['plan'].copy()

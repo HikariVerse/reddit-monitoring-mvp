@@ -80,7 +80,13 @@ export function consumerSections(ids:string[],question:string){
  const subset=['executive_summary','scope_overview',...chosen,'business_actions','sources_appendix'].filter(id=>ids.includes(id));
  return subset.length>=5?subset:ids;
 }
-export function readConsumer(review:ConsumerReview){
+export function scopedConsumer(review:ConsumerReview):ConsumerReview{
+ const specific=new Set(['hair','floor','navigation','dock'])
+ const examples=review.examples.map(e=>specific.has(e.topic)&&!/vacuum|robovac|roomba|roborock|dreame|ecovacs|suction|brush roll|吸尘|扫地|清扫|扫拖/i.test(e.product+' '+e.quote)?{...e,topic:'other'}:e)
+ return {...review,examples,patterns:review.patterns?.filter(p=>!specific.has(p.topic)||examples.some(e=>e.topic===p.topic))}
+}
+export function readConsumer(input:ConsumerReview){
+ const review=scopedConsumer(input);
  const [title,primary,note]=tasks[review.task]??tasks.issues;
  const count=primary.reduce((n,key)=>n+(review.counts[key]??0),0);
  const direct=review.examples.filter(e=>primary.includes(e.kind)&&e.check!=='conflict').sort((a,b)=>Number(b.check==='support')-Number(a.check==='support'));

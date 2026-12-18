@@ -18,7 +18,7 @@ export function budgetLimit(){
 }
 export const modelReady=()=>process.env.ATLAS_MODEL_ENABLED==='1'&&!!process.env.DEEPSEEK_API_KEY&&budgetLimit()>0
 export const paidAllowed=(arg:Payload)=>modelReady()&&arg.strategy==='fresh'&&arg.modelPolicy==='approved'&&arg.maxTokens>0
-const stages=['plan','focus','challenge','extract','ground-keyed','concepts','lexical-scope','admission','actions','predicate','brief','review']
+const stages=['plan','focus','challenge','extract','ground-keyed','concepts','lexical-scope','admission','relations','brief','review']
 export async function generate(deps:ReportOrchestratorDeps,id:string,arg:Payload,m:Payload,verify:()=>Promise<void>){
  const {pool}=deps
  if(!paidAllowed(arg)||arg.modelPolicy!=='approved'||!stages.includes(m.stage))fail(403,'model_not_granted')
@@ -29,13 +29,13 @@ export async function generate(deps:ReportOrchestratorDeps,id:string,arg:Payload
  if(content.length>cfg.maxInputChars||!Number.isInteger(m.limit)||m.limit>cfg.maxOutputTokens)fail(422,'model_input_limit_'+m.stage)
  const refs=[...new Set<string>(m.refs)]
  if(refs.some(k=>!/^[a-f0-9]{64}$/.test(k)))fail(422,'invalid_ref')
- if(m.stage==='extract'||m.stage==='ground-keyed'){
-   const windows=m.stage==='extract'?Object.values(m.data[2]):m.data[3].map((item:any)=>item[0])
+ if(['extract','ground-keyed','relations'].includes(m.stage)){
+   const windows=m.stage==='extract'?Object.values(m.data[2]):m.data[m.stage==='relations'?2:3].map((item:any)=>item[0])
    if(!windows.length||windows.length!==refs.length||windows.some((packet:any)=>!Array.isArray(packet)||packet.length!==5||Array.from(packet.slice(2).join('')).length>710))fail(422,'invalid_window')
  }else if(refs.length)fail(422,'unexpected_window')
  const step=m.stage+':'+hash(messages)
  const digest=hash([messages,m.limit])
- const quarantine=()=>m.stage==='extract'?{facts:[],quarantined:refs.length}:m.stage==='ground-keyed'?{ok:[],quarantined:refs.length}:null
+ const quarantine=()=>m.stage==='extract'?{facts:[],quarantined:refs.length}:m.stage==='ground-keyed'?{ok:[],quarantined:refs.length}:m.stage==='relations'?{rows:{},quarantined:refs.length}:null
  const previous=await pool.query('SELECT state,payload FROM research_step WHERE run_id=$1 AND step_key=$2',[id,step])
  if(previous.rowCount){
   if(previous.rows[0].state==='succeeded'&&previous.rows[0].payload)return previous.rows[0].payload
@@ -73,7 +73,7 @@ export async function generate(deps:ReportOrchestratorDeps,id:string,arg:Payload
   const choice=r.choices[0]
   let obj
   try{if(choice.finish_reason==='stop')obj=JSON.parse(choice.message.content)}catch{}
-  if(!obj||Array.isArray(obj)||typeof obj!=='object'||m.stage==='extract'&&!Array.isArray(obj.facts)||m.stage==='ground-keyed'&&!Array.isArray(obj.ok))obj=null
+  if(!obj||Array.isArray(obj)||typeof obj!=='object'||m.stage==='extract'&&!Array.isArray(obj.facts)||m.stage==='ground-keyed'&&!Array.isArray(obj.ok)||m.stage==='relations'&&(!obj.rows||typeof obj.rows!=='object'||Array.isArray(obj.rows)))obj=null
   await pool.query('UPDATE research_step SET state=$3,micro_cny=$4,tokens=$5,payload=$6,updated_at=now() WHERE run_id=$1 AND step_key=$2',
    [id,step,obj?'succeeded':'rejected',2*a+8*b,a+b,obj])
   if(!obj&&quarantine())return quarantine()

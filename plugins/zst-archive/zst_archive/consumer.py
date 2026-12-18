@@ -296,6 +296,8 @@ def extract(study, request):
                 if context and not PRODUCT.search(prev) and prev + " " + s in text:
                     topic = context
                     quote = prev + " " + s
+            if topic in ('hair','dock','floor','navigation') and not (VACUUM.search(quote) or re.search(r'vacuum|roborock|dreame|ecovacs|suction|brush roll|吸尘|扫地|清扫',product+' '+quote,re.I)):
+                topic='other'
             cause = (
                 reason_span(s, m)
                 if label

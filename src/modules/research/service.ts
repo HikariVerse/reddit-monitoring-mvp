@@ -34,6 +34,7 @@ export async function readArtifact(d:Deps,a:Actor,id:string){
  WHERE s.owner_user_id=$1 AND s.study_id=$2 AND s.expires_at>now()`,[a.userId,id])
  if(!r)fail(404,'research_not_found')
  if(r.grant_id!==sourceId||sourceId!==r.manifest.source||(!r.manifest.r4Study&&r.data_version!==r.manifest.version))fail(409,'archive_version_changed')
+ if(r.disposition==='approved'&&!review(r.knowledge,r.consumer).canApprove)r.disposition='partial'
  return r
 }
 export async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
@@ -78,7 +79,7 @@ export function findingPoints(id:string,doc:Row){
  })
 }
 export async function registerPoints(db:{query:Function},id:string,doc:Row,parts:Row){
- const facts=new Map<string,Row>(doc.facts.filter(valid).map((f:Row)=>[f.id,f]))
+ const facts=new Map<string,Row>(doc.facts.filter((f:Row)=>!f.duplicateOf).map((f:Row)=>[f.id,f]))
  const points:Row[]=[]
  for(const part of Object.values(parts)){
   const digest=hash(part.filters)
@@ -127,6 +128,11 @@ export async function executeResearch(d:Deps,actor:Actor,id:string,arg:Row,progr
    doc.quality.warnings.push('已隔离 '+loss.batches+' 批格式无效的返回，涉及 '+loss.fragments+' 条材料，结论不覆盖这些批次。')
    doc.quality.quarantine=loss
  }
+ const check=review(doc)
+ if(!check.canApprove){
+   doc.quality.warnings=check.notes
+   doc.disposition='partial'
+ }
  const sid='atlas_'+randomUUID()
  const from=arg.start+'T00:00:00Z',to=arg.end+'T23:59:59Z'
  const query=(doc.plan.terms[0]||arg.topic).slice(0,256)
@@ -157,7 +163,13 @@ export async function executeResearch(d:Deps,actor:Actor,id:string,arg:Row,progr
   await c.query(`INSERT INTO research_artifact(study_id,origin_run_id,parent_study_id,schema_version,engine_version,acl_digest,input_digest,result_digest,disposition,manifest,knowledge)
     VALUES($1,$2,$3,'1','atlas-2.1',$4,$5,$6,$7,$8,$9)`,[sid,id,arg.baseStudyId,hash([actor.userId,arg.source]),hash(arg),hash(doc),doc.disposition,arg,doc])
   const proof=findingPoints(sid,doc)
-  await registerPoints(c,sid,doc,{...doc.analysis,finding:{operator:'finding',rows:proof,filters:{}}})
+  const makePoint=(refs:string[])=>({refs,n:new Set(refs.map(k=>byId.get(k)!.thread)).size})
+  const byId=new Map<string,Row>(doc.facts.filter((f:Row)=>!f.duplicateOf).map((f:Row)=>[f.id,f]))
+  const counter:Row[]=doc.report.findings.map((f:Row)=>makePoint(f.against))
+  doc.relations=['支持','旁证','反向','待核'].map(role=>({role,...makePoint([...byId.values()].filter(f=>f.relation?.role===role).map(f=>f.id))})).filter(r=>r.n)
+  await registerPoints(c,sid,doc,{...doc.analysis,finding:{operator:'finding',rows:proof,filters:{}},
+   against:{operator:'against',rows:counter.filter(r=>r.n),filters:{}},relation:{operator:'relation',rows:doc.relations,filters:{}}})
+  doc.report.findings.forEach((f:Row,j:number)=>{if(counter[j].point)f.againstPoint=counter[j].point})
   doc.report.findings.forEach((f:Row,j:number)=>{f.point=proof[j].point})
   await c.query("UPDATE research_step SET payload=NULL WHERE run_id=$1 AND state='succeeded'",[id])
   await c.query('UPDATE research_artifact SET knowledge=$2,result_digest=$3 WHERE study_id=$1',[sid,doc,hash(doc)])
@@ -211,7 +223,7 @@ export function registerResearch(app:FastifyInstance,d:Deps){
    const requested=(r.query as Row)?.fields
    const select:Record<string,string>={brief:'quality,plan,report,review',panels:'analysis,charts',report:'report',knowledge:'manifest,quality',evidence:'coverage'}
    const fields=new Set(String(requested??x.manifest.outputs?.map((k:string)=>select[k]).join(',')??'').split(',').filter(Boolean))
-   const result:Row={basic:await supplement(d,x.study_id),review:review(doc,x.consumer),id:x.study_id,parent:x.parent_study_id,manifest:x.manifest,disposition:x.disposition,plan:doc.plan,quality:doc.quality,coverage:doc.coverage,report:doc.report,analysis:doc.analysis,charts:doc.charts,usage}
+   const result:Row={relations:doc.relations||[],basic:await supplement(d,x.study_id),review:review(doc,x.consumer),id:x.study_id,parent:x.parent_study_id,manifest:x.manifest,disposition:x.disposition,plan:doc.plan,quality:doc.quality,coverage:doc.coverage,report:doc.report,analysis:doc.analysis,charts:doc.charts,usage}
    return fields.size?Object.fromEntries(Object.entries(result).filter(([k])=>k==='id'||fields.has(k))):result
  })
  api.get('/v1/research/studies/:id/windows',{config:read,schema:{params,querystring:T.Object({text:T.Optional(T.String({maxLength:120})),month:T.Optional(T.String({pattern:'^[0-9]{4}-[0-9]{2}$'})),offset:T.Optional(T.Integer({minimum:0}))},{additionalProperties:false})}},async r=>{

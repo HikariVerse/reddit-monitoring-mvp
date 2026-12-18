@@ -17,7 +17,7 @@ export async function pointEvidence(pool:Pool,owner:string,body:ExploreEvidenceR
   const facts=row.facts.filter((f:any)=>f.ref===x.ref&&ids.has(f.id)).map((f:any)=>{
     const end=f.at+Array.from(f.quote).length
     if(Array.from(text).slice(f.at,end).join('')!==f.quote)fail(409,'evidence_span_changed')
-    return {id:f.id,raw:f.quote,start:f.at,end,coordinate_space:'focus',mode:f.mode,argument:f.argument}
+    return {id:f.id,raw:f.quote,start:f.at,end,coordinate_space:'focus',mode:f.mode,argument:f.argument,relation:f.relation}
   })
   return {source_id:archive.sourceId,source_type:'archive',dataset_id:x.date.slice(0,7),document_id:x.source,thread_id:x.thread,group:x.sub,
    day:x.date,created_utc:null,kind:x.role==='主帖'?'post':'comment',title:x.title,text,focus:text,claim:{facts,context:x.context,offset:x.offset}}

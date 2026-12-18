@@ -1,6 +1,6 @@
 import { decisionHtml } from "./decision-html";
 import { chapterGroups, chapterLimitations, distinctFindings, findingContext, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from "../../../packages/contracts/src/report-reading";
-import {readConsumer,actions,topics} from '../../../packages/contracts/src/consumer';
+import {scopedConsumer,readConsumer,actions,topics} from '../../../packages/contracts/src/consumer';
 import { htmlEscape as esc, briefHtml, sortAttributes, readerStyles } from "./reader-export";
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from "../../../packages/contracts/src/report-presentation";
 import { formatReportWindow, summarizeReportScopes } from "../../../packages/contracts/src/reports";
@@ -737,7 +737,8 @@ ${readerStyles}
     </header>
 
     ${doc.sections.flatMap(s=>s.accounts??[]).map(({review,scopeId})=>{
-      const view=readConsumer(review);
+      review=scopedConsumer(review);
+ const view=readConsumer(review);
       return '<section class="decision-brief"><h2>'+esc(doc.scopes.find(s=>s.id===scopeId)?.sourceLabel)+' · '+esc(view.headline)+'</h2><p>'+esc(view.detail)+' '+esc(view.note)+'</p>'+(view.plan?'<h3>'+esc(view.plan.target)+'</h3><p>'+esc(view.plan.evidence)+' '+esc(view.plan.action)+'。'+esc(view.plan.decision)+'</p>':'')+
         review.examples.map(e=>'<article><strong>'+esc([actions[e.kind],e.product,e.day].filter(Boolean).join(' · '))+'</strong><blockquote>'+esc(e.quote)+'</blockquote><p>建议验证 · '+esc((topics[e.topic]??topics.other)[1])+'</p><button class="mini-btn" data-open-ev="'+esc(e.saved?.join(','))+'">核对证据 '+esc(e.saved?.join(', '))+'</button></article>').join('')+'</section>';
     }).join('')}
