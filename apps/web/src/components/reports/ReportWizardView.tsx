@@ -750,7 +750,7 @@ export function ReportWizardView({
 
   return (
     <div className="ds-page report-wizard">
-      <button className="ds-btn" type="button" onClick={()=>onNavigate('/explore?view=atlas')}>用开放研究快照创建报告 ↗</button>
+      <button className="ds-btn" type="button" onClick={()=>onNavigate('/explore?'+new URLSearchParams({view:'atlas',q:question||topic,template,comments:String(includeComments),from:fromDate,to:toDate,objective:'report'}))}>用智能研究生成报告 ↗</button>
       <PageHeader
         title="创建研究报告"
         breadcrumbs={

@@ -281,7 +281,9 @@ export function App() {
         : prev,
     );
   }, [currentFullPath, loc.pathname]);
-  const context = matched && (full||thread.open) ? thread.path : snapshot(currentFullPath,null);
+  const fromStudy=full?new URLSearchParams(loc.search).get('path'):null;
+  const context = fromStudy&&/^\/explore\?view=atlas&studyId=atlas_[a-f0-9-]{36}$/.test(fromStudy)
+    ? fromStudy : matched && (full||thread.open) ? thread.path : snapshot(currentFullPath,null);
   const id=matched?thread.id:undefined;
   const guest=matched?thread.guest:[];
   const ask = () => setThread({owner:identity,path:snapshot(currentFullPath,selection.current),page:currentFullPath,id,guest,open:true});
@@ -685,7 +687,14 @@ function isPublicSitePath(pathname: string): boolean {
                 <ReportsPage rawPathname={loc.rawPathname} search={loc.search} onNavigate={navigate} />
               )}
 
-              {workbenchRoute === '/explore' && actor && ((new URLSearchParams(loc.search).get('view')==='atlas'||new URLSearchParams(loc.search).get('studyId')?.startsWith('atlas_')) ? <AtlasPage key={loc.search} search={loc.search} go={navigate}/> : <><div style={{display:'flex',justifyContent:'flex-end',padding:'8px 24px 0'}}><button className="ds-btn" onClick={()=>navigate('/explore?view=atlas')}>开放研究 · AtlasLab ↗</button></div><ExplorePage search={loc.search} onNavigate={navigate} /></>)}
+              {workbenchRoute === '/explore' && actor && (() => {
+                const p=new URLSearchParams(loc.search)
+                const atlas=p.get('studyId')?.startsWith('atlas_')||p.get('view')==='atlas'||
+                  (!p.has('view')&&!['studyId','runId','savedQuery','projectId','archiveRefId','platform','query'].some(k=>p.has(k)))
+                return atlas ? <AtlasPage key={loc.search} owner={actor.userId} search={loc.search} go={navigate}/> : <>
+                 <button className="ds-btn" onClick={()=>navigate('/explore?view=atlas')}>返回智能研究</button>
+                 <ExplorePage search={loc.search} onNavigate={navigate} /></>
+              })()}
 
               {workbenchRoute === '/projects' && actor && (
                 <ProjectsPage

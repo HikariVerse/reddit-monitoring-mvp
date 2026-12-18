@@ -85,6 +85,7 @@ class Plan(BaseModel):
     actions:list[str]
     operators:list[str]
     required:str
+    boundary:str=''
     must:list[str]=[]
     strict:bool=False
     start:datetime.date
@@ -143,7 +144,11 @@ def plan(req):
             text=' '.join(terms[:3]) or req.question
             p=dict(title=req.question[:44],decision=req.question,subjects=orig.get('entities') or [text],terms=orig.get('terms') or [text],queries=orig.get('queries') or [req.question],conditions=[],aspects=[],actions=[],operators=['timeline','segments','signals','audit'],required='本地知识复用与原文筛选',start='2026-08-01',end='2026-10-31')
     if req.provider=='deepseek':
-        intent=ask(req,'focus','根据自然语言决策目标，严格挑选最重要2至5个业务算子，依优先级排列，避免大而全。涉及时间演化才选timeline，涉及竞品才选compare。queries必须是4个完整的不同英文语义问句，每个含具体对象和场景动机，禁止布尔检索语法，至少一个反例。仅输出 {"queries":["..."],"operators":["能力英文id"]}。能力'+dump(OPS),clean(req.question),600)
+        intent=ask(req,'focus','根据自然语言决策目标，严格挑选最重要2至5个业务算子，依优先级排列，避免大而全。涉及时间演化才选timeline，涉及竞品才选compare。queries必须是4个完整的不同英文语义问句，每个含具体对象和场景动机，禁止布尔检索语法，至少一个反例。只将所有可能答案都必须满足的研究范围写入scope。另判断是否要求同时满足多个必需条件，只有必须亲自完成限定行为、特定动因或唯一限定人群才列入allOf。问题要求对照、区分、分类、探索多类经历时，allOf务必为空数组，不能将不同类别当成同时要求。仅输出 {"queries":["..."],"operators":["能力英文id"],"scope":"直接研究对象和适用边界，明确容易误纳的相邻对象","allOf":["最多四个中文短词"]}。能力'+dump(OPS),clean(req.question),600)
+        # A list of alternatives is not a conjunction. Keep it for grouping/review.
+        p['boundary']=str(intent.get('scope') or p['decision'])[:240]
+        grouped=bool(re.search(r'区分|分开|分别|分歧|分组|不同类型|distinguish|separate',req.question,re.I))
+        p['must']=[] if grouped and not p['strict'] else [x for x in (intent.get('allOf') or []) if isinstance(x,str)][:4]
         p['queries']=intent['queries'][:6]
         p['operators']=[x for x in dict.fromkeys(intent['operators']) if x in OPS][:5] or ['needs','signals']
         p['terms']=p['terms'][:15]

@@ -1,3 +1,4 @@
+import {atlasCharts} from '../../../packages/contracts/src/atlas-charts'
 import {review} from './review'
 import type {AdaptedAnalysisBundle,ReportSectionData,ReportScopeSummary} from '../reports/types'
 type Row=Record<string,any>
@@ -29,25 +30,28 @@ export function atlasBundle(a:Row,access:ReportScopeSummary['researchAccess']):A
  }
  const checks=review(d,a.consumer)
  const top=section('executive_summary',d.report.headline,d.report.summary,['按讨论串去重，不代表市场总体。',...checks.notes])
- for(const f of d.report.findings){
-   const ids=[...f.support,...f.against].map(store)
-   top.evidenceIds.push(...ids)
-   top.narrative!.findings.push({title:f.title,text:[f.why,f.boundary,f.action,f.test].filter(Boolean).join(' '),kind:'interpretation',scopeIds:[id],metricIds:[],evidenceIds:ids})
+ for(const [j,f] of d.report.findings.entries()){
+   const support=f.support.map(store),against=f.against.map(store),metric='atlas_claim_'+j
+   const n=checks.findings[j].threads
+   top.metrics.push({id:metric,label:f.title,value:n,formatted:String(n),unit:'串',denominator:'支持该判断的去重讨论串',evidenceIds:support,population:{...f.point,label:f.title,savedEvidenceIds:support},detailOnly:true})
+   top.evidenceIds.push(...support,...against)
+   const bind={scopeIds:[id],metricIds:[metric],evidenceIds:support}
+   top.narrative!.findings.push({...bind,title:f.title,text:f.why,kind:'interpretation'})
+   if(f.boundary)top.narrative!.findings.push({...bind,title:against.length?'反例与边界':'适用边界',text:f.boundary,kind:'observation',evidenceIds:against.length?against:support})
+   if(f.action)top.narrative!.findings.push({...bind,title:'业务建议 · '+f.section,text:f.action,kind:'recommendation'})
+   if(f.test)top.narrative!.findings.push({...bind,title:'验证方案 · '+f.section,text:f.test,kind:'hypothesis'})
  }
+ top.evidenceIds=[...new Set(top.evidenceIds)]
  for(const chart of d.charts){
-   const part=d.analysis[chart.key],rows:Row[]=part.rows.slice(0,10)
-   if(!rows.length)continue
+   const part=d.analysis[chart.key]
+   if(!part.rows.length||q.pending&&chart.key==='audit')continue
    const s=section('atlas_'+chart.key,chart.title,part.notes.join(' '),[])
-   const labels=rows.map(r=>[r.object,r.scene,r.theme,r.trigger,r.action,r.outcome,r.left,r.right,r.kind,r.bucket,r.mode].filter(Boolean).join(' · '))
-   const points=rows.map((r,j)=>{
-    const seen=new Set()
-    const savedEvidenceIds=r.refs.filter((k:string)=>{const ref=byId.get(k)?.ref;if(seen.has(ref))return false;seen.add(ref);return true}).slice(0,3).map(store)
-    s.evidenceIds.push(...savedEvidenceIds)
-    return {...r.point,label:labels[j],savedEvidenceIds}
+   s.charts=atlasCharts(part,(r)=>{
+     const seen=new Set()
+     const saved=r.refs.filter((k:string)=>{const ref=byId.get(k)?.ref;if(seen.has(ref))return false;seen.add(ref);return true}).map(store)
+     s.evidenceIds.push(...saved)
+     return saved
    })
-   s.charts.push({id:s.id,title:s.title,kind:'horizontal_bar',unit:'讨论串',denominator:s.denominatorLabel,xLabels:labels,series:[{name:'讨论串',data:rows.map(r=>r.n),pointEvidence:points}],pointEvidence:points})
-   s.charts.push({id:s.id+'_detail',title:'口径与原声',kind:'table',unit:'讨论串',denominator:s.denominatorLabel,xLabels:[],series:[],pointEvidence:points,
-     table:{columns:['条件','讨论串','组内分母','发言','已行动','支持','质疑'],rows:rows.map((r,j)=>[labels[j],r.n,r.base??part.denominator,r.point.total,r.acted,r.pro,r.con])}})
    s.evidenceIds=[...new Set(s.evidenceIds)]
  }
  if(checks.notes.length) section('atlas_review','自动稿复核',checks.notes.join('。'),['未核实的意向、主体和原因不得直接用于决策。'])

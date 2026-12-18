@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
+const workspace = path.resolve(__dirname,'../..').replace(/\\/g,'/')
 const apiProxyTarget = process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:3000'
 
 export default defineConfig({
@@ -24,7 +25,7 @@ export default defineConfig({
     },
   },
   server: {
-    fs: {deny:['.env','.env.*','*.{crt,pem}','**/.git/**','**/output/**','**/*.sqlite','**/scripts/atlas-*.json']},
+    fs: {allow:[__dirname,path.resolve(__dirname,'../../packages/contracts/src')],deny:['.env','.env.*','*.{crt,pem}','**/.git/**',workspace+'/output/**',workspace+'/apps/web/output/**','**/*.sqlite','**/scripts/atlas-*.json']},
     proxy: {
       '^/\\.well-known/(oauth-authorization-server|oauth-protected-resource/api/v1/mcp)$': {
         target: apiProxyTarget,

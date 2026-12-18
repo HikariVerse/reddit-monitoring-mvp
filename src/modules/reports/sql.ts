@@ -878,7 +878,10 @@ export function formatReportDetail(row: ReportDocumentRow) {
     ...formatReportSummary(row),
     scopes,
     scopeMeta: { ...row.scope_json, scopes },
-    sections: row.sections_json ?? [],
+    sections: (row.sections_json ?? []).map(section=>section.metrics?.some(m=>m.population&&!m.population.savedEvidenceIds)
+      ? {...section,metrics:section.metrics.map(m=>m.population&&!m.population.savedEvidenceIds?
+        {...m,population:{...m.population,label:m.label,savedEvidenceIds:m.evidenceIds??[]}}:m)}
+      :section),
     evidence: (row.evidence_json ?? []).map((item) => {
       const url = evidenceUrl(item);
       return { ...item, url, urlReason: url ? undefined : item.urlReason || "来源未提供可核验的原文链接" };
@@ -911,6 +914,9 @@ export function validateScheduleConfig(config: Record<string, unknown>, projectI
   if (config.windowMode==="recent_days" && (!Number.isInteger(config.windowDays) || Number(config.windowDays)<1 || Number(config.windowDays)>3650)) {
     fail(422,"invalid_schedule_days");
   }
+  if(config.atlasMode!==undefined&&(!['incremental','snapshot'].includes(String(config.atlasMode))||
+    config.primarySource!=='explore_study'||!String(config.reuseStudyId).startsWith('atlas_')||config.skipLlm!==true||
+    config.useModelTerms===true||config.collectionAction||config.collectionActions))fail(422,'invalid_atlas_schedule')
   if (config.primarySource==="explore_study" && (typeof config.reuseStudyId!=="string" ||
     !config.reuseStudyId.trim() || config.reuseStudyId.length>128 || config.skipLlm!==true ||
     (config.kind??"report")!=="report" || config.batchIds || config.archiveRefId)) fail(422,"invalid_schedule_snapshot");

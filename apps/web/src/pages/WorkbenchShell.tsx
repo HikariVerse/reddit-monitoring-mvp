@@ -251,7 +251,8 @@ export function WorkbenchShell({
     [recentReportRuns],
   );
 
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(route==='/explore');
+  useEffect(()=>{setCollapsed(route==='/explore')},[route]);
   const [recentOpen, setRecentOpen] = useState(true);
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [mobileSideOpen, setMobileSideOpen] = useState(false);
@@ -390,7 +391,7 @@ export function WorkbenchShell({
 
   const navigateDomain = useCallback(
     (path: string) => {
-      setCollapsed(false);
+      setCollapsed(path==='/explore');
       setOpenPop(null);
       onNavigate(path);
     },
