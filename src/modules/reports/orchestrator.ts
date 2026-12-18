@@ -7,6 +7,8 @@ import type { Actor } from "../../../packages/contracts/src/access";
 import { summarizeReportScopes } from "../../../packages/contracts/src/reports";
 import { commerceSectionOrder } from "../../../packages/contracts/src/report-reading";
 import { inferReportPurpose } from "../../../packages/contracts/src/report-purpose";
+import {consumerSections} from "../../../packages/contracts/src/consumer";
+import { applyConsumerSummary } from './consumer-summary';
 import { selectedMaterial, studyMaterial, validateSelectionInput } from "./decision-material";
 import { buildDecisionReport, isBrief } from "./decision-report";
 import type {
@@ -213,7 +215,7 @@ function assembleOrderedSections(
 ): ReportSectionData[] {
   const defaults = defaultSectionsForTemplate(plan.template);
   const requested = plan.sections?.length ? plan.sections : plan.template === "commerce"
-    ? commerceSectionOrder(defaults, plan.question || plan.focus || plan.topic) : defaults;
+    ? consumerSections(commerceSectionOrder(defaults, plan.question || plan.focus || plan.topic), [plan.question,plan.focus,plan.topic].join(" ")) : defaults;
   const catalogMap = new Map(REPORT_MODULE_CATALOG.map((m) => [m.id, m]));
   const primaryScopeId = bundle.scopes[0]?.id ?? "S1";
 
@@ -857,7 +859,7 @@ export async function executeReportRun(
       if (!bundle.scopes.some((scope) => scope.analyzedCount > 0)) {
         await updateRunState(pool, runId, {
           state: "needs_action", stageLabel: "当前范围暂无可分析资料", errorCode: "research_no_usable_material",
-          errorMessage: "当前授权范围未找到有效样本，请调整关键词、时间或确认补充资料。",
+          errorMessage: bundle.scopes.some(scope=>(scope.matchedCount??0)>0) ? "检索命中了资料，但没有记录通过研究范围核对。请检查品类别名、原文语言和排除条件。" : "当前授权范围未找到有效样本，请调整关键词、时间或确认补充资料。",
           stepProgress: { ...progress, analyzedDocuments: 0, evidenceCount: 0, stageIndex: hasCollection ? 3 : 2 },
         });
         return;
@@ -866,6 +868,8 @@ export async function executeReportRun(
       evidence = bundle.evidence;
       dataVersion = bundle.dataVersion;
       orderedSections = brief ? Array.from(bundle.sectionsById.values()) : assembleOrderedSections(plan, bundle);
+      const executive=orderedSections.find(s=>s.id==='executive_summary');
+      if(executive && bundle.accounts?.length && lang==='zh') executive.accounts=bundle.accounts;
 
     }
 
@@ -1094,11 +1098,12 @@ export async function executeReportRun(
       }
     }
 
+    applyConsumerSummary(orderedSections,scopes);
     // ---------------- PHASE 5: Persist Report Document Atomically ----------------
     const mode: "llm_verified" | "pure_data" | "partial_llm" =
       skipLlm || !llmCfg.enabled || llmSuccessCount === 0
         ? "pure_data"
-        : llmErrorCount > 0
+        : llmErrorCount > 0 || orderedSections.some(s=>s.accounts?.length&&!s.narrative?.verified)
           ? "partial_llm"
           : "llm_verified";
 

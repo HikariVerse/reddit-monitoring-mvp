@@ -1,5 +1,7 @@
 import { useSnapshotAccess } from '../../api/useSnapshotAccess';
 import { ExploreMeaningPicker } from './ExploreMeaningPicker';
+import { consumerQuestion } from '../../../../../packages/contracts/src/consumer';
+import { ConsumerBoard } from '../ConsumerBoard';
 import { ExploreOverviewMatrix } from './ExploreOverviewMatrix';
 import { ExploreSidebarNav } from './ExploreSidebarNav';
 import { ExploreSynthesis } from './ExploreSynthesis';
@@ -232,7 +234,8 @@ export function ExploreInsightsWorkspace({
   const [groupBy, setGroupBy] = useState<ExploreGroupBy>(initialRequest?.groupBy ?? 'group');
   const [profile, setProfile] = useState<ExploreProfile>(initialSavedQuery?.profile ?? initialRequest?.profile ?? 'fast');
   const [analysisFocus,setAnalysisFocus]=useState<ExploreAnalyzeRequest['analysisFocus']>(initialRequest?.analysisFocus);
-  const [includeComments, setIncludeComments] = useState(initialRequest?.includeComments ?? false);
+  const [commentsOverride, setIncludeComments] = useState<boolean|undefined>(initialRequest?.includeComments);
+  const includeComments=commentsOverride ?? (consumerQuestion(queryText)||Boolean(purpose.trim()));
   const [sampleLimitText, setSampleLimitText] = useState(String(initialRequest?.limit ?? 2000));
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showImpactDetails, setShowImpactDetails] = useState(false);
@@ -482,7 +485,7 @@ export function ExploreInsightsWorkspace({
     setRetrievalWidth('balanced');
     setRetrievalPlan(undefined);
     setUseModelTerms(false);
-    setIncludeComments(false);
+    setIncludeComments(undefined);
     setPreview(undefined);
     setRulesCleared(false);
   };
@@ -1012,6 +1015,10 @@ export function ExploreInsightsWorkspace({
               }}
             />
 
+            {result?.semanticContext?.consumer && <ConsumerBoard key={result.studyId} review={result.semanticContext.consumer}
+              source={result.sourceProfile.sourceLabel} onOpen={(ref,title)=>setEvidenceState({studyId:result.studyId,evidenceId:ref,title})}/>}
+            {result?.semanticContext?.consumer&&<ExploreResearchSummary key={result.studyId} studyId={result.studyId}
+                title="跨案例核查 · 触发条件、实际结果与反例"/>}
             {/* Compact Cross-Source Synthesis Highlight (only in multi-platform overview when valid leads exist) */}
             {crossChecks.length > 0 && crossChecks[0].status !== 'gap' && (
               <div className="ex-highlights">
@@ -1028,7 +1035,7 @@ export function ExploreInsightsWorkspace({
               <div className="ex-canvas-head">
                 <div className="ex-canvas-head-left">
                   <Sparkles size={15} className="text-primary" aria-hidden="true" />
-                  <h2 className="ex-canvas-title">{canvasHeading}</h2>
+                  <h2 className="ex-canvas-title">{result?.semanticContext?.consumer?'补充统计 · '+canvasHeading:canvasHeading}</h2>
                   <span className="ex-canvas-sub">{canvasSubtitle}</span>
                 </div>
                 <div className="ex-canvas-tools">
@@ -1212,7 +1219,7 @@ export function ExploreInsightsWorkspace({
 
             {/* Footer Tools: AI Summary & Period Comparison */}
             <div className="ex-footer-tools">
-              {result.sourceProfile.analyzedDocuments > 0 && (
+              {!result.semanticContext?.consumer && result.sourceProfile.analyzedDocuments > 0 && (
                 <ExploreResearchSummary
                   key={result.studyId + ':' + (viewingGroup ? activeScenario : featured.join('-'))}
                   studyId={result.studyId}

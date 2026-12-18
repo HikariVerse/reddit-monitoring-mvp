@@ -1,3 +1,4 @@
+import {consumerQuestion,consumerSections} from '../../../../../packages/contracts/src/consumer';
 import { PageHeader } from '@/components/ui/page-layout';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ReportIntentAssistant } from './ReportIntentAssistant';
@@ -268,7 +269,7 @@ export function ReportWizardView({
   const [useModelTerms, setUseModelTerms] = useState(false);
   const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>('balanced');
   const [retrievalPlan, setRetrievalPlan] = useState<ResearchRetrievalPlan>();
-  const [includeComments, setIncludeComments] = useState(false);
+  const [commentsOverride, setIncludeComments] = useState<boolean|undefined>();
   const [projectId, setProjectId] = useState(urlProjectId);
   const [scopeSourceIds, setScopeSourceIds] = useState<string[]>();
   const [scopeBatchIds, setScopeBatchIds] = useState<string[]>();
@@ -305,6 +306,7 @@ export function ReportWizardView({
   const currentProject=projects.find(p=>p.id===projectId);
   const focus = focusInput ?? studyQuery.data?.request.purpose ?? snapshot?.retrieval?.purpose
     ?? currentProject?.research_goal ?? '';
+  const includeComments=commentsOverride ?? (snapshot ? Boolean(studyQuery.data?.request.includeComments) : (consumerQuestion(topic)||Boolean(focus.trim())));
   const isBulletin = effectiveSource === 'stories';
   const pageScope = isBulletin ? feedSelection : undefined;
   const bulletinScope = {storyView, storyDate:storyDate || null, sourceGroup, feedSelection:pageScope};
@@ -397,7 +399,7 @@ export function ReportWizardView({
     [isBulletin, modules, pageScope?.cards, template],
   );
   const recommendedSections = template === 'commerce' && !isBulletin
-    ? commerceSectionOrder(defaults, focus.trim() || topic) : defaults;
+    ? consumerSections(commerceSectionOrder(defaults, focus.trim() || topic),focus+' '+topic) : defaults;
   const selectedSections = manualSections.length ? manualSections : recommendedSections;
   const [submitErr, setSubmitErr] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -1074,6 +1076,7 @@ export function ReportWizardView({
                   {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                   <span>高级研究设置</span>
                 </button>
+                {!showAdvanced && platforms.includes('reddit') && <label style={{marginLeft:18,fontSize:13}}><input type="checkbox" checked={includeComments} onChange={e=>setIncludeComments(e.target.checked)}/> 纳入可用评论文本</label>}
                 {showAdvanced && (
                   <div style={{ display: 'grid', gap: 10, marginTop: 10, padding: 12, background: 'var(--ds-selected)', borderRadius: 8, border: '1px solid var(--line)' }}>
                     <div className="wb-grid-2">
@@ -1614,6 +1617,7 @@ export function ReportWizardView({
                 modelName={modulesQuery.data?.llm.model}
                 sectionCount={selectedSections.length}
                 detailLevel={detailLevel}
+                snapshotCount={snapshot?.sourceProfile.analyzedDocuments}
                 sampleLimit={sampleLimit}
                 onNavigate={onNavigate}
               />
@@ -1781,7 +1785,7 @@ function ReportCostEstimateBox({
   modelName,
   sectionCount,
   detailLevel,
-  sampleLimit,
+  sampleLimit, snapshotCount,
   onNavigate,
 }: {
   writeWithAI: boolean;
@@ -1789,6 +1793,7 @@ function ReportCostEstimateBox({
   sectionCount: number;
   detailLevel: 'full' | 'compact';
   sampleLimit: number;
+  snapshotCount?: number;
   onNavigate: (path: string) => void;
 }) {
   const sessionQ = useSessionQuery();
@@ -1836,7 +1841,7 @@ function ReportCostEstimateBox({
             {writeWithAI ? `约 ¥${lowCny} – ¥${highCny}` : '¥0.00'}
           </strong>
           <div style={{ color: 'var(--faint)', fontSize: 11, marginTop: 2 }}>
-            {sectionCount} 章 · 样本上限 {sampleLimit.toLocaleString()} 条
+            {sectionCount} 章 · {snapshotCount==null ? `抽样上限 ${sampleLimit.toLocaleString()} 条，附带评论另计` : `复用 ${snapshotCount.toLocaleString()} 条有效样本`}
           </div>
         </div>
         <div>

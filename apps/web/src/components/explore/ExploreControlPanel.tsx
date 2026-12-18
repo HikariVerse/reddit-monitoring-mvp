@@ -400,6 +400,11 @@ export function ExploreControlPanel({
                 </button>
               </div>
 
+              {sourceMode!=='info_stream'&&<div className="flex flex-wrap gap-2 my-2" aria-label="选择研究目的">
+                {['选品与未满足的需求','舆情与复发','市场分析与购买动机','为什么退货','售后处理是否有效','换品牌的原因','详情页预期落差','地区兼容风险'].map(goal=>
+                  <button key={goal} type="button" className="ds-btn ds-btn--quiet" disabled={isAnalyzing} aria-pressed={purpose===goal}
+                    onClick={()=>{onPurposeChange(goal);setGoalDismissed(false);setGoalOpen(true)}}>{goal}</button>)}
+              </div>}
               {goalVisible && (
                 <div className="explore-goal-body">
                   <label className="explore-field explore-field-wide">
@@ -423,6 +428,9 @@ export function ExploreControlPanel({
                 </div>
               )}
             </section>
+            {!showAdvanced && onIncludeCommentsChange && (sourceMode==='archive'||sourceMode==='reddit_pool'||(sourceMode==='platforms'&&platforms.includes('reddit'))) &&
+              <label className="inline-flex items-center gap-2 text-[13px]"><Checkbox checked={includeComments} onCheckedChange={v=>onIncludeCommentsChange(Boolean(v))}/>
+              {t('Include historical comments for deeper user feedback and pain points', '包含历史评论（获取更深入的用户原声与痛点）')}</label>}
             {analysisFocus && <FocusNote value={analysisFocus} eventsOnly={sourceMode==='info_stream'||(sourceMode==='platforms'&&platforms.length===1&&platforms[0]==='web')}/>}
             {/* ④ 操作栏 —— 配置类动作靠左，唯一启动动作靠右 */}
             <div className="explore-actions">

@@ -562,7 +562,7 @@ export async function adaptExploreAnalysis(
         expected:check.signals.filter(s=>s.evidenceId).length,
       }));
     }
-    return { scopes: bundles.flatMap((bundle) => bundle.scopes), sectionsById, evidence,
+    return { scopes: bundles.flatMap((bundle) => bundle.scopes), sectionsById, evidence, accounts:bundles.flatMap(bundle=>bundle.accounts??[]),
       dataVersion: explore.dataVersion, studyId: explore.studyId };
   }
   const sp = explore.sourceProfile;
@@ -2084,12 +2084,44 @@ export async function adaptExploreAnalysis(
   if(sp.sampleUnit==="article_event") {
     for(const [id, section] of sectionsById) if(!newsExploreModules.has(section.moduleId)) sectionsById.delete(id);
   }
+  const review=explore.semanticContext?.consumer;
+  const accounts:NonNullable<AdaptedAnalysisBundle['accounts']>=[];
+  if(review && archiveRuntime){
+    const examples=[];
+    for(let start=0;start<review.examples.length;start+=4){
+      const batch=review.examples.slice(start,start+4);
+      const resolved=await Promise.all(batch.map(e=>pullEvidenceRef('consumer',e.ref.id,'消费者经历 · '+e.day,e.product||e.community,2,e.ref.member_count)));
+      for(const [index,save] of resolved.entries()){
+        save?.();
+        const event=batch[index];
+        const saved=savedEvidenceByRef.get('consumer:'+event.ref.id);
+        if(saved?.length) examples.push({...event,saved});
+      }
+    }
+    const trace=review.trace?{...review.trace,matches:review.trace.matches.map(m=>({...m})),clusters:review.trace.clusters.map(c=>({...c}))}:undefined;
+    const comparison=review.comparison?{...review.comparison,factors:review.comparison.factors.map(f=>({...f}))}:undefined;
+    if(trace){
+      const rows=[...trace.matches,...trace.clusters,...(comparison?.factors??[])];
+      for(let start=0;start<rows.length;start+=4){
+        const group=rows.slice(start,start+4);
+        const resolved=await Promise.all(group.map(m=>pullEvidenceRef('consumer',('example' in m?m.example:m.ref).id,'跨案例语义核查',undefined,1,1)));
+        group.forEach((m,i)=>{
+          resolved[i]?.();
+          m.saved=savedEvidenceByRef.get('consumer:'+('example' in m?m.example:m.ref).id);
+        });
+      }
+      trace.matches=trace.matches.filter(m=>m.saved?.length);
+      trace.clusters=trace.clusters.filter(m=>m.saved?.length);
+    }
+    if(comparison)comparison.factors=comparison.factors.filter(f=>f.saved?.length);
+    accounts.push({scopeId,review:{...review,comparison,trace,examples}});
+  }
   for (const id of missingRefs) {
     sectionsById.get(id)?.warnings.push("部分原文暂未取回，已保留统计口径。可在恢复访问后重新核查成员。");
   }
   return {
     scopes: [scope],
-    sectionsById,
+    sectionsById, accounts,
     evidence,
     dataVersion: explore.dataVersion,
     studyId: explore.studyId,

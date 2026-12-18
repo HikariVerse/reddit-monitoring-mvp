@@ -130,6 +130,7 @@ export type ModuleAvailabilityState =
   | 'failed';
 
 export interface ReportSectionData {
+  accounts?:Array<{scopeId:string;review:import('../../../../packages/contracts/src/consumer').ConsumerReview}>;
   decision?:import('../../../../packages/contracts/src/report-purpose').DecisionReport;
   id: string;
   moduleId: string;

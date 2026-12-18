@@ -2,6 +2,7 @@ import type { ReportEvidencePopulation, ReportEvidenceUse, ReportObservation, Re
 import type { ResearchAccess } from "../archive-analysis/index";
 
 export interface AdaptedAnalysisBundle {
+  accounts?: ReportSectionData["accounts"];
   scopes: ReportScopeSummary[];
   sectionsById: Map<string, ReportSectionData>;
   evidence: ReportEvidenceItem[];
@@ -128,6 +129,7 @@ export type ModuleAvailabilityState =
   | "failed";
 
 export interface ReportSectionData {
+  accounts?:Array<{scopeId:string;review:import('../../../packages/contracts/src/consumer').ConsumerReview}>;
   decision?:import('../../../packages/contracts/src/report-purpose').DecisionReport;
   id: string;
   moduleId: string;

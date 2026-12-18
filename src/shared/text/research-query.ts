@@ -35,6 +35,14 @@ interface BilingualEntry {
 
 const BILINGUAL_DICT: readonly BilingualEntry[] = [
   {
+    patterns: [/跑鞋|running shoes?\b/i],
+    english: '"running shoes" OR "running shoe" OR "trail shoes"',
+    exactPhrase: '"running shoes" OR "running shoe"',
+    aliases: ['running shoe','running shoes','trail shoes','road running shoes'],
+    expanded: ['marathon shoes','daily trainer','race shoes'],
+    subreddits: ['runningshoegeeks','askrunningshoegeeks','running'],
+  },
+  {
     patterns: [/开放式耳机|挂耳式耳机|骨传导耳机|气传导耳机|open[\s-]*ear/i],
     english: '("open ear" OR "open-ear" OR shokz) AND (headphones OR earbuds OR audio OR running)',
     exactPhrase: '"open ear headphones" OR "open-ear earbuds" OR shokz',

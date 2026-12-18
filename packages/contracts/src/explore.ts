@@ -1,3 +1,4 @@
+import { ConsumerReviewSchema } from './consumer';
 import { Type, type Static } from "@sinclair/typebox";
 import { Id, Platform } from "./common";
 import { ResearchRetrievalPlan, ResearchSupplementalMaterial } from './retrieval';
@@ -238,6 +239,7 @@ export const ExploreStudyResult = Type.Object({
     }))),
   })),
   semanticContext: Type.Optional(Type.Object({
+    consumer: Type.Optional(ConsumerReviewSchema),
     coreAliases: Type.Optional(Type.Array(Type.String())),
     state: Type.Union([Type.Literal("sampled_embedding"), Type.Literal("lexical_only"), Type.Literal("insufficient_anchors")]),
     scoredCandidates: Type.Integer({ minimum: 0 }),
@@ -359,6 +361,7 @@ export const ExploreResearchSummaryRequest = Type.Object({
 }, strict);
 
 export interface ExploreSummaryContext {
+  consumerTask?: string;
   studyId: string;
   dataVersion: string;
   platform: string;

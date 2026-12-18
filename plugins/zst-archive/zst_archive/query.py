@@ -82,6 +82,8 @@ class QuerySpec:
     max_comments_per_post: int = 15
     scopes: tuple[str, ...] = ALL_SCOPES
     allow_unscoped: bool = False
+    consumer_terms: tuple[str,...] = ()
+    consumer_window: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -695,6 +697,8 @@ def select_archive_for_analysis(packages, spec, *, config=None,
         # Bound by estimated resident Python strings/rows, not only number of queries.
         size = sum(2048 + 4 * (len(r["body"] or "") + len(r["title"] or "")) for r in result.posts)
         size += sum(1536 + 4 * len(r["body"] or "") for r in result.comments)
+        if result.stats.get("consumerCorpus"):
+            size+=sum(2048+4*len(r.get('body') or '') for name in ('posts','comments') for r in result.stats["consumerCorpus"][name])
         if size <= _MAX_BYTES // 2:
             cached = deepcopy(result)
             with _CACHE_LOCK:
@@ -979,6 +983,14 @@ def _select_for_analysis(
 
         if progress is not None:
             progress("sample", total_matched)
+        corpus=None
+        if spec.consumer_terms and spec.include_comments and candidates is not None:
+            from .consumer_corpus import collect
+            from dataclasses import replace
+            request=replace(spec,consumer_window=(from_epoch,from_epoch,to_epoch,to_epoch))
+            corpus=collect(con,pkg_by_month,int(_duckdb_config(config)["threads"]),request,
+                           comments_union,comments_union_params,posts_union,posts_union_params,
+                           total_matched,plain_tables if complete_lookup else {})
         quotas = _allocate_daily_quotas(daily_counts, spec.limit)
         day_totals = dict(daily_counts)
         quota_tbl = pa.table({
@@ -1152,6 +1164,7 @@ def _select_for_analysis(
                 "matchedPosts": len(posts),
                 "matchedComments": len(comments),
                 "retrievalByDay": retrieval_by_day,
+                **({"consumerCorpus":corpus} if corpus else {}),
                 "earliestDay": daily_counts[0][0] if daily_counts else None,
                 "latestDay": daily_counts[-1][0] if daily_counts else None,
                 "activeDays": len(daily_counts),

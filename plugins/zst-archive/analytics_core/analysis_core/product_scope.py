@@ -137,6 +137,8 @@ def refine(documents, pairs, seeds, context, excluded):
     query = str(context.get("query") or " ".join(seeds))
     shoes = bool(RUN_SHOE.search(query + " " + " ".join(seeds)))
     product = bool(PRODUCT.search(query) or re.search(r"选品|产品|预算|耐用|价格|product|purchase|pricing", purpose, re.I))
+    vacuum = bool(context.get("consumerVersion") and re.search(r"扫地机|扫拖|robot(?:ic)? vac|roomba|robovac", query, re.I))
+    foreign = rx(r"\b(?:lawn ?mower\w*|mowing|hair dryer|bladeless fan|pool cleaner|grass cutter)\b|割草机|吹风机")
     eligible = set()
     result = []
     for doc, (text, match) in zip(documents, pairs, strict=True):
@@ -145,7 +147,9 @@ def refine(documents, pairs, seeds, context, excluded):
             role = "incidental" if "incidental" in match["method"] else "adjacent" if "adjacent" in match["method"] else "rejected"
             result.append((text, {**match, "scope_role": role, "focus": "", "focus_coordinates": []}))
             continue
-        if shoes:
+        if vacuum and (foreign.search(text) or "lawnmower" in doc.group.lower()):
+            role = "adjacent"
+        elif shoes:
             role = classify_shoe(doc, text, direct, anchor, expanded, purpose)
         elif direct and product and PROMOTION.search(doc.title or text[:128]) and not PROMO_INTENT.search(purpose):
             role = "promotion"
@@ -175,6 +179,18 @@ def refine(documents, pairs, seeds, context, excluded):
             result.append((text, {**match, "scope_role": "unknown"}))
         else:
             result.append((text, as_context(match, role)))
+    if context.get("consumerVersion") and eligible and not shoes and context.get("width") != "exact":
+        # Require an in-scope parent and first-person behaviour. No transfer of
+        # a parent's product/diagnosis onto an unattributed comment.
+        outcome = rx(r"\b(?:i|we|my|our)\b.{0,80}\b(?:returned|refund|switched|stopped working|got a replacement|sent it back|fixed|paid|gave up|solved)\b|我.{0,40}(?:退货|换货|退款|修好|改买)")
+        for index, (doc, (text, match)) in enumerate(zip(documents, result, strict=True)):
+            if doc.kind != "comment" or match["scope_role"] != "unknown" or thread_key(doc) not in eligible:
+                continue
+            if (excluded and excluded.search(text)) or (vacuum and foreign.search(text)):
+                continue
+            support = [chunk for chunk in semantics.sentences(text) if outcome.search(chunk[2])]
+            if support:
+                result[index] = (text, {**match, **focus_segments(support), "method": "supported_thread_outcome", "scope_role": "core"})
     if expanded and shoes and eligible:
         for index, (doc, (text, match)) in enumerate(zip(documents, result, strict=True)):
             if doc.kind != "comment" or match["scope_role"] != "unknown" or thread_key(doc) not in eligible:

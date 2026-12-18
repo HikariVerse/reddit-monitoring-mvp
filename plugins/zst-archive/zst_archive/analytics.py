@@ -276,11 +276,14 @@ def _cache_study(key, study, result):
     with _RESULT_LOCK, _STUDY_LOCK:
         _STUDY_CACHE[study.id] = study
         _STUDY_CACHE.move_to_end(study.id)
-        rows = sum(len(item.rows) for item in _STUDY_CACHE.values())
+        def size(item):
+            lens=getattr(item,'_artifacts',{}).get("consumer_corpus")
+            return len(item.rows)+(len(lens.rows) if lens else 0)
+        rows = sum(size(item) for item in _STUDY_CACHE.values())
         while (len(_STUDY_CACHE) > max(0, MAX_STUDY_CACHE) or
                (len(_STUDY_CACHE) > 1 and rows > MAX_CACHED_ROWS)):
             _, removed = _STUDY_CACHE.popitem(last=False)
-            rows -= len(removed.rows)
+            rows -= size(removed)
         stale = [k for k, v in _RESULT_CACHE.items() if v["studyId"] == study.id or v["studyId"] not in _STUDY_CACHE]
         for old in stale:
             _RESULT_CACHE.pop(old)
@@ -500,6 +503,16 @@ def _rank_observed_terms(study, panels, request):
 
 
 def _research_context(study, request, panel_ids=PANEL_IDS):
+    result = _base_research_context(study, request, panel_ids)
+    if result is not None and request.get("consumerVersion") == 1:
+        from .consumer import extract
+        review = extract(study, request)
+        if review:
+            result["consumer"] = review
+    return result
+
+
+def _base_research_context(study, request, panel_ids=PANEL_IDS):
     if not isinstance(request, dict) or not request.get("query"):
         return None
     core = set(study.core)
@@ -1032,6 +1045,8 @@ def analyze_archive_scope(
             limit=capped_limit,
             include_comments=include_comments,
             max_comments_per_post=2 if fast_mode else 5,
+            consumer_terms=tuple(analysis_seeds or (query,)) if (include_comments and not trial_term and
+                (research_context or {}).get("consumerVersion") and query and admission_version>=5) else (),
             allow_unscoped=True,
     )
     def retrieve(request, progress):
@@ -1064,7 +1079,7 @@ def analyze_archive_scope(
                 secondary_query = f"({secondary_query}) AND NOT (" + " OR ".join(f'"{term}"' for term in exclusions) + ")"
             if len(secondary_query) > 256:
                 raise ValueError("Reviewed related query exceeds 256 characters")
-            secondary = retrieve(replace(spec, query=secondary_query, limit=secondary_budget),
+            secondary = retrieve(replace(spec, query=secondary_query, limit=secondary_budget,consumer_terms=()),
                                  (lambda *_: _checkpoint(check_client)) if check_client else None)
             first_keys = {(row["month"], row["doc_id"]) for row in selection.posts}
             added = [row for row in secondary.posts if (row["month"], row["doc_id"]) not in first_keys]
@@ -1201,7 +1216,18 @@ def analyze_archive_scope(
     panels = _run_panels(study, panel_ids, run_id=run_id, check_client=check_client)
     _checkpoint(check_client)
     _rank_observed_terms(study, panels, research_context)
-    semantic_context = _research_context(study, research_context, panel_ids)
+    corpus=selection.stats.pop("consumerCorpus",None)
+    if corpus:
+        from .consumer_corpus import build
+        _update_progress(run_id,stage="computing_panels",percent=90,stageLabel="正在核查独立评论样本、实际经历和相反证据")
+        review=build(corpus,selection,study,research_context,config,check_client)
+        semantic_context=_base_research_context(study,research_context,panel_ids)
+        if review and semantic_context is not None:
+            semantic_context["consumer"]=review
+        elif semantic_context is not None:
+            semantic_context=_research_context(study,research_context,panel_ids)
+    else:
+        semantic_context = _research_context(study, research_context, panel_ids)
     _checkpoint(check_client)
 
 
@@ -1245,6 +1271,9 @@ def resolve_study_evidence(study_id: str, evidence_id: str, *, offset: int = 0, 
     study = _load_cached_study(study_id)
     if study is None:
         raise KeyError("study_not_found")
+    lens=study._artifacts.get("consumer_corpus")
+    if lens is not None and evidence_id in lens._evidence:
+        study=lens
     capped_limit = max(1, min(int(limit), 100))
     safe_offset = max(0, int(offset))
     return study.resolve_evidence(evidence_id, offset=safe_offset, limit=capped_limit,

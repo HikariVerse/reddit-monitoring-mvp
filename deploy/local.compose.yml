@@ -59,6 +59,7 @@ services:
       ARCHIVE_ROOT: /archive
       ARCHIVE_POST_LOOKUP: /post-lookup
       ARCHIVE_SERVICE_TOKEN: ${ARCHIVE_SERVICE_TOKEN:?required}
+      CONSUMER_E5_DIR: /models/consumer-e5
       EXPLORE_POTION_MODEL_DIR: /models/potion-int8
       ANALYTICS_V2_MODEL_DIR: /models/v2-onnx
       ANALYTICS_ACCEL_MODE: "off"
@@ -86,6 +87,10 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ${CONSUMER_E5_HOST:-./output/models/consumer-e5}
+        target: /models/consumer-e5
+        read_only: true
       - type: bind
         source: ${ANALYTICS_MODEL_HOST:-./output/models/v2-onnx}
         target: /models/v2-onnx

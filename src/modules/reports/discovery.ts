@@ -905,7 +905,7 @@ export async function discoverResearchResources(
       primarySource = "archive";
       primaryLabel = "历史消费者与社媒讨论（Reddit 归档）";
       readiness = archiveChannel.matchedThreads >= 100 ? "strong" : "preliminary";
-      rationale = `历史讨论归档匹配到 ${archiveChannel.matchedThreads.toLocaleString()} 个讨论串${archiveChannel.associatedComments == null ? "" : '（关联 ' + archiveChannel.associatedComments.toLocaleString() + ' 条归档评论）'}，覆盖 ${archiveChannel.dateRange.activeDays} 个活跃日，适合开展需求、痛点与口碑研究。`;
+      rationale = `历史讨论归档匹配到 ${archiveChannel.matchedThreads.toLocaleString()} 个讨论串${archiveChannel.associatedComments == null ? "" : '（关联 ' + archiveChannel.associatedComments.toLocaleString() + ' 条归档评论）'}，覆盖 ${archiveChannel.dateRange.activeDays} 个活跃日，这是检索匹配量，尚未核对产品范围、用户行为和最终结果。`;
       if (pgChannel.matchedContentCount > 0) {
         supplementalSources.push(`平台近期已存讨论 ${pgChannel.matchedContentCount} 条`);
       } else {

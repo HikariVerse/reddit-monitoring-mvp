@@ -153,7 +153,7 @@ export function ExploreOverviewMatrix({
       </header>
 
       {/* Polysemy × Platform Matrix: only displayed when multiple significant meanings exist */}
-      {rows.length >= 2 && (
+      {rows.length >= 2 && sources.filter(s=>s.study).length > 1 && (
         <section className="ex-meaning-card" aria-label={t('Meaning × Platform Comparison', '多词义 × 平台差异总览')}>
           <div className="ex-meaning-head">
             <h3>
