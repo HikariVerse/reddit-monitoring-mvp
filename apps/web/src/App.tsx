@@ -21,6 +21,7 @@ const FieldGuide = lazy(()=>import('./pages/FieldGuide').then(m=>({default:m.Fie
 const AiNewsPage = lazy(() => import('./pages/AiNewsPage').then((m) => ({ default: m.AiNewsPage })));
 const GuidePage = lazy(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage })));
 const DocsPage = lazy(() => import('./pages/DocsPage').then((m) => ({ default: m.DocsPage })));
+const PricingPage = lazy(() => import('./pages/PricingPage').then((m) => ({ default: m.PricingPage })));
 const Homepage = lazy(() => import('./pages/Homepage').then((m) => ({ default: m.Homepage })));
 const StoriesPage = lazy(() =>
   import('./pages/StoriesPage').then((m) => ({ default: m.StoriesPage })),
@@ -56,7 +57,7 @@ const ReportsPage = lazy(() =>
 
 type AppRoute = PublicRoute | '/guide' | WorkbenchRoute;
 
-const PUBLIC_ROUTES: PublicRoute[] = ['/', '/focus', '/product', '/ai', '/docs'];
+const PUBLIC_ROUTES: PublicRoute[] = ['/', '/focus', '/product', '/ai', '/pricing', '/docs'];
 
 const WORKBENCH_ROUTES: WorkbenchRoute[] = [
   '/reports',
@@ -480,7 +481,7 @@ export function App() {
     );
   }
 
-const PUBLIC_SITE_ROUTES = new Set(['/', '/focus', '/product', '/ai', '/docs', '__not_found__']);
+const PUBLIC_SITE_ROUTES = new Set(['/', '/focus', '/product', '/ai', '/pricing', '/docs', '__not_found__']);
 
 function isPublicSitePath(pathname: string): boolean {
   return PUBLIC_SITE_ROUTES.has(pathname);
@@ -527,6 +528,12 @@ function isPublicSitePath(pathname: string): boolean {
               {loc.pathname === '/ai' && (
                 <Suspense fallback={<PageFallback label={t('Loading AI Release Intelligence...', '正在加载 AI 资讯中心…')} />}>
                   <AiNewsPage actor={actor} search={loc.search} onNavigate={navigate} onOpenAuth={openAuth} />
+                </Suspense>
+              )}
+
+              {loc.pathname === '/pricing' && (
+                <Suspense fallback={<PageFallback label={t('Loading subscription plans...', '正在加载方案与定价…')} />}>
+                  <PricingPage actor={actor} onNavigate={navigate} onOpenAuth={openAuth} />
                 </Suspense>
               )}
 

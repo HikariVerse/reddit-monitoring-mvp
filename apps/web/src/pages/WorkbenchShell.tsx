@@ -1,4 +1,5 @@
 import '../styles/workbench-ui.css';
+import '../styles/pricing.css';
 import { planPath } from '../lib/assistant';
 import { AssistantHistory } from '../components/assistant/AssistantHistory';
 import { PageHelp } from '../components/guide/PageHelp';
@@ -15,6 +16,7 @@ import {
   Clock,
   Command,
   Cpu,
+  Crown,
   Database,
   ExternalLink,
   FileText,
@@ -356,7 +358,7 @@ export function WorkbenchShell({
   }, [paletteOpen, shortcutsOpen, openPop]);
 
   const channelUsage = activeDomain === 'ops' && canWrite;
-  const plan = useSubscriptionQuery(planUsage ? actor?.userId : undefined);
+  const plan = useSubscriptionQuery(actor?.userId);
   const counter = activeDomain === 'assistant' ? 'assistant' :
     activeDomain === 'settings' && currentTab === 'automation' ? 'schedules' :
     activeDomain === 'settings' && currentTab === 'mcp' ? 'mcp' : 'reports';
@@ -1259,7 +1261,7 @@ export function WorkbenchShell({
               <span>{lang === 'en' ? '中文' : 'EN'}</span>
             </button>
 
-            {/* Product Intro Link */}
+            {/* Product Intro & Pricing Links */}
             <button
               type="button"
               className="top-pill-btn top-desktop-button"
@@ -1267,6 +1269,26 @@ export function WorkbenchShell({
               title={t('Product Overview', '查看产品介绍')}
             >
               <span>{t('Product', '产品介绍')}</span>
+            </button>
+
+            <button
+              type="button"
+              className={`top-pill-btn top-desktop-button top-plan-pill ${plan.data?.tier === 'pro' ? 'is-pro' : ''}`}
+              onClick={() => navigateAndClose('/pricing')}
+              title={t('Subscription plans & pricing', '查看订阅方案与商业化配额')}
+            >
+              <Crown size={12} />
+              <span>
+                {!actor
+                  ? t('Pricing', '方案与定价')
+                  : plan.data?.tier === 'pro'
+                    ? plan.data.status === 'trialing'
+                      ? t('Pro Trial', 'Pro 试用')
+                      : 'Pro'
+                    : plan.data?.renewalRequestedAt
+                      ? t('Upgrade Pending', '升级审核中')
+                      : t('Free · Upgrade', 'Free · 升级')}
+              </span>
             </button>
 
             {actor ? (

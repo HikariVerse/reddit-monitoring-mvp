@@ -341,6 +341,54 @@ export async function accessRoutes(
       return { revoked: true };
     },
   );
+  api.get(
+    "/v1/public/plans",
+    {
+      config: { auth: { access: "public" } },
+    },
+    async () => {
+      const { rows } = await pool.query<{
+        tier: string;
+        limits: Record<string, number> | null;
+        max_projects: number;
+        max_batch_limit: number;
+        max_lookback_days: number;
+        allow_provider_choice: boolean;
+        export_enabled: boolean;
+      }>(
+        `SELECT plan_tier AS tier,
+                report_limits AS limits,
+                max_projects,
+                max_batch_limit,
+                max_lookback_days,
+                allow_provider_choice,
+                export_enabled
+         FROM plan_collection_policy
+         WHERE plan_tier IN ('free', 'pro')
+         ORDER BY CASE WHEN plan_tier = 'free' THEN 0 ELSE 1 END`,
+      );
+      return {
+        plans: rows.map((row) => ({
+          tier: row.tier,
+          limits: {
+            dailyReports: Number(row.limits?.dailyReports ?? (row.tier === "pro" ? 100 : 10)),
+            dailyAssistant: Number(row.limits?.dailyAssistant ?? (row.tier === "pro" ? 50 : 5)),
+            dailyMcpWrites: Number(row.limits?.dailyMcpWrites ?? (row.tier === "pro" ? 50 : 5)),
+            dailyEmails: Number(row.limits?.dailyEmails ?? (row.tier === "pro" ? 30 : 3)),
+            maxSchedules: Number(row.limits?.maxSchedules ?? (row.tier === "pro" ? 20 : 3)),
+            minMinutes: Number(row.limits?.minMinutes ?? (row.tier === "pro" ? 60 : 1440)),
+          },
+          workspace: {
+            maxProjects: Number(row.max_projects ?? (row.tier === "pro" ? 20 : 3)),
+            maxBatchLimit: Number(row.max_batch_limit ?? (row.tier === "pro" ? 5000 : 2000)),
+            maxLookbackDays: Number(row.max_lookback_days ?? (row.tier === "pro" ? 30 : 7)),
+            allowProviderChoice: Boolean(row.allow_provider_choice),
+            exportEnabled: Boolean(row.export_enabled ?? true),
+          },
+        })),
+      };
+    },
+  );
   api.get("/v1/access/subscription", { config: { auth: { access: "authenticated", browserOnly:true } } },
     async request => {
       const plan = await getEffectiveEntitlements(pool, request.actor!.userId);

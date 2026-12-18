@@ -5,6 +5,7 @@ import { pageTarget, planTurn, type AgentTurn } from '../../../../packages/contr
 import { liveFetch } from '../api/client'
 import { formatApiError } from '../api/hooks'
 import { ToolResults } from '../components/assistant/ToolResults'
+import { UpgradeNudgeBanner } from '../components/UpgradeNudgeBanner'
 import { guideFor } from '../lib/fieldGuide'
 import '../styles/field.css'
 import '../styles/assistant.css'
@@ -128,7 +129,18 @@ export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,c
         </div>}
     </div>
     <div className="fg-composer">
-      {ask.error&&<p role="alert">{formatApiError(ask.error)}{ask.variables.useModel&&<button onClick={()=>send(ask.variables.question)}>改用标准模式</button>}</p>}
+      {ask.error && (
+        <div role="alert">
+          <p>{formatApiError(ask.error)}{ask.variables.useModel && <button onClick={() => send(ask.variables.question)}>改用标准模式</button>}</p>
+          {signedIn && /(额度|配额|上限|权益|429|403|limit|quota)/i.test(formatApiError(ask.error)) && (
+            <UpgradeNudgeBanner
+              title="助手调用额度已触顶"
+              description="升级 Pro 可将每日智能助手解读与规划额度提升 10 倍（50 次/日）。"
+              onNavigate={go}
+            />
+          )}
+        </div>
+      )}
       <div className="ast-prompts">{prompts.map(s=><button key={s} disabled={ask.isPending||awaiting} onClick={()=>send(s,model)}>{s}</button>)}</div>
       <form onSubmit={e=>{e.preventDefault();send(draft,model)}}>
         <textarea rows={2} maxLength={600} value={draft} aria-label="问题" disabled={ask.isPending}

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
 import { OAuthClients, OAuthConsent } from "./McpOAuth";
+import { UpgradeNudgeBanner } from "./components/UpgradeNudgeBanner";
 import { request, scopeLabels as labels, scheduleNotice, writeScope } from "./lib/mcpClient";
 import "./styles/service-tools.css";
 
@@ -88,6 +89,13 @@ function ConnectionsPage({ onNavigate }: { onNavigate?: (path: string) => void }
       description="每个客户端使用独立凭据。默认只读，授权写入后客户端可以直接执行所选操作。请仅连接可信服务。"
       actions={<a href="/docs?guide=mcp" onClick={(e) => { if (onNavigate && !e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onNavigate('/docs?guide=mcp'); } }}>接入指南 ↗</a>}
     />
+    {data && (data.writes.remaining <= 0 || Boolean(data.writes.reason)) && (
+      <UpgradeNudgeBanner
+        title="今日 MCP 写入配额已受限"
+        description={data.writes.reason || `当前账户每日写入上限为 ${data.writes.limit} 次；升级 Pro 可将个人 MCP 写入额度提升至 50 次/日。`}
+        onNavigate={onNavigate}
+      />
+    )}
     <label>服务地址 <input readOnly value={endpoint} onFocus={e=>e.target.select()}/></label>
     <OAuthClients refreshKeys={()=>void refresh()}/>
     <details className="service-config"><summary>客户端配置示例 · Streamable HTTP</summary>

@@ -49,7 +49,12 @@ export function Subscription({userId,admin=false}:{userId:string;admin?:boolean}
   return <section className="ds-card account-usage">
     <header><strong>{admin?'成员订阅':'我的订阅'} · {p.tier.toUpperCase()}</strong>
       <span>{labels[p.status]} {p.endRequested && p.tier==='pro'?' · 到期结束':''}</span>
-      {!admin&&<a href="/docs?guide=quota">权益说明 ↗</a>}
+      {!admin && (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+          <a href="/pricing" style={{ fontWeight: 600 }}>方案与定价对比 →</a>
+          <a href="/docs?guide=quota">权益说明 ↗</a>
+        </span>
+      )}
     </header>
     <p>{p.status==='expired' || p.status==='canceled'
       ? '原套餐已于 '+date(p.expiresAt!)+(p.status==='expired'?' 到期':' 终止')+'，当前使用免费权益。'

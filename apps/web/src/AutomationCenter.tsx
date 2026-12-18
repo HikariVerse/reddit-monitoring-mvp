@@ -14,6 +14,9 @@ import { reportsApi, useReportSchedulesQuery, useReportRunsQuery, useCreateRepor
   type ScheduleStatus, type ReportScheduleDto as Plan } from './api/reports';
 
 import { WatchBoard, StartPlans } from './components/AutomationWatch';
+import { UpgradeNudgeBanner } from './components/UpgradeNudgeBanner';
+import { useSubscriptionQuery } from './api/subscription';
+import { useSessionQuery } from './api/hooks';
 import { automationPath, useWatch, browserZone, shortClock } from './lib/automationWatch';
 import './styles/service-tools.css'
 import './styles/automation.css';
@@ -252,6 +255,9 @@ const pageSize = 8;
 
 function Center({search,onNavigate}:Props) {
   const params = new URLSearchParams(search);
+  const sessionQ = useSessionQuery();
+  const subQ = useSubscriptionQuery(sessionQ.data?.user?.userId);
+  const planData = subQ.data;
   const [status,setStatus] = useState<ScheduleStatus>('all');
   const [query,setQuery] = useState('');
   const [q,setQ] = useState('');
@@ -327,6 +333,14 @@ function Center({search,onNavigate}:Props) {
       description={<>安排报告、分析与采集，查看每次运行和邮件结果。<a href="/docs?guide=automation" onClick={(e)=>{ if(!e.metaKey&&!e.ctrlKey&&!e.shiftKey){ e.preventDefault(); onNavigate('/docs?guide=automation'); } }}>使用指南 ↗</a></>}
       actions={!resolvedEdit && <button disabled={busy} className="ds-btn" onClick={()=>openEditor('new')}><Plus size={15}/>新建周期报告</button>}
     />
+
+    {planData && (planData.enabled.length >= planData.maxSchedules || Boolean(planData.features.email.reason)) && (
+      <UpgradeNudgeBanner
+        title={planData.enabled.length >= planData.maxSchedules ? `启用定时计划已达上限（${planData.enabled.length} / ${planData.maxSchedules}）` : '自动邮件配额已受限'}
+        description={`当前方案为 ${planData.tier.toUpperCase()}（最短间隔 ${planData.minMinutes >= 60 ? `${Math.round(planData.minMinutes / 60)} 小时` : `${planData.minMinutes} 分钟`}）；升级 Pro 可扩展至 20 个并发计划、1 小时最短频率与每日 30 封自动邮件。`}
+        onNavigate={onNavigate}
+      />
+    )}
 
     {resolvedEdit?<Editor key={resolvedEdit==='new'?'new':resolvedEdit.id} plan={resolvedEdit==='new'?undefined:resolvedEdit} params={params} onNavigate={onNavigate}
       close={()=>{setEditLinkDismissed(true); if(resolvedEdit==='new' && !focusId && params.toString()!=='tab=automation') onNavigate(automationPath); else setEdit(null);}} saved={saved}/>:<>

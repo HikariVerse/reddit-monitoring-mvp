@@ -5,7 +5,7 @@ import { useI18n } from '../i18n/translations';
 import { SiftlineLogo } from './BrandMark';
 import { EditorialFooter } from './EditorialFooter';
 
-export type PublicRoute = '/' | '/focus' | '/product' | '/ai' | '/docs' | '__not_found__';
+export type PublicRoute = '/' | '/focus' | '/product' | '/ai' | '/pricing' | '/docs' | '__not_found__';
 
 interface PublicSiteShellProps {
   actor: Actor | null;
@@ -38,6 +38,7 @@ export function PublicSiteShell({
     { path: '/focus', label: t('Signal Focus', '信息聚焦'), match: ['/focus'] },
     { path: '/content', label: t('Research', '研究分析') },
     { path: '/ai', label: t('AI News', 'AI 资讯'), match: ['/ai'] },
+    { path: '/pricing', label: t('Pricing', '定价方案'), match: ['/pricing'] },
     { path: '/docs', label: t('Docs', '文档'), match: ['/docs'] },
   ];
 
