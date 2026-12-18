@@ -462,6 +462,7 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
               </div>
             </div>
             <h1>{report.title}</h1>
+            {typeof (report.provenance as any)?.atlasStudyId==='string' && <button className="ds-btn" onClick={()=>onNavigate('/explore?view=atlas&studyId='+(report.provenance as any).atlasStudyId)}>查看开放知识与引用 ↗</button>}
             {purpose && <p className="rw-question">{purpose}</p>}
             <p className="rw-cover-sources">{coverageLine}</p>
             <details>

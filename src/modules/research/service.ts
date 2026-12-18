@@ -1,0 +1,207 @@
+import {review,windows} from './review'
+import {createHmac,randomUUID} from 'node:crypto'
+import {Type as T} from '@sinclair/typebox'
+import type {FastifyInstance} from 'fastify'
+import type {TypeBoxTypeProvider} from '@fastify/type-provider-typebox'
+import type {Actor} from '../../../packages/contracts/src/access'
+import {researchFilters,researchIntent,submitResearch,limits,operatorNames,type ResearchIntent} from '../../../packages/contracts/src/research-engine'
+import {startOrReuseReportRun,type ReportOrchestratorDeps as Deps} from '../reports/orchestrator'
+import {hydrateActorByUserId} from '../reports/report-actor'
+import {transaction} from '../../storage/db'
+import {fail} from '../../shared/errors'
+import {compute,hash,paidAllowed} from './worker'
+type Row=Record<string,any>
+const enabled=()=>process.env.ATLAS_ENABLED==='1'
+async function status(d:Deps,a:Actor){
+ if(!enabled()||!d.archiveRuntime)fail(404,'research_unavailable')
+ const s=await d.archiveRuntime.checkStatus(a)
+ if(!s.available||!s.sourceId||!s.version)fail(403,'archive_unavailable')
+ return s
+}
+export async function readArtifact(d:Deps,a:Actor,id:string){
+ const s=await status(d,a)
+ await d.archiveRuntime!.assertStudyAccess(a,id)
+ const {rows:[r]}=await d.pool.query(`SELECT r.*,s.response_json#>'{semanticContext,consumer}' AS consumer FROM research_artifact r JOIN report_explore_study s USING(study_id)
+ WHERE s.owner_user_id=$1 AND s.study_id=$2 AND s.expires_at>now()`,[a.userId,id])
+ if(!r)fail(404,'research_not_found')
+ if(s.version!==r.manifest.version||s.sourceId!==r.manifest.source)fail(409,'archive_version_changed')
+ return r
+}
+async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
+ const s=await status(d,a)
+ if((i.strategy==='fresh')===!!i.baseStudyId||i.strategy==='reuse'&&i.modelPolicy!=='off')fail(422,'invalid_strategy')
+ if(process.env.ATLAS_WRITE!=='1')fail(403,'research_read_only')
+ if(i.modelPolicy==='off'&&i.maxTokens||i.modelPolicy==='approved'&&!i.maxTokens)fail(422,'token_limit_required')
+ if(i.modelPolicy==='approved'&&i.strategy!=='fresh')fail(403,'research_not_approved')
+ const base=i.baseStudyId?await readArtifact(d,a,i.baseStudyId):null
+ if(i.strategy==='reuse'&&base&&i.question.trim()!==base.manifest.question)fail(409,'reuse_question_changed')
+ const start=i.scope.fromUtc||s.months.slice().sort()[0]+'-01T00:00:00Z'
+ const end=i.scope.toExclusiveUtc||new Date(Date.parse(s.months.slice().sort().at(-1)+'-01T00:00:00Z')+32*86400000).toISOString().slice(0,7)+'-01T00:00:00Z'
+ if(!(Date.parse(end)>Date.parse(start))||Date.parse(start)%86400000||Date.parse(end)%86400000)fail(422,'whole_utc_days_required')
+ const q=i.question.trim()
+ if(i.strategy==='fresh'&&i.modelPolicy==='off'&&!i.topic?.trim()&&!/[a-z]{2,}/i.test(q))fail(422,'请补充英文主题词以检索英文语料')
+ if(q.length<2)fail(422,'invalid_question')
+ const arg={...i,topic:i.topic?.trim()||q.match(/[a-z][a-z0-9-]+/i)?.[0]||q.slice(0,256),question:q,version:s.version,source:s.sourceId,
+   start:new Date(start).toISOString().slice(0,10),end:new Date(Date.parse(end)-1).toISOString().slice(0,10),
+   comments:i.scope.includeComments,communities:i.scope.communities||[],limit:limits[i.depth][1]}
+ if(i.strategy!=='reuse'&&(!s.months.includes(arg.start.slice(0,7))||!s.months.includes(arg.end.slice(0,7))))fail(422,'outside_archive')
+ if(i.modelPolicy==='approved'&&(a.role!=='owner'||!paidAllowed(arg)))fail(403,'research_not_approved')
+ if(base&&i.strategy==='extend'&&(arg.start!==base.manifest.start||arg.end<=base.manifest.end||arg.end.slice(0,7)>s.months.slice().sort().at(-1)!))fail(409,'请选择现有归档中更晚的结束日期')
+ if(base&&i.strategy==='extend'&&(arg.topic!==base.manifest.topic||arg.depth!==base.manifest.depth||arg.question!==base.manifest.question||arg.comments!==base.manifest.comments||hash(arg.communities)!==hash(base.manifest.communities)))fail(409,'extend_scope_changed')
+ return i.strategy==='reuse'?{...base.manifest,strategy:i.strategy,baseStudyId:i.baseStudyId,objective:i.objective,modelPolicy:'off',template:i.template||base.manifest.template}:arg
+}
+function seal(a:Actor,p:Row,until:number){
+ return until+'.'+createHmac('sha256',process.env.SESSION_SECRET!).update(JSON.stringify([a.userId,p,until])).digest('hex')
+}
+const valid=(f:Row)=>!f.exclude&&!f.duplicateOf
+export function findingPoints(id:string,doc:Row){
+ const index=new Map(doc.facts.filter(valid).map((f:Row)=>[f.id,f.thread]))
+ return doc.report.findings.map((f:Row)=>{
+  const refs=[...new Set(f.support)] as string[]
+  const n=new Set(refs.map(k=>index.get(k))).size
+  return {n,refs}
+ })
+}
+export async function registerPoints(db:{query:Function},id:string,doc:Row,parts:Row){
+ const facts=new Map<string,Row>(doc.facts.filter(valid).map((f:Row)=>[f.id,f]))
+ const points:Row[]=[]
+ for(const part of Object.values(parts)){
+  const digest=hash(part.filters)
+  for(const row of [...part.rows,...(part.pairs||[])]){
+   const ids:string[]=[...new Set<string>(row.refs)]
+   const block=ids.map(k=>facts.get(k)!)
+   const sources=[...new Set(block.map(f=>f.ref))]
+   if(!ids.length||new Set(block.map(f=>f.thread)).size!==row.n)throw Error('point_alignment')
+   const cell=hash({...row,point:undefined})
+   const key='ax_'+hash([id,part.operator,digest,cell]).slice(0,32)
+   row.point={studyId:id,evidenceId:key,total:sources.length,factCount:ids.length}
+   points.push({key,cell,op:part.operator,digest,n:row.n,sources,ids})
+  }
+ }
+ await db.query(`INSERT INTO research_point(study_id,evidence_id,operator,cell_key,filter_digest,thread_count,source_keys,fact_keys)
+ SELECT $1,p.key,p.op,p.cell,p.digest,p.n,p.sources,p.ids FROM jsonb_to_recordset($2::jsonb)
+ AS p(key text,op text,cell text,digest text,n int,sources text[],ids text[]) ON CONFLICT DO NOTHING`,[id,JSON.stringify(points)])
+}
+export async function executeResearch(d:Deps,actor:Actor,id:string,arg:Row,progress:(p:number,m:string)=>Promise<void>){
+ const {pool,archiveRuntime:rt}=d
+ const verify=async()=>{
+  const a=await hydrateActorByUserId(pool,actor.userId)
+  if(process.env.ATLAS_WRITE!=='1')fail(403,'research_read_only')
+  if(!a||a.role!==actor.role)fail(403,'actor_revoked')
+  const s=await status(d,a)
+  if(s.version!==arg.version||s.sourceId!==arg.source)fail(409,'archive_version_changed')
+  const run=(await pool.query('SELECT cancel_requested,state FROM report_run WHERE id=$1 AND owner_user_id=$2',[id,a.userId])).rows[0]
+  if(!run||run.cancel_requested||run.state==='canceled')fail(409,'research_canceled')
+  if(arg.modelPolicy==='approved'&&a.role!=='owner')fail(403,'not_approved')
+ }
+ await verify()
+ const previous=(await pool.query('select study_id from research_artifact where origin_run_id=$1',[id])).rows[0]
+ if(previous)return readArtifact(d,actor,previous.study_id)
+ const parent=arg.baseStudyId?await readArtifact(d,actor,arg.baseStudyId):null
+ if(arg.strategy==='reuse')return parent
+ await progress(1,'核对归档与资料范围')
+ const saved=(await pool.query("SELECT payload FROM research_step WHERE run_id=$1 AND step_key='assembled' AND input_digest=$2",[id,hash(arg)])).rows[0]
+ const doc=saved?.payload??await compute(d,id,{intent:arg,base:parent?.knowledge},verify,progress)
+ await verify()
+ if(!saved)await pool.query("INSERT INTO research_step(run_id,step_key,state,input_digest,payload) VALUES($1,'assembled','succeeded',$2,$3) ON CONFLICT DO NOTHING",[id,hash(arg),doc])
+ await verify()
+ await progress(96,'保存原话与 R4 基础指标')
+ const {rows:[loss]}=await pool.query("SELECT count(*) batches,coalesce(sum(cardinality(sent_keys)),0) fragments FROM research_step WHERE run_id=$1 AND state='rejected'",[id])
+ if(+loss.batches>0){
+   doc.disposition='partial'
+   doc.quality.warnings.push('已隔离 '+loss.batches+' 批格式无效的返回，涉及 '+loss.fragments+' 条材料，结论不覆盖这些批次。')
+   doc.quality.quarantine=loss
+ }
+ const topic=arg.modelPolicy==='approved'?doc.plan.terms[0]:arg.topic
+ const study=await rt!.runExplore(actor,{query:topic.slice(0,256),sourceMode:'archive',purpose:arg.question.slice(0,240),profile:'fast',includeComments:arg.comments,
+  subreddits:arg.communities,limit:Math.min(300,arg.limit),useModelTerms:false,from:arg.start+'T00:00:00Z',to:arg.end+'T23:59:59Z'})
+ await rt!.assertStudyAccess(actor,study.studyId)
+ const sid='atlas_'+randomUUID()
+ await verify()
+ await transaction(pool,async c=>{
+  const current=(await c.query('SELECT cancel_requested FROM report_run WHERE id=$1 FOR UPDATE',[id])).rows[0]
+  if(current.cancel_requested)fail(409,'research_canceled')
+  const inserted=await c.query(`INSERT INTO report_explore_study(study_id,owner_user_id,source_mode,scope_hash,data_version,request_json,response_json,expires_at)
+    SELECT $1,owner_user_id,source_mode,scope_hash,data_version,request_json,jsonb_set(response_json,'{studyId}',to_jsonb($1::text)),'infinity'
+    FROM report_explore_study WHERE study_id=$2 AND owner_user_id=$3`,[sid,study.studyId,actor.userId])
+  if(!inserted.rowCount)fail(404,'study_not_found')
+
+  for(const chart of doc.charts)delete chart.data
+  await c.query(`INSERT INTO research_artifact(study_id,origin_run_id,parent_study_id,schema_version,engine_version,acl_digest,input_digest,result_digest,disposition,manifest,knowledge)
+    VALUES($1,$2,$3,'1','atlas-2.1',$4,$5,$6,$7,$8,$9)`,[sid,id,arg.baseStudyId,hash([actor.userId,arg.source]),hash(arg),hash(doc),doc.disposition,{...arg,r4Study:study.studyId},doc])
+  const proof=findingPoints(sid,doc)
+  await registerPoints(c,sid,doc,{...doc.analysis,finding:{operator:'finding',rows:proof,filters:{}}})
+  doc.report.findings.forEach((f:Row,j:number)=>{f.point=proof[j].point})
+  await c.query("UPDATE research_step SET payload=NULL WHERE run_id=$1 AND state='succeeded'",[id])
+  await c.query('UPDATE research_artifact SET knowledge=$2,result_digest=$3 WHERE study_id=$1',[sid,doc,hash(doc)])
+ })
+ return readArtifact(d,actor,sid)
+}
+export function registerResearch(app:FastifyInstance,d:Deps){
+ const api=app.withTypeProvider<TypeBoxTypeProvider>()
+ const read={auth:{access:'authenticated',browserOnly:true}} as const
+ const write={auth:{access:'viewer_write',browserOnly:true}} as const
+ const params=T.Object({id:T.String({maxLength:128})})
+ api.get('/v1/research/studies/:id/delivery-preview',{config:read,schema:{params}},async r=>{
+   const x=await readArtifact(d,r.actor!,r.params.id)
+   const checks=review(x.knowledge,x.consumer)
+   return {transport:'disabled',delivered:false,subject:x.manifest.question,body:x.knowledge.report.summary,
+     reasons:['自动稿仅限站内复核',...checks.notes],studyId:x.study_id}
+ })
+ api.post('/v1/research/plans',{config:read,schema:{body:researchIntent}},async r=>{
+  const p=await prepare(d,r.actor!,r.body),until=Date.now()+600000
+  return {plan:p,limits:limits[p.depth as keyof typeof limits],expiresAt:until,planToken:seal(r.actor!,p,until)}
+ })
+ api.post('/v1/research/runs',{config:write,schema:{body:submitResearch}},async(r,res)=>{
+  const actor=r.actor!,p=await prepare(d,actor,r.body.intent)
+  const until=Number(r.body.planToken.split('.')[0])
+  if(!Number.isSafeInteger(until)||until<Date.now()||seal(actor,p,until)!==r.body.planToken)fail(409,'plan_changed')
+  const k=r.headers['idempotency-key']
+  if(typeof k!=='string'||!/^[a-zA-Z0-9_-]{4,110}$/.test(k))fail(400,'idempotency_required')
+  const run=await startOrReuseReportRun(d,actor,{title:p.question.slice(0,100),topic:p.topic,question:p.question,
+    template:p.template||'commerce',primarySource:'archive',idempotencyKey:'atlas_'+k,skipLlm:true,useModelTerms:false},
+    {executionKind:p.objective,atlas:p})
+  return res.code(202).send({runId:run.id,state:run.state,pollUrl:'/v1/reports/runs/'+run.id})
+ })
+ api.get('/v1/research/studies',{config:read},async r=>{
+   const a=r.actor!,s=await status(d,a)
+   const {rows}=await d.pool.query(`SELECT x.study_id as id,x.manifest->>'question' as question,x.disposition,x.created_at,x.origin_run_id as run,d.id as report
+   FROM research_artifact x JOIN report_explore_study s USING(study_id) LEFT JOIN LATERAL (SELECT id FROM report_document WHERE owner_user_id=$1 AND deleted_at IS NULL
+     AND provenance_json->>'atlasStudyId'=x.study_id ORDER BY created_at DESC LIMIT 1) d ON true
+   WHERE s.owner_user_id=$1 AND s.expires_at>now() AND x.manifest->>'version'=$2 AND x.manifest->>'source'=$3 ORDER BY x.created_at DESC LIMIT 50`,[a.userId,s.version,s.sourceId])
+   return {items:rows,canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:process.env.ATLAS_BLIND==='1'&&a.role==='owner',canSchedule:process.env.ATLAS_SCHEDULE==='1',months:s.months.slice().sort()}
+ })
+ api.get('/v1/research/studies/:id',{config:read,schema:{params}},async r=>{
+   const x=await readArtifact(d,r.actor!,r.params.id),doc=x.knowledge
+   const {rows:[usage]}=await d.pool.query('SELECT count(*) calls,sum(tokens) tokens,sum(micro_cny) micro_cny FROM research_step WHERE run_id=$1 AND usage_id IS NOT NULL',[x.origin_run_id])
+   const requested=(r.query as Row)?.fields
+   const select:Record<string,string>={brief:'quality,plan,report,review',panels:'analysis,charts',report:'report',knowledge:'manifest,quality',evidence:'coverage'}
+   const fields=new Set(String(requested??x.manifest.outputs?.map((k:string)=>select[k]).join(',')??'').split(',').filter(Boolean))
+   const result:Row={review:review(doc,x.consumer),id:x.study_id,parent:x.parent_study_id,manifest:x.manifest,disposition:x.disposition,plan:doc.plan,quality:doc.quality,coverage:doc.coverage,report:doc.report,analysis:doc.analysis,charts:doc.charts,usage}
+   return fields.size?Object.fromEntries(Object.entries(result).filter(([k])=>k==='id'||fields.has(k))):result
+ })
+ api.get('/v1/research/studies/:id/windows',{config:read,schema:{params,querystring:T.Object({text:T.Optional(T.String({maxLength:120})),month:T.Optional(T.String({pattern:'^[0-9]{4}-[0-9]{2}$'})),offset:T.Optional(T.Integer({minimum:0}))},{additionalProperties:false})}},async r=>{
+   const x=await readArtifact(d,r.actor!,r.params.id)
+   return windows(x.knowledge,r.query.text||'',r.query.offset||0,r.query.month)
+ })
+ api.get('/v1/research/studies/:id/knowledge',{config:read,schema:{params,querystring:T.Object({text:T.Optional(T.String({maxLength:120})),offset:T.Optional(T.Integer({minimum:0})),fact:T.Optional(T.String({maxLength:50}))})}},async r=>{
+   const x=await readArtifact(d,r.actor!,r.params.id),q=r.query,n=q.offset||0
+   const a=x.knowledge.facts.filter((f:Row)=>valid(f)&&(!q.fact||f.id===q.fact)&&(!q.text||JSON.stringify(f).toLowerCase().includes(q.text.toLowerCase())))
+   return {total:a.length,items:a.slice(n,n+40).map((f:Row)=>({fact:f,window:x.knowledge.evidence.find((e:Row)=>e.ref===f.ref)}))}
+ })
+ api.post('/v1/research/studies/:id/analysis/:op',{config:read,schema:{params:T.Object({...params.properties,op:T.String()}),body:T.Object({filters:T.Optional(researchFilters)},{additionalProperties:false})}},async r=>{
+  const a=r.actor!,{id,op}=r.params
+  if(!operatorNames.some(x=>x===op))fail(404,'unknown_operator')
+  const x=await readArtifact(d,a,id)
+  const filters=r.body.filters||{}
+  if(filters.start&&filters.end&&filters.start>filters.end)fail(422,'filter_range_invalid')
+  const cached=x.knowledge.analysis[op]
+  if(cached&&!Object.values(filters).some(v=>Array.isArray(v)?v.length:v)){
+   return {...cached,chart:x.knowledge.charts.find((c:Row)=>c.key===op)?.type}
+  }
+  const result=await compute(d,'',{operation:op,intent:x.manifest,base:{plan:x.knowledge.plan,facts:x.knowledge.facts},filters:r.body.filters},async()=>{},async()=>{})
+  await readArtifact(d,a,id)
+  await registerPoints(d.pool,id,x.knowledge,result.analysis)
+  return {...result.analysis[op],chart:result.charts[0]?.type}
+ })
+}

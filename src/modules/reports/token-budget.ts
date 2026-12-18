@@ -8,6 +8,7 @@ export type BudgetContext = {
   scheduleId?:string|null;
 };
 export type BudgetHold = {
+  id?:string;
   release:()=>Promise<void>;
   settle:(tokens:number,unknown:boolean)=>Promise<void>;
 };
@@ -62,6 +63,7 @@ export function sharedModelBudget(pool:Pool,context:BudgetContext):TokenBudget {
       return entry.id;
     });
     return {
+      id,
       async release(){
         // Only for a pre-dispatch cancellation or rejected permission check.
         await pool.query(`UPDATE report_model_usage SET status='released',finished_at=clock_timestamp()

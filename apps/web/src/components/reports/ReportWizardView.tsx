@@ -265,7 +265,7 @@ export function ReportWizardView({
   const [platforms, setPlatforms] = useState<ExploreResearchPlatform[]>(initialTemplate === 'industry' ? ['web'] : ['web', 'reddit', 'x']);
   const [subredditsText, setSubredditsText] = useState('');
   const [sampleLimit, setSampleLimit] = useState(2000);
-  const [profile, setProfile] = useState<'fast' | 'deep'>('fast');
+  const [profile, setProfile] = useState<'fast' | 'balanced' | 'deep'>('fast');
   const [useModelTerms, setUseModelTerms] = useState(false);
   const [retrievalWidth, setRetrievalWidth] = useState<'exact' | 'balanced' | 'broad'>('balanced');
   const [retrievalPlan, setRetrievalPlan] = useState<ResearchRetrievalPlan>();
@@ -454,7 +454,7 @@ export function ReportWizardView({
       const savedPlatforms = (Array.isArray(inp.platforms) ? inp.platforms : [inp.platform])
         .filter((value): value is ExploreResearchPlatform => value === 'web' || value === 'reddit' || value === 'x');
       if (savedPlatforms.length) setPlatforms(savedPlatforms);
-      if (inp.profile === 'fast' || inp.profile === 'deep' || inp.profile === 'balanced') setProfile(inp.profile === 'fast' ? 'fast' : 'deep');
+      if (inp.profile === 'fast' || inp.profile === 'deep' || inp.profile === 'balanced') setProfile(inp.profile);
       if (typeof inp.useModelTerms === 'boolean') setUseModelTerms(inp.useModelTerms);
       if (Value.Check(ResearchRetrievalPlan, inp.retrievalPlan)) setRetrievalPlan(inp.retrievalPlan);
       if (typeof inp.extraCollect === 'boolean') setExtraCollect(inp.extraCollect);
@@ -750,6 +750,7 @@ export function ReportWizardView({
 
   return (
     <div className="ds-page report-wizard">
+      <button className="ds-btn" type="button" onClick={()=>onNavigate('/explore?view=atlas')}>用开放研究快照创建报告 ↗</button>
       <PageHeader
         title="创建研究报告"
         breadcrumbs={

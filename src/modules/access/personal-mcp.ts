@@ -75,7 +75,7 @@ async function execute(pool: Pool, archive: ArchiveRuntimeFacade, actor: Actor, 
     const saved = await saveResearchProject(pool, archive, actor, {
       studyId:args.studyId, projectId:args.projectId, name:args.name,
     });
-    return { ...saved, url: origin + "/explore?studyId=" + encodeURIComponent(saved.studyId) };
+    return { ...saved, url: origin + (saved.studyId.startsWith("atlas_")?"/explore?view=atlas&studyId=":"/explore?studyId=") + encodeURIComponent(saved.studyId) };
   }
   if (name === "create_report" || name === "report_run") {
     const run = name === "create_report"

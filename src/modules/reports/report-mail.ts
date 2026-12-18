@@ -47,7 +47,7 @@ export async function bindScheduleRun(client: PoolClient, runId: string, schedul
   const plan = await getEffectiveEntitlements(client, current.owner_user_id);
   const blocked = scheduleBlock(plan, current.id, current.cadence, current.interval_minutes);
   if (blocked) fail(403, blocked);
-  const grant = dueSlot && current.eligible && current.mail_binding ? current.mail_nonce : null;
+  const grant = dueSlot && current.eligible && current.mail_binding && !String((current.config_json as Record<string,unknown>)?.reuseStudyId??'').startsWith('atlas_') ? current.mail_nonce : null;
   await client.query(
     `UPDATE report_run SET schedule_revision=$2, mail_grant=$3,
        delivery_status=CASE WHEN $3::uuid IS NOT NULL THEN 'pending' END,
@@ -61,6 +61,7 @@ async function loadMessage(deps: ReportOrchestratorDeps, actor: Actor, runId: st
   if (run.dataAccess === "unavailable") fail(503, "暂时无法核对资料权限");
   if (!run.scheduleId || run.dataAccess !== "available" || !run.reportId) fail(409, "当前无法读取计划结果");
   const report = await getReportForActor(pool, actor, run.reportId, archiveRuntime);
+  if (report.provenance?.atlasStudyId) fail(409,'开放研究自动稿仅供站内复核，未开放邮件投递')
   if (report.runId !== runId || report.scheduleId !== run.scheduleId) fail(409, "计划结果已变更");
   const account = await identity(pool, actor.userId);
   const latest = report.evidence.reduce((latest, item) => {

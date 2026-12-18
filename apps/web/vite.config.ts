@@ -24,6 +24,7 @@ export default defineConfig({
     },
   },
   server: {
+    fs: {deny:['.env','.env.*','*.{crt,pem}','**/.git/**','**/output/**','**/*.sqlite','**/scripts/atlas-*.json']},
     proxy: {
       '^/\\.well-known/(oauth-authorization-server|oauth-protected-resource/api/v1/mcp)$': {
         target: apiProxyTarget,

@@ -32,6 +32,7 @@ const WorkbenchShell = lazy(() =>
 const ContentExplorerPage = lazy(() =>
   import('./pages/ContentExplorerPage').then((m) => ({ default: m.ContentExplorerPage })),
 );
+const AtlasPage = lazy(() => import('./pages/AtlasPage'));
 const ExplorePage = lazy(() => import('./pages/ExplorePage').then((m) => ({ default: m.ExplorePage })));
 const ProjectsPage = lazy(() =>
   import('./pages/ProjectsPage').then((m) => ({ default: m.ProjectsPage })),
@@ -684,7 +685,7 @@ function isPublicSitePath(pathname: string): boolean {
                 <ReportsPage rawPathname={loc.rawPathname} search={loc.search} onNavigate={navigate} />
               )}
 
-              {workbenchRoute === '/explore' && actor && <ExplorePage search={loc.search} onNavigate={navigate} />}
+              {workbenchRoute === '/explore' && actor && ((new URLSearchParams(loc.search).get('view')==='atlas'||new URLSearchParams(loc.search).get('studyId')?.startsWith('atlas_')) ? <AtlasPage key={loc.search} search={loc.search} go={navigate}/> : <><div style={{display:'flex',justifyContent:'flex-end',padding:'8px 24px 0'}}><button className="ds-btn" onClick={()=>navigate('/explore?view=atlas')}>开放研究 · AtlasLab ↗</button></div><ExplorePage search={loc.search} onNavigate={navigate} /></>)}
 
               {workbenchRoute === '/projects' && actor && (
                 <ProjectsPage

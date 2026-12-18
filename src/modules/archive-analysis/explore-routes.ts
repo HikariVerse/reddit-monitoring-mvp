@@ -1581,6 +1581,11 @@ export async function executeExploreEvidence(
   options?: { representativeLimit?: number },
 ): Promise<ExploreEvidenceResponse> {
   const saved = await authorizeStudyEvidence(pool, bridge, body.studyId, actor);
+  if(body.evidenceId.startsWith('ax_')&&body.studyId.startsWith('atlas_')){
+    if(process.env.ATLAS_ENABLED!=='1')fail(404,'research_unavailable')
+    const {pointEvidence}=await import('../research/points.js')
+    return pointEvidence(pool,actor.userId,body,await bridge.checkArchiveStatus(pool,actor))
+  }
   return readStudyEvidence(pool,bridge,actor,saved,body,options);
 }
 

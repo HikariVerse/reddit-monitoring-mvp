@@ -1,3 +1,4 @@
+import {registerResearch} from "../research/service";
 import type { FastifyInstance } from "fastify";
 import type { TypeBoxTypeProvider } from "@fastify/type-provider-typebox";
 import type { Pool } from "pg";
@@ -73,6 +74,7 @@ export async function registerReportsRoutes(
   const read = { auth: { access: "authenticated", browserOnly: true } } as const;
   const write = { auth: { access: "viewer_write", browserOnly: true } } as const;
 
+  registerResearch(app,orchDeps);
   // 1. Unified Resource Discovery (Read-only, zero side effects)
   api.post(
     "/v1/research/resources/discover",

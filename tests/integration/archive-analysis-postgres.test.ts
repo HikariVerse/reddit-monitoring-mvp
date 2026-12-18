@@ -191,7 +191,7 @@ test("PG16 archive references enforce project and source grants without writing 
   assert.equal(oldWorker.json().error.message, 'research_worker_upgrade_required');
   assert.equal(calls.filter((call) => call.path === '/analyze/archive').length, 3, 'explicit local worker busy waits and retries without changing the engine');
   const request = calls.filter((call) => call.path === '/analyze/archive').at(-1)!.data;
-  assert.deepEqual(request.researchContext, {query: 'DuckDB', purpose: '核对使用体验', anchors: ['DuckDB'], candidateTerms: [], rolesVersion: 2, width: 'exact'});
+  assert.deepEqual(request.researchContext, {query: 'DuckDB', purpose: '核对使用体验', anchors: ['DuckDB'], candidateTerms: [], consumerVersion: 1, commerceVersion: 2, targetFactsVersion: 2, rolesVersion: 2, width: 'exact'});
   assert.equal(request.secondaryRecall, false);
   assert.equal(request.admissionVersion, 5,
     'an old worker may not silently advertise the new admission version');

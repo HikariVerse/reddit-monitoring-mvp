@@ -105,7 +105,8 @@ export async function startResearchReport(pool: Pool, archive: ArchiveRuntimeFac
   const study = await snapshot(archive, actor, studyId);
   const namespace = actor.clientKind === "machine" ? actor.sessionId : "assistant";
   const idempotencyKey = "study:" + createHash("sha256").update(JSON.stringify([namespace,requestId])).digest("hex");
-  const topic = study.response.query.trim().slice(0,300);
+  const entry=studyId.startsWith('atlas_')?await (await import('../research/service.js')).readArtifact({pool,archiveRuntime:archive},actor,studyId):null
+  const topic = (entry?.manifest.question||study.response.query).trim().slice(0,300);
   // Replaying after the study was saved to a project must keep the original run's binding.
   const { rows: [previous] } = await pool.query(
     "SELECT plan_json->>'projectId' AS project_id FROM report_run WHERE owner_user_id=$1 AND idempotency_key=$2",

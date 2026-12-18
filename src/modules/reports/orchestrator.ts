@@ -381,6 +381,24 @@ export async function executeReportRun(
   const hasCollection = Boolean(collection?.enabled || collectionItems.length);
 
   try {
+    let atlas:Record<string,any>|undefined;
+    if(runRow.plan_json.atlas){
+      const engine=await import('../research/service.js')
+      atlas=await engine.executeResearch(deps,actor,runId,runRow.plan_json.atlas as Record<string,any>,async(percent,message)=>{
+        if(await isRunCancelled(pool,runId))fail(409,'research_canceled')
+        await updateRunState(pool,runId,{state:'analyzing',stageLabel:message,stepProgress:{...progress,percent}})
+      })
+      if(!atlas)fail(404,'research_missing')
+      progress.studyId=atlas.study_id
+      progress.percent=100
+      progress.analyzedDocuments=atlas.knowledge.quality.evidence
+      if(analysisOnly){
+        await updateRunState(pool,runId,{state:'ready',stageLabel:'研究快照已就绪',finishedAt:true,stepProgress:progress})
+        return
+      }
+      plan.primarySource='explore_study'
+      plan.reuseStudyId=atlas.study_id
+    }
     let projectId = runRow.project_id ?? plan.projectId ?? null;
     let archiveRefId = plan.archiveRefId ?? null;
     if (progress.skipCollection === true && Array.isArray(progress.collectionItems)) {
@@ -396,6 +414,14 @@ export async function executeReportRun(
     const supplementalMaterial = () => [...(plan.supplementalMaterial ?? []), ...(Array.isArray(progress.collectionItems) ? (progress.collectionItems as CollectionItemProgress[])
       .flatMap((item) => item.batchId ? [{ batchId: item.batchId, query: item.target, role: item.role }] : []) : [])];
     const reuseId = plan.primarySource === "explore_study" ? plan.reuseStudyId : undefined;
+    if(reuseId?.startsWith('atlas_')){
+      if(!atlas)atlas=await (await import('../research/service.js')).readArtifact(deps,actor,reuseId)
+      if(!atlas)fail(404,'study_not_found')
+      progress.studyId=reuseId
+      plan.skipLlm=true
+      if(process.env.ATLAS_WRITE!=='1')fail(403,'research_read_only')
+      if(runRow.schedule_id&&(process.env.ATLAS_SCHEDULE!=='1'||atlas.disposition!=='approved'))fail(409,'atlas_not_approved')
+    }
 
     // ---------------- PHASE 1: Preparing (Auto-create/reuse project, attach batches/archiveRef) ----------------
     const hasExistingSnapshot = Boolean(runRow.snapshot_json && options?.retryFrom !== "analysis");
@@ -726,6 +752,17 @@ export async function executeReportRun(
       scopes = snap.scopes ?? [];
       orderedSections = snap.sections ?? [];
       evidence = snap.evidence ?? [];
+      if(atlas&&typeof runRow.plan_json.regeneratedSectionId==='string'){
+        const target=orderedSections.find(s=>s.id===runRow.plan_json.regeneratedSectionId)
+        if(target?.narrative){
+          const block=atlas.knowledge.analysis[target.id.replace(/^atlas_/,'')]
+          const q=atlas.knowledge.quality
+          const lead=block?.rows[0]
+          const context=lead?[lead.object,lead.scene,lead.theme,lead.action,lead.left,lead.right,lead.kind,lead.mode].filter(Boolean).join(' · '):''
+          const caption=lead?'首组「'+context+'」见于 '+lead.n+' 个讨论串，涉及 '+lead.point.total+' 条发言。':'本稿覆盖 '+q.threads+' 个有记录的讨论串，完整复核应包含反例。'
+          target.narrative.summary=[target.description,caption,'仅按已存快照重新整理，未增加样本。'].filter(Boolean).join(' ')
+        }
+      }
     } else {
       await updateRunState(pool, runId, {
         state: "analyzing",
@@ -783,7 +820,7 @@ export async function executeReportRun(
           });
           saved = await archiveRuntime.loadStudy(refreshedActor, fresh.studyId);
         }
-        bundle = await adapt(saved.response, {
+        bundle = atlas ? (await import('../research/report.js')).atlasBundle(atlas,saved.request.researchAccess) : await adapt(saved.response, {
           projectId: saved.projectId ?? projectId,
           archiveRefId: saved.archiveRefId ?? archiveRefId,
           researchAccess: saved.request.researchAccess,
@@ -867,7 +904,7 @@ export async function executeReportRun(
       scopes = bundle.scopes;
       evidence = bundle.evidence;
       dataVersion = bundle.dataVersion;
-      orderedSections = brief ? Array.from(bundle.sectionsById.values()) : assembleOrderedSections(plan, bundle);
+      orderedSections = atlas || brief ? Array.from(bundle.sectionsById.values()) : assembleOrderedSections(plan, bundle);
       const executive=orderedSections.find(s=>s.id==='executive_summary');
       if(executive && bundle.accounts?.length && lang==='zh') executive.accounts=bundle.accounts;
 
@@ -1074,7 +1111,7 @@ export async function executeReportRun(
         if (sec.id === "business_actions") sec.narrative = synth.actionsNarrative;
       }
       await saveWritingCheckpoint();
-    } else if (!decision) {
+    } else if (!decision && !atlas) {
       // Pure-data report mode: synthesize substantive cross-section executive summary & actions
       for (const sec of orderedSections) {
         sec.narrative = buildPureDataNarrative(sec, lang, plan.detailLevel === "compact");
@@ -1098,10 +1135,10 @@ export async function executeReportRun(
       }
     }
 
-    applyConsumerSummary(orderedSections,scopes);
+    if(!atlas)applyConsumerSummary(orderedSections,scopes);
     // ---------------- PHASE 5: Persist Report Document Atomically ----------------
     const mode: "llm_verified" | "pure_data" | "partial_llm" =
-      skipLlm || !llmCfg.enabled || llmSuccessCount === 0
+      atlas?.manifest.modelPolicy==="approved" ? "partial_llm" : skipLlm || !llmCfg.enabled || llmSuccessCount === 0
         ? "pure_data"
         : llmErrorCount > 0 || orderedSections.some(s=>s.accounts?.length&&!s.narrative?.verified)
           ? "partial_llm"
@@ -1137,7 +1174,8 @@ export async function executeReportRun(
         provenance: {
           ...(typeof runRow.plan_json.parentReportId === 'string' ? { parentReportId: runRow.plan_json.parentReportId,
             regeneratedSectionId: runRow.plan_json.regeneratedSectionId, reusedCompletedNarratives: Object.keys(runRow.narrative_checkpoint_json ?? {}).length } : {}),
-          model: mode === "pure_data" ? null : llmCfg.model,
+          ...(atlas?{atlasStudyId:atlas.study_id}:{}),
+          model:atlas?.manifest.modelPolicy==='approved'?'deepseek-flash': mode === "pure_data"  ? null : llmCfg.model,
           promptVersion: [...new Set(calls.map((call) => call.promptVersion ?? 'legacy-unversioned'))].join(' / ') || null,
           schemaVersion: "1.1",
           question: plan.question || plan.topic,
@@ -1223,6 +1261,7 @@ export async function startOrReuseReportRun(
   input: ReportRunCreateInputType,
   extra?: {
     scheduleId?: string | null; scheduleSlot?: string | null; executionKind?: "report" | "analysis" | "collection";
+    atlas?:Record<string,any>;
     onInserted?: (client: PoolClient, runId: string) => Promise<void>;
   },
 ) {
@@ -1250,7 +1289,7 @@ export async function startOrReuseReportRun(
   if (input.expectedFeedVersion && !input.feedSelection) fail(422, "feed_scope_required");
   if (input.tracking && input.mode !== "continuous") fail(400, "continuous_tracking_not_enabled");
   const collection = validateReportCollectionItems(input);
-  const storedPlan = JSON.parse(JSON.stringify({...input, executionKind:extra?.executionKind,
+  const storedPlan = JSON.parse(JSON.stringify({...input, atlas:extra?.atlas, executionKind:extra?.executionKind,
     ...(brief || extra?.executionKind==="analysis" && !extra.scheduleId ? {grantedSources:actor.allowedSourceIds} : {})}));
   const findExisting = async () => {
     const { rows: [existing] } = await pool.query<ReportRunRow>(
@@ -1285,7 +1324,11 @@ export async function startOrReuseReportRun(
     if (!input.reuseStudyId?.trim()) fail(400, "study_id_required");
     if (!deps.archiveRuntime) fail(503, "analysis_unavailable");
     const saved = await deps.archiveRuntime.loadStudy(actor, input.reuseStudyId);
-    if (!saved.response.sourceProfile.analyzedDocuments && !input.collectionAction?.enabled &&
+    if (input.reuseStudyId.startsWith('atlas_')){
+      if(process.env.ATLAS_WRITE!=='1'||extra?.scheduleId&&process.env.ATLAS_SCHEDULE!=='1')fail(403,'research_read_only')
+      await (await import('../research/service.js')).readArtifact(deps,actor,input.reuseStudyId)
+    }
+    else if (!saved.response.sourceProfile.analyzedDocuments && !input.collectionAction?.enabled &&
         !collection.some(item => item.role === "core")) fail(422, "study_no_material");
   }
 
@@ -1389,6 +1432,12 @@ export async function handleReportRunAction(
     const plan = { ...run.plan_json, idempotencyKey: key, projectId: parent.project_id ?? undefined, mode: 'single', tracking: undefined, draftId: undefined,
       collectionAction: undefined, collectionActions: undefined, focus: action.focusOverride?.trim() || run.plan_json.focus,
       parentReportId: run.report_id, regeneratedSectionId: action.sectionId, regeneratedReportVersion: parent.report_version + 1 };
+    const atlasId=String(run.step_progress_json.studyId||run.plan_json.reuseStudyId||'')
+    if(atlasId.startsWith('atlas_')){
+      if(process.env.ATLAS_WRITE!=='1')fail(403,'research_read_only')
+      await (await import('../research/service.js')).readArtifact(deps,actor,atlasId)
+      Object.assign(plan,{atlas:undefined,reuseStudyId:atlasId,primarySource:'explore_study',skipLlm:true,useModelTerms:false})
+    }
     const inserted = (await pool.query<ReportRunRow>(`INSERT INTO report_run
       (id,owner_user_id,idempotency_key,template,title,project_id,scope_hash,data_version,plan_json,state,stage_label,
        snapshot_json,narrative_checkpoint_json,step_progress_json,llm_usage_json)
@@ -1474,6 +1523,10 @@ export async function handleReportRunAction(
 
 export async function recoverInterruptedReportRuns(deps: ReportOrchestratorDeps): Promise<number> {
   await recoverModelHolds(deps.pool);
+  if(process.env.ATLAS_ENABLED==='1'){
+    await deps.pool.query("UPDATE research_step s SET state='uncertain',updated_at=now() FROM report_model_usage u WHERE s.usage_id=u.id AND s.state='running' AND u.status='unknown'")
+    await deps.pool.query("UPDATE research_step SET payload=NULL WHERE expires_at<now() AND payload IS NOT NULL")
+  }
   let after: string | null = null;
   let queued = 0;
   for (;;) {

@@ -119,7 +119,8 @@ export async function recentStudies(pool:Pool,archive:ArchiveRuntimeFacade,actor
   for (const {study_id:id} of rows) {
     try {
       const {response:r,projectId}=await checkedStudy(archive,actor,id);
-      studies.push({id,projectId,title:r.retrieval?.purpose || r.query,generatedAt:r.generatedAt,url:explore(origin,id),
+      const atlas=id.startsWith('atlas_')?await (await import('../research/service.js')).readArtifact({pool,archiveRuntime:archive},actor,id):null
+        studies.push({id,projectId,title:atlas?.manifest.question||r.retrieval?.purpose || r.query,generatedAt:r.generatedAt,url:atlas?origin+'/explore?view=atlas&studyId='+id:explore(origin,id),
         source:r.sourceProfile.sourceLabel,analyzed:r.sourceProfile.analyzedDocuments});
     } catch (e) {
       if (!(e instanceof AppError && [403,404].includes(e.statusCode))) throw e;
@@ -197,6 +198,29 @@ export async function readBrief(pool: Pool, archive: ArchiveRuntimeFacade, actor
   }
   const saved=await checkedStudy(archive,actor,id);
   const result=saved.response, url=explore(origin,id);
+  if(id.startsWith('atlas_')){
+    const {readArtifact}=await import('../research/service.js')
+    const entry=await readArtifact({pool,archiveRuntime:archive},actor,id)
+    const doc=entry.knowledge,report=doc.report
+    const link=origin+'/explore?view=atlas&studyId='+encodeURIComponent(id)
+    const refs=new Map<string,{id:string;title:string;source:string;url:string;studyId:string;total:number}>()
+    if(report.findings.some((f:any)=>!f.point)){
+      const {findingPoints,registerPoints}=await import('../research/service.js')
+      const rows=findingPoints(id,doc)
+      await registerPoints(pool,id,doc,{finding:{operator:'finding',rows,filters:{}}})
+      report.findings.forEach((f:any,j:number)=>{f.point=rows[j].point})
+    }
+    const findings=report.findings.map((f:any)=>{
+      const eid=f.point?.evidenceId
+      if(eid)refs.set(eid,{id:eid,title:f.title,source:'Reddit',url:link+'&point='+eid,studyId:id,total:f.point.total})
+      return {status:'探索',title:f.title,detail:[f.why,f.boundary].join(' '),panel:f.section,reference:eid?id+'/'+eid:undefined,counts:[]}
+    })
+    const p=result.sourceProfile,title=entry.manifest.question
+    const windows=[{studyId:id,source:'Reddit',range:p.timeRange,raw:doc.quality.evidence,analyzed:doc.quality.sources,unit:'发言',sampled:true,engine:'AtlasLab 2.1',dataVersion:result.dataVersion,warnings:doc.quality.warnings,findings}]
+    const limitations=['仅限归档样本，发言与讨论串分开计数。',...doc.quality.warnings]
+    const text=[title,report.headline,report.summary,...findings.map((f:any)=>f.title+' '+f.detail),...limitations].join('\n')
+    return {kind,id,title,url:link,text,canonical,windows,limitations,references:[...refs.values()],createdAt:result.generatedAt,version:result.dataVersion}
+  }
   const title=result.retrieval?.purpose || result.query;
   const studies=result.platformStudies?.flatMap(s=>s.study?[s.study]:[]) ?? [];
   if (!studies.length) studies.push(result);
