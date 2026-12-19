@@ -65,8 +65,8 @@ export function UpgradeCheckoutDrawer({
   const proSpec = catalog.find((item) => item.tier === 'pro') ?? DEFAULT_PUBLIC_PLANS[1];
 
   const isYearly = billingCycle === 'yearly';
-  const proMonthly = isYearly ? 239 : 299;
-  const proTotalLabel = isYearly ? '¥2,868 / 年' : '¥299 / 月';
+  const proMonthly = isYearly ? 54 : 68;
+  const proTotalLabel = isYearly ? '¥648 / 年' : '¥68 / 月';
   const methodLabels: Record<PaymentMethod, string> = {
     wechat: t('WeChat Pay (Simulated)', '微信支付（模拟）'),
     alipay: t('Alipay (Simulated)', '支付宝（模拟）'),
@@ -84,7 +84,7 @@ export function UpgradeCheckoutDrawer({
       if (action === 'request') {
         setReceipt({
           orderId: makeSimOrderId(),
-          amount: selectedTier === 'pro' ? proTotalLabel : '¥999 / 月起（定制报价）',
+          amount: selectedTier === 'pro' ? proTotalLabel : isYearly ? '¥1,896 / 年起（定制报价）' : '¥198 / 月起（定制报价）',
           methodLabel: methodLabels[method],
           createdAt: new Date().toLocaleString('zh-CN'),
         });
@@ -176,13 +176,13 @@ export function UpgradeCheckoutDrawer({
                 : t('Team Plan · 5+ Seats', 'Team 团队定制版 · 5 席位起')}
             </strong>
             <span className="checkout-summary-price">
-              {selectedTier === 'pro' ? `¥${proMonthly}/月` : '¥999+/月'}
+              {selectedTier === 'pro' ? `¥${proMonthly}/月` : isYearly ? '¥158+/月' : '¥198+/月'}
             </span>
           </div>
           <div style={{ fontSize: 12, color: 'var(--muted)' }}>
             {selectedTier === 'pro'
               ? isYearly
-                ? t('Billed ¥2,868 annually (save 20% vs monthly)', '按年计费 ¥2,868/年（较月付立省 ¥720）')
+                ? t('Billed ¥648 annually (save 20% vs monthly)', '按年计费 ¥648/年（较月付立省 ¥168）')
                 : t('Flexible monthly renewal, cancel anytime', '按月灵活续费，到期后历史报告与数据保留')
               : t(
                   'Includes subscription_group batch quotas, RBAC + MFA, and private R4 archive options.',
@@ -265,7 +265,7 @@ export function UpgradeCheckoutDrawer({
             </div>
             <div className="checkout-receipt-row">
               <span>{t('Selected Billing', '方案与计费')}</span>
-              <strong>{receipt?.amount ?? (selectedTier === 'pro' ? proTotalLabel : '¥999+/月')}</strong>
+              <strong>{receipt?.amount ?? (selectedTier === 'pro' ? proTotalLabel : isYearly ? '¥158+/月' : '¥198+/月')}</strong>
             </div>
             {plan?.renewalRequestedAt && (
               <div className="checkout-receipt-row">

@@ -46,8 +46,8 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
   const proSpec = plans.find((item) => item.tier === 'pro') ?? DEFAULT_PUBLIC_PLANS[1];
 
   const isYearly = billingCycle === 'yearly';
-  const proMonthlyPrice = isYearly ? 239 : 299;
-  const teamMonthlyPrice = isYearly ? 799 : 999;
+  const proMonthlyPrice = isYearly ? 54 : 68;
+  const teamMonthlyPrice = isYearly ? 158 : 198;
 
   const openCheckout = (tier: CheckoutTier) => {
     setSelectedTier(tier);
@@ -56,7 +56,7 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
 
   // ROI calculation: traditional research averages ~1.5 analyst-days (¥900/study)
   const traditionalMonthlyCost = monthlyStudies * 900;
-  const recommendedSiftlineSub = teamSeats >= 4 ? teamMonthlyPrice + Math.max(0, teamSeats - 5) * 160 : proMonthlyPrice * teamSeats;
+  const recommendedSiftlineSub = teamSeats >= 4 ? teamMonthlyPrice + Math.max(0, teamSeats - 5) * 38 : proMonthlyPrice * teamSeats;
   const estimatedAiMarginalCost = monthlyStudies * 2;
   const siftlineTotalCost = recommendedSiftlineSub + estimatedAiMarginalCost;
   const monthlySavings = Math.max(0, traditionalMonthlyCost - siftlineTotalCost);
@@ -361,8 +361,8 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
           </div>
           <p className="pricing-price-sub">
             {isYearly
-              ? t('Billed ¥2,868 yearly (save ¥720 / yr)', '按年计费 ¥2,868/年 · 较月付省 ¥720')
-              : t('Or ¥239/mo billed yearly (save 20%)', '切换年付可享 ¥239/月（立省 20%）')}
+              ? t('Billed ¥648 yearly (save ¥168 / yr)', '按年计费 ¥648/年 · 较月付省 ¥168')
+              : t('Or ¥54/mo billed yearly (save 20%)', '切换年付可享 ¥54/月（立省 20%）')}
           </p>
 
           <button

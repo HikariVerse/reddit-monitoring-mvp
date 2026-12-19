@@ -226,7 +226,7 @@ export function AtlasVisualPanel({
       const links = [...edgeMap.values()];
       if (nodes.length >= 2 && links.length >= 1) {
         const colCounts = [0, 1, 2].map((c) => nodes.filter((n) => n.col === c).length);
-        const height = Math.max(360, ...colCounts.map((cnt) => cnt * 48 + 56));
+        const height = Math.max(380, ...colCounts.map((cnt) => cnt * 56 + 64));
         const colColors = [PALETTE[2], PALETTE[0], PALETTE[1]];
 
         const formattedNodes = nodes.map((n) => {
