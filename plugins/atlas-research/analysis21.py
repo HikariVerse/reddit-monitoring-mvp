@@ -1,11 +1,36 @@
 from scope import *
 from operators import *
 from claims import verify_relations
+def verification_brief(p,facts):
+    # Match the saved quotation, not the title, a neighbour or the whole thread.
+    # These are sampling prompts, and never classified as actions or sentiment.
+    checks=[
+        (r'\b(returned|refund|replaced|switched|cancelled|canceled|stopped using)\b|退货|换成|退款|停用','退换与替代','先核对动作对象、时态和执行者，再判断是否需要更换供应商。','回访出现退换措辞的发言人，分开记录本人实际退换、建议他人退换和未完成申请。'),
+        (r'\b(broke|broken|cracked|failed|leak\w*|damag\w*|wear|pain|issue\w*)\b|损坏|漏水|故障|疼痛','使用与故障','按原文记录的环境和时长安排样品复测。','用相同工况复测目标产品和对照样品，若无法复现，保留为个案。'),
+        (r'\b(price|expensive|cost|afford|cheaper|worth|discount|budget)\b|价格|降价|预算|涨价','价格与预算','核对价格所对应的型号、币种和促销条件。','对同规格报价做两档付费意愿测试，同时记录未成交原因。'),
+        (r'\b(versus|vs|unlike|prefer|better|worse|instead|compared)\b|相比|更好|不如','同条件比较','只对照相同用途下明确提到的两个对象。','控制用途、版本和价格后复测偏好，记录偏好反转的条件。'),
+        (r'\b(wish|need|looking for|hope|want)\b|希望|需要|想要','需求措辞','先核对需求场景和现有替代办法。','用可操作原型验证用户是否愿意放弃现有办法，另记仅口头表示兴趣的情况。')]
+    findings=[]
+    for pattern,label,action,test in checks:
+        samples={}
+        for f in facts:
+            if f.get('origin')=='local' and re.search(pattern,f['quote'],re.I):
+                samples.setdefault(f['thread'],f)
+        if not samples:continue
+        examples=list(samples.values())[:4]
+        matched=list(dict.fromkeys(re.search(pattern,f['quote'],re.I).group(0) for f in examples))
+        findings.append(dict(section='核查线索',title=label+' · '+ ' / '.join(matched),
+            why='所列原话含对应措辞。请逐条核对是否谈论目标对象及提问中的使用条件。',
+            boundary='按不同讨论串列举例句，尚未判定立场或实际行为。不能把例句数量当作发生率。',
+            support=[f['id'] for f in examples],against=[],action=action,test=test))
+    return dict(headline=p['title'],summary='本地精读按原话中的措辞整理待核查线索。请打开例句确认主体、情境和反例。' if findings else '当前样本仅建立了原文索引，未找到可归组的核查线索。',
+        findings=sorted(findings,key=lambda f:-len(f['support']))[:4],next='先检查「'+findings[0]['title']+'」是否与目标对象直接相关。' if findings else '换用对象别名或扩展日期后再检索。')
+
 def compose(req,p,doc,parts):
     facts=filtered(doc)
     if not facts:return dict(headline='没有通过核验的材料',summary='当前范围内不足以回答此问题。不能推出目标事件不存在。',findings=[],next='请检查对象别名和归档覆盖。')
     if req.provider=='local':
-        return dict(headline=p['title'],summary='本地索引按发言中的英文关键词聚合，每条选取一个代表词。月份标记发言时间，社区标记来源。线索未经语义核验，不能据此判断立场或实际行为。',findings=[],next='')
+        return verification_brief(p,facts)
     lines={}
     # Per-theme diversity and rare-case retention precede compression.
     pools=group(facts,'theme','object','stance')

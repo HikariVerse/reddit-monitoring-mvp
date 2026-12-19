@@ -26,13 +26,15 @@ export function atlasCharts(part:Row,save:(r:Row)=>string[]=()=>[],limit=24){
  if(['compare','needs','timeline','segments'].includes(op)&&xs.length>1&&ys.length>1){
    charts.push({...base,id,title,kind:'heatmap',series:[],xLabels:[],pointEvidence:points(selected),
     heatmap:{xLabels:xs,yLabels:ys,values:selected.map(r=>[xs.indexOf(x(r)),ys.indexOf(r.theme),r.n])}})
- }else if(rows.length>1&&!['paths','network','signals','audit'].includes(op)){
+ }else if(rows.length>1&&!['paths','network'].includes(op)){
    const block=rows.slice(0,8),p=points(block)
    charts.push({...base,id,title,kind:'horizontal_bar',xLabels:block.map(atlasLabel),pointEvidence:p,
      series:[{name:'涉及讨论串',data:block.map(r=>r.n),pointEvidence:p}]})
  }
  table('共同讨论中的对照',(part.pairs||[]).slice(0,limit),['对照条件','共同串','同条发言'],r=>[atlasLabel(r),r.n,r.sameSource])
- if(op==='paths')table('同条发言内的行动路径',rows,['条件','行动','结果','讨论串','发言'],r=>[r.trigger,r.action,r.outcome,r.n,r.point.total])
+ if(op==='opportunities')table('验证顺序与边界',rows,['属性','亲历摩擦串','已行动串','社区','正向对照串'],r=>[atlasLabel(r),r.n,r.acted,r.communities,r.counterN])
+ else if(op==='audit')table('证据来源与强度',rows,['表达类型','讨论串','发言','条目'],r=>[r.mode,r.n,r.point.total,r.claims??r.refs.length])
+ else if(op==='paths')table('同条发言内的行动路径',rows,['条件','行动','结果','讨论串','发言'],r=>[r.trigger,r.action,r.outcome,r.n,r.point.total])
  else if(op==='network')table('同一事实里的关联',rows,['起点','关联项','讨论串','发言'],r=>[r.left,r.right,r.n,r.point.total])
  else table('分组核对',rows,['条件','讨论串','组内分母','发言','亲历','行动','支持','质疑'],r=>[atlasLabel(r),r.n,r.base??part.denominator,r.point.total,r.first,r.acted,r.pro,r.con])
  return charts

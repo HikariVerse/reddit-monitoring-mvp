@@ -41,3 +41,16 @@ test('older consumer records need product context before cleaning prescriptions'
  const review=scopedConsumer({examples:[example,{...example,quote:'Vacuum jammed on long hair'}]} as unknown as ConsumerReview)
  assert.deepEqual(review.examples.map(e=>e.topic),['other','hair'])
 })
+
+import {atlasCharts} from '../../packages/contracts/src/atlas-charts'
+test('quality and opportunity charts link the displayed cell to exact first-party witnesses',()=>{
+ const rows=[1,2].map(n=>({mode:'亲测'+n,n,point:{total:n,evidenceId:'ax_'+n},claims:n,theme:'场景'+n,acted:0,counterN:1,communities:n}))
+ for(const operator of ['audit','opportunities']){
+  const [bar,table]=atlasCharts({operator,denominator:5,rows},r=>[r.mode])
+  assert.equal(bar.kind,'horizontal_bar')
+  assert.deepEqual(bar.series[0].pointEvidence,table.pointEvidence)
+  assert.deepEqual(table.pointEvidence[1].savedEvidenceIds,['亲测2'])
+  assert.equal(table.table.rows[1][1],2)
+ }
+})
+

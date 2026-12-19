@@ -79,6 +79,7 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  const [q,setQ]=useState(params.get('q')??draft.q??''),[topic,setTopic]=useState(params.get('topic')??draft.topic??''),[depth,setDepth]=useState(draft.depth==='quick'?'quick':'standard')
  const [items,setItems]=useState<Row[]>([]),[study,setStudy]=useState<Row>(),[plan,setPlan]=useState<Row>(),[status,setStatus]=useState<Row>(),[error,setError]=useState(''),[busy,setBusy]=useState(false)
  const [op,setOp]=useState(''),[part,setPart]=useState<Row>(),[direct,setDirect]=useState(false),[personal,setPersonal]=useState(false),[word,setWord]=useState('')
+ const [pin,setPin]=useState<Row>(),[minimum,setMinimum]=useState(1)
  const [page,setPage]=useState<Row>(),[evidence,setEvidence]=useState<Row>(),modal=useRef<HTMLDialogElement>(null)
  const [until,setUntil]=useState(sid?'':params.get('to')??draft.until??''),[start,setStart]=useState(params.get('from')??draft.start??''),[comments,setComments]=useState(params.has('comments')?params.get('comments')==='true':draft.comments??true),[subs,setSubs]=useState(params.get('subs')??draft.subs??'')
  useEffect(()=>{if(!sid&&!run)sessionStorage.setItem(draftKey,JSON.stringify({q,topic,depth,section,objective,until,start,comments,subs,exclude}))},[q,topic,depth,section,objective,until,start,comments,subs,exclude,draftKey,sid,run])
@@ -86,7 +87,7 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  const fail=(e:unknown)=>setError(e instanceof Error?e.message:'请求失败')
  function action(fn:()=>Promise<void>){setBusy(true);setError('');fn().catch(fail).finally(()=>setBusy(false))}
  function open(p:Row,offset=0){
-   action(async()=>{const d=await liveFetch<Row>('/explore/evidence',{method:'POST',body:JSON.stringify({studyId:sid,evidenceId:p.evidenceId,offset,limit:10})})
+   action(async()=>{const d=await liveFetch<Row>('/explore/evidence',{method:'POST',body:JSON.stringify({studyId:sid,evidenceId:p.evidenceId,intersectEvidenceIds:pin&&p.evidenceId!==pin.evidenceId?[pin.evidenceId]:undefined,offset,limit:10})})
     setPage(d);setEvidence(p);modal.current?.showModal();modal.current?.scrollTo(0,0)})
  }
  function inspect(id:string){
@@ -160,7 +161,7 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  },[study?.basic?.state,sid])
  function switchView(index:number){
    const k=sections[index].operators.find(k=>study?.analysis[k]?.rows.length)
-   setView(index);setDirect(false);setPersonal(false);setWord('')
+   setMinimum(1);setView(index);setDirect(false);setPersonal(false);setWord('')
    setPart(k?study?.analysis[k]:undefined);setOp(k||'')
  }
  function preview(strategy='fresh'){
@@ -175,7 +176,7 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  }
  function submit(){if(plan)action(async()=>{const x=await api('runs',{intent:plan.intent,planToken:plan.planToken},plan.key);go('/explore?view=atlas&run='+x.runId)})}
  function choose(k:string){
-  const filters={direct,modes:personal?['亲测','已行动']:[],text:word}
+  const filters={min_threads:minimum,direct,modes:personal?['亲测','已行动']:[],text:word}
   action(async()=>{const data=await api('studies/'+sid+'/analysis/'+k,{filters});setOp(k);setPart(data)})
  }
  return <div className="ax ds-page">
@@ -244,10 +245,11 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  <button onClick={()=>document.getElementById('ax-stats-panel')?.scrollIntoView()}>查看统计面板 ↓</button></div>}
  {view===0&&<>
  {report.findings.map((f:Row,i:number)=><section className="ax-finding" key={i}><small>0{i+1} / {f.section} · {f.threads} 串</small><h2>{f.title}</h2>{f.modes&&<small>支持材料按事实计 · {Object.entries(f.modes).map(([label,n])=>label+' '+n).join(' · ')}</small>}<p>{f.why}</p>
- {f.boundary&&<p className="ax-note">{f.boundary}</p>}{(f.action||f.test)&&<div className="ax-verify">{f.action&&<div><small>业务建议</small><p>{f.action}</p></div>}{f.test&&<div><small>验证方法</small><p>{f.test}</p></div>}</div>}<div className="ax-row">{[...f.support,...f.against].map((k:string,j:number)=><button key={k} onClick={()=>inspect(k)}>{f.support.includes(k)?'支持':'反例'} {j+1} ↗</button>)}</div></section>)}
+ {f.boundary&&<p className="ax-note">{f.boundary}</p>}{(f.action||f.test)&&<div className="ax-verify">{f.action&&<div><small>{qual.pending?'核查任务':'业务建议'}</small><p>{f.action}</p></div>}{f.test&&<div><small>验证方法</small><p>{f.test}</p></div>}</div>}<div className="ax-row">{[...f.support,...f.against].map((k:string,j:number)=><button key={k} onClick={()=>inspect(k)}>{f.support.includes(k)?qual.pending?'例句':'支持':'反例'} {j+1} ↗</button>)}</div></section>)}
  </>}
  {qual.retained>0&&(op||!qual.pending)?<section id="ax-panel"><h2>精读证据 · {names[op]||'请选择分析维度'}</h2><div className="ax-row">{Object.entries(names).filter(([k])=>sectionView.operators.includes(k)&&(!qual.pending||study.analysis[k]?.rows.length)||k===op).map(([k,t])=><button disabled={busy} key={k} onClick={()=>choose(k)} className={op===k?'chosen':''}>{t}{study.analysis[k]?'':' · 按需计算'}</button>)}</div>
- <div className="ax-row"><input aria-label="限定对象或场景" placeholder="限定对象或场景" value={word} onChange={e=>setWord(e.target.value)}/><label><input type="checkbox" checked={direct} onChange={e=>setDirect(e.target.checked)}/> 直接匹配</label><label><input type="checkbox" checked={personal} onChange={e=>setPersonal(e.target.checked)}/> 亲历或已行动</label><button disabled={busy||!op} onClick={()=>choose(op)}>应用筛选</button></div>
+ {pin&&<div className="ax-note">正在对照「{pin.label||'固定证据'}」 · 点击图表查看共同发言 <button onClick={()=>setPin(undefined)}>取消对照</button></div>}
+ <div className="ax-row"><label>最少讨论串 <select value={minimum} onChange={e=>setMinimum(Number(e.target.value))}>{[1,2,3,5,10].map(n=><option key={n}>{n}</option>)}</select></label><input aria-label="限定对象或场景"  placeholder="限定对象或场景" value={word} onChange={e=>setWord(e.target.value)}/><label><input type="checkbox" checked={direct} onChange={e=>setDirect(e.target.checked)}/> 直接匹配</label><label><input type="checkbox" checked={personal} onChange={e=>setPersonal(e.target.checked)}/> 亲历或已行动</label><button disabled={busy||!op} onClick={()=>choose(op)}>应用筛选</button></div>
  {busy&&<p role="status">正在读取已保存的材料…</p>}{part&&<><p>{part.notes.join(' ')}</p><Visualization key={op+JSON.stringify(part.filters)} part={part} open={open}/></>}</section>:view!==0&&view!==6&&<p className="ax-note">当前精读样本缺少这一视角所需的结构化事实，可查阅统计面板和原声。缺少信息不等于没有需求。</p>}
  <section id="ax-stats-panel">
  {study.basic?.state==='ready'?<Statistics id={study.basic.studyId} view={view} go={go}/>:<>
@@ -256,6 +258,9 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  {view===0&&report.next&&qual.retained>0&&<section><small>下一步验证</small><h2>{report.next}</h2></section>}</>}
  </main></div>
  <dialog ref={modal} className="ax-dialog"><div className="ax-head"><b>原声核对 · {page?.total} 条发言{page?.offset>0?' · 从第 '+(page?.offset+1)+' 条开始':''}</b><button onClick={()=>modal.current?.close()}>关闭</button></div>
+ {evidence&&<div className="ax-row"><span>{pin&&pin.evidenceId!==evidence.evidenceId?'共同发言 · ':''}{page?.predicate?.threads} 个讨论串</span>
+ {pin?<button onClick={()=>{setPin(undefined);modal.current?.close()}}>取消对照</button>:<button onClick={()=>{setPin({...evidence,label:evidence.label||names[op]});modal.current?.close()}}>固定这组，与其他图表交叉核对</button>}</div>}
+ {page?.total===0&&<p>没有共同发言。同一个讨论串的不同发言也会被排除。</p>}
  {page?.items.map((x:Row,i:number)=><article key={i}><small>{x.day} · r/{x.group}</small><h3>{x.title}</h3>{x.claim.context&&<p>上文 {x.claim.context}</p>}<p>{x.claim.facts.length?x.text:<mark>{x.text}</mark>}</p>{x.claim.facts.map((f:Row)=><blockquote key={f.id}><mark>{f.raw}</mark><p>{f.relation?.role} {f.mode} {f.argument}</p>{f.relation&&<small>{f.relation.reason} {Object.values(f.relation.slots||{}).join(' · ')}</small>}</blockquote>)}</article>)}
  <div className="ax-row">{evidence&&page&&page.offset>0&&<button onClick={()=>open(evidence,Math.max(0,page.offset-10))}>上一页</button>}{evidence&&page?.has_more&&<button onClick={()=>open(evidence,page.offset+10)}>下一页</button>}</div></dialog>
  </div>
