@@ -15,7 +15,10 @@ export const researchIntent=T.Object({
  template:T.Optional(T.Union([T.Literal('industry'),T.Literal('commerce'),T.Literal('social'),T.Literal('custom')])),
  operators:T.Optional(T.Array(op,{uniqueItems:true,maxItems:10})),
  outputs:T.Optional(T.Array(T.Union(['brief','panels','evidence','knowledge','report'].map(k=>T.Literal(k))),{uniqueItems:true,minItems:1,maxItems:5})),
- scope:T.Object({sourceMode:T.Literal('archive'),includeComments:T.Boolean(),communities:T.Optional(T.Array(text(64),{maxItems:32})),
+ scope:T.Object({sourceMode:T.Union([T.Literal('archive'),T.Literal('library')]),
+ platforms:T.Optional(T.Array(T.Union([T.Literal('web'),T.Literal('reddit'),T.Literal('x')]),{minItems:1,maxItems:3,uniqueItems:true})),
+ projectId:T.Optional(T.String({format:'uuid'})),documentIds:T.Optional(T.Array(T.String({format:'uuid'}),{minItems:1,maxItems:100,uniqueItems:true})),
+ includeComments:T.Boolean(),communities:T.Optional(T.Array(text(64),{maxItems:32})),
  fromUtc:T.Optional(T.String({format:'date-time'})),toExclusiveUtc:T.Optional(T.String({format:'date-time'}))},strict)
 },strict)
 const choices=T.Optional(T.Array(text(128),{maxItems:50,uniqueItems:true}))

@@ -89,6 +89,6 @@ export function windows(doc:Row,text:string,offset:number,month?:string){
   return {...e,index,score:exact?100:hits.length,hits}
  }).filter((e:Row)=>(!month||e.date.startsWith(month))&&e.score>0).sort((a:Row,b:Row)=>b.score-a.score)
  return {total:selected.length,threads:new Set(selected.map((r:Row)=>r.thread)).size,offset,
-  items:selected.slice(offset,offset+8).map((e:Row)=>({index:e.index,hits:e.hits,title:e.title,group:e.sub,day:e.date,text:e.body||e.title,role:e.role,
+  items:selected.slice(offset,offset+8).map((e:Row)=>({index:e.index,hits:e.hits,title:e.title,group:e.sub,platform:e.platform,day:e.date,text:e.body||e.title,role:e.role,
     inherited:e.round===0,indexed:accepted.has(e.ref)}))}
 }

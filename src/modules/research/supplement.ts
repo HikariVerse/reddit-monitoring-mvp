@@ -31,10 +31,13 @@ export async function startSupplement(d:Deps,actor:Actor,studyId:string){
  if(!result.rowCount)return supplement(d,studyId)
  async function compute(){
    const rt=d.archiveRuntime!
-   const status=await rt.checkStatus(actor)
+   const library=arg.source==='library'
+   const snapshot=library?await rt.loadStudy(actor,studyId):null
+   const status=library?{available:true,version:arg.version,sourceId:'library'}:await rt.checkStatus(actor)
    if(!status.available||status.version!==arg.version||status.sourceId!==arg.source)fail(409,'archive_version_changed')
    const study=await rt.runExplore(actor,{query:(entry.knowledge.plan.terms[0]||arg.topic).slice(0,256),
-    sourceMode:'archive',purpose:arg.question.slice(0,240),profile:'fast',includeComments:arg.comments,
+    sourceMode:library?arg.scope.projectId?'project_content':'live_content':'archive',documentIds:snapshot?.request.researchAccess?.onlineDocumentIds,
+    platforms:arg.scope.platforms,projectId:arg.scope.projectId,purpose:arg.question.slice(0,240),profile:'fast',includeComments:arg.comments,
     subreddits:arg.communities,limit:Math.min(300,arg.limit),useModelTerms:false,
     from:arg.start+'T00:00:00Z',to:arg.end+'T23:59:59Z'})
    const current=await hydrateActorByUserId(d.pool,actor.userId)

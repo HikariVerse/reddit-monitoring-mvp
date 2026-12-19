@@ -102,14 +102,14 @@ async function runWorker(deps:ReportOrchestratorDeps,id:string,input:Payload,ver
  const tmp=await mkdtemp(join(tmpdir(),'sift-atlas-'))
  const arg=input.intent
  const env:NodeJS.ProcessEnv={SystemRoot:process.env.SystemRoot,PATH:process.env.PATH,TEMP:tmp,TMP:tmp,PYTHONUTF8:'1',ATLAS_MODEL:process.env.ATLAS_MODEL,
-  ATLAS_STORE:tmp,ATLAS_REVISION:arg.version,ATLAS_EMBED:'CPUExecutionProvider',ATLAS_PARALLEL:'4',ATLAS_COMMENTS:arg.comments?'1':'0',OMP_NUM_THREADS:'2'}
+  ATLAS_LIBRARY:arg.source==='library'?'1':'0',ATLAS_STORE:tmp,ATLAS_REVISION:arg.version,ATLAS_EMBED:'CPUExecutionProvider',ATLAS_PARALLEL:'4',ATLAS_COMMENTS:arg.comments?'1':'0',OMP_NUM_THREADS:'2'}
  const python=process.env.ATLAS_PYTHON||'python'
  const container=process.env.ATLAS_ISOLATE==='1'
  const image='siftline-atlas:2.1-local'
  const dockerArgs=['run','--pull=never','--rm','-i','--network=none','--read-only','--tmpfs','/tmp:rw,nosuid,noexec,size=512m',
    '--cpus=4','--memory=4g','--pids-limit=160','--cap-drop=ALL','--security-opt=no-new-privileges',
    ...['tokenizer.json','e5.onnx'].flatMap(f=>['--mount','type=bind,source='+join(env.ATLAS_MODEL||'',f)+',target=/model/'+f+',readonly']),
-   '-e','ATLAS_REVISION='+arg.version,'-e','ATLAS_COMMENTS='+env.ATLAS_COMMENTS,image]
+   '-e','ATLAS_LIBRARY='+env.ATLAS_LIBRARY,'-e','ATLAS_REVISION='+arg.version,'-e','ATLAS_COMMENTS='+env.ATLAS_COMMENTS,image]
  const worker=container?spawn('docker',dockerArgs,{windowsHide:true,env:{PATH:env.PATH,SystemRoot:env.SystemRoot,USERPROFILE:process.env.USERPROFILE,HOME:process.env.HOME,LOCALAPPDATA:process.env.LOCALAPPDATA,APPDATA:process.env.APPDATA}}):
    spawn(python,['-B','plugins/atlas-research/worker.py'],{env,windowsHide:true})
  const timer=setTimeout(()=>worker.kill(),1500000)
@@ -120,11 +120,13 @@ async function runWorker(deps:ReportOrchestratorDeps,id:string,input:Payload,ver
  let error:Error|undefined
  worker.on('error',e=>{error=e;lines.close()})
 
- worker.stdin.write(JSON.stringify(input)+'\n')
+ const {library,...workerInput}=input
+ worker.stdin.write(JSON.stringify(workerInput)+'\n')
  async function rpc(m:Payload){
    if(m.op==='model')return generate(deps,id,arg,m,verify)
    if(m.op!=='candidates'||m.plans.length!==1||m.plans[0].start!==(input.base?new Date(Date.parse(input.base.plan.end)+86400000).toISOString().slice(0,10):arg.start)||m.plans[0].end!==arg.end)throw Error('invalid_candidate_window')
    await verify()
+   if(arg.source==='library')return [library.groups]
    return new Promise((resolve,reject)=>{
     const p=spawn(python,['-B','plugins/zst-archive/zst_archive/atlas_candidates.py'],{windowsHide:true,env:{...env,ATLAS_DATA:process.env.ATLAS_DATA},timeout:180000})
     const pieces:Buffer[]=[]

@@ -39,7 +39,7 @@ def candidates(groups,p,phase):
                 ctx=clean(parent['text'])[:125] if parent and parent!=post else ''
                 ref=key(x['id'])[:10]
                 if not title and not txt:continue
-                rows[ref]=dict(ref=ref,source=x['id'],thread=post['id'],parent=x.get('parent'),date=x['date'],sub=post['sub'],role='主帖' if x==post else '楼主回复' if x['op'] else '评论',score=x['score'],title=title,context=ctx,body=txt[start:start+450],offset=start,phase=phase)
+                rows[ref]=dict(ref=ref,source=x['id'],thread=post.get('thread') or post['id'],parent=x.get('parent'),date=x['date'],sub=post['sub'],role=x.get('role') or ('主帖' if x==post else '楼主回复' if x['op'] else '评论'),score=x['score'],title=title,context=ctx,body=txt[start:start+450],offset=start,phase=phase)
     return rows
 def choose(rows,qs,n,seen,counts):
     vals=[r for r in rows.values() if r['ref'] not in seen and counts[r['thread']]<3]

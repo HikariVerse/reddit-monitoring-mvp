@@ -1,4 +1,5 @@
-import {ResearchNav,Statistics,sections} from '../components/explore/ResearchWorkbench'
+import {sections} from '../components/explore/researchSections'
+import {ResearchNav,Statistics} from '../components/explore/ResearchWorkbench'
 import './atlas.css'
 import { lazy, Suspense, useState } from 'react';
 import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';

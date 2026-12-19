@@ -564,3 +564,4 @@ export async function registerArchiveAnalysisModule(
     reverifyResearchAccess: (actor, access) => assertResearchAccess(pool, bridge, actor, access),
   };
 }
+export {loadAuthorizedPgDocuments} from "./explore-routes";

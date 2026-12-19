@@ -534,7 +534,7 @@ export function storedDayCoverage(input: ExploreOnlineInput, request: ExploreAna
   return days;
 }
 
-async function loadAuthorizedPgDocuments(
+export async function loadAuthorizedPgDocuments(
   pool: Pool,
   actor: Actor,
   req: ExploreAnalyzeRequest,
@@ -599,7 +599,7 @@ async function loadAuthorizedPgDocuments(
     LIMIT ${limitBind}
   `;
 
-  const { rows } = await pool.query<PgContentRow>(sql, [...compiled.values, sampleCap + 1, req.cutoff ?? null, snapshotDocumentIds ?? null]);
+  const { rows } = await pool.query<PgContentRow>(sql, [...compiled.values, sampleCap + 1, req.cutoff ?? null, snapshotDocumentIds ?? req.documentIds ?? null]);
   const isSampled = rows.length > sampleCap;
   const sliced = rows.slice(0, sampleCap);
   const datasetId = req.sourceMode === "project_content" ? `project:${req.projectId}` : `pg:${req.sourceMode}`;
@@ -795,6 +795,7 @@ export async function executeExploreAnalysis(
 
 async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, body:ExploreAnalyzeRequest,
   options?:AnalysisOptions & {trialTerm?:string}):Promise<ExploreAnalyzeResponse|TrialFrame> {
+  if(body.documentIds && !['project_content','live_content'].includes(body.sourceMode)) fail(422,'invalid_document_scope')
   const trialTerm = options?.trialTerm;
   if (trialTerm && (!body.cutoff || !body.retrievalPlan || body.sourceMode === "platforms" || options?.modelExpansion !== null))
     fail(422,"trial_scope_unsupported");
@@ -1009,6 +1010,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       ...(targetAdmission ? { rolesVersion: 2, width: booleanQuery ? "exact" : retrievalWidth } : alignedSelection ? { rolesVersion: 1 } : {}) }
     : undefined;
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
+    .update(body.documentIds?JSON.stringify(body.documentIds):'')
     .update(forms?.version ?? '')
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
     .update(consumerVersion ? "comment-first-3.0" : "")
@@ -1586,10 +1588,10 @@ export async function executeExploreEvidence(
     const {pointEvidence}=await import('../research/points.js')
     // The persisted snapshot is owned and re-authorized above. Its coordinates
     // refer to that version, not a fresh R4 query or the latest month's corpus.
-    if(!saved?.request.researchAccess?.archiveSourceId)fail(403,'study_source_revoked')
+    if(!saved?.request.researchAccess)fail(403,'study_source_revoked')
     const {rows:[snapshot]}=await pool.query('SELECT manifest FROM research_artifact WHERE study_id=$1',[body.studyId])
     if(!snapshot)fail(404,'evidence_not_found')
-    return pointEvidence(pool,actor.userId,body,{available:true,sourceId:saved.request.researchAccess.archiveSourceId,
+    return pointEvidence(pool,actor.userId,body,{available:true,sourceId:saved.request.researchAccess.archiveSourceId??(saved.request.researchAccess.onlineDocumentIds.length?'library':undefined),
       version:snapshot.manifest.r4Study?snapshot.manifest.version:saved.dataVersion})
   }
   return readStudyEvidence(pool,bridge,actor,saved,body,options);

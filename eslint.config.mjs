@@ -9,6 +9,7 @@ export default tseslint.config(
       "apps/web/**",
       "node_modules/**",
       "output/**",
+      "runtime/**",
       "plugins/**",
       "**/*.d.ts",
       "**/*.d.mts",

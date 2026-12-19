@@ -129,7 +129,9 @@ def ask(req,stage,prompt,data,limit,refs=()):
     if stage=='plan':
         prompt+=' 不要求用户去重、站外链接或不可观测的结果。只按发言和讨论串。不要把研究问题假设当作事实。计划限900个token。'
     if stage=='plan':
-        prompt=prompt.replace("2026年8到10月",str(req.start)+" 至 "+str(req.end)+" ").replace("2026-08-01",str(req.start)).replace("2026-10-31",str(req.end))
+        if os.getenv('ATLAS_LIBRARY')=='1':
+            prompt=prompt.replace('英文Reddit','获授权的已入库网页和社交内容，区分新闻报道与当事人原话')
+        prompt=prompt.replace("2026年8到10月" ,str(req.start)+" 至 "+str(req.end)+" ").replace("2026-08-01",str(req.start)).replace("2026-10-31",str(req.end))
     return rpc('model',stage=stage,prompt=prompt,data=data,limit=limit,refs=[key(x) for x in refs])
 SIZES={'quick':(180,80,1),'standard':(520,300,2),'deep':(1400,1350,3)}
 def plan(req):

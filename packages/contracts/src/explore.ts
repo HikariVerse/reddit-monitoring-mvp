@@ -98,6 +98,7 @@ export const ExploreAnalyzeRequest = Type.Object(
     sourceMode: ExploreSourceMode,
     projectId: Type.Optional(Id),
     archiveRefId: Type.Optional(Id),
+    documentIds: Type.Optional(Type.Array(Id, { minItems:1, maxItems: 4200, uniqueItems:true })),
     batchIds: Type.Optional(Type.Array(Id, { maxItems: 100 })),
     sourceIds: Type.Optional(Type.Array(Id, { maxItems: 100 })),
     cutoff: Type.Optional(Type.String({ format: "date-time" })),

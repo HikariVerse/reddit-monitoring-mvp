@@ -20,8 +20,8 @@ export async function pointEvidence(pool:Pool,owner:string,body:ExploreEvidenceR
     if(Array.from(text).slice(f.at,end).join('')!==f.quote)fail(409,'evidence_span_changed')
     return {id:f.id,raw:f.quote,start:f.at,end,coordinate_space:'focus',mode:f.mode,argument:displayArgument(f),relation:f.relation}
   })
-  return {source_id:archive.sourceId,source_type:'archive',dataset_id:x.date.slice(0,7),document_id:x.source,thread_id:x.thread,group:x.sub,
-   day:x.date,created_utc:null,kind:x.role==='主帖'?'post':'comment',title:x.title,text,focus:text,claim:{facts,context:x.context,offset:x.offset}}
+  return {source_id:archive.sourceId,source_type:x.platform||'archive',dataset_id:x.date.slice(0,7),document_id:x.documentId||x.source,thread_id:x.thread,group:x.sub,
+   day:x.date,created_utc:null,kind:x.platform==='web'?'article':x.role==='主帖'?'post':'comment',title:x.title,text,focus:text,claim:{facts,context:x.context,offset:x.offset}}
  })
  return {id:evidenceId,state:'ready',total:selected.length,offset,has_more:offset+items.length<selected.length,
   predicate:{unit:'source',threads:new Set(selected.map((x:any)=>x.thread)).size},items}

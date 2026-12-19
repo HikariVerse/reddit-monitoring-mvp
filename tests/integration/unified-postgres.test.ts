@@ -36,3 +36,27 @@ test('Research caps follow the effective personal plan, revocation, expiry and o
  await assert.rejects(authorizeReservation(pool,run,arg,1,0))
  checkAccess(await rights(),{...arg,strategy:'reuse'})
 })
+
+import {seedApple} from '../helpers/apple-fixtures'
+import {libraryScope} from '../../src/modules/research/library'
+import {hydrateActorByUserId} from '../../src/modules/reports/report-actor'
+import type {ResearchIntent} from '../../packages/contracts/src/research-engine'
+test('library selection intersects channels, visibility, comments and dates before ranking',async t=>{
+ const db=await testDatabase(),pool=db.pool
+ t.after(()=>db.close())
+ await bootstrapOwner(pool,'library-test-only')
+ const actor=(await hydrateActorByUserId(pool,(await pool.query('select id from app_user')).rows[0].id))!
+ const {ids,sources}=await seedApple(pool)
+ const input:ResearchIntent={question:'Apple 电池售后',modelPolicy:'off',strategy:'fresh',objective:'analysis',maxTokens:0,depth:'quick',
+ scope:{sourceMode:'library',includeComments:true,platforms:['web','reddit'],documentIds:[ids[0],ids[2]]}}
+ const selected=await libraryScope(pool,actor,input,[])
+ assert.equal(selected.rows.length,2)
+ assert.equal(new Set(selected.rows.map(r=>r.platform)).size,2)
+ assert.deepEqual(selected.ids,[ids[0],ids[2]])
+ assert.equal((await libraryScope(pool,actor,input,[])).version,selected.version)
+ await assert.rejects(libraryScope(pool,{...actor,role:'viewer',allowedSourceIds:[sources[0]]},input,[]))
+ await assert.rejects(libraryScope(pool,actor,{...input,scope:{...input.scope,platforms:['x']}},[]))
+ await assert.rejects(libraryScope(pool,actor,{...input,scope:{...input.scope,toExclusiveUtc:'2000-01-01T00:00:00Z'}},[]))
+ await assert.rejects(libraryScope(pool,actor,{...input,scope:{...input.scope,projectId:randomUUID()}},[]))
+})
+

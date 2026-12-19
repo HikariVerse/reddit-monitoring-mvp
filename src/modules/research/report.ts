@@ -5,10 +5,10 @@ import type {AdaptedAnalysisBundle,ReportSectionData,ReportScopeSummary} from '.
 type Row=Record<string,any>
 export function atlasBundle(a:Row,access:ReportScopeSummary['researchAccess']):AdaptedAnalysisBundle{
  const d=a.knowledge,m=a.manifest,q=d.quality,id=a.study_id
- const scope:ReportScopeSummary={id,studyId:id,rootStudyId:id,researchAccess:access,sourceKind:'archive',sourceLabel:'Reddit · AtlasLab',
+ const scope:ReportScopeSummary={id,studyId:id,rootStudyId:id,researchAccess:access,sourceKind:m.source==='library'?'pg_content':'archive',sourceLabel:m.source==='library'?'已入库资料 · AtlasLab':'Reddit · AtlasLab',
   query:m.question,range:{from:m.start+'T00:00:00Z',to:m.end+'T23:59:59Z',activeDays:new Set(d.evidence.map((e:Row)=>e.date)).size},
   dataVersion:m.version,matchedCount:null,matchedUnit:'发言',matchedStatus:'unavailable',analyzedCount:q.evidence,analyzedUnit:'发言',
-  samplingNote:'检索与语义重排样本。以发言为精读单位，以讨论串为分组计数单位。',engineLabel:'AtlasLab 2.1',sourceIds:[m.source]}
+  samplingNote:'检索与语义重排样本。以发言为精读单位，以讨论串为分组计数单位。',engineLabel:'AtlasLab 2.1',sourceIds:m.source==='library'?[]:[m.source]}
  const evidence:AdaptedAnalysisBundle['evidence']=[]
  const byId=new Map<string,Row>(d.facts.map((x:Row)=>[x.id,x]))
  const byRef=new Map<string,Row>(d.evidence.map((x:Row)=>[x.ref,x]))
@@ -16,8 +16,8 @@ export function atlasBundle(a:Row,access:ReportScopeSummary['researchAccess']):A
   const key='ax_'+k
   if(!evidence.some(x=>x.id===key)){
    const f=byId.get(k)!,e=byRef.get(f.ref)!
-   evidence.push({id:key,scopeId:id,moduleId:'atlas',title:e.title,excerpt:f.quote,sourceLabel:'Atlas · Reddit',platform:'reddit',
-    publishedAt:e.date,url:null,documentId:e.source,threadId:e.thread,community:e.sub,reason:displayArgument(f)})
+   evidence.push({id:key,scopeId:id,moduleId:'atlas',title:e.title,excerpt:f.quote,sourceLabel:'Atlas · '+(e.platform||'Reddit'),platform:e.platform||'reddit',
+    publishedAt:e.date,url:null,documentId:e.documentId||e.source,threadId:e.thread,community:e.sub,reason:displayArgument(f)})
   }
   return key
  }
