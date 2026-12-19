@@ -60,3 +60,25 @@ test('library selection intersects channels, visibility, comments and dates befo
  await assert.rejects(libraryScope(pool,actor,{...input,scope:{...input.scope,projectId:randomUUID()}},[]))
 })
 
+
+import {saveStudyInput,loadStudyInput} from '../../src/modules/reports/study-inputs'
+
+test('A paired study keeps original archive IDs, ordering and versioned payload on replay',async t=>{
+ const db=await testDatabase(),pool=db.pool
+ t.after(()=>db.close())
+ await bootstrapOwner(pool,'paired-input-test')
+ const user=(await pool.query('SELECT id FROM app_user')).rows[0].id
+ const id=randomUUID(),hash='e'.repeat(64)
+ await pool.query("INSERT INTO report_explore_study(study_id,owner_user_id,source_mode,scope_hash,data_version,request_json,response_json) VALUES($1,$2,'archive',$3,'v1','{}','{}')",[id,user,hash])
+ const docs=[hash,randomUUID()].map(document_id=>({document_id,thread_id:'thread',source_id:'a',source_type:'reddit',
+    dataset_id:'v1',parent_id:'',author_key:'',group:'reader',kind:'post',created_utc:null,observed_at:null,title:'test',
+    text:'source quote',url:'',language:'',engagement_channels:{}}))
+ const input={docs,rawCount:2,isSampled:true,sampleCap:80,dataVersion:'atlas-windows:'+id}
+ const client=await pool.connect()
+ try{await saveStudyInput(client,id,input)}finally{client.release()}
+ assert.deepEqual(await loadStudyInput(pool,id,user),input)
+ assert.equal(await loadStudyInput(pool,id,randomUUID()),null)
+ await pool.query("update report_explore_input_document set document_json='{}' where document_json->>'document_id'=$1",[hash])
+ await assert.rejects(loadStudyInput(pool,id,user))
+})
+

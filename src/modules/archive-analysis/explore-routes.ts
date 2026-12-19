@@ -767,6 +767,8 @@ export function intersectArchiveRefScope(
 }
 
 type AnalysisOptions = {
+  // Only an internal call may bind an already authorized set of research windows.
+  fixed?: {input:ExploreOnlineInput;access:ResearchAccess};
   progress?: ExploreProgress;
   replay?: { studyId: string; scopeHash: string; request: ExploreStoredRequest; response: ExploreAnalyzeResponse };
   modelExpansion?: ResearchQueryExpansion | null;
@@ -797,6 +799,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   options?:AnalysisOptions & {trialTerm?:string}):Promise<ExploreAnalyzeResponse|TrialFrame> {
   if(body.documentIds && !['project_content','live_content'].includes(body.sourceMode)) fail(422,'invalid_document_scope')
   const trialTerm = options?.trialTerm;
+  const paired=!!options?.fixed || !!options?.replay?.response.dataVersion.startsWith('atlas-windows:')
+  // Windows are already selected. A second query filter loses indirect replies and paraphrases.
+  const exactWindows=!!options?.fixed || /^atlas-windows:v[23]:/.test(options?.replay?.response.dataVersion??'')
+  if(options?.fixed)await assertResearchAccess(pool,bridge,actor,options.fixed.access)
   if (trialTerm && (!body.cutoff || !body.retrievalPlan || body.sourceMode === "platforms" || options?.modelExpansion !== null))
     fail(422,"trial_scope_unsupported");
   const progress = options?.progress;
@@ -1010,6 +1016,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
       ...(targetAdmission ? { rolesVersion: 2, width: booleanQuery ? "exact" : retrievalWidth } : alignedSelection ? { rolesVersion: 1 } : {}) }
     : undefined;
   const scopeHash = options?.replay?.scopeHash ?? createHash("sha256")
+    .update(options?.fixed?.input.dataVersion??'')
     .update(body.documentIds?JSON.stringify(body.documentIds):'')
     .update(forms?.version ?? '')
     .update(JSON.stringify([actor.userId, actor.allowedSourceIds, body.sourceMode, body.projectId ?? null, body.archiveRefId ?? null, originalQuery, body.purpose ?? null, retrievalWidth, modelExpansion ?? null, body.subreddits ?? [], body.from ?? null, body.to ?? null, body.platforms ?? [], body.sourceIds ?? [], body.batchIds ?? [], body.cutoff ?? null, groupBy, profile, body.accelMode ?? "auto", body.useV2Sentiment ?? true, Boolean(body.includeComments), limit]))
@@ -1052,6 +1059,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     checkCancellation();
     if (options?.replay && options.replay.studyId !== response.studyId) fail(409, "study_evidence_snapshot_changed");
     if (trialTerm) fail(503,"trial_worker_unavailable");
+    if(paired){
+      response.sourceProfile.sourceLabel='精读样本统计'
+      response.sourceProfile.impactNotes.unshift('对保存的精读片段重新去重和统计，口径可能与事实条目不同。原始时间缺失的历史记录不进入时段分布。')
+    }
     const enrichedResponse: ExploreAnalyzeResponse =
       body.selectedMeaning && !response.meaningMatrix
         ? {
@@ -1174,7 +1185,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   const onlineLimit = Math.min(limit, 1200);
   const loadOnline = async (request: ExploreAnalyzeRequest): Promise<ExploreOnlineInput> => {
     checkCancellation();
-    if (freezeInputs && options?.replay) {
+    if ((freezeInputs || paired) && options?.replay) {
       await loadAuthorizedStudy(pool, bridge, actor, options.replay.studyId);
       const frozen = await bridge.studyStore?.loadInputForOwner?.(options.replay.studyId, actor.userId);
       if (!frozen) fail(409, 'study_input_snapshot_unavailable');
@@ -1262,7 +1273,7 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
   );
   if (redditPool && archiveStatus.available && !archiveMonths.length) poolArchiveState = "out_of_window";
   if (redditPool && archiveStatus.available && archiveMonths.length && !canSearchArchive) poolArchiveState = "query_unsupported";
-  if (body.sourceMode === "archive" || (redditPool && archiveStatus.available && archiveMonths.length > 0 && canSearchArchive)) {
+  if ((!paired && body.sourceMode === "archive") || (redditPool && archiveStatus.available && archiveMonths.length > 0 && canSearchArchive)) {
     if (!archiveStatus.available) {
       const httpCode = archiveStatus.state === "archive_forbidden" ? 403 : 503;
       fail(httpCode, archiveStatus.state || "archive_offline");
@@ -1404,8 +1415,13 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     activity:"online", stageLabel: "正在检索已授权内容",
     percent: 15,
   });
-  const loaded = pooledPg ?? await readOnline(body);
-  researchAccess.onlineDocumentIds = [...new Set(loaded.docs.map((doc) => doc.document_id))];
+  const loaded = options?.fixed?.input ?? pooledPg ?? await readOnline(body);
+  if(paired){
+    const grant=options?.fixed?.access??options?.replay?.request.researchAccess;
+    if(!grant||!loaded.dataVersion.startsWith('atlas-windows:'))fail(409,'study_input_snapshot_unavailable');
+    onlineInput=loaded;
+    Object.assign(researchAccess,grant);
+  }else researchAccess.onlineDocumentIds = [...new Set(loaded.docs.map((doc) => doc.document_id))];
   if (coveredSelection && !options?.replay) {
     loaded.coverageDays=storedDayCoverage(loaded,body,cutoff);
     loaded.dataVersion += ":local-days-"+createHash("sha256").update(JSON.stringify(loaded.coverageDays)).digest("hex").slice(0,16);
@@ -1442,10 +1458,10 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
         coverageDays: pg.coverageDays,
         dataVersion: `${pg.dataVersion}:${scopeHash.slice(0, 24)}`,
         researchPool: redditPool ? "reddit" : undefined,
-        identityOnly: useResearchPlan,
+        identityOnly: exactWindows ? false : useResearchPlan,
         admissionVersion,
         researchContext: researchContext && { ...researchContext, candidateTerms: loaded.secondaryPass?.terms ?? secondaryTerms },
-        seeds: admissionTerms.length ? admissionTerms : literalSeeds,
+        seeds: exactWindows ? [] : admissionTerms.length ? admissionTerms : literalSeeds,
         groupBy,
         profile,
         accelMode: body.accelMode,
@@ -1510,11 +1526,11 @@ async function runAnalysis(pool:Pool, bridge:ExploreArchiveBridge, actor:Actor, 
     panels:plannedPanels,
     dataVersion: `${pg.dataVersion}:${scopeHash.slice(0, 24)}`,
     groupBy,
-    query: body.query.trim(),
+    query: exactWindows ? '' : body.query.trim(),
     ownerUserId: actor.userId,
     redditIdentityOnly: redditPool,
-    identityOnly: useResearchPlan,
-    coreTerms: supplementalTerms.length && !booleanQuery ? admissionTerms : onlineTerms.length ? alignedSelection ? admissionTerms : indexedTerms : undefined,
+    identityOnly: exactWindows ? false : useResearchPlan,
+    coreTerms: exactWindows ? [] : supplementalTerms.length && !booleanQuery ? admissionTerms : onlineTerms.length ? alignedSelection ? admissionTerms : indexedTerms : undefined,
     coreDocumentIds: supplementalTerms.length && booleanQuery ? loaded.primaryDocumentIds : undefined,
     qualifyOpinion: currentSelection,
     stableInputHash: freezeInputs,

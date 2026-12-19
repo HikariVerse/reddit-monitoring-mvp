@@ -242,6 +242,7 @@ export interface ArchiveRuntimeFacade {
     projectId: string,
     selection: ArchiveSelection,
   ) => Promise<ArchiveReference>;
+  runWindowStats?: (actor:Actor,req:ExploreAnalyzeRequest,input:ExploreOnlineInput,access:ResearchAccess)=>Promise<ExploreAnalyzeResponse>;
   runExplore: (actor: Actor, req: ExploreAnalyzeRequest) => Promise<ExploreAnalyzeResponse>;
   resolveEvidence: (actor: Actor, req: ExploreEvidenceRequest) => Promise<ExploreEvidenceResponse>;
   assertStudyAccess: (actor:Actor, studyId:string)=>Promise<void>;
@@ -481,6 +482,7 @@ export async function registerArchiveAnalysisModule(
       return callArchiveDiscover(config, verifyExact ? "discover/verify" : "discover", { ...req, verifyExact });
     },
     ensureProjectArchiveRef,
+    runWindowStats:(actor,req,input,access)=>executeExploreAnalysis(pool,bridge,actor,req,{fixed:{input,access}}),
     runExplore: (actor, req) => executeExploreAnalysis(pool, bridge, actor, req),
     resolveEvidence: (actor, req) => executeExploreEvidence(pool, bridge, actor, req),
     assertStudyAccess: (actor,studyId)=>assertStudyAccess(pool,bridge,actor,studyId),

@@ -26,7 +26,7 @@ export async function libraryScope(pool:Pool,actor:Actor,input:ResearchIntent,te
     // A root post and a reply use the same platform-scoped external thread key.
     const thread=digest([platform,d.thread_id===d.document_id?d.source_document_id||d.document_id:d.thread_id])
     const text=d.title&&d.text.startsWith(d.title)?d.text.slice(d.title.length).trim():d.text
-    return [{id,thread,platform,date,documentId:d.document_id,title:d.title.slice(0,250),text:text.slice(0,5000),
+    return [{id,thread,platform,date,timestamp:d.created_utc,documentId:d.document_id,title:d.title.slice(0,250),text:text.slice(0,5000),
        sub:platform+' · '+d.group,comments:[],role:platform==='web'?'网页报道':comment?'评论':'主帖',score:d.engagement_channels.score||0}]
   })
   return {platform,rows,limited:result.isSampled}

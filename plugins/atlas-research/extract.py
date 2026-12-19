@@ -62,6 +62,8 @@ def followup(req,p,facts):
     return ask(req,'challenge','''从研究问题和首轮事实里找值得验证的矛盾或被遗漏的条件，形成有新信息的反证或补充检索。返回 {"question":"具体待验假设","terms":["三个新检索短式，每式包括对象英文常用别名及增量词共2-3词"],"queries":["三个完整英文反证问题"],"continue":true}。范围外或无价值增量可为false。''',[clean(req.question),[[x[k] for k in ['entity','condition','aspect','claim','reason','mode']] for x in facts[:100]]],650)
 def local_leads(rows,p):
     """Index verbatim repeated terms. No claim, stance or action inference."""
+    from local_focus import relevant, quote_start
+    cues=relevant(p.get("decision",""))
     documents=[excerpt(r) for r in rows]
     vec=TfidfVectorizer(stop_words='english',ngram_range=(1,2),min_df=2,sublinear_tf=True,token_pattern=r"(?u)\b[a-zA-Z][a-zA-Z0-9]{2,}\b")
     try:
@@ -80,7 +82,7 @@ def local_leads(rows,p):
                 if t in text.lower() and t not in p['terms']:
                     term=t
                     break
-        start=max(0,text.lower().find(term)-75)
+        start=quote_start(text,term,cues)
         quote=text[start:start+190]
         out.append(dict(id=key([r['ref'],'local'])[:14],ref=r['ref'],entity=r['sub'],aspect=term or '单条线索',condition=r['date'][:7],claim=quote,reason='',mode='待核',originalMode='待核',action='',stance='中性',quote=quote,at=start,origin='local'))
     return out

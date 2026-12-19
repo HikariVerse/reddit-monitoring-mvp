@@ -156,6 +156,7 @@ class Study:
         for value in items:
             document = from_document(value)
             fields = asdict(document)
+            fields.pop("created_day", None)  # Preserve study IDs for existing snapshots.
             if any(not isinstance(v, str) for key, v in fields.items()
                    if key not in {"created_utc", "observed_at", "engagement_channels"}) or any(
                        not fields[key] for key in ("source_id", "source_type", "dataset_id", "document_id")):
@@ -164,6 +165,10 @@ class Study:
             if config.admission_version >= 2:
                 admission_documents[identity(*ns, document.document_id)] = document
             stamp = utc_seconds(document.created_utc)
+            # Historical excerpts carry only a UTC date. Never invent hour-of-day data.
+            day = utc_day(stamp)
+            if day is None and document.created_day:
+                day = date.fromisoformat(document.created_day).isoformat()
             group = fields[{"source": "source_id", "dataset": "dataset_id"}.get(config.group_by, config.group_by)]
             if config.group_by == "language" and not group:
                 group = detect_language(document.text)[0]
@@ -173,7 +178,7 @@ class Study:
                          if config.identity_only and document.thread_id.startswith("reddit:post:") else identity(*ns, document.thread_id),
                          "parent_id": identity(*ns, document.parent_id), "author_key": identity(*ns, document.author_key),
                          "created_utc": stamp, "observed_at": utc_seconds(document.observed_at),
-                         "day": utc_day(stamp), "group": group, "engagement_channels": channels(document.engagement_channels)})
+                         "day": day, "group": group, "engagement_channels": channels(document.engagement_channels)})
         rows.sort(key=lambda row: row["document_id"])
         config_identity = asdict(config)
         if config.admission_version == 1:

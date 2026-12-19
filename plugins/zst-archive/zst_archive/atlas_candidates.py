@@ -74,7 +74,7 @@ def fetch(plans,n=550):
         c.execute('create or replace temp table ids as select unnest(?::uinteger[]) as k',[sorted(mapping)])
         posts=defaultdict(list)
         for k,id,t,sub,score,title,body in c.execute(f"select doc_id,content_key,created_utc,community,score,title,body from '{d}/posts.parquet' join ids on doc_id=k").fetchall():
-            post=dict(id=id,date=date(t),sub=sub,score=score,title=title,text=body,comments=[])
+            post=dict(id=id,timestamp=t,date=date(t),sub=sub,score=score,title=title,text=body,comments=[])
             for i in mapping[k]:
                 assert plans[i]['start']<=post['date']<=plans[i]['end']
                 item=dict(post,comments=[])
@@ -86,7 +86,7 @@ def fetch(plans,n=550):
             day=date(t)
             for plan,post in posts[k]:
                 if plan['start']<=day<=plan['end']:
-                    post['comments'].append(dict(id=id,parent=parent,date=day,score=score,op=op,text=body))
+                    post['comments'].append(dict(id=id,timestamp=t,parent=parent,date=day,score=score,op=op,text=body))
         print('read',m,round(time.time()-start,2),file=sys.stderr,flush=True)
     for i in todo:
         for group in output[i]: group['rows'].sort(key=lambda x:x['id'])

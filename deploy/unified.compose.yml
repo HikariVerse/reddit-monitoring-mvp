@@ -22,10 +22,16 @@ services:
       ARCHIVE_QUERY_TIMEOUT_SECONDS: "120"
       ARCHIVE_DUCKDB_THREADS: "3"
       BI_CPU_CORES: "4"
-      ANALYTICS_ACCEL_MODE: cpu
+      ANALYTICS_ACCEL_MODE: "off"
+      CONSUMER_E5_DIR: /models/consumer-e5
+      EXPLORE_POTION_MODEL_DIR: /models/potion-int8
+      ANALYTICS_V2_MODEL_DIR: /models/v2-onnx
     ports: ["127.0.0.1:19792:8765"]
     volumes:
       - ${ATLAS_DATA}:/archive:ro
+      - ../runtime/models/potion-int8:/models/potion-int8:ro
+      - ../runtime/models/consumer-e5:/models/consumer-e5:ro
+      - ../runtime/models/v2-onnx:/models/v2-onnx:ro
       - ../plugins/zst-archive/analytics_core:/opt/r4/analytics_core:ro
       - ../plugins/zst-archive/zst_archive:/opt/r4/zst_archive:ro
 volumes:

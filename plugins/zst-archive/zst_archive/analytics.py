@@ -377,6 +377,7 @@ def _parse_input_documents(raw_docs, *, reddit_only=False):
             group=str(item.get("group") or ""),
             kind=kind,
             created_utc=item.get("created_utc"),
+            created_day=str(item.get("created_day") or ""),
             observed_at=item.get("observed_at"),
             title=str(item.get("title") or ""),
             url=str(item.get("url") or ""),

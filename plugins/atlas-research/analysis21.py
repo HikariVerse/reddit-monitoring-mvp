@@ -10,19 +10,32 @@ def verification_brief(p,facts):
         (r'\b(price|expensive|cost|afford|cheaper|worth|discount|budget)\b|价格|降价|预算|涨价','价格与预算','核对价格所对应的型号、币种和促销条件。','对同规格报价做两档付费意愿测试，同时记录未成交原因。'),
         (r'\b(versus|vs|unlike|prefer|better|worse|instead|compared)\b|相比|更好|不如','同条件比较','只对照相同用途下明确提到的两个对象。','控制用途、版本和价格后复测偏好，记录偏好反转的条件。'),
         (r'\b(wish|need|looking for|hope|want)\b|希望|需要|想要','需求措辞','先核对需求场景和现有替代办法。','用可操作原型验证用户是否愿意放弃现有办法，另记仅口头表示兴趣的情况。')]
+    from local_focus import relevant,candidate_ok
+    focused=relevant(p.get('decision',''))
+    if focused:
+        checks=[(pattern,label,action,'逐条打开例句，记录能确认和不能确认的条件。另查同一讨论串中的反例。')
+                for _,_,pattern,label,action in focused]
     findings=[]
+    missing=[]
     for pattern,label,action,test in checks:
         samples={}
         for f in facts:
-            if f.get('origin')=='local' and re.search(pattern,f['quote'],re.I):
+            if f.get('origin')=='local' and re.search(pattern,f['quote'],re.I) and candidate_ok(label,f['quote'],p.get('decision','')):
                 samples.setdefault(f['thread'],f)
-        if not samples:continue
+        if not samples:
+            missing.append(label)
+            continue
         examples=list(samples.values())[:4]
-        matched=list(dict.fromkeys(re.search(pattern,f['quote'],re.I).group(0) for f in examples))
+        matched=list(dict.fromkeys(re.search(pattern,f['quote'],re.I).group(0).lower() for f in examples))
         findings.append(dict(section='核查线索',title=label+' · '+ ' / '.join(matched),
             why='所列原话含对应措辞。请逐条核对是否谈论目标对象及提问中的使用条件。',
             boundary='按不同讨论串列举例句，尚未判定立场或实际行为。不能把例句数量当作发生率。',
             support=[f['id'] for f in examples],against=[],action=action,test=test))
+    if focused:
+        summary='仅按原文措辞筛选出 '+str(len(findings))+' 个核查方向，尚不能据此判断实际行为或原因。'
+        if missing:summary+='当前引文未匹配「'+'、'.join(missing)+'」，请在证据中心检索完整片段。'
+        return dict(headline=p['title'],summary=summary,findings=findings,
+                    next=findings[0]['action'] if findings else '请扩大样本或补充别名，再核对原文。')
     return dict(headline=p['title'],summary='本地精读按原话中的措辞整理待核查线索。请打开例句确认主体、情境和反例。' if findings else '当前样本仅建立了原文索引，未找到可归组的核查线索。',
         findings=sorted(findings,key=lambda f:-len(f['support']))[:4],next='先检查「'+findings[0]['title']+'」是否与目标对象直接相关。' if findings else '换用对象别名或扩展日期后再检索。')
 

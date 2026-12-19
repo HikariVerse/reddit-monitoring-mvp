@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import type { ExploreOnlineInput } from '../archive-analysis/index';
+import { stableUuidFromString } from '../../shared/ids/stable-id';
 import { canonical } from '../../shared/canonical';
 import { fail } from '../../shared/errors';
 
@@ -17,7 +18,10 @@ export async function saveStudyInput(client: PoolClient, studyId: string, input:
     const version = digest(payload);
     versions.push(version);
     datasets.push(dataset_id);
-    documents.set(version, { version_id: version, content_id: document.document_id, document_json: payload });
+    // Archive hashes need an internal UUID. Keep the original evidence ID in the signed payload.
+    const contentId = input.dataVersion?.startsWith('atlas-windows:') && !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(document.document_id)
+      ? stableUuidFromString('reddit:content:atlas-archive:' + document.document_id) : document.document_id;
+    documents.set(version, { version_id: version, content_id: contentId, document_json: payload });
   }
   const rows = [...documents.values()].sort((left, right) => left.version_id.localeCompare(right.version_id));
   for (let offset = 0; offset < rows.length; offset += 100) await client.query(

@@ -257,7 +257,7 @@ export function registerResearch(app:FastifyInstance,d:Deps){
    WHERE s.owner_user_id=$1 AND s.expires_at>now() AND (x.manifest->>'source'='library' OR (x.manifest->>'source'=$2 AND s.request_json#>>'{researchAccess,archiveSourceId}'=$2)) ORDER BY x.created_at DESC LIMIT 50`,[a.userId,sourceId])
    const recent=await d.pool.query(`SELECT s.study_id AS id,COALESCE(NULLIF(s.request_json->>'purpose',''),s.request_json->>'query') AS question,
    'data' AS disposition,s.created_at FROM report_explore_study s
-   WHERE s.owner_user_id=$1 AND s.expires_at>now() AND s.study_id NOT LIKE 'atlas_%'
+   WHERE s.owner_user_id=$1 AND s.expires_at>now() AND s.study_id NOT LIKE 'atlas_%' AND s.data_version NOT LIKE 'atlas-windows:%'
    AND NOT EXISTS (SELECT 1 FROM research_supplement a WHERE a.linked_study=s.study_id)
    ORDER BY s.created_at DESC LIMIT 12`,[a.userId])
    const items=[]
@@ -270,7 +270,7 @@ export function registerResearch(app:FastifyInstance,d:Deps){
      // The source grant is shared. Linked studies also depend on live project visibility.
      if(linked)try{await d.archiveRuntime!.assertStudyAccess(a,item.id)}
      catch(err){if(err instanceof AppError&&[403,404].includes(err.statusCode))continue;throw err}
-     items.push(item)
+     items.push({...item,linked})
    }
    const plan=await getEffectiveEntitlements(d.pool,a.userId)
    const usage=await researchUsage(d.pool,a.userId)

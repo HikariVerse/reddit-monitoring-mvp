@@ -4,6 +4,9 @@ Push-Location $PSScriptRoot
 try {
  $settings=Get-Content -Raw runtime/config/local.json|ConvertFrom-Json
  if($Mode -eq 'model' -and (!$env:DEEPSEEK_API_KEY -or [long]$env:ATLAS_BUDGET_MICRO_CNY -le 0)){throw 'A server key and explicit positive budget are required'}
+ foreach($file in 'potion-int8/model.safetensors','potion-int8/tokenizer.json','consumer-e5/model_quantized.onnx','v2-onnx/sentiment-xlmr/onnx/model_int8.onnx'){
+  if(!(Test-Path -LiteralPath "runtime/models/$file" -PathType Leaf)){throw "Missing required local model runtime/models/$file"}
+ }
  $env:SIFT_DB_PASSWORD=$settings.db
  $env:SIFT_ARCHIVE_TOKEN=$settings.archive
  $env:ATLAS_DATA=$settings.data

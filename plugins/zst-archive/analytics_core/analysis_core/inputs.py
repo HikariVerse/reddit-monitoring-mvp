@@ -49,6 +49,7 @@ class InputDocument:
     language: str = ""
     engagement_channels: dict | None = None
     canonical_id: str = ""
+    created_day: str = ""
 
 
 @dataclass(frozen=True)

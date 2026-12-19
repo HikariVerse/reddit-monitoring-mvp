@@ -296,7 +296,7 @@ def _lifecycles(study, windows, ids, filters):
                                             for day, members, coverage in cells],
                            "evidence_ref": study.evidence(indices, phase=phase, event_id=start)})
         first = min((study.rows[i]["day"] for i in group), default=None)
-        earliest = min((study.rows[i]["created_utc"] for i in group), default=None)
+        earliest = min((study.rows[i]["created_utc"] for i in group if study.rows[i]["created_utc"] is not None), default=None)
         collected = min((study.rows[i]["observed_at"] for i in group if study.rows[i]["observed_at"] is not None), default=None)
         lifecycles.append({"event_id": start, "start": start, "end": end, "peak": peak,
                            "first_observed_day": first, "earliest_created_utc": earliest, "earliest_collection_utc": collected,

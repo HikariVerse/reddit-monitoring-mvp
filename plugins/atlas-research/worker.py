@@ -19,7 +19,10 @@ def compute(data):
     local=arg.get('terms') or [arg['topic']]
     edit={'limits':{'anchors':arg.get('anchors',[]),'aliases':arg.get('aliases',[])}}
     if arg['modelPolicy']=='off' and not base:
-        edit.update(terms=local,subjects=local,queries=[arg['question']])
+        from local_focus import relevant
+        cues = relevant(arg['question'])
+        queries = [arg['question']] + [' '.join(local[:2]) + ' ' + cue[1] for cue in cues]
+        edit.update(terms=local,subjects=local,queries=queries)
     req=Request(question=arg['question'],provider='deepseek' if arg['modelPolicy']=='approved' else 'local',
         depth=profile,strategy=arg['strategy'],parent=parent,capabilities=arg.get('operators',[]),
         start=arg['start'],end=arg['end'],communities=arg.get('communities',[]),budget=3,
