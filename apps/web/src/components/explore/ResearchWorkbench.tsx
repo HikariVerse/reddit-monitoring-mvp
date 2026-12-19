@@ -3,6 +3,7 @@ import { BookOpenCheck, ChartNoAxesCombined, MessagesSquare, Plus, Quote, Refres
 import { Button } from '../ui/button';
 import { useExploreStudy } from '../../api/exploreStudy';
 import { ExploreInsightsWorkspace } from './ExploreInsightsWorkspace';
+import { ExploreLoadingCard } from './ResearchProgressView';
 import { sections } from './researchSections';
 import type { ExploreTopicId } from './explorePanelMeta';
 import type { ResearchDimensions } from './ExploreSidebarNav';
@@ -57,8 +58,12 @@ export function ResearchWorkbench({
   const snapshot = study.data?.response;
   if (!snapshot) {
     return (
-      <div className="ds-page" role="status">
-        {study.isPending ? '正在加载研究…' : '无法访问研究，请检查资料权限。'}
+      <div className="ds-page">
+        {study.isPending ? (
+          <ExploreLoadingCard title="正在加载研究工作台…" subtitle="正在读取研究快照与证据上下文" />
+        ) : (
+          <p role="alert">无法访问研究，请检查资料权限。</p>
+        )}
       </div>
     );
   }
@@ -101,7 +106,11 @@ export function ResearchWorkbench({
         content: children,
         statistics: showStats,
         pending: extra.isFetching ? (
-          <p role="status">正在读取统计样本…</p>
+          <ExploreLoadingCard
+            compact
+            title="正在读取 14 维统计面板快照…"
+            subtitle="加载已计算的精读样本统计数据与关联原文"
+          />
         ) : extra.isError ? (
           <p role="alert">原统计样本不可用，请检查来源权限。</p>
         ) : (

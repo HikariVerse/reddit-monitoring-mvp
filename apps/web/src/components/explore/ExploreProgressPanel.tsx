@@ -75,7 +75,7 @@ function SourceRow({p,name,planned}:{p:Snapshot;name:string;planned?:ExplorePane
       <span>{activity(p,t)}</span>
       {missing?<CircleAlert size={15}/>:<strong>{p.percent}%</strong>}
     </div>
-    <div className="xp-track" aria-hidden="true"><i style={{width:p.percent+'%'}}/></div>
+    <div className={`xp-track${status==='busy'?' is-animated':''}`} aria-hidden="true"><i style={{width:p.percent+'%'}}/></div>
     {!missing && <div className="xp-counts">
       {metrics.map(([k,n])=>n==null?null:<span key={k}>{k} <b>{n.toLocaleString()}</b></span>)}
     </div>}
@@ -148,7 +148,7 @@ export function ExploreProgressPanel({runId, query, sourceLabel, platforms, anal
           <b>{percent}%</b>
         </div>
         <div role="progressbar" aria-label={t('Overall milestones','总体阶段进度')}
-          aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={percent+'% · '+title} className="xp-track xp-main-track">
+          aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={percent+'% · '+title} className={`xp-track xp-main-track${!p||!ended(p)?' is-animated':''}`}>
           <i style={{width:percent+'%'}}/>
         </div>
         <ol className="xp-steps">

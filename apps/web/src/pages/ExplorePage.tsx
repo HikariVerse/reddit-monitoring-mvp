@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';
 import { ExploreProgressPanel } from '../components/explore/ExploreProgressPanel';
+import { ExploreLoadingCard } from '../components/explore/ResearchProgressView';
 import { useSavedQueriesQuery } from '../api/hooks';
 import { useExploreStudy } from '../api/exploreStudy';
 import { ApiError } from '../contracts/api';
@@ -12,7 +13,7 @@ const ArchiveSearchPage = lazy(() => import('../components/ArchiveWorkspace').th
 export function ExplorePage({ owner, search, onNavigate }: { owner: string; search: string; onNavigate: (path: string) => void }) {
   const params = new URLSearchParams(search);
   if (params.get('view') === 'archive') {
-    return <Suspense fallback={<p className="ds-page" role="status">正在读取归档…</p>}>
+    return <Suspense fallback={<div className="ds-page"><ExploreLoadingCard title="正在读取归档检索工作台…" subtitle="加载归档索引与检索视图" /></div>}>
       <ArchiveSearchPage project={params.get('projectId') ?? ''} refId={params.get('archiveRefId')} onNavigate={onNavigate} />
     </Suspense>;
   }
@@ -33,7 +34,7 @@ export function ExplorePage({ owner, search, onNavigate }: { owner: string; sear
   const scoped = ['savedQuery','projectId','archiveRefId'].some(k=>params.has(k));
   if (study ? study.startsWith('atlas_') : !scoped) {
     return (
-      <Suspense fallback={<p className="ds-page" role="status">正在加载研究工作台…</p>}>
+      <Suspense fallback={<div className="ds-page"><ExploreLoadingCard title="正在加载智能研究工作台…" subtitle="准备研究控制台与近期任务列表" /></div>}>
         <ResearchSession owner={owner} search={search} go={onNavigate} />
       </Suspense>
     );
@@ -47,7 +48,7 @@ function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams;
   const queries = useSavedQueriesQuery(Boolean(savedId));
   const saved = queries.data?.queries.find(({ id }) => id === savedId)?.query;
   const study = useExploreStudy(studyId);
-  if (studyId && study.isPending) return <div className="ds-page" role="status">正在读取研究快照…</div>;
+  if (studyId && study.isPending) return <div className="ds-page"><ExploreLoadingCard title="正在读取研究快照…" subtitle="加载 14 维统计分析与可溯源原文" /></div>;
   if (studyId && study.isError) {
     const status = study.error instanceof ApiError ? study.error.status : null;
     const message = status === 429 ? '请求较频繁，请稍后重新读取研究快照。'
@@ -57,7 +58,7 @@ function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams;
       <Button variant="outline" onClick={() => { void study.refetch(); }}>重新读取快照</Button>
     </div>;
   }
-  if (savedId && queries.isPending) return <div className="ds-page" role="status">正在加载研究查询…</div>;
+  if (savedId && queries.isPending) return <div className="ds-page"><ExploreLoadingCard title="正在加载已保存的研究查询…" subtitle="恢复检索条件与范围配置" /></div>;
   if (savedId && saved?.kind !== 'research') return <div className="ds-page" role="alert">无法读取该研究查询。</div>;
   // The stored request is authoritative, even when a copied link has extra parameters.
   const savedQuery = saved?.kind === 'research' ? saved : undefined;

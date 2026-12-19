@@ -31,11 +31,15 @@ import type { MeaningChoice } from '../../../../packages/contracts/src/quick-sea
 import {
   MethodIllustration,
   ResearchMethods,
-  ResearchSteps,
   ResearchViews,
   StudyMeasures,
   StudyTrail,
 } from '../components/explore/ResearchMethods';
+import {
+  AtlasRunProgress,
+  ExploreLoadingCard,
+  StatsComputeProgress,
+} from '../components/explore/ResearchProgressView';
 import { ResearchWorkbench } from '../components/explore/ResearchWorkbench';
 import { sections } from '../components/explore/researchSections';
 import { ReportChartRenderer } from '../components/reports/ReportChartRenderer';
@@ -1286,41 +1290,31 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
   if (!study) {
     return (
       <>
-        <div className="ax ds-page rm-progress">
-          <div className="ax-grid">
-            <main>
-              {error && (
-                <p role="alert" className="ax-note">
-                  {error}
-                </p>
-              )}
-              {!run && !error && <section role="status">正在读取研究与证据…</section>}
-              {run && (
-                <section aria-live="polite">
-                  <div className="rm-plan-head">
-                    <MethodIllustration index={1} />
-                    <div>
-                      <small>研究任务{status?.title ? ' · ' + status.title : ''}</small>
-                      <h1>{status?.stageLabel || '正在恢复进度'}</h1>
-                    </div>
-                  </div>
-                  <ResearchSteps percent={status?.stepProgress?.percent} />
-                  <progress aria-label="研究进度" max={100} value={status?.stepProgress?.percent} />
-                  <div className="ax-row">
-                    {status?.stepProgress?.studyId && (
-                      <Button type="button" size="sm" variant="brand" onClick={() => go(goId(status.stepProgress.studyId))}>
-                        打开已保存的快照
-                      </Button>
-                    )}
-                    <Button type="button" size="sm" variant="outline" onClick={() => go('/reports/runs/' + run)}>
-                      管理任务
-                    </Button>
-                  </div>
-                  <p>{status?.errorMessage || '可离开此页面，返回任务链接继续查看。'}</p>
-                </section>
-              )}
-            </main>
-          </div>
+        <div className="rm-progress-page">
+          {error && (
+            <p role="alert" className="rp-error" style={{ marginBottom: 14 }}>
+              {error}
+            </p>
+          )}
+          {!run && !error && (
+            <ExploreLoadingCard
+              title="正在读取研究与证据快照…"
+              subtitle="加载研究结论、原话引文与分析图表数据"
+            />
+          )}
+          {run && (
+            <AtlasRunProgress
+              title={status?.title || topic || q || undefined}
+              stageLabel={status?.stageLabel}
+              state={status?.state}
+              percent={status?.stepProgress?.percent}
+              createdAt={status?.createdAt}
+              errorMessage={status?.errorMessage}
+              studyId={status?.stepProgress?.studyId}
+              onOpenStudy={(studyId) => go(goId(studyId))}
+              onManageRun={() => go('/reports/runs/' + run)}
+            />
+          )}
         </div>
         {planDrawer}
       </>
@@ -1375,29 +1369,16 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
           : undefined
       }
       pending={
-        <div className="ax ax-embedded">
-          <div className="ax-grid">
-            <main>
-              <section className="rm-compute" role="status">
-                <MethodIllustration index={0} />
-                <div>
-                  <h2>{running ? '正在统计精读样本' : study.basic?.state === 'failed' ? '统计未完成' : '精读样本统计'}</h2>
-                  <p>使用本次精读的 {qual.evidence} 条原文片段，去重后计算 14 类统计面板。仅在本地处理。</p>
-                  {running ? (
-                    <progress aria-label="正在统计" />
-                  ) : caps.canWrite ? (
-                    <Button type="button" size="sm" variant="brand" onClick={compute}>
-                      {study.basic?.state === 'failed' ? '重试统计' : '计算统计面板'}
-                    </Button>
-                  ) : (
-                    <small>当前为只读模式</small>
-                  )}
-                </div>
-              </section>
-              {error && <p role="alert">{error}</p>}
-            </main>
-          </div>
-        </div>
+        <StatsComputeProgress
+          title={study.manifest.topic || study.manifest.question}
+          evidenceCount={qual.evidence}
+          running={running}
+          failed={study.basic?.state === 'failed'}
+          canWrite={caps.canWrite}
+          updatedAt={study.basic?.updatedAt}
+          error={error}
+          onStart={compute}
+        />
       }
     >
       <div className="ax ax-embedded ax-reading">
