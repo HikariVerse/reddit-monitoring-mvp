@@ -3,6 +3,11 @@
    Matches tokens.css / PublicSiteShell editorial Mineral Teal system
    ========================================================================== */
 
+:root {
+  --brand: var(--wb-purple, #1f7471);
+  --wb-tint: var(--wb-active, #e6f3f2);
+}
+
 .pricing-page {
   max-width: 1180px;
   margin: 0 auto;

@@ -69,8 +69,8 @@ def _compact_fact_row(x):
         x['argument'],
         bool(x.get('niche', False)),
         role,
-        x['ref'][:6],
-        x['thread'][:8],
+        'R:' + x['ref'][:6],
+        'T:' + x['thread'][:8],
     ]
 
 
@@ -258,8 +258,40 @@ def compose(req, p, doc, parts):
 严格要求：只允许使用输入材料字典中的 8 位原键；严禁在正文中直接出现 8 位哈希编号。"""
 
     payload = [clean(req.question), req.outputs, p['required'], aggregates, memos, lines] if memos else [clean(req.question), req.outputs, p['required'], aggregates, lines]
+    def resolve_keys(raw_keys):
+        out = []
+        for raw in raw_keys or []:
+            k = str(raw or '').strip().strip('"\'[]() ')
+            if not k:
+                continue
+            if k in by:
+                out.append(k)
+            elif len(k) > 8 and k[:8] in by:
+                out.append(k[:8])
+            elif k.startswith('K') and k[1:9] in by:
+                out.append(k[1:9])
+        return list(dict.fromkeys(out))
+
     draft = ask(req, 'brief', prompt, payload, 6400)
-    refs = list(dict.fromkeys(k for f in draft.get('findings', []) for k in (f.get('support') or []) + (f.get('against') or []) if k in lines))
+    for f in draft.get('findings', []):
+        if isinstance(f, dict):
+            f['support'] = resolve_keys(f.get('support'))
+            f['against'] = resolve_keys(f.get('against'))
+    refs = list(dict.fromkeys(k for f in draft.get('findings', []) if isinstance(f, dict) for k in (f.get('support') or []) + (f.get('against') or []) if k in lines))
+    if not refs and draft.get('findings'):
+        # One targeted retry if the model returned findings with unrecognized key formatting.
+        draft = ask(
+            req,
+            'brief',
+            prompt + '\n特别注意：support 与 against 数组必须原样填写材料字典最外层的 8 位十六进制键（如 "a1b2c3d4"），绝不可填 R: 或 T: 前缀键。',
+            payload,
+            6400,
+        )
+        for f in draft.get('findings', []):
+            if isinstance(f, dict):
+                f['support'] = resolve_keys(f.get('support'))
+                f['against'] = resolve_keys(f.get('against'))
+        refs = list(dict.fromkeys(k for f in draft.get('findings', []) if isinstance(f, dict) for k in (f.get('support') or []) + (f.get('against') or []) if k in lines))
     if refs:
         draft = ask(
             req,
@@ -279,7 +311,7 @@ def compose(req, p, doc, parts):
         if not isinstance(f, dict):
             continue
         for k in ('support', 'against'):
-            f[k] = [by[i]['id'] for i in dict.fromkeys(f.get(k) or []) if i in by]
+            f[k] = [by[i]['id'] for i in resolve_keys(f.get(k)) if i in by]
         if not f['support']:
             continue
         f['against'] = [i for i in f['against'] if i not in f['support']]

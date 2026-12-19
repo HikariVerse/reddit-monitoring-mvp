@@ -23,14 +23,14 @@
 }
 
 .ps-header-inner {
-  max-width: 1280px;
+  max-width: 1320px;
   margin: 0 auto;
   height: 68px;
-  padding: 0 24px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 12px;
 }
 
 .ps-brand {
@@ -46,17 +46,18 @@
 .ps-nav {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  min-width: 0;
 }
 
 .ps-nav-link {
   border: 0;
   background: transparent;
   color: var(--ink-2, #2b332a);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 550;
   white-space: nowrap;
-  padding: 8px 14px;
+  padding: 7px 11px;
   border-radius: var(--radius-pill, 999px);
   cursor: pointer;
   transition: background-color 150ms ease, color 150ms ease;
@@ -112,13 +113,13 @@
   align-items: center;
   gap: 6px;
   height: 34px;
-  padding: 0 11px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--line, #dce1d5);
   background: #f7f9f4;
   color: var(--ink-2, #384237);
   font-size: 12px;
-  max-width: 180px;
+  max-width: 148px;
 }
 
 .ps-account-chip span {
