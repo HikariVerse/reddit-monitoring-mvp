@@ -58,6 +58,18 @@ function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams;
     <Button variant="outline" onClick={() => onNavigate('/projects?view=list')}>查看全部研究</Button>
   </div>;
   return (
+    <>
+    <div className="ds-page flex flex-wrap gap-3 items-center">
+      <Button variant="outline" onClick={()=>onNavigate('/explore')}>智能探索</Button>
+      <strong>数据分析</strong>
+      {request?.query && !request.archiveRefId && request.sourceMode==='archive' && <Button variant="outline" onClick={()=>{
+       const q=new URLSearchParams({view:'atlas',topic:request.query,q:request.purpose||request.query,comments:String(request.includeComments??true)})
+       if(request.from)q.set('from',request.from.slice(0,10))
+       if(request.to)q.set('to',new Date(Date.parse(request.to)-1).toISOString().slice(0,10))
+       if(request.subreddits)q.set('subs',request.subreddits.join(','))
+       onNavigate('/explore?'+q)
+      }}>用相同主题开始智能研究</Button>}
+    </div>
     <ExploreInsightsWorkspace
       key={search}
       initialSavedQuery={savedQuery}
@@ -73,6 +85,6 @@ function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams;
       initialQuery={params.get('query') ?? params.get('q') ?? undefined}
       returnTo={/^\/(?:projects|reports|workspace)(?:[/?#]|$)/.test(params.get('returnTo') ?? '') ? params.get('returnTo')! : undefined}
       onNavigate={onNavigate}
-    />
+    /></>
   );
 }

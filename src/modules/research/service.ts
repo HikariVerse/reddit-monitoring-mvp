@@ -218,7 +218,17 @@ export function registerResearch(app:FastifyInstance,d:Deps){
    FROM research_artifact x JOIN report_explore_study s USING(study_id) LEFT JOIN LATERAL (SELECT id FROM report_document WHERE owner_user_id=$1 AND deleted_at IS NULL
      AND provenance_json->>'atlasStudyId'=x.study_id ORDER BY created_at DESC LIMIT 1) d ON true
    WHERE s.owner_user_id=$1 AND s.expires_at>now() AND x.manifest->>'source'=$2 AND s.request_json#>>'{researchAccess,archiveSourceId}'=$2 ORDER BY x.created_at DESC LIMIT 50`,[a.userId,sourceId])
+   const recent=await d.pool.query(`SELECT s.study_id AS id,COALESCE(NULLIF(s.request_json->>'purpose',''),s.request_json->>'query') AS question,
+   'data' AS disposition,s.created_at FROM report_explore_study s
+   WHERE s.owner_user_id=$1 AND s.expires_at>now() AND s.study_id NOT LIKE 'atlas_%'
+   AND NOT EXISTS (SELECT 1 FROM research_supplement a WHERE a.linked_study=s.study_id)
+   ORDER BY s.created_at DESC LIMIT 12`,[a.userId])
    const items=[]
+   for(const item of recent.rows){
+     if(!item.question)continue
+     try{await d.archiveRuntime!.assertStudyAccess(a,item.id);items.push(item)}
+     catch(err){if(!(err instanceof AppError&&[403,404].includes(err.statusCode)))throw err}
+   }
    for(const {linked,...item} of rows){
      // The source grant is shared. Linked studies also depend on live project visibility.
      if(linked)try{await d.archiveRuntime!.assertStudyAccess(a,item.id)}
@@ -229,6 +239,7 @@ export function registerResearch(app:FastifyInstance,d:Deps){
    const usage=await researchUsage(d.pool,a.userId)
    const {dailySmart,dailyDeep,studyCents,monthCents,parallelStudies,studyWindows,multiSource,tier}=plan
    const modelLimit=Math.min(budgetLimit(),3000000,studyCents*10000,Math.max(0,monthCents*10000-usage.spent))
+   items.sort((x,y)=>+y.created_at - +x.created_at)
    return {items,rights:{dailySmart,dailyDeep,studyCents,monthCents,parallelStudies,studyWindows,multiSource,tier,usage},providerAvailable:modelReady(),canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:modelReady()&&dailySmart>usage.smart&&modelLimit>=100000,modelLimit,canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
  })
  api.post('/v1/research/studies/:id/project',{config:write,schema:{params}},async r=>{

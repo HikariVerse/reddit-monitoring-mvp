@@ -691,9 +691,7 @@ function isPublicSitePath(pathname: string): boolean {
                 const p=new URLSearchParams(loc.search)
                 const atlas=p.get('studyId')?.startsWith('atlas_')||p.get('view')==='atlas'||
                   (!p.has('view')&&!['studyId','runId','savedQuery','projectId','archiveRefId','platform','query'].some(k=>p.has(k)))
-                return atlas ? <AtlasPage key={loc.search} owner={actor.userId} search={loc.search} go={navigate}/> : <>
-                 <button className="ds-btn" onClick={()=>navigate('/explore?view=atlas')}>返回智能研究</button>
-                 <ExplorePage search={loc.search} onNavigate={navigate} /></>
+                return atlas ? <AtlasPage key={loc.search} owner={actor.userId} search={loc.search} go={navigate}/> : <ExplorePage search={loc.search} onNavigate={navigate} />
               })()}
 
               {workbenchRoute === '/projects' && actor && (

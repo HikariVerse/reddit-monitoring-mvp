@@ -3,6 +3,8 @@ import * as echarts from 'echarts/core'
 import {GraphChart,SankeyChart} from 'echarts/charts'
 import Chart from '../components/charts/EChartCanvas'
 import {ReportChartRenderer} from '../components/reports/ReportChartRenderer'
+import {ExploreProgressPanel} from '../components/explore/ExploreProgressPanel'
+import {reportsApi} from '../api/reports'
 import {ApiError} from '../contracts/api'
 import {liveFetch} from '../api/client'
 import {useI18n} from '../i18n/translations'
@@ -65,14 +67,17 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  const params=new URLSearchParams(search),sid=params.get('studyId')||params.get('id')||'',run=params.get('run')||''
  const draftKey='atlas-draft:'+owner
  const [draft]=useState<Row>(()=>{if(params.has('q'))return {};try{return JSON.parse(sessionStorage.getItem(draftKey)||'{}')||{}}catch{return {}}})
+ const [dataRun,setDataRun]=useState(''),[tasks,setTasks]=useState<Row[]>([])
+ const [mode,setMode]=useState(params.get('mode')||'smart')
+ const data=mode==='data'
  const [scheduleMode,scheduleAs]=useState('snapshot')
  const [paid,setPaid]=useState(false),[exclude,setExclude]=useState(draft.exclude||''),[historySize,setHistorySize]=useState(5)
  const [caps,setCaps]=useState<Row>({}),[objective,setObjective]=useState(params.get('objective')||draft.objective||'report'),[section,setSection]=useState(params.get('template')??draft.section??'')
- const [q,setQ]=useState(params.get('q')??draft.q??''),[topic,setTopic]=useState(params.get('topic')??draft.topic??''),[depth,setDepth]=useState(draft.depth||'standard')
+ const [q,setQ]=useState(params.get('q')??draft.q??''),[topic,setTopic]=useState(params.get('topic')??draft.topic??''),[depth,setDepth]=useState(draft.depth==='quick'?'quick':'standard')
  const [items,setItems]=useState<Row[]>([]),[study,setStudy]=useState<Row>(),[plan,setPlan]=useState<Row>(),[status,setStatus]=useState<Row>(),[error,setError]=useState(''),[busy,setBusy]=useState(false)
  const [op,setOp]=useState(''),[part,setPart]=useState<Row>(),[direct,setDirect]=useState(false),[personal,setPersonal]=useState(false),[word,setWord]=useState('')
  const [page,setPage]=useState<Row>(),[evidence,setEvidence]=useState<Row>(),modal=useRef<HTMLDialogElement>(null)
- const [until,setUntil]=useState(sid?'':params.get('to')??draft.until??''),[start,setStart]=useState(params.get('from')??draft.start??''),[comments,setComments]=useState(params.has('comments')?params.get('comments')==='true':draft.comments??true),[subs,setSubs]=useState(draft.subs||'')
+ const [until,setUntil]=useState(sid?'':params.get('to')??draft.until??''),[start,setStart]=useState(params.get('from')??draft.start??''),[comments,setComments]=useState(params.has('comments')?params.get('comments')==='true':draft.comments??true),[subs,setSubs]=useState(params.get('subs')??draft.subs??'')
  useEffect(()=>{if(!sid&&!run)sessionStorage.setItem(draftKey,JSON.stringify({q,topic,depth,section,objective,until,start,comments,subs,exclude}))},[q,topic,depth,section,objective,until,start,comments,subs,exclude,draftKey,sid,run])
  const report=study?.report,qual=study?.quality,current=items.find(x=>x.id===sid)
  const fail=(e:unknown)=>setError(e instanceof Error?e.message:'请求失败')
@@ -87,6 +92,7 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  }
  useEffect(()=>{
   let cancel=false
+  if(!run&&!sid)reportsApi.listRuns({limit:15}).then(({runs})=>{if(!cancel)setTasks(runs.filter(r=>!['ready','pure_data_ready','canceled'].includes(r.state)).slice(0,4))}).catch(()=>setTasks([]))
   api('studies').then(d=>{setItems(d.items);setCaps(d)}).catch(e=>{if(!sid&&!run&&e instanceof ApiError&&[403,404].includes(e.status))go('/explore?view=basic');else fail(e)})
   if(sid)api('studies/'+sid+'?fields=manifest,parent,disposition,plan,quality,coverage,report,analysis,charts,usage,review,basic,relations').then(s=>{
     if(cancel)return
@@ -116,6 +122,26 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
   if(run)poll().catch(fail)
   return ()=>{cancel=true}
  },[sid,run])
+ const rights=caps.rights
+ const hasDeep=rights&&rights.dailyDeep>rights.usage.deep&&rights.studyWindows>=1350
+ const subject=topic.split(/[,，]/)[0].trim()||q.match(/[a-z][a-z0-9.+-]*(?: +[a-z0-9.+-]+)*/i)?.[0]||q.trim()
+ function analyze(){
+  const runId=crypto.randomUUID().replace(/-/g,'')
+  const payload={query:subject.slice(0,256),purpose:q.slice(0,240),sourceMode:'archive',useModelTerms:false,profile:'fast',limit:300,runId,includeComments:comments,
+    subreddits:subs.split(/[,， ]+/).filter(Boolean),from:start?start+'T00:00:00Z':null,to:until?new Date(Date.parse(until)+86400000).toISOString():null}
+  setDataRun(runId)
+  window.history.replaceState(window.history.state,'','/explore?runId='+runId)
+  action(async()=>{
+   try{
+    const result=await liveFetch<Row>('/explore/analyze',{method:'POST',body:JSON.stringify(payload)})
+    if(new URLSearchParams(window.location.search).get('runId')===runId)go('/explore?studyId='+encodeURIComponent(result.studyId))
+   }catch(e){
+    setDataRun('')
+    if(new URLSearchParams(window.location.search).get('runId')===runId)window.history.replaceState(window.history.state,'','/explore')
+    throw e
+   }
+  })
+ }
  function preview(strategy='fresh'){
   const scope={sourceMode:'archive',includeComments:comments,communities:subs.split(/[,， ]+/).filter(Boolean),fromUtc:start?start+'T00:00:00Z':undefined,toExclusiveUtc:until?new Date(Date.parse(until)+(sid?0:86400000)).toISOString():undefined}
   const split=(s:string)=>s.split(/[,，]/).map(x=>x.trim()).filter(Boolean).slice(0,8)
@@ -132,28 +158,31 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
   action(async()=>{const data=await api('studies/'+sid+'/analysis/'+k,{filters});setOp(k);setPart(data)})
  }
  return <div className="ax ds-page">
- <div className="ax-head"><span className="ax-brand"><Orbit size={20}/> {t('Research','智能研究')} <small>AtlasLab</small></span><div className="ax-row">
- <button onClick={()=>go('/explore?view=basic&query='+encodeURIComponent(topic||q))}>{t('Basic analysis','基础分析')}</button>
+ <div className="ax-head"><span className="ax-brand"><Orbit size={20}/> {t('Explore','智能探索')}</span><div className="ax-row">
+ {rights&&<small>{rights.tier.toUpperCase()} · 运行中 {rights.usage.active}/{rights.parallelStudies} · 本月模型 ¥{(rights.usage.spent/1e6).toFixed(2)} / {rights.monthCents/100}</small>}
  {(sid||run)&&<button className="primary" onClick={()=>go('/explore?view=atlas')}>＋ {t('New research','新研究')}</button>}</div></div>
  <div className="ax-grid"><main>{error&&<p role="alert" className="ax-note">{error}</p>}
- {!sid&&!run&&<><header className="ax-welcome"><h1>{t('What do you want to verify?', '你想验证什么？')}</h1><p>{t('Find first-hand experiences, counterexamples and testable opportunities in the Reddit archive.', '从 Reddit 归档中查找真实经历、反例和可验证的机会。')}</p></header>
+ {dataRun&&<ExploreProgressPanel runId={dataRun} query={subject} sourceLabel="数据分析"/>}
+ {!dataRun&&!sid&&!run&&<><header className="ax-welcome"><h1>{t('What do you want to verify?', '你想验证什么？')}</h1><p>{t('Find first-hand experiences, counterexamples and testable opportunities in the Reddit archive.', '先了解市场规模与分布，或从真实经历中寻找需求和反例。')}</p></header>
  <section className="ax-create" onChange={()=>setPlan(undefined)}>
  {caps.canWrite===false&&<p>当前只读，仍可浏览已保存的研究。</p>}
  {caps.archiveAvailable===false&&<p role="alert">归档暂不可用。已有研究和证据仍可回查，稍后刷新重试。</p>}
  <textarea aria-label="研究问题" rows={3} maxLength={600} value={q} onChange={e=>setQ(e.target.value)} placeholder="例如，长途旅行中，用户因为什么问题放弃原来的背包？区分已经换包与仅有意愿的情况。"/>
- <div className="ax-options">
- {[t('Quick','快速'),t('Standard','标准'),t('Deep','深入')].map((name,i)=>{const key=['quick','standard','deep'][i];return <button aria-pressed={depth===key} key={key} className={depth===key?'chosen':''} onClick={()=>{setPlan(undefined);setDepth(key)}}><strong>{name}</strong><small>最多 {['80','300','1,350'][i]} 条 · {paid?i+1:1} 轮</small></button>})}
+ <div className="ax-options" aria-label="分析方式">
+ {([['data','数据分析','14 类统计 · 无模型费用'],['smart','智能研究','精读样本 · 证据与报告'],['deep','深度研究',hasDeep?'最多 1,350 条 · 多轮抽取可选':rights?.dailyDeep?'今日额度或窗口不足':'需开通深度权限']]).map(([key,label,hint])=>
+ <button key={key} disabled={key==='deep'&&!hasDeep} aria-pressed={mode===key} className={mode===key?'chosen':''} onClick={()=>{setPlan(undefined);setMode(key);setDepth(key==='deep'?'deep':'standard');if(key==='data')setPaid(false)}}><strong>{label}</strong><small>{hint}</small></button>)}
  </div>
- <div className="ax-row ax-controls">
- <label>研究方式<select aria-label="研究方式" value={paid?'paid':'local'} onChange={e=>setPaid(e.target.value==='paid')}><option value="local">本地检索 · 免费</option><option value="paid" disabled={!caps.modelEnabled}>智能抽取 · DeepSeek{caps.modelEnabled?'':'（未启用）'}</option></select></label>
+ {data?<div className="ax-row"><span>统计对象 · {subject||'请填写问题或对象词'}</span><button onClick={()=>go('/explore?view=basic&query='+encodeURIComponent(subject))}>高级配置与分平台分析</button></div>:<div className="ax-row ax-controls">
+ {mode==='smart'&&<label>精读上限<select aria-label="精读上限" value={depth} onChange={e=>setDepth(e.target.value)}><option value="quick">快速 · 80 条</option><option value="standard" disabled={rights?.studyWindows<300}>标准 · 300 条</option></select></label>}
+ <label>研究方式<select aria-label="研究方式" value={paid?'paid':'local'} onChange={e=>setPaid(e.target.value==='paid')}><option value="local">本地检索 · 免费</option><option value="paid" disabled={!caps.modelEnabled}>智能抽取 · DeepSeek{caps.modelEnabled?'':!rights?.dailySmart?'（未授权）':!caps.providerAvailable?'（服务未启用）':'（额度不足）'}</option></select></label>
  <label>交付内容<select aria-label="交付内容" value={objective} onChange={e=>setObjective(e.target.value)}><option value="report">研究与报告</option><option value="analysis">仅研究快照</option></select></label>
  {objective==='report'&&<label>报告分类<select aria-label="报告分类" value={section} onChange={e=>setSection(e.target.value)}><option value="">自动识别</option><option value="commerce">电商选品</option><option value="industry">行业调研</option><option value="social">舆情观察</option><option value="custom">自定义</option></select></label>}
- </div>
+ </div>}
  <details><summary>检索范围与别名 · {start||caps.months?.[0]} — {until||caps.months?.at(-1)} {comments?'含评论':'仅主帖'}</summary>
  <div className="ax-row ax-controls"><label>开始日期<input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label><label>结束日期（含）<input type="date" value={until} onChange={e=>setUntil(e.target.value)}/></label><label><input type="checkbox" checked={comments} onChange={e=>setComments(e.target.checked)}/> 包含评论</label></div>
  <div className="ax-row ax-controls"><label>英文对象或别名<input value={topic} placeholder="多个词组用逗号分隔" onChange={e=>setTopic(e.target.value)}/></label><label>排除词<input value={exclude} placeholder="可选，逗号分隔" onChange={e=>setExclude(e.target.value)}/></label><label>社区<input placeholder="默认全部" value={subs} onChange={e=>setSubs(e.target.value)}/></label></div></details>
- <div className="ax-row ax-foot"><span>{paid?'预览免费，确认后才会外发材料并计费。':'只找线索，需英文对象词。智能抽取支持纯中文提问。'}</span>
- <button disabled={!caps.canWrite||!caps.archiveAvailable||busy||q.trim().length<2} className="primary" onClick={()=>preview()}>{t('Preview plan','预览计划')} <ArrowRight size={16}/></button></div></section></>}
+ <div className="ax-row ax-foot"><span>{data?'按对象词统计，样本上限 300 条。':paid?'预览免费，确认后才会外发材料并计费。':'只找线索，需英文对象词。智能抽取支持纯中文提问。'}</span>
+ <button disabled={(!data&&(!caps.canWrite||!rights?.parallelStudies||!rights?.studyWindows))||!caps.archiveAvailable||busy||q.trim().length<2} className="primary" onClick={()=>data?analyze():preview()}>{data?'开始数据分析':t('Preview plan','预览计划')} <ArrowRight size={16}/></button></div></section></>}
   {run&&<section aria-live="polite"><small>研究任务</small><h1>{status?.stageLabel||'正在恢复进度'}</h1><progress max={100} value={status?.stepProgress?.percent}/>{status?.stepProgress?.studyId&&<button onClick={()=>go(goId(status.stepProgress.studyId))}>打开已保存的快照</button>}<p>{status?.errorMessage||'可离开此页面，返回任务链接继续查看。'}</p>
  <button onClick={()=>go('/reports/runs/'+run)}>管理任务</button></section>}
  {plan&&<section className="ax-preview" ref={el=>{if(el&&!el.dataset.shown){el.dataset.shown='yes';el.scrollIntoView({block:'nearest'})}}}>
@@ -164,7 +193,8 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  {plan.intent.strategy!=='reuse'&&<p>每月候选上限 {plan.limits[0]} · 精读上限 {plan.limits[1]} 条 · 最多 {plan.intent.modelPolicy==='approved'?plan.limits[2]:1} 轮</p>}
  {plan.intent.modelPolicy==='approved'?<div className="ax-note"><b>DeepSeek Flash · 单题费用上限 ¥{plan.plan.maxMicroCny/1e6}</b><p>本次将问题、归档短摘录（每条至多 710 字符，含标题和上下文，另含日期和角色）及研究中间结果发送至 api.deepseek.com。可能包含发言人自述。按用量记账，超限中止。</p></div>:<p>本地执行 · ¥0 · 不发给模型</p>}
  <div className="ax-row"><button disabled={!caps.canWrite||busy} className="primary" onClick={submit}>{plan.intent.modelPolicy==='approved'?'授权本次研究并开始':plan.intent.objective==='analysis'?'确认并创建快照':'确认并生成报告'}</button><button onClick={()=>setPlan(undefined)}>返回调整</button></div></section>}
- {!sid&&!run&&items.length>0&&<div className="ax-history"><h2>{t('Recent studies','最近研究')}</h2>{items.slice(0,historySize).map(i=><button onClick={()=>go(goId(i.id))} key={i.id}><span>{i.question}</span><small>{i.created_at.slice(0,10)} · {i.disposition==='approved'?'自动研究稿':'待复核'}</small><ChevronRight size={16}/></button>)}{items.length>historySize&&<button onClick={()=>setHistorySize(historySize+8)}>显示更多研究</button>}</div>}
+ {!sid&&!run&&!dataRun&&tasks.length>0&&<div className="ax-history"><h2>研究与报告任务</h2>{tasks.map(r=><button onClick={()=>go('/reports/runs/'+r.id)} key={r.id}><span>{r.title}</span><small>{r.stageLabel||r.state}</small><ChevronRight size={16}/></button>)}</div>}
+ {!sid&&!run&&!dataRun&&items.length>0&&<div className="ax-history"><h2>{t('Recent studies','最近研究')}</h2>{items.slice(0,historySize).map(i=><button onClick={()=>go(i.disposition==='data'?'/explore?studyId='+encodeURIComponent(i.id):goId(i.id))} key={i.id}><span>{i.question}</span><small>{i.created_at.slice(0,10)} · {i.disposition==='data'?'数据分析':i.disposition==='approved'?'自动研究稿':'待复核'}</small><ChevronRight size={16}/></button>)}{items.length>historySize&&<button onClick={()=>setHistorySize(historySize+8)}>显示更多研究</button>}</div>}
   {study&&<><section><small>{study.manifest.start} — {study.manifest.end} / {({quick:'快速',standard:'标准',deep:'深入'} as Row)[study.manifest.depth]} / {study.disposition==='approved'?'自动研究稿':'部分结果 · 待复核'}</small>
  <h1>{report.headline}</h1><p>{study.manifest.question}</p>{qual.retained>0&&<div className="ax-stats">{[['精读发言',qual.evidence],[qual.pending?'可检索条目':'保留事实',qual.retained],[qual.pending?'已索引发言':'有事实的发言',qual.sources],['不同讨论串',qual.threads]].map(([name,n])=><div key={name}><strong>{n}</strong><small>{name}</small></div>)}</div>}
  <p className="ax-lead">{report.summary}</p>{!qual.retained&&<p>{report.next}</p>}
