@@ -27,9 +27,11 @@ const TOPIC_ICONS = {
 } as const;
 
 export interface ResearchDimensions {
-  active?:string;
-  items:{id:string;label:string;topic:ExploreTopicId}[];
-  choose:(id:string)=>void;
+  mode: 'atlas' | 'stats';
+  active?: string;
+  items: { id: string; label: string; topic: ExploreTopicId; operatorCount?: number }[];
+  choose: (id: string) => void;
+  onSwitchMode?: (mode: 'atlas' | 'stats') => void;
 }
 export function ExploreSidebarNav({
   dimensions,
@@ -81,8 +83,31 @@ export function ExploreSidebarNav({
     setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const isAtlasNav = dimensions?.mode === 'atlas';
+  const filteredAtlasItems = (dimensions?.items ?? []).filter(
+    (item) => !needle || [item.label, '精读', 'atlas'].join(' ').toLowerCase().includes(needle),
+  );
+
   // Fallback compact inline strip when embedded inside a Project (no sidebar portal host)
   if (!host) {
+    if (isAtlasNav && dimensions) {
+      return (
+        <div className="ex-inline-nav" role="navigation" aria-label={t('Guided research views', '精读分析视角')}>
+          {dimensions.items.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-current={dimensions.active === item.id ? 'page' : undefined}
+              className={dimensions.active === item.id ? 'is-active' : ''}
+              onClick={() => dimensions.choose(item.id)}
+            >
+              {item.label}
+              {item.operatorCount ? ` (${item.operatorCount})` : ''}
+            </button>
+          ))}
+        </div>
+      );
+    }
     return (
       <div className="ex-inline-nav" role="navigation" aria-label={t('Analysis dimensions', '分析维度切换')}>
         <button
@@ -104,8 +129,6 @@ export function ExploreSidebarNav({
             {g.name}
           </button>
         ))}
-        {dimensions?.items.map(item=><button key={item.id} type="button" className={dimensions.active===item.id?'is-active':''}
-          onClick={()=>dimensions.choose(item.id)}>{item.label}</button>)}
         <select
           className="wb-select"
           aria-label={t('Analysis panel', '分析面板')}
@@ -131,8 +154,85 @@ export function ExploreSidebarNav({
     );
   }
 
+  if (isAtlasNav && dimensions) {
+    return createPortal(
+      <nav className="ex-side-nav" aria-label={t('Guided research views', '智能精读视角导航')}>
+        <label className="ex-side-search">
+          <Search size={13} aria-hidden="true" />
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder={t('Filter views…', '筛选精读视角…')}
+            aria-label={t('Filter guided research views', '筛选精读视角')}
+          />
+        </label>
+
+        <p className="ex-side-section-label">
+          <span>{t('Guided reading views', '智能精读视角')}</span>
+          <span className="tabular-nums">{dimensions.items.length}</span>
+        </p>
+
+        <div className="ex-side-items" style={{ paddingLeft: 0 }}>
+          {filteredAtlasItems.map((item) => {
+            const Icon = TOPIC_ICONS[item.topic];
+            const active = dimensions.active === item.id;
+            return (
+              <button
+                type="button"
+                key={item.id}
+                aria-current={active ? 'page' : undefined}
+                className={`ex-side-item ${active ? 'is-active' : ''}`}
+                onClick={() => dimensions.choose(item.id)}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                  <Icon size={13} aria-hidden="true" />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.label}</span>
+                </span>
+                {typeof item.operatorCount === 'number' && item.operatorCount > 0 && (
+                  <small className="ex-reading-badge tabular-nums">{item.operatorCount}</small>
+                )}
+              </button>
+            );
+          })}
+          {filteredAtlasItems.length === 0 && (
+            <p style={{ fontSize: 11.5, color: 'var(--faint)', padding: '6px 8px', margin: 0 }}>
+              {t('No matching views.', '未找到匹配视角')}
+            </p>
+          )}
+        </div>
+
+        {dimensions.onSwitchMode && (
+          <button
+            type="button"
+            className="ex-side-rec"
+            style={{ marginTop: 10 }}
+            onClick={() => dimensions.onSwitchMode?.('stats')}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <ChartNoAxesCombined size={14} aria-hidden="true" />
+              <span>{t('14 Statistical Panels', '切换至 14 维统计')}</span>
+            </span>
+            <span className="ex-side-rec-badge">{pending ? <ScanText size={12} /> : available.length}</span>
+          </button>
+        )}
+      </nav>,
+      host,
+    );
+  }
+
   return createPortal(
     <nav className="ex-side-nav" aria-label={t('Analysis dimensions', '分析维度导航')}>
+      {dimensions?.onSwitchMode && (
+        <button
+          type="button"
+          className="ex-side-item"
+          style={{ marginBottom: 6, fontWeight: 600 }}
+          onClick={() => dimensions.onSwitchMode?.('atlas')}
+        >
+          <span>← {t('Back to Guided Research', '返回智能精读')}</span>
+        </button>
+      )}
       <button
         type="button"
         className={`ex-side-rec ${isRecommendedView ? 'is-active' : ''}`}
@@ -146,7 +246,7 @@ export function ExploreSidebarNav({
             {t('Smart picks', '智能推荐核心')}
           </span>
         </span>
-        <span className="ex-side-rec-badge">{pending? <ScanText size={12}/>:recommended.length}</span>
+        <span className="ex-side-rec-badge">{pending ? <ScanText size={12} /> : recommended.length}</span>
       </button>
 
       <label className="ex-side-search">
@@ -161,15 +261,15 @@ export function ExploreSidebarNav({
       </label>
 
       <p className="ex-side-section-label">
-        <span>{t('All dimensions', '全部维度')}</span>
-        <span className="tabular-nums">{available.length+(dimensions?.items.length||0)}</span>
+        <span>{t('Statistical panels', '统计分析面板')}</span>
+        <span className="tabular-nums">{available.length}</span>
       </p>
 
       <div className="ex-side-groups">
         {groups.map((g) => {
           const Icon = TOPIC_ICONS[g.id];
           const isGroupOpen = needle.length > 0 || !collapsedGroups[g.id];
-          const groupSelected = !dimensions?.active && activeTopic === g.id && !focusPanel;
+          const groupSelected = activeTopic === g.id && !focusPanel;
           return (
             <div key={g.id} className="ex-side-group">
               <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -205,11 +305,8 @@ export function ExploreSidebarNav({
 
               {isGroupOpen && (
                 <div className="ex-side-items">
-                  {g.research.map(item=><button type="button" key={item.id} aria-current={dimensions?.active===item.id?'page':undefined}
-                    className={'ex-side-item'+(dimensions?.active===item.id?' is-active':'')} onClick={()=>dimensions?.choose(item.id)}>
-                    <span>{item.label}</span><small className="ex-reading-badge">精读</small></button>)}
                   {g.items.map((pid) => {
-                    const isItemActive = !dimensions?.active && focusPanel === pid;
+                    const isItemActive = focusPanel === pid;
                     const isLim = limited.includes(pid);
                     return (
                       <button
@@ -224,8 +321,8 @@ export function ExploreSidebarNav({
                           {t(EXPLORE_PANEL_META[pid].titleEn, EXPLORE_SHORT_NAMES[pid])}
                         </span>
                         <span
-                          className={`ex-side-dot ${pending?'is-pending':isLim ? 'is-limited' : ''}`}
-                          title={pending?'按需统计':isLim ? t('Limited data', '资料有限') : t('Ready', '数据就绪')}
+                          className={`ex-side-dot ${pending ? 'is-pending' : isLim ? 'is-limited' : ''}`}
+                          title={pending ? '按需统计' : isLim ? t('Limited data', '资料有限') : t('Ready', '数据就绪')}
                           aria-hidden="true"
                         />
                       </button>

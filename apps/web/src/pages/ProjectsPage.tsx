@@ -1,6 +1,6 @@
 import '../styles/management.css';
 import { useAssistantSelection } from '../lib/assistantContext';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog';
 import { useQuery } from '@tanstack/react-query';
 import type { ExploreAnalyzeResponse } from '../../../../packages/contracts/src/explore';
@@ -65,7 +65,7 @@ import {
   type SignalType,
   validateFilterInput,
 } from '../contracts/api';
-import ResearchSession from './ResearchSession'
+const ResearchSession = lazy(() => import('./ResearchSession'));
 import { useI18n } from '../i18n/translations';
 
 interface ProjectsPageProps {
@@ -907,8 +907,11 @@ export function ProjectsPage({
           </button>
         </div>
       ) : !legacyAnalysis && selectedProject && activeView === 'overview' && !projectStudyQuery.isError && projectStudyQuery.data?.study ? (
-        projectStudyQuery.data.study.studyId.startsWith('atlas_')?
-        <ResearchSession key={projectStudyQuery.data.study.studyId} owner={actor.userId} search={'?view=atlas&studyId='+projectStudyQuery.data.study.studyId} go={go}/> :
+        projectStudyQuery.data.study.studyId.startsWith('atlas_') ? (
+          <Suspense fallback={<p className="ds-page" role="status">正在加载智能研究快照…</p>}>
+            <ResearchSession key={projectStudyQuery.data.study.studyId} owner={actor.userId} search={'?view=atlas&studyId=' + projectStudyQuery.data.study.studyId} go={go} />
+          </Suspense>
+        ) :
         <ExploreInsightsWorkspace embedded key={selectedProject.id+":"+projectStudyQuery.data.study.studyId} initialProjectId={selectedProject.id}
           savedProjectStudy={projectStudyQuery.data.study} initialRequest={projectStudyQuery.data.request} onNavigate={go} />
       ) : !legacyAnalysis && selectedProject && activeView === 'overview' && projectStudyQuery.isLoading ? (

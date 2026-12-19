@@ -750,7 +750,6 @@ export function ReportWizardView({
 
   return (
     <div className="ds-page report-wizard">
-      <button className="ds-btn" type="button" onClick={()=>onNavigate('/explore?'+new URLSearchParams({view:'atlas',q:question||topic,topic:englishQuery.trim()||(/[a-z]/i.test(topic)?topic:''),template,comments:String(includeComments),from:fromDate,to:toDate,objective:'report'}))}>用智能研究生成报告 ↗</button>
       <PageHeader
         title="创建研究报告"
         breadcrumbs={
@@ -759,6 +758,23 @@ export function ReportWizardView({
           </button>
         }
         actions={<>
+          <button
+            className="ds-btn ds-btn--ghost"
+            type="button"
+            onClick={() => onNavigate('/explore?' + new URLSearchParams({
+              view: 'atlas',
+              q: question || topic,
+              topic: englishQuery.trim() || (/[a-z]/i.test(topic) ? topic : ''),
+              template,
+              comments: String(includeComments),
+              from: fromDate,
+              to: toDate,
+              objective: 'report',
+            }))}
+          >
+            <Sparkles size={13} />
+            <span>用智能研究生成报告 ↗</span>
+          </button>
           <button type="button" className="ds-btn ds-btn--ghost" disabled={!modules.length || upsertDraftMut.isPending} onClick={() => void handleSaveDraft()}>
             <Save size={13} />
             <span>保存草稿</span>

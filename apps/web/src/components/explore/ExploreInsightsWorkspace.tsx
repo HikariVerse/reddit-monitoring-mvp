@@ -93,6 +93,8 @@ type WorkspaceProps = {
   researchEngine?: {
     active:boolean;
     busy:boolean;
+    lockedPlatforms?: Partial<Record<ExploreResearchPlatform, string>>;
+    applyMeaning?: (choice: MeaningChoice | null) => void;
     mode:(platforms:ExploreResearchPlatform[],pick:(next:ExploreResearchPlatform[])=>void,empty:boolean)=>React.ReactNode;
     bottom:React.ReactNode;
     options:(req:ExploreAnalyzeRequest,platforms:ExploreResearchPlatform[],pick:(next:ExploreResearchPlatform[])=>void)=>React.ReactNode;
@@ -811,17 +813,21 @@ export function ExploreInsightsWorkspace({
         searchFirst={searchFirst}
         researchMode={researchEngine?.mode(platforms,setPlatforms,!!cap&&!cap.liveContentCounts.reddit&&!cap.liveContentCounts.x&&!cap.liveContentCounts.infoStream)}
         researchActive={researchEngine?.active}
+        lockedPlatforms={researchEngine?.active ? researchEngine.lockedPlatforms : undefined}
         researchOptions={researchEngine?.active?researchEngine.options(buildResearchRequest(),platforms,setPlatforms):undefined}
         queryText={queryText}
         onQueryChange={value=>{researchEngine?.invalidate();researchEngine?.updateDraft(value);updateTopic(value)}}
-        quick={!researchEngine?.active&&!embedded && !hasOriginProject && resolvedSourceMode === 'platforms' && platforms.length > 0 && !analyzeMut.isPending ? (
+        quick={!embedded && !hasOriginProject && resolvedSourceMode === 'platforms' && platforms.length > 0 && !analyzeMut.isPending ? (
           <ExploreMeaningPicker
             query={queryText}
             platforms={platforms}
             fromDate={fromDate || undefined}
             toDate={toDate || undefined}
             selected={selectedMeaning}
-            onSelect={setSelectedMeaning}
+            onSelect={(choice) => {
+              setSelectedMeaning(choice);
+              researchEngine?.applyMeaning?.(choice);
+            }}
           />
         ) : undefined}
         purpose={purpose}

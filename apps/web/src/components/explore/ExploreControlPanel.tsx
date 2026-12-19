@@ -67,7 +67,8 @@ export interface ExploreControlPanelProps {
   quick?:React.ReactNode;
   researchMode?: React.ReactNode;
   researchOptions?: React.ReactNode;
-  researchActive?:boolean;
+  researchActive?: boolean;
+  lockedPlatforms?: Partial<Record<ExploreResearchPlatform, string>>;
   searchFirst?:boolean;
   onPreview?: () => void;
   previewBusy?: boolean;
@@ -121,7 +122,7 @@ export function ExploreControlPanel({
   modelAvailable,
   customRules,
   quick,
-  researchMode,researchActive,researchOptions,
+  researchMode, researchActive, researchOptions, lockedPlatforms,
   searchFirst,
   onPreview,
   previewBusy,
@@ -294,7 +295,7 @@ export function ExploreControlPanel({
                   {name:t('News only','仅看资讯'),ids:['web']},
                 ] as {name:string;ids:ExploreResearchPlatform[]}[]).map(item=>
                   <button type="button" key={item.name}
-                    disabled={isAnalyzing || (!!linkedArchive && !item.ids.includes('reddit'))}
+                    disabled={isAnalyzing || (!!linkedArchive && !item.ids.includes('reddit')) || item.ids.some(id => Boolean(lockedPlatforms?.[id]))}
                     aria-pressed={item.ids.length===platforms.length && item.ids.every(id=>platforms.includes(id))}
                     onClick={()=>onPlatformSet(item.ids)}>{item.name}</button>)}
                 <span>{platforms.includes('web') && platforms.length>1?
@@ -306,6 +307,7 @@ export function ExploreControlPanel({
                   platforms={platforms}
                   onToggle={onTogglePlatform}
                   lockReddit={Boolean(linkedArchive)}
+                  lockedPlatforms={lockedPlatforms}
                   capabilities={capabilities}
                   disabled={isAnalyzing}
                 />
@@ -404,13 +406,25 @@ export function ExploreControlPanel({
                 </button>
               </div>
 
-              {sourceMode!=='info_stream'&&<div className="flex flex-wrap gap-2 my-2" aria-label="选择研究目的">
-                {['选品与未满足的需求','舆情与复发','市场分析与购买动机','为什么退货','售后处理是否有效','换品牌的原因','详情页预期落差','地区兼容风险'].map(goal=>
-                  <button key={goal} type="button" className="ds-btn ds-btn--quiet" disabled={isAnalyzing} aria-pressed={purpose===goal}
-                    onClick={()=>{onPurposeChange(goal);setGoalDismissed(false);setGoalOpen(true)}}>{goal}</button>)}
-              </div>}
               {goalVisible && (
                 <div className="explore-goal-body">
+                  {sourceMode !== 'info_stream' && (
+                    <div className="flex flex-wrap gap-1.5 mb-2" aria-label="快捷研究目的">
+                      {['选品与未满足的需求', '舆情与复发', '市场分析与购买动机', '为什么退货', '售后处理是否有效', '换品牌的原因', '详情页预期落差', '地区兼容风险'].map((goal) => (
+                        <button
+                          key={goal}
+                          type="button"
+                          className="ds-btn ds-btn--quiet"
+                          style={{ height: 26, padding: '0 9px', fontSize: 12 }}
+                          disabled={isAnalyzing}
+                          aria-pressed={purpose === goal}
+                          onClick={() => onPurposeChange(purpose === goal ? '' : goal)}
+                        >
+                          {goal}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <label className="explore-field explore-field-wide">
                     <span className="explore-field-label">{t('Research purpose', '研究目的')}</span>
                     <textarea

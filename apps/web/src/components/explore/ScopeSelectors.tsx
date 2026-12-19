@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Calendar, Check, MessageSquare, Newspaper } from 'lucide-react';
+import { Calendar, Check, LockKeyhole, MessageSquare, Newspaper } from 'lucide-react';
 import { recentResearchWindow, type ExploreCapabilitiesResponse } from '../../../../../packages/contracts/src/explore';
 import { liveFetch } from '@/api/client';
 import { useI18n } from '@/i18n/translations';
@@ -59,12 +59,14 @@ export function PlatformCards({
   onToggle,
   capabilities,
   lockReddit = false,
+  lockedPlatforms,
   disabled = false,
 }: {
   platforms: readonly ExploreResearchPlatform[];
   onToggle: (platform: ExploreResearchPlatform) => void;
   capabilities?: ExploreCapabilitiesResponse;
   lockReddit?: boolean;
+  lockedPlatforms?: Partial<Record<ExploreResearchPlatform, string>>;
   disabled?: boolean;
 }) {
   const { t } = useI18n();
@@ -84,16 +86,19 @@ export function PlatformCards({
     <div className="explore-platform-grid">
       {(['web', 'reddit', 'x'] as const).map((platformId) => {
         const on = platforms.includes(platformId);
+        const lockReason = lockedPlatforms?.[platformId];
+        const isLocked = Boolean(lockReason);
         return (
           <button
             key={platformId}
             type="button"
-            className={`explore-platform-card ${on ? 'is-on' : ''}`}
+            className={`explore-platform-card ${on ? 'is-on' : ''} ${isLocked ? 'opacity-65 cursor-not-allowed' : ''}`}
             role="checkbox"
             aria-checked={on}
             aria-label={t(EXPLORE_PLATFORMS[platformId][0], EXPLORE_PLATFORMS[platformId][1])}
             aria-describedby={`${groupId}-${platformId}-details ${groupId}-${platformId}-count`}
-            disabled={disabled || (lockReddit && platformId === 'reddit' && on)}
+            title={lockReason}
+            disabled={disabled || isLocked || (lockReddit && platformId === 'reddit' && on)}
             onClick={() => onToggle(platformId)}
           >
             <span className="explore-platform-icon" aria-hidden="true">
@@ -102,10 +107,10 @@ export function PlatformCards({
             <span className="explore-platform-copy">
               <strong>{t(EXPLORE_PLATFORMS[platformId][0], EXPLORE_PLATFORMS[platformId][1])}</strong>
               <span id={`${groupId}-${platformId}-details`} className="explore-platform-desc">{t(PLATFORM_COPY[platformId][0], PLATFORM_COPY[platformId][1])}</span>
-              <span id={`${groupId}-${platformId}-count`} className="explore-platform-coverage">{platformCoverageLabel(platformId, cap, t)}</span>
+              <span id={`${groupId}-${platformId}-count`} className="explore-platform-coverage">{lockReason ?? platformCoverageLabel(platformId, cap, t)}</span>
             </span>
             <span className={`selection-chk ${on ? 'is-on' : ''}`} aria-hidden="true">
-              {on && <Check size={12} strokeWidth={3} />}
+              {isLocked ? <LockKeyhole size={11} /> : on && <Check size={12} strokeWidth={3} />}
             </span>
           </button>
         );

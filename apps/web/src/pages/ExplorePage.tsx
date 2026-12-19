@@ -1,4 +1,3 @@
-import ResearchSession from './ResearchSession';
 import { lazy, Suspense } from 'react';
 import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';
 import { ExploreProgressPanel } from '../components/explore/ExploreProgressPanel';
@@ -7,6 +6,7 @@ import { useExploreStudy } from '../api/exploreStudy';
 import { ApiError } from '../contracts/api';
 import { Button } from '../components/ui/button';
 
+const ResearchSession = lazy(() => import('./ResearchSession'));
 const ArchiveSearchPage = lazy(() => import('../components/ArchiveWorkspace').then(({ ArchiveSearchPage }) => ({ default: ArchiveSearchPage })));
 
 export function ExplorePage({ owner, search, onNavigate }: { owner: string; search: string; onNavigate: (path: string) => void }) {
@@ -32,7 +32,11 @@ export function ExplorePage({ owner, search, onNavigate }: { owner: string; sear
   const study = params.get('studyId');
   const scoped = ['savedQuery','projectId','archiveRefId'].some(k=>params.has(k));
   if (study ? study.startsWith('atlas_') : !scoped) {
-    return <ResearchSession owner={owner} search={search} go={onNavigate}/>;
+    return (
+      <Suspense fallback={<p className="ds-page" role="status">正在加载研究工作台…</p>}>
+        <ResearchSession owner={owner} search={search} go={onNavigate} />
+      </Suspense>
+    );
   }
   return <ExploreStudy params={params} search={search} onNavigate={onNavigate} />;
 }
