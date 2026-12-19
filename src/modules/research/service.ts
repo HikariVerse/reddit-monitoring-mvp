@@ -56,9 +56,10 @@ export async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
  if(!enabled()||!d.archiveRuntime)fail(404,'research_unavailable')
  if(!lib&&(i.scope.documentIds||i.scope.platforms||i.scope.projectId))fail(422,'invalid_archive_scope')
  if(i.strategy==='extend'&&(lib||base?.manifest.source==='library'))fail(422,'资料库更新请创建新研究')
- const {terms,intent,template,anchors}=inferIntent(i.question.trim(),i.topic,i.aliases)
+ const {terms,intent,template,anchors,strictHint,recommendedOperators,strategySummary}=inferIntent(i.question.trim(),i.topic,i.aliases)
  if(lib&&!terms.length&&!i.scope.documentIds)fail(422,'请输入已入库资料的对象词或勾选材料')
- checkAccess(await getEffectiveEntitlements(d.pool,a.userId),i)
+ const entitlements=await getEffectiveEntitlements(d.pool,a.userId)
+ checkAccess(entitlements,i)
  const frame=lib?await libraryScope(d.pool,a,i,terms):null
  const s=frame??await status(d,a)
  const start=i.scope.fromUtc||(frame?.start??s.months.slice().sort()[0]+'-01')+'T00:00:00Z'
@@ -67,13 +68,14 @@ export async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
  const q=i.question.trim()
  if(q.length<2)fail(422,'invalid_question')
  if(!lib&&i.strategy==='fresh'&&i.modelPolicy==='off'&&!terms.some(t=>/[a-z]/i.test(t)))fail(422,'本地索引需要英文对象词，请补充别名或选择智能研究自动规划')
- const maxMicroCny=i.modelPolicy==='approved'?i.maxMicroCny??3000000:0
- const arg={...i,...(frame?{inventory:frame.summary}:{}),terms,anchors,intent,template:i.template||template,maxMicroCny,
+ const defaultStudyBudget=Math.min(budgetLimit(),entitlements.studyCents*10000,i.depth==='deep'?10000000:3000000)
+ const maxMicroCny=i.modelPolicy==='approved'?Math.min(i.maxMicroCny??defaultStudyBudget,entitlements.studyCents*10000):0
+ const arg={...i,...(frame?{inventory:frame.summary}:{}),terms,anchors,intent,strictHint,recommendedOperators,strategySummary,template:i.template||template,maxMicroCny,
    topic:(i.topic?.trim()||terms.join(' / ')||q).slice(0,256),question:q,version:s.version,source:s.sourceId,
    start:new Date(start).toISOString().slice(0,10),end:new Date(Date.parse(end)-1).toISOString().slice(0,10),
    comments:i.scope.includeComments,communities:lib?[]:i.scope.communities||[],limit:limits[i.depth][1]}
  if(!lib&&i.strategy!=='reuse'&&(!s.months.includes(arg.start.slice(0,7))||!s.months.includes(arg.end.slice(0,7))))fail(422,'outside_archive')
- checkAccess(await getEffectiveEntitlements(d.pool,a.userId),arg)
+ checkAccess(entitlements,arg)
  if(i.modelPolicy==='approved'&&!paidAllowed(arg))fail(403,'research_not_approved')
  if(i.modelPolicy==='approved'&&maxMicroCny>budgetLimit())fail(429,'research_allowance')
  if(base&&i.strategy==='extend'&&base.manifest.version!==s.version)fail(409,'archive_version_changed')
@@ -85,12 +87,12 @@ export async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
 function seal(a:Actor,p:Row,until:number){
  return until+'.'+createHmac('sha256',process.env.SESSION_SECRET!).update(JSON.stringify([a.userId,p,until])).digest('hex')
 }
-const valid=(f:Row)=>!f.exclude&&!f.duplicateOf
+const valid=(f:Row)=>!f.duplicateOf&&(!f.exclude||f.admission==='counter'||f.admission==='contextual')
 export function findingPoints(id:string,doc:Row){
  const index=new Map(doc.facts.filter(valid).map((f:Row)=>[f.id,f.thread]))
  return doc.report.findings.map((f:Row)=>{
   const refs=[...new Set(f.support)] as string[]
-  const n=new Set(refs.map(k=>index.get(k))).size
+  const n=new Set(refs.map(k=>index.get(k)).filter(Boolean)).size
   return {n,refs}
  })
 }
@@ -275,7 +277,7 @@ export function registerResearch(app:FastifyInstance,d:Deps){
    const plan=await getEffectiveEntitlements(d.pool,a.userId)
    const usage=await researchUsage(d.pool,a.userId)
    const {dailySmart,dailyDeep,studyCents,monthCents,parallelStudies,studyWindows,multiSource,tier}=plan
-   const modelLimit=Math.min(budgetLimit(),3000000,studyCents*10000,Math.max(0,monthCents*10000-usage.spent))
+   const modelLimit=Math.min(budgetLimit(),15000000,studyCents*10000,Math.max(0,monthCents*10000-usage.spent))
    items.sort((x,y)=>+y.created_at - +x.created_at)
    return {items,rights:{dailySmart,dailyDeep,studyCents,monthCents,parallelStudies,studyWindows,multiSource,tier,usage},providerAvailable:modelReady(),canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:modelReady()&&dailySmart>usage.smart&&modelLimit>=100000,modelLimit,canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
  })

@@ -1,14 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import * as echarts from 'echarts/core';
-import type { ECharts } from 'echarts/core';
-import { GraphChart, SankeyChart } from 'echarts/charts';
 import {
   BookOpen,
   CalendarClock,
   CheckCircle2,
   ChevronRight,
   Database,
-  Download,
   FileChartColumn,
   FolderOpen,
   Layers3,
@@ -21,11 +17,11 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type { ExploreAnalyzeRequest } from '../../../../packages/contracts/src/explore';
-import { atlasCharts, atlasLabel, atlasNames as names, type AtlasRecord as Row } from '../../../../packages/contracts/src/atlas-charts';
+import { atlasNames as names, type AtlasRecord as Row } from '../../../../packages/contracts/src/atlas-charts';
 import { liveFetch } from '../api/client';
 import { useProjectsQuery } from '../api/hooks';
 import { reportsApi } from '../api/reports';
-import Chart from '../components/charts/EChartCanvas';
+import { AtlasVisualPanel } from '../components/explore/AtlasVisualPanel';
 import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';
 import type { MeaningChoice } from '../../../../packages/contracts/src/quick-search';
 import {
@@ -42,273 +38,16 @@ import {
 } from '../components/explore/ResearchProgressView';
 import { ResearchWorkbench } from '../components/explore/ResearchWorkbench';
 import { sections } from '../components/explore/researchSections';
-import { ReportChartRenderer } from '../components/reports/ReportChartRenderer';
 import { ResearchAssetButton } from '../components/explore/ResearchAssetButton';
 import { Button } from '../components/ui/button';
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from '../components/ui/drawer';
 import { ApiError } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
-import { exportDomVisualToPng } from '../lib/exportVisualPng';
-import { triggerBlobDownload, triggerDataUrlDownload, type ExportTableColumn, type ExportTraceMetadata } from '../lib/researchExport';
 import './atlas.css';
-
-echarts.use([GraphChart, SankeyChart]);
 
 const goId = (id: string) => '/explore?view=atlas&studyId=' + encodeURIComponent(id);
 const api = (path: string, body?: unknown, key?: string) =>
   liveFetch<Row>('/research/' + path, body ? { method: 'POST', body: JSON.stringify(body), headers: key ? { 'Idempotency-Key': key } : {} } : {});
-
-function truncateNodeLabel(raw: string, maxLen = 16): string {
-  const leaf = raw.split('丨').at(-1) ?? raw;
-  return leaf.length > maxLen ? leaf.slice(0, maxLen - 1) + '…' : leaf;
-}
-
-function Visualization({
-  part,
-  studyTitle,
-  pin,
-  onClearPin,
-  open,
-}: {
-  part: Row;
-  studyTitle: string;
-  pin?: Row;
-  onClearPin: () => void;
-  open: (p: Row) => void;
-}) {
-  const [amount, more] = useState(24);
-  const chartInstRef = useRef<ECharts | null>(null);
-  const visualWrapRef = useRef<HTMLDivElement | null>(null);
-  const rows: Row[] = part.rows.slice(0, amount);
-  const op = part.operator as string;
-  const opTitle = names[op] ?? op;
-
-  if (!rows.length) {
-    return <p className="ax-empty-msg">当前条件没有满足要求的记录。可切换到「证据构成」或放宽上方筛选条件。</p>;
-  }
-
-  const charts = atlasCharts(part, undefined, amount);
-  const graph = op === 'network';
-  const flow = op === 'paths';
-  const nodes = new Set<string>();
-  const links: Row[] = [];
-  if (graph || (flow && rows.some((r) => r.outcome !== '未交代结果'))) {
-    for (const r of rows) {
-      const path = graph ? [r.left, r.right] : [r.trigger, r.action, r.outcome];
-      const tags = path.map((t, i) => (graph ? (i === 0 ? r.sourceType : r.targetType) : String(i)) + '丨' + (t || '未交代'));
-      tags.forEach((t) => nodes.add(t));
-      tags.slice(1).forEach((t, i) => links.push({ source: tags[i], target: t, value: r.n, point: r.point }));
-    }
-  }
-
-  const useCircular = nodes.size > 10;
-  const option = graph
-    ? {
-        color: ['#13786e', '#4879ac', '#d38c3e', '#945c8e'],
-        tooltip: {
-          trigger: 'item',
-          renderMode: 'richText',
-          formatter: (p: unknown) => {
-            const d = p as { dataType?: string; name?: string; data?: { source?: string; target?: string; value?: number } };
-            if (d.dataType === 'edge' && d.data) {
-              const s = (d.data.source ?? '').split('丨').at(-1);
-              const t = (d.data.target ?? '').split('丨').at(-1);
-              return `${s} ↔ ${t} · ${d.data.value ?? 0} 个讨论串`;
-            }
-            return (d.name ?? '').split('丨').at(-1) ?? '';
-          },
-        },
-        series: [
-          {
-            type: 'graph',
-            layout: useCircular ? 'circular' : 'force',
-            roam: true,
-            circular: { rotateLabel: true },
-            force: { repulsion: 260, edgeLength: [80, 145], gravity: 0.12 },
-            top: 48,
-            bottom: 48,
-            left: '12%',
-            right: '12%',
-            data: [...nodes].map((name) => ({ name, symbolSize: 18 })),
-            links,
-            lineStyle: { color: '#639598', opacity: 0.56, width: 2.5, curveness: 0.18 },
-            emphasis: { focus: 'adjacency' },
-            label: {
-              show: true,
-              position: useCircular ? 'right' : 'top',
-              fontSize: 11.5,
-              formatter: (p: { name: string }) => truncateNodeLabel(p.name, 16),
-            },
-            labelLayout: { hideOverlap: true },
-          },
-        ],
-      }
-    : {
-        color: ['#13786e', '#4879ac', '#d38c3e', '#945c8e'],
-        tooltip: {
-          trigger: 'item',
-          renderMode: 'richText',
-          formatter: (p: unknown) => {
-            const d = p as { dataType?: string; name?: string; data?: { source?: string; target?: string; value?: number } };
-            if (d.dataType === 'edge' && d.data) {
-              const s = (d.data.source ?? '').split('丨').at(-1);
-              const t = (d.data.target ?? '').split('丨').at(-1);
-              return `${s} → ${t} · ${d.data.value ?? 0} 个讨论串`;
-            }
-            return (d.name ?? '').split('丨').at(-1) ?? '';
-          },
-        },
-        series: [
-          {
-            type: 'sankey',
-            nodeAlign: 'justify',
-            layoutIterations: 32,
-            top: 24,
-            bottom: 24,
-            left: 14,
-            right: 128,
-            data: [...nodes].map((name) => ({ name })),
-            links,
-            lineStyle: { color: 'gradient', opacity: 0.52, curveness: 0.42 },
-            emphasis: { focus: 'adjacency' },
-            label: {
-              show: true,
-              position: 'right',
-              width: 112,
-              overflow: 'truncate',
-              fontSize: 11.5,
-              formatter: (p: { name: string }) => truncateNodeLabel(p.name, 18),
-            },
-          },
-        ],
-      };
-
-  const exportCsv = () => {
-    const tableChart = charts.find((c) => c.kind === 'table' && c.table);
-    const cols: string[] = tableChart?.table?.columns ?? ['条件', '讨论串', '发言'];
-    const dataRows: Array<Array<string | number>> =
-      tableChart?.table?.rows ?? rows.map((r) => [atlasLabel(r), r.n ?? 0, r.point?.total ?? 0]);
-    const escCsv = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const csv = ['\uFEFF' + cols.map(escCsv).join(','), ...dataRows.map((row) => row.map(escCsv).join(','))].join('\n');
-    triggerBlobDownload(`siftline-atlas-${op}.csv`, csv, 'text/csv;charset=utf-8');
-  };
-
-  const exportPng = () => {
-    const file = `siftline-atlas-${op}.png`;
-    if ((flow || graph) && links.length > 1 && chartInstRef.current && !chartInstRef.current.isDisposed()) {
-      const dataUrl = chartInstRef.current.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#ffffff' });
-      triggerDataUrlDownload(file, dataUrl);
-      return;
-    }
-    if (visualWrapRef.current) {
-      const cols: ExportTableColumn[] = [
-        { key: 'label', label: '分组条件' },
-        { key: 'threads', label: '讨论串' },
-        { key: 'posts', label: '发言' },
-      ];
-      const flatRows = rows.slice(0, 12).map((r) => ({
-        label: atlasLabel(r),
-        threads: r.n ?? 0,
-        posts: r.point?.total ?? 0,
-      }));
-      const meta: ExportTraceMetadata = {
-        projectName: studyTitle,
-        analysisId: `atlas_${op}`,
-        analysisTitle: `${opTitle} · ${studyTitle.slice(0, 42)}`,
-        methodVersion: '2.1',
-        dataVersion: 'atlas',
-        keywords: [],
-        batchesCount: 1,
-        timeRangeLabel: `筛选范围内 ${part.denominator} 个去重讨论串`,
-        coverageLabel: '智能精读结构化证据',
-        methodologyNote: (part.notes ?? []).join(' '),
-        generatedAt: new Date().toISOString(),
-      };
-      void exportDomVisualToPng(visualWrapRef.current, file, meta, cols, flatRows, (part.notes ?? []).join(' '));
-    }
-  };
-
-  const props = { language: 'zh' as const, onSelectPoint: open, onSelectEvidence: () => {} };
-
-  return (
-    <div className="ax-viz-card">
-      <div className="ax-viz-head">
-        <div>
-          <h3>{opTitle}</h3>
-          <small>
-            筛选范围内 {part.denominator} 个去重讨论串 · 展示前 {rows.length} / {part.rows.length} 组
-          </small>
-        </div>
-        <div className="ax-viz-tools">
-          <Button type="button" size="xs" variant="outline" onClick={exportCsv}>
-            <Download size={12} />
-            导出 CSV
-          </Button>
-          <Button type="button" size="xs" variant="outline" onClick={exportPng}>
-            <Download size={12} />
-            导出 PNG
-          </Button>
-        </div>
-      </div>
-
-      {pin ? (
-        <div className="ax-pin-bar is-active" role="status">
-          <Pin size={14} />
-          <span>
-            已固定对照基线：<strong>{pin.label || '已选证据'}</strong> — 现在点击下方任意图元或数据行，即可核查<strong>共同发言交集</strong>。
-          </span>
-          <Button type="button" size="xs" variant="ghost" onClick={onClearPin}>
-            <PinOff size={12} />
-            取消对照
-          </Button>
-        </div>
-      ) : (
-        <div className="ax-pin-bar">
-          <Pin size={13} />
-          <span>提示：点击下方图表节点、连线或表格行可回查原声，并在右侧抽屉中一键固定为「交叉对照」基线。</span>
-        </div>
-      )}
-
-      {part.notes?.length > 0 && <p className="ax-viz-notes">{part.notes.join(' ')}</p>}
-
-      <div ref={visualWrapRef}>
-        {(flow || graph) && links.length > 1 && (
-          <div className="ax-graph-box">
-            <Chart
-              option={option}
-              height={390}
-              ariaLabel={opTitle}
-              onChartReady={(inst) => {
-                chartInstRef.current = inst;
-              }}
-              onEvents={{
-                click: (p: unknown) => {
-                  const point = (p as Row)?.data?.point;
-                  if (point) open(point);
-                },
-              }}
-            />
-            <small>点击连线查原声。线条表示同条事实中的关联，不能据此推算转化率或因果。</small>
-          </div>
-        )}
-        {charts.map((chart) => (
-          <div key={chart.id} className={chart.kind === 'table' ? 'ax-table' : ''}>
-            <ReportChartRenderer chart={chart} {...props} />
-          </div>
-        ))}
-      </div>
-
-      <div className="ax-viz-foot">
-        {rows.length < part.rows.length && (
-          <Button type="button" size="xs" variant="outline" onClick={() => more(amount + 24)}>
-            再看 24 组
-          </Button>
-        )}
-        <small>按讨论串数降序排列；串可跨组，支持与质疑可在同一讨论串内同时出现。</small>
-      </div>
-    </div>
-  );
-}
 
 function Passage({ item }: { item: Row }) {
   const { claim, text, title } = item;
@@ -340,9 +79,16 @@ function Passage({ item }: { item: Row }) {
       {claim.facts.map((f: Row) => (
         <blockquote key={f.id}>
           {!inline && <mark>{f.raw}</mark>}
-          <p>
-            {f.relation?.role} {f.mode} {f.argument !== f.raw ? f.argument : null}
-          </p>
+          <div className="ax-passage-tags">
+            {f.relation?.role && (
+              <span className={`ax-role-pill is-${f.relation.role === '反向' ? 'counter' : f.relation.role === '支持' ? 'support' : f.relation.role === '旁证' ? 'context' : 'pending'}`}>
+                {f.relation.role}
+              </span>
+            )}
+            {f.mode && <span className="ax-role-pill">{f.mode}</span>}
+            {f.stance && <span className="ax-role-pill">{f.stance}</span>}
+          </div>
+          <p>{f.argument !== f.raw ? f.argument : null}</p>
           {f.relation && (
             <small>
               {f.relation.reason} {Object.values(f.relation.slots || {}).join(' · ')}
@@ -500,6 +246,7 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
   const projects = useProjectsQuery(!data && !sid && !run);
   const [scheduleMode, scheduleAs] = useState('snapshot');
   const [paid, setPaid] = useState(false);
+  const paidTouched = useRef(false);
   const [exclude, setExclude] = useState(draft.exclude || '');
   const [historySize, setHistorySize] = useState(5);
   const [caps, setCaps] = useState<Row>({});
@@ -507,7 +254,12 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
   const [section, setSection] = useState(params.get('template') ?? draft.section ?? '');
   const [q, setQ] = useState(params.get('q') ?? params.get('query') ?? draft.q ?? '');
   const [topic, setTopic] = useState(params.get('topic') ?? draft.topic ?? '');
-  const [depth, setDepth] = useState(draft.depth === 'quick' ? 'quick' : 'standard');
+  const [depth, setDepth] = useState(() => {
+    const m = params.get('mode');
+    if (m === 'deep') return 'deep';
+    if (draft.depth === 'quick' || draft.depth === 'deep') return draft.depth;
+    return 'standard';
+  });
   const [items, setItems] = useState<Row[]>([]);
   const [study, setStudy] = useState<Row>();
   const [plan, setPlan] = useState<Row>();
@@ -622,6 +374,9 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
           if (!cancel) {
             setItems(d.items);
             setCaps(d);
+            if (!paidTouched.current && d.modelEnabled) {
+              setPaid(true);
+            }
           }
         })
         .catch((e) => {
@@ -761,7 +516,7 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
       objective: sid ? 'report' : objective,
       template: study?.manifest.template || section || undefined,
       modelPolicy: model ? 'approved' : 'off',
-      maxTokens: model ? 1200000 : 0,
+      maxTokens: model ? (depth === 'deep' ? 2400000 : 1200000) : 0,
       maxMicroCny: model ? caps.modelLimit : undefined,
       scope: sid ? { ...study?.manifest.scope, toExclusiveUtc: scope.toExclusiveUtc || study?.manifest.scope.toExclusiveUtc } : scope,
       baseStudyId: sid || undefined,
@@ -880,6 +635,15 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
                 <p>
                   <Database size={15} />
                   已授权候选：{plan.plan.inventory.map((r: Row) => r.platform + ' ' + r.count + (r.limited ? '（截断）' : '')).join(' / ')}
+                </p>
+              )}
+              {plan.plan.strategySummary && (
+                <p>
+                  <SlidersHorizontal size={15} />
+                  策略：{plan.plan.strategySummary}
+                  {plan.plan.recommendedOperators?.length
+                    ? '（重点视角：' + plan.plan.recommendedOperators.map((k: string) => names[k] || k).join(' / ') + '）'
+                    : ''}
                 </p>
               )}
               {plan.intent.strategy !== 'reuse' && (
@@ -1027,7 +791,8 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
         invalidate();
         setMode(key);
         setDepth(key === 'deep' ? 'deep' : rights?.studyWindows < 300 ? 'quick' : 'standard');
-        setPaid(false);
+        paidTouched.current = false;
+        setPaid(key !== 'data' && Boolean(caps.modelEnabled));
       }}
     />
   );
@@ -1045,7 +810,7 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
             platforms:
               (params.get('channels') || params.get('platform'))
                 ?.split(',')
-                .filter((p): p is 'web' | 'reddit' | 'x' => ['web', 'reddit', 'x'].includes(p)) ||
+                .filter((p: string): p is 'web' | 'reddit' | 'x' => ['web', 'reddit', 'x'].includes(p)) ||
               (!data && !library ? ['reddit'] : undefined),
             includeComments: params.has('comments') ? comments : undefined,
             from: start || null,
@@ -1172,12 +937,29 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
                       )}
                       {mode === 'deep' && <span>最多 1,350 条</span>}
                       <label>
-                        <input type="radio" name="provider" checked={!paid} onChange={() => setPaid(false)} />
+                        <input
+                          type="radio"
+                          name="provider"
+                          checked={!paid}
+                          onChange={() => {
+                            paidTouched.current = true;
+                            setPaid(false);
+                          }}
+                        />
                         本地检索
                       </label>
                       <label>
-                        <input type="radio" name="provider" disabled={!caps.modelEnabled} checked={paid} onChange={() => setPaid(true)} />
-                        智能抽取
+                        <input
+                          type="radio"
+                          name="provider"
+                          disabled={!caps.modelEnabled}
+                          checked={paid}
+                          onChange={() => {
+                            paidTouched.current = true;
+                            setPaid(true);
+                          }}
+                        />
+                        智能抽取（Atlas 完整管线）
                       </label>
                       <small>
                         {caps.modelEnabled
@@ -1595,11 +1377,29 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
                     </div>
                   )}
                   <div className="ax-row">
-                    {[...f.support, ...f.against].map((k: string, j: number) => (
+                    {f.support.map((k: string, j: number) => (
                       <Button key={k} type="button" size="xs" variant="outline" onClick={() => inspect(k)}>
-                        {f.support.includes(k) ? (qual.pending ? '例句' : '支持') : '反例'} {j + 1} ↗
+                        {qual.pending ? '例句' : '支持'} {j + 1} ↗
                       </Button>
                     ))}
+                    {(f.against ?? []).map((k: string, j: number) => (
+                      <Button key={k} type="button" size="xs" variant="outline" className="ax-btn-counter" onClick={() => inspect(k)}>
+                        反例 {j + 1} ↗
+                      </Button>
+                    ))}
+                    {f.chartKey && study.analysis?.[f.chartKey]?.rows?.length > 0 && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => {
+                          choose(f.chartKey);
+                          document.getElementById('ax-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                      >
+                        查看「{names[f.chartKey] || f.chartKey}」图表 →
+                      </Button>
+                    )}
                   </div>
                 </section>
               ))}
@@ -1668,11 +1468,12 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
                   </div>
                 )}
 
-                {busy && <p role="status">正在读取已保存的材料…</p>}
+                {busy && <ExploreLoadingCard compact title="正在重新计算分析切片…" subtitle="按当前筛选条件聚合去重讨论串" />}
                 {part && (
-                  <Visualization
+                  <AtlasVisualPanel
                     key={op + JSON.stringify(part.filters)}
                     part={part}
+                    subjects={study.plan?.subjects ?? []}
                     studyTitle={study.manifest.question}
                     pin={pin}
                     onClearPin={() => setPin(undefined)}

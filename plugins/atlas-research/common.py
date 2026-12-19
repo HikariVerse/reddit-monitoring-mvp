@@ -136,7 +136,10 @@ def ask(req,stage,prompt,data,limit,refs=()):
 SIZES={'quick':(180,80,1),'standard':(520,300,2),'deep':(1400,1350,3)}
 def plan(req):
     if req.provider=='deepseek':
-        p=ask(req,'plan','''规划一项商业研究，档案为2026年8到10月英文Reddit。按问题和预期决策生成 {"title":"中文短标题","decision":"真实决策","subjects":["规范对象，英文品牌或简明中文事件"],"aliases":{"规范对象":["英文名及常用型号缩写"]},"terms":["纯英文对象检索短式"],"queries":["完整英文语义追问"],"conditions":["短中文适用场景"],"aspects":["简短中文属性或争议维度"],"actions":["可能出现的实际动作动词短语"],"operators":["分析能力"],"must":["中文短语表示每项必须由本人原话证明的事实条件，没有则空数组"],"required":"证据准入与反例要求","strict":false,"start":"2026-08-01","end":"2026-10-31"}。6-10个检索式，每式1-3个实词AND，多个检索式OR。必须有仅对象广义词及具体型号，双对象须给共现式，另给4个细分语义问题含反例。conditions/aspects/actions分别6至10个短词供归纳起点，不限制新发现。竞品时以比较对象为subjects，舆情以主张或事件为对象。must最多五个，用户明确限定的子型号、人群、场景、动因、完成行为、方向必须分项列出；不要把可选例子、正反两种结论或研究方法当作条件。开放探索不要人为设置条件。strict仅在明确只限已发生行为时为true。结合场景选3-7项最有用的分析能力。'''+dump(OPS),clean(req.question),1750)
+        p=ask(req,'plan','''规划一项高质量商业与市场研究，档案为2026年8到10月英文Reddit。按自然语言问题与决策目标生成 {"title":"中文短标题","decision":"真实业务决策","subjects":["规范对象，英文品牌、品类或简明中文事件"],"aliases":{"规范对象":["英文名、常用型号缩写及社区俗称"]},"terms":["纯英文检索短式"],"queries":["完整英文语义追问"],"conditions":["短中文适用场景/人群"],"aspects":["简短中文属性或争议维度"],"actions":["可能出现的实际动作动词短语"],"operators":["分析能力"],"must":["中文短语表示仅在严格限定题中必须由本人原话同时证明的事实条件，开放/探索/多类对比题为空数组"],"required":"证据准入、分歧与反例核查要求","strict":false,"start":"2026-08-01","end":"2026-10-31"}。
+检索规划要求：给出8-12个纯英文检索短式（每式1-3个实词AND，跨式OR），必须同时包含：对象的广义品类/品牌词、常见型号/别名、具体场景痛点或行为词、以及用于开放发现的长尾或替代方案表达；双对象对比须给共现式与各自独立式。
+语义问句要求：给出5-6个完整且角度互补的英文语义问句（禁止布尔语法），至少覆盖核心决策问题、真实使用摩擦/切换动因、意外场景或长尾替代、以及明确反例或满意案例。
+概念起点：conditions/aspects/actions各给6至10个短词作为归纳起点，不限制后续开放新发现。竞品分析以比较对象为subjects，舆情分析以争议事件/措施为主体，开放发现以品类与核心需求为主体。strict仅在问题明确要求“只认亲自完成某特定动作”时为true。结合实际研究目标选3-7项最有价值的分析能力。'''+dump(OPS),clean(req.question),2100)
     else:
         old=existing(req)
         if old and 'subjects' in old['plan']:p=old['plan'].copy()
@@ -146,14 +149,18 @@ def plan(req):
             text=' '.join(terms[:3]) or req.question
             p=dict(title=req.question[:44],decision=req.question,subjects=orig.get('entities') or [text],terms=orig.get('terms') or [text],queries=orig.get('queries') or [req.question],conditions=[],aspects=[],actions=[],operators=['timeline','segments','signals','audit'],required='本地知识复用与原文筛选',start='2026-08-01',end='2026-10-31')
     if req.provider=='deepseek':
-        intent=ask(req,'focus','根据自然语言决策目标，严格挑选最重要2至5个业务算子，依优先级排列，避免大而全。涉及时间演化才选timeline，涉及竞品才选compare。queries必须是4个完整的不同英文语义问句，每个含具体对象和场景动机，禁止布尔检索语法，至少一个反例。只将所有可能答案都必须满足的研究范围写入scope。另判断是否要求同时满足多个必需条件，只有必须亲自完成限定行为、特定动因或唯一限定人群才列入allOf。问题要求对照、区分、分类、探索多类经历时，allOf务必为空数组，不能将不同类别当成同时要求。仅输出 {"queries":["..."],"operators":["能力英文id"],"scope":"直接研究对象和适用边界，明确容易误纳的相邻对象","allOf":["最多四个中文短词"]}。能力'+dump(OPS),clean(req.question),600)
-        # A list of alternatives is not a conjunction. Keep it for grouping/review.
+        intent=ask(req,'focus','根据自然语言研究问题与业务决策目标，挑选最有价值的3至7个业务算子并按决策优先级排列：竞品对比必含compare/stances/paths，选品决策必含opportunities/needs/paths，舆情分析必含stances/timeline/segments，开放发现必含needs/opportunities/network/signals，严格限定核查必含paths/audit/signals。同时输出5个角度互补的完整英文语义问句（禁止布尔语法，至少1个反例问句和1个长尾/意外使用场景问句）。只将所有有效答案都必须满足的对象范围写入scope。只有“必须亲自完成特定行为或唯一限定人群”才列入allOf；若问题涉及开放发现、多类对比、区分不同态度或市场调研，allOf必须为空数组。仅输出 {"queries":["..."],"operators":["能力英文id"],"scope":"直接研究对象与边界，区分易混淆邻近对象","allOf":["最多三个中文短词"]}。能力'+dump(OPS),clean(req.question),750)
         p['boundary']=str(intent.get('scope') or p['decision'])[:240]
-        grouped=bool(re.search(r'区分|分开|分别|分歧|分组|不同类型|distinguish|separate',req.question,re.I))
-        p['must']=[] if grouped and not p['strict'] else [x for x in (intent.get('allOf') or []) if isinstance(x,str)][:4]
-        p['queries']=intent['queries'][:6]
-        p['operators']=[x for x in dict.fromkeys(intent['operators']) if x in OPS][:5] or ['needs','signals']
-        p['terms']=p['terms'][:15]
+        grouped=bool(re.search(r'区分|分开|分别|分歧|分组|不同类型|开放|发现|长尾|探索|比较|对比|选品|舆情|distinguish|separate|compare|explore',req.question,re.I))
+        p['must']=[] if (grouped and not p['strict']) else [x for x in (intent.get('allOf') or []) if isinstance(x,str)][:3]
+        if intent.get('queries'):
+            p['queries']=list(dict.fromkeys([*intent['queries'],*p.get('queries',[])]))[:6]
+        picked_ops=[x for x in dict.fromkeys(intent.get('operators') or []) if x in OPS][:7]
+        if picked_ops:
+            p['operators']=picked_ops
+        elif not p.get('operators'):
+            p['operators']=['needs','opportunities','stances','signals']
+        p['terms']=list(dict.fromkeys(p.get('terms',[])))[:15]
     span=re.search(r'(20\d\d)年(\d{1,2})月\s*(?:至|到|—|~|-)\s*(?:(20\d\d)年)?(\d{1,2})月',req.question)
     if span:
         import calendar

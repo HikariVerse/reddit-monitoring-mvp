@@ -41,5 +41,22 @@ class TestRelations(unittest.TestCase):
         f=dict(mode='已行动')
         classify(f,'I cancelled Basic. Never had Plus.',['反向','未持有目标版本','I cancelled Basic','',{}],['版本'])
         self.assertEqual(f['exclude'],'反向')
+        self.assertEqual(f['admission'],'counter')
+
+    def test_decoupled_admission_tiers(self):
+        f_sup=dict(mode='亲测',object='Kobo')
+        classify(f_sup,'I love my Kobo screen',['支持','直接亲测','','',{}],[])
+        self.assertEqual(f_sup['admission'],'primary')
+        self.assertNotIn('exclude',f_sup)
+
+        f_ctx=dict(mode='观点',object='Kindle')
+        classify(f_ctx,'Kindle is okay for comics',['旁证','相关参考','','',{}],[])
+        self.assertEqual(f_ctx['admission'],'contextual')
+        self.assertEqual(f_ctx['exclude'],'旁证')
+
+        f_cnt=dict(mode='亲测',object='Sourdough')
+        classify(f_cnt,'I still feed my starter by hand every week',['反向','未转用自动喂养机','','',{}],[])
+        self.assertEqual(f_cnt['admission'],'counter')
+        self.assertEqual(f_cnt['exclude'],'反向')
 
 if __name__=='__main__':unittest.main()

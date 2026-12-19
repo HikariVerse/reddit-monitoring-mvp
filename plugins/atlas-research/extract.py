@@ -16,7 +16,7 @@ def window(r):
 def batch(req,p,rows):
     payload={str(i):window(x) for i,x in enumerate(rows)}
     anchors={k:p[k] for k in ['subjects','conditions','aspects','actions','required','strict']}
-    prompt="""日期与授权语料范围已在本地校验，不要求单条发言证明月份、社区或全局统计条件。只对单条陈述做语境化开放抽取。输入为问题、参考词及逐条记录，记录格式[日期,角色,主帖标题,父评论,本人正文]。只提取明确与研究对象相关的事实或有论据的立场。跳过广告、无关、词义错配、泛问、假设中虚构经历和指代不清材料。评论中的标题和父评论只可补上下文，不代表本人。每条可提取0到3个互不重叠的独立事实，尤其不要漏掉同一条里不同对象、条件、属性、应对动作及反向结果。每个事实配不同的连续精确原话。输出 {"facts":[["编号","具体对象或型号","属性或命题","场景","行为或主张","结果或理由","性质","取向","已做动作类别","连续英文原话"]]}。属性和场景尽量复用参考词，未覆盖时用新词，中文简短，每个标签不超过9字；场景没有交代填空字符串。保留品牌和型号。行为或主张、结果或理由分开用中文具体概述，各不超过25字，结果未知留空。性质只选 已行动/亲测/意向/观点/转述/提问：已行动要求第一人称明确已实施的具体行为，亲测仅指本人体验，想做、建议、将来、如果绝非已行动。已做动作类别只对已行动填一个短动词，其他留空。取向针对本行对象或主张选 支持/质疑/权衡/中性，非泛情绪。每行原话必须从本人正文逐字复制连续5至18个词（正文为空主帖可用标题），要能证明该事实，禁改写和省略。保留明确反例、否定及意向并准确区分，不能因为严格限定而删除反例。材料不足返回空数组。"""
+    prompt="""日期与授权语料范围已在本地校验，不要求单条发言证明月份、社区或全局统计条件。只对单条陈述做语境化开放抽取。输入为问题、参考词及逐条记录，记录格式[日期,角色,主帖标题,父评论,本人正文]。只提取明确与研究对象相关的事实或有论据的立场。跳过广告、无关、词义错配、泛问、假设中虚构经历和指代不清材料。评论中的标题和父评论只可补上下文，不代表本人。每条可提取0到4个互不重叠的独立事实，尤其不要漏掉同一条里不同对象、条件、属性、应对动作、长尾意外体验及反向结果。每个事实配不同的连续精确原话。输出 {"facts":[["编号","具体对象或型号","属性或命题","场景","行为或主张","结果或理由","性质","取向","已做动作类别","连续英文原话"]]}。属性和场景尽量复用参考词，未覆盖时大胆用新词记录长尾新发现，中文简短，每个标签不超过9字；场景没有交代填空字符串。保留品牌和型号。行为或主张、结果或理由分开用中文具体概述，各不超过30字，结果未知留空。性质只选 已行动/亲测/意向/观点/转述/提问：已行动要求第一人称明确已实施的具体行为，亲测仅指本人体验，想做、建议、将来、如果绝非已行动。已做动作类别只对已行动填一个短动词，其他留空。取向针对本行对象或主张选 支持/质疑/权衡/中性，非泛情绪。每行原话必须从本人正文逐字复制连续5至20个词（正文为空主帖可用标题），要能证明该事实，禁改写和省略。保留明确反例、否定、继续维持原方案及意向并准确区分，不能因为严格限定而删除反例。材料不足返回空数组。"""
     with inflight:
         data=ask(req,'extract',prompt,[clean(req.question),anchors,payload],6000,[x['source'] for x in rows])
     out=[]
@@ -33,7 +33,16 @@ def batch(req,p,rows):
         quote=quote.strip('“”" ')
         text=excerpt(r)
         start=text.find(quote)
-        if start<0 or len(quote)<8 or len(quote)>260:
+        if start<0:
+            # Tolerate minor whitespace differences while anchoring strictly back to exact verbatim slice in text.
+            words=[w for w in quote.split() if w]
+            if len(words)>=3:
+                pat=r'\s+'.join(re.escape(w) for w in words)
+                m=re.search(pat,text)
+                if m:
+                    start=m.start()
+                    quote=text[m.start():m.end()]
+        if start<0 or len(quote)<8 or len(quote)>280:
             rejected['span']+=1;continue
         if mode not in MODES or stance not in STANCES or not all([obj,claim,facet]):
             rejected['fields']+=1;continue
@@ -59,7 +68,17 @@ def extract(req,p,rows,tick):
             tick(n+1,len(chunks))
         return facts,dict(rejects)
 def followup(req,p,facts):
-    return ask(req,'challenge','''从研究问题和首轮事实里找值得验证的矛盾或被遗漏的条件，形成有新信息的反证或补充检索。返回 {"question":"具体待验假设","terms":["三个新检索短式，每式包括对象英文常用别名及增量词共2-3词"],"queries":["三个完整英文反证问题"],"continue":true}。范围外或无价值增量可为false。''',[clean(req.question),[[x[k] for k in ['entity','condition','aspect','claim','reason','mode']] for x in facts[:100]]],650)
+    # Stratified sample across themes, objects, and stances (including counter-examples & minority signals)
+    buckets=defaultdict(list)
+    for f in facts:
+        buckets[(f.get('aspect',''),f.get('stance',''))].append(f)
+    sample=[]
+    for b in buckets.values():
+        sample.append(b[0])
+    for b in buckets.values():
+        sample.extend(b[1:3])
+    sample=sample[:160]
+    return ask(req,'challenge','''从研究问题和已抽取事实里找值得验证的矛盾、被遗漏的使用场景、竞品替代方案或长尾反例，形成能带来新信息增量与视角互补的反证或开放补充检索。返回 {"question":"具体待验假设或待补发现方向","terms":["3到5个新英文检索短式，每式含对象英文常用名/别名及增量场景词共2-3词"],"queries":["3到4个完整英文语义反证或长尾探索问句"],"continue":true}。若明显无新信息增量才可为false。''',[clean(req.question),[[x[k] for k in ['entity','condition','aspect','claim','reason','mode','stance']] for x in sample]],850)
 def local_leads(rows,p):
     """Index verbatim repeated terms. No claim, stance or action inference."""
     from local_focus import relevant, quote_start
@@ -133,8 +152,18 @@ def learn(req,p,update):
         t=time.time()
         query=spec(p,follow)
         anchors=limits.get('anchors',[])
-        if anchors:
-            query['terms']=anchors+limits.get('aliases',[])
+        user_aliases=limits.get('aliases',[])
+        if anchors and rnd==1:
+            # Verify whether a specific model/SKU anchor actually exists in the archive,
+            # while NEVER wiping out LLM-planned semantic/open-discovery terms once verified.
+            anchor_terms=list(dict.fromkeys(anchors+user_aliases))
+            if req.provider=='local':
+                query['terms']=anchor_terms
+            else:
+                query['terms']=list(dict.fromkeys(anchor_terms+query['terms']))[:15]
+        elif anchors and follow:
+            # Keep follow-up challenge terms intact! Only append anchors if room allows.
+            query['terms']=list(dict.fromkeys(query['terms']+anchors))[:15]
         if incremental:
             query['start']=(datetime.date.fromisoformat(old['plan']['end'])+datetime.timedelta(days=1)).isoformat()
         update(6+int(65*(rnd-1)/steps),f'第 {rnd} 轮 · 检索与去重')
@@ -144,17 +173,19 @@ def learn(req,p,update):
         if req.strategy!='enrich' and len(fresh)+len(selected)<qty:
             groups=fetch([query])[0]
             new=candidates(groups,dict(p,start=query['start']),rnd)
-            if anchors:
+            if anchors and rnd==1:
                 def normalized(s):return re.sub('[^a-z0-9]','',s.lower())
-                keys=[normalized(t) for t in query['terms'] if normalized(t)]
-                new={k:r for k,r in new.items() if any(x in normalized(r['title']+' '+r['context']+' '+r['body']) for x in keys)}
-                if not new and not pool:
-                    log.append(dict(round=rnd,terms=query['terms'],months=[{k:v for k,v in g.items() if k!='rows'} for g in groups],missingAnchor=True,stop='对象未核实，未发送正文',facts=0,selected=0,rejects={}))
+                anchor_keys=[normalized(t) for t in (anchors+user_aliases) if normalized(t)]
+                anchored={k:r for k,r in new.items() if any(x in normalized(r['title']+' '+r['context']+' '+r['body']) for x in anchor_keys)}
+                if not anchored and not pool:
+                    log.append(dict(round=rnd,terms=anchors+user_aliases,months=[{k:v for k,v in g.items() if k!='rows'} for g in groups],missingAnchor=True,stop='指定型号及别名在归档中未核实，未发送正文',facts=0,selected=0,rejects={}))
                     break
+                # Keep all anchored matches plus broader open-context candidates (for comparative/long-tail context)
+                new=anchored if req.provider=='local' else {**new,**anchored}
             pool.update({k:v for k,v in new.items() if k not in pool})
         mid=time.time()
         n=qty-len(selected)-len(fresh)
-        if rnd<steps:n=int(n*(.64 if rnd==1 else .65))
+        if rnd<steps:n=int(n*(.62 if rnd==1 else .65))
         if n and pool:
             with gpu:extra=choose(pool,(follow or p)['queries'],n,seen,counts)
             for r in extra:r['round']=rnd
@@ -171,8 +202,8 @@ def learn(req,p,update):
         selected+=fresh
         facts+=block
         if rnd==steps or len(selected)>=qty:rec['stop']='材料或计算上限';break
-        if not block or inc<max(2,len(fresh)*.035):rec['stop']='可核查增量不足';break
-        follow=followup(req,p,block)
+        if not block or inc<max(2,len(fresh)*.025):rec['stop']='可核查增量不足';break
+        follow=followup(req,p,block if len(facts)<=160 else facts)
         rec['follow']=follow
         if not follow.get('continue') or not follow.get('queries') or not follow.get('terms'):rec['stop']='暂无可检验追问';break
     return dict(evidence=selected,facts=facts,coverage=log,baseCount=len(original),inherited=[x for x in prev if x['ref'] in keep and not x.get('exclude')] if incremental else [],elapsed=round(time.time()-start,2))

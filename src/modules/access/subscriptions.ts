@@ -8,7 +8,7 @@ import type { Actor } from "../../../packages/contracts/src/access";
 export const Limits = Type.Object({
   dailySmart: Type.Integer({minimum:0,maximum:5000}),
   dailyDeep: Type.Integer({minimum:0,maximum:5000}),
-  studyCents: Type.Integer({minimum:0,maximum:300}),
+  studyCents: Type.Integer({minimum:0,maximum:1500}),
   monthCents: Type.Integer({minimum:0,maximum:1000000}),
   studyWindows: Type.Integer({minimum:0,maximum:1350}),
   parallelStudies: Type.Integer({minimum:0,maximum:20}),

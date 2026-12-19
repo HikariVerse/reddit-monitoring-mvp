@@ -19,7 +19,8 @@ def shard(arg):
 def search(m,terms):
     tokens=[re.findall(r'\w+',str(t))[:5] for t in terms[:15]]
     tokens=[t for t in tokens if t]
-    with ThreadPoolExecutor(4) as ex:
+    workers=min(8,max(4,os.cpu_count() or 6))
+    with ThreadPoolExecutor(workers) as ex:
         groups=list(zip(*ex.map(shard,[(p,tokens) for p in sorted((root/m/'index').glob('*.sqlite'))])))
     sets=[set().union(*g) for g in groups]
     return sets
@@ -39,7 +40,7 @@ def fetch(plans,n=550):
     files=[cache/(key([p,n,months,revision,comments,'scope2'])+'.json') for p in plans]
     todo=[i for i,f in enumerate(files) if not f.exists()]
     if not todo: return [json.loads(f.read_text('utf8')) for f in files]
-    c=duckdb.connect(config={'threads':4,'memory_limit':'8GB'})
+    c=duckdb.connect(config={'threads':min(9,max(4,os.cpu_count() or 6)),'memory_limit':'8GB'})
     output=defaultdict(list)
     for m in months:
         start=time.time()
@@ -95,5 +96,5 @@ def fetch(plans,n=550):
 
 if __name__=='__main__':
     plans=json.load(sys.stdin)
-    assert len(plans)==1 and 1<=plans[0]['n']<=1400
+    assert len(plans)==1 and 1<=plans[0]['n']<=2000
     print(dump(fetch(plans)))

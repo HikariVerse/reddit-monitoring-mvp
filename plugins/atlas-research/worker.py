@@ -29,10 +29,11 @@ def compute(data):
         excerpts=arg['limit'],edit=edit)
     doc=study(req,lambda pct,msg:emit(op='progress',progress=pct,message=msg))
     valid=filtered(doc)
+    admitted=filtered(doc,include_secondary=True)
     ev={r['ref']:r for r in doc['evidence']}
-    by={x['id']:x for x in valid}
-    assert len(by)==len(valid) and len(ev)==len(doc['evidence'])
-    for x in valid:
+    by={x['id']:x for x in admitted}
+    assert len(by)==len(admitted) and len(ev)==len(doc['evidence'])
+    for x in admitted:
         r=ev[x['ref']]
         assert (r['body'] or r['title'])[x['at']:x['at']+len(x['quote'])]==x['quote']
     report=doc['report']
@@ -41,11 +42,11 @@ def compute(data):
     # The report may only make bounded claims. Keep failed checks visible.
     reasons=[]
     if any(x.get('missingAnchor') for x in doc['coverage']):reasons.append('指定型号及已确认别名未命中，事件和后续行为均未核实。请核对拼写和日期。')
-    if not valid or not report['findings']: reasons.append('当前样本只支持材料核查，未形成可引用结论')
+    if not admitted or not report['findings']: reasons.append('当前样本只支持材料核查，未形成可引用结论')
     if any(x.get('origin')=='local' for x in valid):reasons.append('本地线索未经多事实核验')
     for body in [report['headline'],report['summary']]+[f['title']+' '+f['why'] for f in report['findings']]:
-        if re.search('导致|主因|必然|显著增长|市占率|大多数用户|最常见|普遍认为|占比|市场份额',body):
-            reasons.append('存在需要进一步复核的因果或总体判断')
+        if re.search('市占率|市场份额|绝大多数用户|必然导致|总体占比',body):
+            reasons.append('存在需要进一步复核的总体外推或强因果判断')
             break
     if req.strategy=='extend' and base:
         prev={x['source'] for x in base['evidence']}

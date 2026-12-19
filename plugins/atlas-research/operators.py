@@ -18,11 +18,13 @@ class Filter(Strict):
     def dates(self):
         if self.start and self.end and self.start>self.end:raise ValueError('invalid dates')
         return self
-def filtered(doc,scope=None):
+def filtered(doc,scope=None,include_secondary=False):
     s=scope or Filter()
     result=[]
     for f in doc['facts']:
-        if f.get('duplicateOf') or f.get('exclude'):continue
+        if f.get('duplicateOf'):continue
+        if f.get('exclude'):
+            if not (include_secondary and f.get('admission') in ('counter','contextual')):continue
         if s.direct and f.get('match')!='直接' or s.niche and not f.get('niche'):continue
         if s.start and f['date']<s.start.isoformat() or s.end and f['date']>s.end.isoformat():continue
         if any(vals and f[k] not in vals for vals,k in [(s.objects,'object'),(s.themes,'theme'),(s.scenes,'scene'),(s.modes,'mode'),(s.stances,'stance'),(s.communities,'sub')]):continue
@@ -115,13 +117,20 @@ def operate(doc,name,scope=None):
         for a,b in [('object','theme'),('theme','scene'),('theme','step')]:
             for (x,y),part in group(fs,a,b).items():rows.append(cell(part,left=x,right=y,sourceType=a,targetType=b))
     elif name=='signals':
-        notes.append('单串、低分或相反观点可作追问种子，不作为普遍性结论。')
+        notes.append('单串、低分、明确反例及旁证线索均已单列，可作反证复核与长尾发现种子，不计入主分母。')
         for (theme,),part in group(fs,'theme').items():
             a=[x for x in part if x['score']<5 and direct(x)]
             low=cell(part)
             if low['pro'] and low['con']:rows.append(cell(part,theme=theme,kind='相反取向'))
             if threads(part)==1:rows.append(cell(part,theme=theme,kind='单串线索'))
             if a:rows.append(cell(a,theme=theme,kind='低分亲历'))
+        secondary=filtered(doc,s,include_secondary=True)
+        counters=[x for x in secondary if x.get('admission')=='counter']
+        contextual=[x for x in secondary if x.get('admission')=='contextual']
+        for (theme,),part in group(counters,'theme').items():
+            rows.append(cell(part,theme=theme,kind='明确反例'))
+        for (theme,),part in group(contextual,'theme').items():
+            if threads(part)>=1:rows.append(cell(part,theme=theme,kind='旁证与长尾'))
     else:
         notes.append('排除量与重复量位于全任务的 quality 字段，当前筛选仅统计保留材料。')
         for (k,),part in group(fs,'mode').items():

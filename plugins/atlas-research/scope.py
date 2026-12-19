@@ -24,7 +24,8 @@ def gate(req,p,doc):
         x['niche']=niche
         if not supported:rejected.append([x['id'],'没有对象锚点']);continue
         if p['strict'] and (not contains(x['quote'],hints.get('done',[])) or x['mode']!='已行动'):
-            rejected.append([x['id'],'没有完成动作短语']);continue
+            # Preserve non-completed / counter-example passages for claims verification instead of silently erasing them.
+            x['strictPending']=True
         if x.get('duplicateOf'):continue
         primary.append(x)
     excluded=dict(rejected)
@@ -41,7 +42,9 @@ def seal(doc):
     for (obj,theme),fs in groups.items():
         n=len(set(x['thread'] for x in fs))
         if n>1:doc['crosslinks'].append(dict(object=obj,theme=theme,threads=n,ids=[x['id'] for x in fs]))
-    doc['quality'].update(retained=len(accepted),sources=len(set(x['ref'] for x in valid)),threads=len(set(x['thread'] for x in valid)),multiSource=sum(n>1 for n in Counter(x['ref'] for x in valid).values()),lowScoreThreads=len(set(x['thread'] for x in valid if x['score']<5)),crossLinks=len(doc['crosslinks']),gateRejected=sum('exclude' in f for f in doc['facts']),nicheThreads=len(set(x['thread'] for x in valid if x.get('niche'))))
+    counter_cnt=sum(1 for x in doc['facts'] if not x.get('duplicateOf') and x.get('admission')=='counter')
+    context_cnt=sum(1 for x in doc['facts'] if not x.get('duplicateOf') and x.get('admission')=='contextual')
+    doc['quality'].update(retained=len(accepted),primaryCount=len(accepted),counterCount=counter_cnt,contextualCount=context_cnt,sources=len(set(x['ref'] for x in valid)),threads=len(set(x['thread'] for x in valid)),multiSource=sum(n>1 for n in Counter(x['ref'] for x in valid).values()),lowScoreThreads=len(set(x['thread'] for x in valid if x['score']<5)),crossLinks=len(doc['crosslinks']),gateRejected=sum('exclude' in f for f in doc['facts']),nicheThreads=len(set(x['thread'] for x in valid if x.get('niche'))))
     return doc
 def build(req,p,update):
     file=CACHE/(key(['snapshot-local2' if req.provider=='local' else 'snapshot',req.token(),p,revision])+'.json')
