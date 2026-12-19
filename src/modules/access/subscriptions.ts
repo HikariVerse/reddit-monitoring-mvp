@@ -6,6 +6,13 @@ import { transaction } from "../../storage/db";
 import type { Actor } from "../../../packages/contracts/src/access";
 
 export const Limits = Type.Object({
+  dailySmart: Type.Integer({minimum:0,maximum:5000}),
+  dailyDeep: Type.Integer({minimum:0,maximum:5000}),
+  studyCents: Type.Integer({minimum:0,maximum:300}),
+  monthCents: Type.Integer({minimum:0,maximum:1000000}),
+  studyWindows: Type.Integer({minimum:0,maximum:1350}),
+  parallelStudies: Type.Integer({minimum:0,maximum:20}),
+  multiSource: Type.Integer({minimum:0,maximum:1}),
   maxSchedules: Type.Integer({minimum:0, maximum:500}),
   dailyReports: Type.Integer({minimum:0, maximum:5000}),
   minMinutes: Type.Integer({minimum:60, maximum:1440}),
@@ -166,6 +173,13 @@ export async function changePlans(pool:Pool,actor:Actor,input:Static<typeof Plan
       plan_exception,plan_exception_until,renewal_requested_at FROM app_user WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`,[ids])).rows;
     if(users.length!==ids.length) fail(404,"账户不存在或重复");
     if(actor.role!=="owner" && users.some(u=>u.role!=="viewer")) fail(403,"Only owners can manage staff subscriptions");
+    if(actor.role!=="owner" && (limits||action==="join")){
+      const {rows:[ceiling]}=await db.query("SELECT report_limits FROM plan_collection_policy WHERE plan_tier='pro' FOR SHARE");
+      const grants=action==="join"?(await db.query("SELECT limits FROM subscription_group WHERE name=ANY($1::text[]) FOR SHARE",[names])).rows:[];
+      for(const grant of [limits,...grants.map(g=>g.limits)])for(const k of ["dailySmart","dailyDeep","studyCents","monthCents","studyWindows","parallelStudies","multiSource"]){
+        if(grant?.[k]!==undefined && grant[k]>(ceiling?.report_limits?.[k]??0))fail(403,"超过所有者配置的 Pro 授权上限");
+      }
+    }
     if(action==="join"){
       if(limits) await db.query("INSERT INTO subscription_group(name,limits) VALUES($1,$2) ON CONFLICT DO NOTHING",[names[0],limits]);
       const existing=(await db.query("SELECT 1 FROM subscription_group WHERE name=ANY($1::text[]) AND ($2::jsonb IS NULL OR limits=$2::jsonb) ORDER BY name FOR SHARE",[names,limits??null])).rowCount;

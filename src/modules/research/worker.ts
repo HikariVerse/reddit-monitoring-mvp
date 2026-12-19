@@ -1,3 +1,4 @@
+import {authorizeReservation} from '../access/research-limits'
 import {spawn} from 'node:child_process'
 import {createInterface} from 'node:readline'
 import {mkdtemp,rm} from 'node:fs/promises'
@@ -53,6 +54,7 @@ export async function generate(deps:ReportOrchestratorDeps,id:string,arg:Payload
    if(blocked.rowCount)fail(409,'research_reconciliation_required')
    const {rows:[x]}=await c.query(`SELECT coalesce(sum(micro_cny),0) as billed,
      coalesce(sum(micro_cny) filter(where run_id=$1),0) as cost,coalesce(sum(tokens) filter(where run_id=$1),0) as tok FROM research_step WHERE usage_id IS NOT NULL`,[id])
+   await authorizeReservation(c,id,arg,cap,+x.cost)
    if(+x.billed+cap>budgetLimit()||+x.cost+cap>Math.min(3000000,arg.maxMicroCny??3000000)||+x.tok+ceiling>arg.maxTokens)fail(429,'research_allowance')
    const {rows:[y]}=await c.query(`SELECT count(*) AS n,max(times) AS sends FROM
     (SELECT k,count(*) times FROM (SELECT unnest(sent_keys) k FROM research_step WHERE run_id=$1 UNION ALL SELECT unnest($2::text[])) s GROUP BY k) a`,[id,refs])

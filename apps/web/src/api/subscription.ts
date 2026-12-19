@@ -18,6 +18,7 @@ export const DEFAULT_PUBLIC_PLANS: PublicPlanCatalogItem[] = [
   {
     tier: 'free',
     limits: {
+      dailySmart:0,dailyDeep:0,studyCents:0,monthCents:0,studyWindows:300,parallelStudies:1,multiSource:1,
       dailyReports: 10,
       dailyAssistant: 5,
       dailyMcpWrites: 5,
@@ -36,6 +37,7 @@ export const DEFAULT_PUBLIC_PLANS: PublicPlanCatalogItem[] = [
   {
     tier: 'pro',
     limits: {
+      dailySmart:10,dailyDeep:2,studyCents:300,monthCents:5000,studyWindows:1350,parallelStudies:2,multiSource:1,
       dailyReports: 100,
       dailyAssistant: 50,
       dailyMcpWrites: 50,

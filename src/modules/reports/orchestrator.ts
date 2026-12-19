@@ -1390,6 +1390,10 @@ export async function startOrReuseReportRun(
       JSON.stringify(storedPlan), input.draftRevision ?? null,
     ],
     );
+    if (result.rows.length && extra?.atlas) {
+      const {checkInsertedStudy}=await import('../access/research-limits.js')
+      await checkInsertedStudy(client,actor.userId,plan,extra.atlas)
+    }
     if (result.rows.length) await extra?.onInserted?.(client, runId);
     return result;
   });

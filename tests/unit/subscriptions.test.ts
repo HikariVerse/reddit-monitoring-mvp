@@ -5,7 +5,7 @@ import type { Actor } from "../../packages/contracts/src/access";
 import { changePlans, mergeLimits, scheduleBlock } from "../../src/modules/access/subscriptions";
 
 const now = new Date("2026-01-01T00:00Z");
-const base = { dailyReports: 10, maxSchedules: 3, minMinutes: 1440, dailyAssistant:5, dailyMcpWrites:5, dailyEmails:3 };
+const base = { dailySmart:0,dailyDeep:0,studyCents:0,monthCents:0,parallelStudies:1,studyWindows:300,multiSource:1, dailyReports: 10, maxSchedules: 3, minMinutes: 1440, dailyAssistant:5, dailyMcpWrites:5, dailyEmails:3 };
 const first = { name:"A", expiresAt:new Date(+now+10), limits:{ dailyReports:40,minMinutes:180 } };
 const second = { name:"B", expiresAt:new Date(+now+5), limits:{ dailyReports:25,maxSchedules:8,minMinutes:60 } };
 
@@ -14,7 +14,7 @@ test("groups increase only listed limits, with non-additive quantities and short
   assert.equal(result.maxSchedules,8);
   assert.equal(result.dailyReports,40);
   assert.equal(result.minMinutes,60);
-  assert.deepEqual(result.sources,{dailyReports:"group/A",maxSchedules:"group/B",minMinutes:"group/B",dailyAssistant:"plan",dailyMcpWrites:"plan",dailyEmails:"plan"});
+  assert.deepEqual(result.sources,{dailySmart:"plan",dailyDeep:"plan",studyCents:"plan",monthCents:"plan",parallelStudies:"plan",studyWindows:"plan",multiSource:"plan",dailyReports:"group/A",maxSchedules:"group/B",minMinutes:"group/B",dailyAssistant:"plan",dailyMcpWrites:"plan",dailyEmails:"plan"});
   assert.deepEqual(mergeLimits(base,[second,first],null,now).sources,result.sources);
 });
 test("personal exceptions may restrict to zero, expiry is exclusive",()=>{

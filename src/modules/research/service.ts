@@ -1,4 +1,6 @@
 import {displayArgument} from './wording'
+import {getEffectiveEntitlements} from '../access/subscriptions'
+import {checkAccess,researchUsage} from '../access/research-limits'
 import {catalog} from './catalog'
 import {startSupplement,supplement} from './supplement'
 import type {ExploreAnalyzeResponse} from '../../../packages/contracts/src/explore'
@@ -62,7 +64,8 @@ export async function prepare(d:Deps,a:Actor,i:ResearchIntent):Promise<Row>{
    start:new Date(start).toISOString().slice(0,10),end:new Date(Date.parse(end)-1).toISOString().slice(0,10),
    comments:i.scope.includeComments,communities:i.scope.communities||[],limit:limits[i.depth][1]}
  if(i.strategy!=='reuse'&&(!s.months.includes(arg.start.slice(0,7))||!s.months.includes(arg.end.slice(0,7))))fail(422,'outside_archive')
- if(i.modelPolicy==='approved'&&(a.role!=='owner'||!paidAllowed(arg)))fail(403,'research_not_approved')
+ checkAccess(await getEffectiveEntitlements(d.pool,a.userId),arg)
+ if(i.modelPolicy==='approved'&&!paidAllowed(arg))fail(403,'research_not_approved')
  if(i.modelPolicy==='approved'&&maxMicroCny>budgetLimit())fail(429,'research_allowance')
  if(base&&i.strategy==='extend'&&base.manifest.version!==s.version)fail(409,'archive_version_changed')
  if(base&&i.strategy==='extend'&&(hash(arg.excludeTerms||[])!==hash(base.manifest.excludeTerms||[])||hash(arg.aliases||[])!==hash(base.manifest.aliases||[])))fail(409,'extend_scope_changed')
@@ -113,7 +116,7 @@ export async function executeResearch(d:Deps,actor:Actor,id:string,arg:Row,progr
   const run=(await pool.query('SELECT cancel_requested,state FROM report_run WHERE id=$1 AND owner_user_id=$2',[id,a.userId])).rows[0]
   if(!run||run.cancel_requested||run.state==='canceled')fail(409,'research_canceled')
   if(arg.monitorRoot&&process.env.ATLAS_SCHEDULE!=='1')fail(403,'research_schedule_disabled')
-  if(arg.modelPolicy==='approved'&&a.role!=='owner')fail(403,'not_approved')
+  checkAccess(await getEffectiveEntitlements(pool,a.userId),arg)
  }
  await verify()
  const previous=(await pool.query('SELECT study_id from research_artifact where origin_run_id=$1',[id])).rows[0]
@@ -222,7 +225,11 @@ export function registerResearch(app:FastifyInstance,d:Deps){
      catch(err){if(err instanceof AppError&&[403,404].includes(err.statusCode))continue;throw err}
      items.push(item)
    }
-   return {items,canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:modelReady()&&a.role==='owner',modelLimit:Math.min(budgetLimit(),3000000),canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
+   const plan=await getEffectiveEntitlements(d.pool,a.userId)
+   const usage=await researchUsage(d.pool,a.userId)
+   const {dailySmart,dailyDeep,studyCents,monthCents,parallelStudies,studyWindows,multiSource,tier}=plan
+   const modelLimit=Math.min(budgetLimit(),3000000,studyCents*10000,Math.max(0,monthCents*10000-usage.spent))
+   return {items,rights:{dailySmart,dailyDeep,studyCents,monthCents,parallelStudies,studyWindows,multiSource,tier,usage},providerAvailable:modelReady(),canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:modelReady()&&dailySmart>usage.smart&&modelLimit>=100000,modelLimit,canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
  })
  api.post('/v1/research/studies/:id/project',{config:write,schema:{params}},async r=>{
    if(process.env.ATLAS_WRITE!=='1')fail(403,'research_read_only')

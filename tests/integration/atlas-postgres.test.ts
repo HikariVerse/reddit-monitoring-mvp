@@ -55,7 +55,8 @@ test('Atlas gateway quarantines broken JSON, blocks unknown replay and enforces 
  const db=await testDatabase(),pool=db.pool
  t.after(()=>db.close())
  await bootstrapOwner(pool,'local-tests-only-gateway')
- const depth='quick',question='Catalog number C-027 在哪些通勤环境里有磨损？'
+ await pool.query("UPDATE app_user SET plan_tier='pro' WHERE role='owner'")
+ const depth='quick' ,question='Catalog number C-027 在哪些通勤环境里有磨损？'
  const arg={question,depth,strategy:'fresh',start:'2026-08-01',end:'2026-10-31',comments:true,limit:80,modelPolicy:'approved',maxTokens:1100000}
  const {rows:[run]}=await pool.query("INSERT INTO report_run(id,owner_user_id,template,title,scope_hash,plan_json,state,stage_label) SELECT $1,id,'commerce','test',$2,$3,'analyzing','fixture' FROM app_user RETURNING id",[randomUUID(),hash(arg),{atlas:arg}])
  process.env.ATLAS_MODEL_ENABLED='1'

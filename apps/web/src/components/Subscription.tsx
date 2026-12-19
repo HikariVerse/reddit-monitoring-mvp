@@ -61,6 +61,8 @@ export function Subscription({userId,admin=false}:{userId:string;admin?:boolean}
       : p.expiresAt ? '有效至 '+date(p.expiresAt)+'，还剩 '+days+' 天。到期后按 Free 权益运行，超额计划在执行时暂停，续期后可手动恢复。'
       : '长期有效。'}历史报告按原访问权限保留。</p>
     {!admin && <Preference plan={p}/>}
+    <p>智能研究 {p.dailySmart} 次/日 · 深入 {p.dailyDeep} 次/日 · 并发 {p.parallelStudies} · 单题 {p.studyWindows} 条 · 多源精读 {p.multiSource?'已开通':'未开通'}</p>
+    <p>模型上限 ¥{p.studyCents/100} / 题，¥{p.monthCents/100} / 月 · {source('monthCents')}。使用前还需确认发送范围与费用。</p>
     <div className="account-meters">
       {meters.map(([key,used,reason])=>{
         const limit=p[key];

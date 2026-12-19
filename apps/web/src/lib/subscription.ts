@@ -1,4 +1,11 @@
 export const fields = {
+  dailySmart:['每日智能研究',0,5000],
+  dailyDeep:['每日深入研究',0,5000],
+  studyCents:['单题模型上限（分）',0,300],
+  monthCents:['每月模型上限（分）',0,1000000],
+  studyWindows:['单题精读上限',0,1350],
+  parallelStudies:['并发研究上限',0,20],
+  multiSource:['多源精读（0 关、1 开）',0,1],
   dailyReports: ['每日研究任务', 0, 5000],
   dailyAssistant: ['助手解读与规划', 0, 5000],
   dailyMcpWrites: ['MCP 写入', 0, 5000],
