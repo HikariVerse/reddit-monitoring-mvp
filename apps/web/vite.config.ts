@@ -25,7 +25,7 @@ export default defineConfig({
     },
   },
   server: {
-    fs: {allow:[__dirname,path.resolve(__dirname,'../../packages/contracts/src')],deny:['.env','.env.*','*.{crt,pem}','**/.git/**',workspace+'/output/**',workspace+'/apps/web/output/**','**/*.sqlite','**/scripts/atlas-*.json']},
+    fs: {allow:[__dirname,path.resolve(__dirname,'../../packages/contracts/src')],deny:['.env','.env.*','*.{crt,pem}','**/.git/**',workspace+'/runtime/**',workspace+'/output/**',workspace+'/apps/web/output/**','**/*.sqlite','**/scripts/atlas-*.json']},
     proxy: {
       '^/\\.well-known/(oauth-authorization-server|oauth-protected-resource/api/v1/mcp)$': {
         target: apiProxyTarget,

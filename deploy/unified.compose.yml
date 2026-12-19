@@ -1,0 +1,32 @@
+name: siftline-unified
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: siftline
+      POSTGRES_PASSWORD: ${SIFT_DB_PASSWORD:?local database password required}
+    ports: ["127.0.0.1:55532:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres -d siftline"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
+  archive:
+    image: siftline-v3-archive:299b50e8-insights-1215
+    restart: unless-stopped
+    environment:
+      ARCHIVE_ROOT: /archive
+      ARCHIVE_SERVICE_TOKEN: ${SIFT_ARCHIVE_TOKEN:?archive credential required}
+      ARCHIVE_QUERY_TIMEOUT_SECONDS: "120"
+      ARCHIVE_DUCKDB_THREADS: "3"
+      BI_CPU_CORES: "4"
+      ANALYTICS_ACCEL_MODE: cpu
+    ports: ["127.0.0.1:19792:8765"]
+    volumes:
+      - ${ATLAS_DATA}:/archive:ro
+      - ../plugins/zst-archive/analytics_core:/opt/r4/analytics_core:ro
+      - ../plugins/zst-archive/zst_archive:/opt/r4/zst_archive:ro
+volumes:
+  db:
