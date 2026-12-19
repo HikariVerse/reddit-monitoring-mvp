@@ -126,7 +126,7 @@ export function readReportLlmConfig(
   const maxConcurrency = Math.max(1, Math.min(8, Number(env.REPORT_LLM_MAX_CONCURRENCY) || 4));
   const maxInputChars = Math.max(4_000, Math.min(32_000, Number(env.REPORT_LLM_MAX_INPUT_CHARS) || 32_000));
   const maxOutputTokens = Math.max(1_000, Math.min(8_192, Number(env.REPORT_LLM_MAX_OUTPUT_TOKENS) || 6_144));
-  const maxDailyTokens = Math.max(10_000, Number(env.REPORT_LLM_MAX_DAILY_TOKENS) || 800_000);
+  const maxDailyTokens = Math.max(10_000, Number(env.REPORT_LLM_MAX_DAILY_TOKENS) || 10_000_000);
   const budgets = { timeoutMs, maxConcurrency, maxInputChars, maxOutputTokens, maxDailyTokens };
 
   if (override?.source === "disabled") {

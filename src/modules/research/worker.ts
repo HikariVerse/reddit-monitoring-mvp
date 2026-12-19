@@ -66,7 +66,7 @@ export async function generate(deps:ReportOrchestratorDeps,id:string,arg:Payload
  }
  const ceiling=estimateMaximumTokens(messages,m.limit)+2048
  const cap=2*ceiling+6*m.limit
- const hold=await sharedModelBudget(pool,{runId:id,purpose:['synthesize-cluster','brief','review'].includes(m.stage)?'report':m.stage==='plan'||m.stage==='plan-short'?'terms':'evidence'}).reserve(ceiling,cfg.maxDailyTokens,180000)
+ const hold=await sharedModelBudget(pool,{runId:id,purpose:['synthesize-cluster','brief','review'].includes(m.stage)?'report':m.stage==='plan'||m.stage==='plan-short'?'terms':'evidence'}).reserve(ceiling,Math.max(cfg.maxDailyTokens,10000000),180000)
  try {
   await verify()
   await transaction(pool,async c=>{
