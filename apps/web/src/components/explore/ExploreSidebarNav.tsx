@@ -26,7 +26,14 @@ const TOPIC_ICONS = {
   opportunities: Tags,
 } as const;
 
+export interface ResearchDimensions {
+  active?:string;
+  items:{id:string;label:string;topic:ExploreTopicId}[];
+  choose:(id:string)=>void;
+}
 export function ExploreSidebarNav({
+  dimensions,
+  pending,
   activeTopic,
   focusPanel,
   recommended,
@@ -36,6 +43,8 @@ export function ExploreSidebarNav({
   onSelectRecommended,
   onChoose,
 }: {
+  dimensions?:ResearchDimensions;
+  pending?:boolean;
   activeTopic?: ExploreTopicId;
   focusPanel?: ExplorePanelId;
   recommended: ExplorePanelId[];
@@ -54,6 +63,7 @@ export function ExploreSidebarNav({
   const groups = EXPLORE_SCENARIO_LIST.map((sc) => ({
     ...sc,
     name: t(sc.titleEn, sc.titleZh),
+    research:dimensions?.items.filter(item=>item.topic===sc.id&&(!needle||[item.label,sc.titleZh,'Atlas 精读'].join(' ').toLowerCase().includes(needle)))??[],
     items: sc.panels.filter((pid) => {
       if (!available.includes(pid)) return false;
       if (!needle) return true;
@@ -63,9 +73,9 @@ export function ExploreSidebarNav({
         .toLowerCase()
         .includes(needle);
     }),
-  })).filter((g) => g.items.length > 0);
+  })).filter((g) => g.items.length > 0 || g.research.length > 0);
 
-  const isRecommendedView = !activeTopic && !focusPanel;
+  const isRecommendedView = !activeTopic && !focusPanel && !dimensions?.active;
 
   const toggleGroup = (id: string) => {
     setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -94,6 +104,8 @@ export function ExploreSidebarNav({
             {g.name}
           </button>
         ))}
+        {dimensions?.items.map(item=><button key={item.id} type="button" className={dimensions.active===item.id?'is-active':''}
+          onClick={()=>dimensions.choose(item.id)}>{item.label}</button>)}
         <select
           className="wb-select"
           aria-label={t('Analysis panel', '分析面板')}
@@ -134,7 +146,7 @@ export function ExploreSidebarNav({
             {t('Smart picks', '智能推荐核心')}
           </span>
         </span>
-        <span className="ex-side-rec-badge">{recommended.length}</span>
+        <span className="ex-side-rec-badge">{pending? <ScanText size={12}/>:recommended.length}</span>
       </button>
 
       <label className="ex-side-search">
@@ -150,14 +162,14 @@ export function ExploreSidebarNav({
 
       <p className="ex-side-section-label">
         <span>{t('All dimensions', '全部维度')}</span>
-        <span className="tabular-nums">{available.length}</span>
+        <span className="tabular-nums">{available.length+(dimensions?.items.length||0)}</span>
       </p>
 
       <div className="ex-side-groups">
         {groups.map((g) => {
           const Icon = TOPIC_ICONS[g.id];
           const isGroupOpen = needle.length > 0 || !collapsedGroups[g.id];
-          const groupSelected = activeTopic === g.id && !focusPanel;
+          const groupSelected = !dimensions?.active && activeTopic === g.id && !focusPanel;
           return (
             <div key={g.id} className="ex-side-group">
               <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -193,8 +205,11 @@ export function ExploreSidebarNav({
 
               {isGroupOpen && (
                 <div className="ex-side-items">
+                  {g.research.map(item=><button type="button" key={item.id} aria-current={dimensions?.active===item.id?'page':undefined}
+                    className={'ex-side-item'+(dimensions?.active===item.id?' is-active':'')} onClick={()=>dimensions?.choose(item.id)}>
+                    <span>{item.label}</span><small className="ex-reading-badge">精读</small></button>)}
                   {g.items.map((pid) => {
-                    const isItemActive = focusPanel === pid;
+                    const isItemActive = !dimensions?.active && focusPanel === pid;
                     const isLim = limited.includes(pid);
                     return (
                       <button
@@ -209,8 +224,8 @@ export function ExploreSidebarNav({
                           {t(EXPLORE_PANEL_META[pid].titleEn, EXPLORE_SHORT_NAMES[pid])}
                         </span>
                         <span
-                          className={`ex-side-dot ${isLim ? 'is-limited' : ''}`}
-                          title={isLim ? t('Limited data', '资料有限') : t('Ready', '数据就绪')}
+                          className={`ex-side-dot ${pending?'is-pending':isLim ? 'is-limited' : ''}`}
+                          title={pending?'按需统计':isLim ? t('Limited data', '资料有限') : t('Ready', '数据就绪')}
                           aria-hidden="true"
                         />
                       </button>

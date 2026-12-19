@@ -12,7 +12,7 @@ export function ExploreOverviewMatrix({
   sources,
   activePlatform,
   primaryDetailPlatform,
-  dateControl,
+  dateControl,extraActions,extraTabs,reportLabel,
   canSaveProject,
   savingProject,
   onSelectPlatform,
@@ -28,6 +28,9 @@ export function ExploreOverviewMatrix({
   activePlatform: ExploreResearchPlatform | null;
   primaryDetailPlatform?: ExploreResearchPlatform;
   dateControl?: ReactNode;
+  extraActions?:ReactNode;
+  extraTabs?:ReactNode;
+  reportLabel?:string;
   canSaveProject?: boolean;
   savingProject?: boolean;
   onSelectPlatform: (platform: ExploreResearchPlatform | null) => void;
@@ -78,11 +81,11 @@ export function ExploreOverviewMatrix({
           </div>
 
           <div className="ex-sticky-actions">
-            {dateControl}
+            {dateControl}{extraActions}
             {onGenerateReport && (
               <Button type="button" size="xs" onClick={onGenerateReport}>
                 <FileText size={13} />
-                <span>{t('Generate Report', '生成报告')}</span>
+                <span>{reportLabel||t('Generate Report', '生成报告')}</span>
               </Button>
             )}
             {canSaveProject && onSaveProject && (
@@ -150,6 +153,7 @@ export function ExploreOverviewMatrix({
             </span>
           </div>
         )}
+        {extraTabs}
       </header>
 
       {/* Polysemy × Platform Matrix: only displayed when multiple significant meanings exist */}

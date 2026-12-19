@@ -224,7 +224,9 @@ export function ExplorePanelCard({
     asList(findMetric(panel, 'MI24')?.data?.cohorts).length ? 'prices'
       : asList(findMetric(panel, 'MI24')?.data?.omitted_examples).length ? 'quotes' : signals?.anchor && !hasStages?'offers':'stages');
   const [priceCohortIndex, setPriceCohortIndex] = useState(0);
-  const [brandMeasure, setBrandMeasure] = useState<'documents'|'sov_share'|'coverage_rate'>('documents');
+  const comparableBrands = ['MI06','MI05'].some(id=>asList(findMetric(panel,id)?.data?.brands).length>1);
+  const [chosenBrandMeasure, setBrandMeasure] = useState<'documents'|'sov_share'|'coverage_rate'>('documents');
+  const brandMeasure=chosenBrandMeasure==='sov_share'&&!comparableBrands?'documents':chosenBrandMeasure;
   const [p13Tab, setP13Tab] = useState<'sov' | 'compare' | 'cooccur' | 'models'>(hasRows('MI14','model_links') || hasRows('MI14','model_pairs') ? 'models' : hasRows('MI06','brands') || hasRows('MI05','brands') ? 'sov' : hasRows('MI14','pairs') ? 'compare' : 'cooccur');
   const [p14Tab, setP14Tab] = useState<'matrix' | 'attr' | 'scenario' | 'workaround' | 'feedback'>(() =>
     topic !== 'related' && hasRows('MI19','feedback') ? 'feedback' :
@@ -1589,8 +1591,11 @@ export function ExplorePanelCard({
         note:unit+' · '+(isShare
           ? t('Base: all recognized brand–item pairs','分母为全部品牌与原文的去重组合')
           : t('Sample items. Each brand counts once per item.','样本原文，每篇按品牌各计一次'))+' · '+caption,
-        rows: brands.map((b) => ({ brand: b.brand, documents: b.documents, sov: pctStr(b.sov_share), cov: pctStr(b.coverage_rate) })),
-        summary: brands.length > 0
+        rows: brands.map((b) => ({ brand: b.brand, documents: b.documents, sov: brands.length>1?pctStr(b.sov_share):'—', cov: pctStr(b.coverage_rate) })),
+        summary: brands.length === 1
+          ? t('Only one recognized brand. Other names may be missing from the dictionary. No comparative share is shown.',
+              '词表仅识别到一个品牌，可能漏掉了目标产品。请查阅行内原文，当前样本不足以比较品牌声量。')
+          : brands.length > 0
           ? `图示提及篇数前 ${Math.min(12, brands.length)} 个品牌，声量份额按品牌提及统计。共识别 ${asNum(mi07?.data?.distinct_brands) || brands.length} 个品牌，品牌提及覆盖率 ${pctStr(mi07?.data?.coverage_rate)}（未匹配品牌占 ${pctStr(mi07?.data?.unmatched_rate)}）；声量份额 Top 1 为「${brands[0].brand}」（${pctStr(brands[0].sov_share)}）。`
           : mi05?.reason || '当前样本未命中已知品牌词表。',
         primaryEvidenceId: extractEvidenceId(brands[0]),
@@ -1998,7 +2003,7 @@ export function ExplorePanelCard({
             if(next==='documents'||next==='sov_share'||next==='coverage_rate') setBrandMeasure(next);
           }}>
           <option value="documents">{t('Items','提及篇数')}</option>
-          <option value="sov_share">{t('Share of voice','声量份额')}</option>
+          <option value="sov_share" disabled={!comparableBrands}>{t('Share of voice','声量份额')}</option>
           <option value="coverage_rate">{t('Item coverage','文档覆盖率')}</option>
         </Select>}
         </>

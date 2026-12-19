@@ -254,11 +254,21 @@ export function WorkbenchShell({
   const [sidePreference,chooseSide]=useState<{key:string;value:boolean}>()
   const sideKey=route+window.location.pathname
   const collapsed=sidePreference?.key===sideKey?sidePreference.value:
-    route==='/explore'||/^\/reports\/[a-f0-9-]{36}$/.test(window.location.pathname)
+    /^\/reports\/[a-f0-9-]{36}$/.test(window.location.pathname)
   const [recentOpen, setRecentOpen] = useState(true);
   const [recentExpanded, setRecentExpanded] = useState(false);
   const [mobileSideOpen, setMobileSideOpen] = useState(false);
   const [exploreGuideHost, setExploreGuideHost] = useState<HTMLDivElement | null>(null);
+  // The tree is a React portal. Listen on the physical host so mobile selections
+  // dismiss the drawer while filtering and group toggles leave it open.
+  useEffect(()=>{
+    if(!mobileSideOpen||!exploreGuideHost)return;
+    const selectDimension=(event:MouseEvent)=>{
+      if(event.target instanceof Element && event.target.closest('.ex-side-item,.ex-side-group-hd,.ex-side-rec'))setMobileSideOpen(false);
+    };
+    exploreGuideHost.addEventListener('click',selectDimension);
+    return ()=>exploreGuideHost.removeEventListener('click',selectDimension);
+  },[exploreGuideHost,mobileSideOpen]);
 
   const [openPop, setOpenPop] = useState<'create' | 'notif' | 'avatar' | 'side-avatar' | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -358,7 +368,7 @@ export function WorkbenchShell({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paletteOpen, shortcutsOpen, openPop]);
+  }, [paletteOpen, shortcutsOpen, openPop, collapsed, sideKey]);
 
   const channelUsage = activeDomain === 'ops' && canWrite;
   const plan = useSubscriptionQuery(actor?.userId);
@@ -842,7 +852,7 @@ export function WorkbenchShell({
                   <span>{t('Insights Explore', '智能洞察探索')}</span>
                 </button>
               </div>
-              <div className="explore-guide-slot" ref={setExploreGuideHost} onClickCapture={()=>setMobileSideOpen(false)}/>
+              <div className="explore-guide-slot" ref={setExploreGuideHost}/>
               <details className="explore-side-help" open>
                 <summary><BookOpen size={15}/>{t('How to explore', '探索使用说明')}<ChevronDown size={14}/></summary>
                 <ExploreUsageGuide />

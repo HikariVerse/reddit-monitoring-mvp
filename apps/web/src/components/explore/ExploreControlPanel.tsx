@@ -65,6 +65,9 @@ export interface ExploreControlPanelProps {
   modelAvailable: boolean;
   customRules: boolean;
   quick?:React.ReactNode;
+  researchMode?: React.ReactNode;
+  researchOptions?: React.ReactNode;
+  researchActive?:boolean;
   searchFirst?:boolean;
   onPreview?: () => void;
   previewBusy?: boolean;
@@ -118,6 +121,7 @@ export function ExploreControlPanel({
   modelAvailable,
   customRules,
   quick,
+  researchMode,researchActive,researchOptions,
   searchFirst,
   onPreview,
   previewBusy,
@@ -179,7 +183,7 @@ export function ExploreControlPanel({
   const canExpand = modelAvailable && retrievalWidth !== 'exact' && !customRules;
   const supportsExpansion = sourceMode === 'platforms' || sourceMode === 'reddit_pool' ||
     (sourceMode === 'archive' && !scopeLocked);
-  const canSubmit = !checkingArchive && !outsideArchive && !isAnalyzing && !previewBusy && !currentSourceEmpty && !projectMissing && (sourceMode !== 'platforms' || platforms.length > 0)
+  const canSubmit = researchActive?Boolean(queryText.trim()&&!isAnalyzing&&!previewBusy&&(!fromDate||!toDate||fromDate<=toDate)&&(sourceMode!=='platforms'||platforms.length)):!checkingArchive && !outsideArchive && !isAnalyzing && !previewBusy && !currentSourceEmpty && !projectMissing && (sourceMode !== 'platforms' || platforms.length > 0)
     && (!fromDate || !toDate || fromDate <= toDate);
 
   const primarySourceModes = new Set<ExploreSourceMode>(['platforms', 'archive', 'live_content', 'project_content']);
@@ -231,7 +235,7 @@ export function ExploreControlPanel({
                       e.preventDefault();
                       if(canSubmit && queryText.trim() && !e.repeat) onSubmit();
                     }}
-                    placeholder={searchFirst ? t('Search a brand, category or keyword', '搜索品牌、品类或关键词') : ''}
+                    placeholder={searchFirst ? t('Enter a brand, category or research question', '搜索品牌、品类，或直接输入研究问题') : ''}
                     className="explore-search-input"
                   />
                   {/* 示例研究对象轮流出现在文字起点上，与下方「示例研究」同一来源；
@@ -261,7 +265,7 @@ export function ExploreControlPanel({
                 )}
                 {(searchFirst || quick) && !!queryText.trim() &&
                   <Button type="submit" size="sm" className="explore-keyword-submit" disabled={!canSubmit}>
-                    {t('Explore','搜索')} <kbd aria-hidden="true">↵</kbd>
+                    {researchActive?t('Preview plan','预览计划'):t('Explore','搜索')} <kbd aria-hidden="true">↵</kbd>
                   </Button>}
               </div>
 
@@ -428,13 +432,16 @@ export function ExploreControlPanel({
                 </div>
               )}
             </section>
-            {!showAdvanced && onIncludeCommentsChange && (sourceMode==='archive'||sourceMode==='reddit_pool'||(sourceMode==='platforms'&&platforms.includes('reddit'))) &&
+            {(!showAdvanced||researchActive) && onIncludeCommentsChange && (sourceMode==='archive'||sourceMode==='reddit_pool'||(sourceMode==='platforms'&&platforms.includes('reddit'))) &&
               <label className="inline-flex items-center gap-2 text-[13px]"><Checkbox checked={includeComments} onCheckedChange={v=>onIncludeCommentsChange(Boolean(v))}/>
               {t('Include historical comments for deeper user feedback and pain points', '包含历史评论（获取更深入的用户原声与痛点）')}</label>}
             {analysisFocus && <FocusNote value={analysisFocus} eventsOnly={sourceMode==='info_stream'||(sourceMode==='platforms'&&platforms.length===1&&platforms[0]==='web')}/>}
+            {researchMode}
+            {researchOptions}
             {/* ④ 操作栏 —— 配置类动作靠左，唯一启动动作靠右 */}
             <div className="explore-actions">
               <div className="explore-actions-left">
+                {!researchActive&&<>
                 <button
                   type="button"
                   className={`explore-advanced-toggle ${showAdvanced ? 'is-active' : ''}`}
@@ -460,18 +467,18 @@ export function ExploreControlPanel({
                 </label>
 
                 <ExploreFocusPicker value={analysisFocus} change={onFocusChange}/>
-                <span className="explore-config-summary">{configSummary}</span>
+                <span className="explore-config-summary">{configSummary}</span></>}
               </div>
 
               <div className="explore-actions-right">
-              {onPreview && queryText.trim() && (
+              {!researchActive && onPreview && queryText.trim() && (
                 <Button type="button" variant="outline" size="sm" disabled={!canSubmit} onClick={onPreview} loading={previewBusy}>
                   {previewBusy ? t('Checking…', '正在预检…') : t('Check available material', '预检可用资料')}
                 </Button>
               )}
               <Button type="submit" variant="brand" className="explore-start-btn" disabled={!canSubmit} loading={isAnalyzing}>
                 <Sparkles size={15} aria-hidden="true" />
-                <span>{isAnalyzing ? t('Analyzing…', '分析中…') : queryText.trim()
+                <span>{isAnalyzing ? t('Analyzing…', '分析中…') : researchActive?t('Preview plan','预览计划'):queryText.trim()
                   ? t('Start Explore', '开始探索') : t('Explore without keywords', '不限关键词探索')}</span>
               </Button>
               </div>
@@ -481,7 +488,7 @@ export function ExploreControlPanel({
               <p role="status" className="m-0 text-xs text-danger">{t('Select at least one platform.', '请至少选择一个研究平台。')}</p>
             )}
             {previewContent}
-            {showAdvanced && (
+            {!researchActive && showAdvanced && (
               <div className="explore-advanced">
                 {/* 1. Data Scope */}
                 <div className="grid gap-2.5">

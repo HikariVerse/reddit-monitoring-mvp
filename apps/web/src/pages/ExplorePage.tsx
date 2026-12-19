@@ -1,7 +1,5 @@
-import {sections} from '../components/explore/researchSections'
-import {ResearchNav,Statistics} from '../components/explore/ResearchWorkbench'
-import './atlas.css'
-import { lazy, Suspense, useState } from 'react';
+import ResearchSession from './ResearchSession';
+import { lazy, Suspense } from 'react';
 import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';
 import { ExploreProgressPanel } from '../components/explore/ExploreProgressPanel';
 import { useSavedQueriesQuery } from '../api/hooks';
@@ -11,7 +9,7 @@ import { Button } from '../components/ui/button';
 
 const ArchiveSearchPage = lazy(() => import('../components/ArchiveWorkspace').then(({ ArchiveSearchPage }) => ({ default: ArchiveSearchPage })));
 
-export function ExplorePage({ search, onNavigate }: { search: string; onNavigate: (path: string) => void }) {
+export function ExplorePage({ owner, search, onNavigate }: { owner: string; search: string; onNavigate: (path: string) => void }) {
   const params = new URLSearchParams(search);
   if (params.get('view') === 'archive') {
     return <Suspense fallback={<p className="ds-page" role="status">正在读取归档…</p>}>
@@ -30,11 +28,16 @@ export function ExplorePage({ search, onNavigate }: { search: string; onNavigate
       onNavigate('/explore'+(restored.size?'?'+restored:''));
     }}/>
   </div>;
+  // A saved scope is authoritative. Legacy mode links open the same editor.
+  const study = params.get('studyId');
+  const scoped = ['savedQuery','projectId','archiveRefId'].some(k=>params.has(k));
+  if (study ? study.startsWith('atlas_') : !scoped) {
+    return <ResearchSession owner={owner} search={search} go={onNavigate}/>;
+  }
   return <ExploreStudy params={params} search={search} onNavigate={onNavigate} />;
 }
 
 function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams; search: string; onNavigate: (path: string) => void }) {
-  const [view,setView]=useState(0);
   const studyId = params.get('studyId');
   const savedId = studyId ? null : params.get('savedQuery');
   const queries = useSavedQueriesQuery(Boolean(savedId));
@@ -62,24 +65,7 @@ function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams;
     <Button variant="outline" onClick={() => onNavigate('/projects?view=list')}>查看全部研究</Button>
   </div>;
   return (
-    <>
-    <div className="ds-page flex flex-wrap gap-3 items-center">
-      <Button variant="outline" onClick={()=>onNavigate('/explore')}>智能探索</Button>
-      <strong>数据分析</strong>
-      {request?.query && !request.archiveRefId && request.sourceMode==='archive' && <Button variant="outline" onClick={()=>{
-       const q=new URLSearchParams({view:'atlas',topic:request.query,q:request.purpose||request.query,comments:String(request.includeComments??true)})
-       if(request.from)q.set('from',request.from.slice(0,10))
-       if(request.to)q.set('to',new Date(Date.parse(request.to)-1).toISOString().slice(0,10))
-       if(request.subreddits)q.set('subs',request.subreddits.join(','))
-       onNavigate('/explore?'+q)
-      }}>用相同主题开始智能研究</Button>}
-    </div>
-    {params.get('view')==='workbench'&&studyId?
-     <div className="ax ds-page"><ResearchNav value={view} change={setView}/><h1>{sections[view].question}</h1>
-      <p>{request?.purpose||request?.query}</p><Statistics id={studyId} view={view} go={onNavigate}/>
-      <div className="ax-row"><Button onClick={()=>onNavigate('/reports/new?'+new URLSearchParams({from:'explore',studyId,topic:request?.query||''}))}>创建报告</Button>
-      <Button onClick={()=>onNavigate('/assistant?'+new URLSearchParams({path:'/explore?studyId='+studyId}))}>追问助手</Button></div>
-     </div>:<ExploreInsightsWorkspace
+    <ExploreInsightsWorkspace
       key={search}
       initialSavedQuery={savedQuery}
       initialPlatforms={params.get('platform') === 'web' || params.get('platform') === 'reddit' || params.get('platform') === 'x' ? [params.get('platform') as 'web' | 'reddit' | 'x'] : undefined}
@@ -94,6 +80,6 @@ function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams;
       initialQuery={params.get('query') ?? params.get('q') ?? undefined}
       returnTo={/^\/(?:projects|reports|workspace)(?:[/?#]|$)/.test(params.get('returnTo') ?? '') ? params.get('returnTo')! : undefined}
       onNavigate={onNavigate}
-    />}</>
+    />
   );
 }

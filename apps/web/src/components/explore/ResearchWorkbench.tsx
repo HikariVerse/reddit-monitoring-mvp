@@ -1,36 +1,41 @@
-import {useState} from 'react'
+import {useState,type ReactNode} from 'react'
+import {BookOpenCheck,ChartNoAxesCombined,MessagesSquare,Quote,RefreshCw,Plus} from 'lucide-react'
+import {Button} from '../ui/button'
 import {useExploreStudy} from '../../api/exploreStudy'
-import {ExplorePanelCard} from './ExplorePanelCard'
-import {ExploreEvidenceModal} from './ExploreEvidenceModal'
-import {EXPLORE_SHORT_NAMES} from './explorePanelMeta'
+import {ExploreInsightsWorkspace} from './ExploreInsightsWorkspace'
 import {sections} from './researchSections'
-import './explore-modern.css'
+import type {ExploreTopicId} from './explorePanelMeta'
+import type {ResearchDimensions} from './ExploreSidebarNav'
+const topics:ExploreTopicId[]=['overview','market','needs','brands','opportunities','topics','overview']
+const dimensions=sections.map(({label},index)=>({id:'study-'+index,label:index===0?'研究结论':index===1?'时间与社区':index===2?'场景与需求':index===3?'同条件比较':label,topic:topics[index]}))
 
-export function ResearchNav({value,change}:{value:number,change:(index:number)=>void}){
- return <nav className="ax-nav" aria-label="研究视角">{sections.map(({label},i)=>
-  <button key={label} aria-current={i===value?'page':undefined} onClick={()=>change(i)}>{label}</button>)}</nav>
+interface Props{
+ compute?:()=>void;id:string;linked?:string;go:(url:string)=>void;view:number;change:(n:number)=>void;children:ReactNode
+ pending:ReactNode;edit:()=>void;report:()=>void;reportLabel:string;save?:()=>void;ask:()=>void
 }
-export function Statistics({id,view,go}:{id:string,view:number,go:(url:string)=>void}){
- const query=useExploreStudy(id),base=query.data?.response
- const [active,select]=useState(''),[selected,show]=useState<{evidenceId:string,title:string}>()
- const [source,pick]=useState('')
- if(!base)return <p role="status">{query.isPending?'读取统计样本…':'该样本已过期或来源权限已变更。'}</p>
- const choices=base.platformStudies?.filter(p=>p.study)??[]
- const data=choices.find(x=>x.platform===source)?.study??choices[0]?.study??base
- const panels=sections[view].panels
- const visible=panels.flatMap(pid=>data.panels.filter(p=>p.panel_id===pid))
- const panel=visible.find(p=>p.panel_id===active)??visible[0]
- return <div className="ax-stat-panel">
- <div className="ax-row"><strong>数据分析 · {data.sourceProfile.analyzedDocuments} 篇</strong>
- <small>{data.sourceProfile.sourceLabel} · 统计样本单独计数</small>
- <button onClick={()=>go('/explore?view=basic&studyId='+encodeURIComponent(id))}>全部面板与高级工具 ↗</button></div>
- {choices.length>1&&<div className="ax-row">{choices.map(x=><button key={x.platform} aria-pressed={data===x.study} onClick={()=>pick(x.platform)}>{x.platform}</button>)}</div>}
- {panel?<><div className="ax-row">{visible.map(p=><button key={p.panel_id} className={panel===p?'chosen':''} onClick={()=>select(p.panel_id)}>{EXPLORE_SHORT_NAMES[p.panel_id]}</button>)}</div>
- <div className="ex-bento-grid"><div className="ex-bento-item ex-bento-wide">
- <ExplorePanelCard key={data.studyId+panel.panel_id} panel={panel} query={data.query} sourceProfile={data.sourceProfile} generatedAt={data.generatedAt}
-  calendar={data.panels.find(p=>p.panel_id==='P01')?.metrics.find(m=>m.metric_id==='SL01')?.data}
-  studyId={data.studyId} onOpenEvidence={(evidenceId,title)=>show({evidenceId,title})}/>
- </div></div></>:<p>该来源没有生成当前视角的统计项。可查看其他视角或完整样本。</p>}
- {selected&&<ExploreEvidenceModal {...selected} studyId={data.studyId} panels={data.panels} sampleCount={data.sourceProfile.analyzedDocuments} onClose={()=>show(undefined)}/>}
- </div>
+
+export function ResearchWorkbench({compute,id,linked,go,view,change,children,pending,edit,report,reportLabel,save,ask}:Props){
+ const [statistics,select]=useState(false)
+ const study=useExploreStudy(id),extra=useExploreStudy(linked||null)
+ const snapshot=study.data?.response
+ if(!snapshot)return <div className="ds-page" role="status">{study.isPending?'正在加载研究…':'无法访问研究，请检查资料权限。'}</div>
+ const data=extra.data?.response??snapshot
+ const top=()=>requestAnimationFrame(()=>document.querySelector('.ex-sticky-bar')?.parentElement?.scrollIntoView({block:'start'}))
+ function choose(index:number){change(index);select(false);top()}
+ const showStats=()=>{select(true);top();compute?.()}
+ const paired=!extra.data||data.sourceProfile.sourceLabel==='精读样本统计'
+ const nav:ResearchDimensions={items:dimensions,active:statistics?undefined:'study-'+view,choose:id=>choose(Number(id.slice(6)))}
+ return <ExploreInsightsWorkspace initialStudyId={id} initialRequest={study.data?.request} savedProjectStudy={data} onNavigate={go}
+ extension={{
+   study:snapshot,dimensions:nav,content:children,statistics:showStats,pending:extra.isFetching?<p role="status">正在读取统计样本…</p>:extra.isError?<p role="alert">原统计样本不可用，请检查来源权限。</p>:pending,
+   actions:<><Button size="xs" variant="outline" onClick={ask}><MessagesSquare size={14}/>追问助手</Button>
+    <Button size="xs" variant="ghost" onClick={()=>go('/explore?mode=data')}><Plus size={14}/>新研究</Button></>,
+   tabs:<div className="ex-sticky-platforms rm-tabs"><div className="ex-plat-tabs" role="tablist" aria-label="研究结果">
+    <button className={'ex-plat-tab '+(!statistics&&view!==6?'is-active':'')} role="tab" aria-selected={!statistics&&view!==6} onClick={()=>choose(0)}><BookOpenCheck size={14}/>智能精读<span className="ex-plat-count">{snapshot.sourceProfile.analyzedDocuments}</span></button>
+    <button className={'ex-plat-tab '+(statistics?'is-active':'')} role="tab" aria-selected={statistics} onClick={showStats}><ChartNoAxesCombined size={14}/>数据分析{extra.data&&<span className="ex-plat-count">{data.sourceProfile.analyzedDocuments}</span>}</button>
+    <button className={'ex-plat-tab '+(!statistics&&view===6?'is-active':'')} role="tab" aria-selected={!statistics&&view===6} onClick={()=>choose(6)}><Quote size={14}/>证据中心</button>
+   </div><span className="ex-plat-note">{statistics?paired?'按精读片段去重统计 · 部分字段可能缺失':'历史独立统计样本 · 与精读分开计数':'按讨论串归组 · 点击图表回查原声'}</span>
+   {statistics&&linked&&!paired&&<Button size="xs" variant="ghost" onClick={()=>go('/explore?studyId='+encodeURIComponent(linked))}><RefreshCw size={13}/>调整统计范围</Button>}</div>,
+   report,reportLabel,save,edit
+ }}/>
 }

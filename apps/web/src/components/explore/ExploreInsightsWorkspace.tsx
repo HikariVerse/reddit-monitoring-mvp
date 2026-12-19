@@ -75,7 +75,31 @@ function rememberScope(studyId:string, platform:ExploreResearchPlatform|null, em
   window.history.replaceState(window.history.state,'',url);
 }
 
+export type ResearchExtension={
+  dimensions:import('./ExploreSidebarNav').ResearchDimensions;
+  content:React.ReactNode;
+  pending:React.ReactNode;
+  statistics:()=>void;
+  study:ExploreAnalyzeResponse;
+  actions:React.ReactNode;
+  tabs:React.ReactNode;
+  edit:()=>void;
+  report?:()=>void;
+  save?:()=>void;
+  reportLabel:string;
+}
 type WorkspaceProps = {
+  extension?:ResearchExtension;
+  researchEngine?: {
+    active:boolean;
+    busy:boolean;
+    mode:(platforms:ExploreResearchPlatform[],pick:(next:ExploreResearchPlatform[])=>void,empty:boolean)=>React.ReactNode;
+    bottom:React.ReactNode;
+    options:(req:ExploreAnalyzeRequest,platforms:ExploreResearchPlatform[],pick:(next:ExploreResearchPlatform[])=>void)=>React.ReactNode;
+    submit:(req:ExploreAnalyzeRequest)=>void;
+    invalidate:()=>void;
+    updateDraft:(value:string)=>void;
+  };
   embedded?: boolean;
   initialProjectId?: string;
   initialArchiveRefId?: string;
@@ -118,6 +142,7 @@ function computeBentoWideSet(ids: readonly ExplorePanelId[]): Set<ExplorePanelId
 }
 
 export function ExploreInsightsWorkspace({
+  extension,researchEngine,
   embedded = false,
   initialProjectId: originId,
   initialArchiveRefId: linkedId,
@@ -335,6 +360,7 @@ export function ExploreInsightsWorkspace({
       return next===old?.exposures ? old : {review:old?.review ?? {votes:[]},exposures:next};
     });
   },[queryClient,reviewKey]);
+  const reading=extension?.dimensions.active?extension:undefined;
   const sources = useMemo(()=>research ? readingSources(research) : [],[research]);
   const platformResult = sources.find(s=>s.platform === activePlatform && s.study) ?? sources.find(s=>s.study);
   const result = platformResult?.study ?? research;
@@ -344,7 +370,7 @@ export function ExploreInsightsWorkspace({
   useAssistantSelection('/explore', denied ? {
     studyId:null,projectId:null,evidenceId:null,evidenceStudyId:null,query:null,panel:null,platform:null,
   } : {
-    studyId:(activePlatform?result:research)?.studyId, projectId:resultProjectId,
+    studyId:reading?.study.studyId??(activePlatform?result:research)?.studyId, projectId:resultProjectId,
     evidenceId:evidenceState?.evidenceId, evidenceStudyId:evidenceState?.studyId,
     query:research?.query??queryText, panel:focusPanel, platform:activePlatform,
   });
@@ -783,9 +809,12 @@ export function ExploreInsightsWorkspace({
       )}
       {(!result || editResearch) && !analyzeMut.isPending && <ExploreControlPanel
         searchFirst={searchFirst}
+        researchMode={researchEngine?.mode(platforms,setPlatforms,!!cap&&!cap.liveContentCounts.reddit&&!cap.liveContentCounts.x&&!cap.liveContentCounts.infoStream)}
+        researchActive={researchEngine?.active}
+        researchOptions={researchEngine?.active?researchEngine.options(buildResearchRequest(),platforms,setPlatforms):undefined}
         queryText={queryText}
-        onQueryChange={updateTopic}
-        quick={!embedded && !hasOriginProject && resolvedSourceMode === 'platforms' && platforms.length > 0 && !analyzeMut.isPending ? (
+        onQueryChange={value=>{researchEngine?.invalidate();researchEngine?.updateDraft(value);updateTopic(value)}}
+        quick={!researchEngine?.active&&!embedded && !hasOriginProject && resolvedSourceMode === 'platforms' && platforms.length > 0 && !analyzeMut.isPending ? (
           <ExploreMeaningPicker
             query={queryText}
             platforms={platforms}
@@ -796,28 +825,28 @@ export function ExploreInsightsWorkspace({
           />
         ) : undefined}
         purpose={purpose}
-        onPurposeChange={setPurpose}
+        onPurposeChange={value=>{researchEngine?.invalidate();setPurpose(value)}}
         retrievalWidth={retrievalWidth}
         onRetrievalWidthChange={setRetrievalWidth}
-        modelAvailable={modelAvailable}
+        modelAvailable={!researchEngine?.active&&modelAvailable}
         customRules={Boolean(retrievalPlan)}
         useModelTerms={useModelTerms}
         onUseModelTermsChange={setUseModelTerms}
         sourceMode={resolvedSourceMode}
         onSourceModeChange={setSourceMode}
         platforms={platforms}
-        onPlatformSet={items=>setPlatforms(items)}
-        onTogglePlatform={(platform) => setPlatforms((selected) => selected.includes(platform)
-          ? selected.filter((value) => value !== platform) : [...selected, platform])}
+        onPlatformSet={items=>{researchEngine?.invalidate();setPlatforms(items)}}
+        onTogglePlatform={(platform) => {researchEngine?.invalidate();setPlatforms((selected) => selected.includes(platform)
+          ? selected.filter((value) => value !== platform) : [...selected, platform])}}
         projects={projects}
         projectId={effectiveProjectId}
         onProjectIdChange={setProjectId}
         subredditsText={subredditsText}
         onSubredditsChange={setSubredditsText}
         fromDate={fromDate}
-        onFromDateChange={(value) => { setFromDate(value); setQueryWindowMode('fixed'); }}
+        onFromDateChange={(value) => { researchEngine?.invalidate();setFromDate(value); setQueryWindowMode('fixed'); }}
         toDate={toDate}
-        onToDateChange={(value) => { setToDate(value); setQueryWindowMode('fixed'); }}
+        onToDateChange={(value) => { researchEngine?.invalidate();setToDate(value); setQueryWindowMode('fixed'); }}
         groupBy={groupBy}
         onGroupByChange={setGroupBy}
         profile={profile}
@@ -825,7 +854,7 @@ export function ExploreInsightsWorkspace({
         analysisFocus={analysisFocus}
         onFocusChange={setAnalysisFocus}
         includeComments={includeComments}
-        onIncludeCommentsChange={setIncludeComments}
+        onIncludeCommentsChange={value=>{researchEngine?.invalidate();setIncludeComments(value)}}
         scopeLocked={hasOriginProject && inheritProjectScope}
         linkedArchive={archiveScope}
         checkingArchive={Boolean(archiveRefId && !archiveScope)}
@@ -837,9 +866,9 @@ export function ExploreInsightsWorkspace({
         onResetFilters={resetFilters}
         capabilities={cap}
         isAnalyzing={analyzeMut.isPending}
-        onSubmit={() => runExplore()}
+        onSubmit={() => researchEngine?.active?researchEngine.submit(buildResearchRequest()):runExplore()}
         onPreview={resolvedSourceMode === 'platforms' ? () => { setPreview(undefined); previewMutation.mutate(); } : undefined}
-        previewBusy={previewMutation.isPending || prepareReport.isPending}
+        previewBusy={researchEngine?.busy||previewMutation.isPending || prepareReport.isPending}
         advancedChildren={(
           <>
             <ResearchTermEditor
@@ -951,19 +980,25 @@ export function ExploreInsightsWorkspace({
           <>
             {/* Left Sidebar Permanent Dimension Tree (zero modal, instant switching) */}
             <ExploreSidebarNav
+              dimensions={extension?.dimensions}
+              pending={!!extension&&!availablePanels.length}
               activeTopic={activeScenario}
               focusPanel={selectedPanel}
               recommended={recommended}
-              available={availablePanels}
+              available={extension&&!availablePanels.length?EXPLORE_SCENARIO_LIST.flatMap(g=>g.panels):availablePanels}
               limited={limitedPanels}
               themeLabel={topicRecommendation.themeLabel}
               onSelectRecommended={() => {
+                if(extension&&!availablePanels.length){extension.dimensions.choose('study-0');return}
+                extension?.statistics();
                 setActiveScenario(undefined);
                 setFocusPanel(undefined);
               }}
               onChoose={(topic, panel) => {
+                extension?.statistics();
                 setActiveScenario(topic);
                 setFocusPanel(panel);
+                if(extension)return;
                 requestAnimationFrame(() => {
                   // Keep the inline selector above the sticky study summary in projects.
                   const target = embedded ? '.ex-inline-nav' : '#explore-panel-focus';
@@ -974,10 +1009,21 @@ export function ExploreInsightsWorkspace({
 
             {/* Unified Sticky Header + Platform Tabs + Sleek Polysemy Matrix */}
             <ExploreOverviewMatrix
-              research={research}
-              sources={sources}
+              research={reading?.study??research}
+              sources={reading?readingSources(reading.study):sources}
               activePlatform={activePlatform}
               primaryDetailPlatform={platformResult?.platform}
+              extraTabs={extension?.tabs}
+              reportLabel={extension?.reportLabel}
+              extraActions={extension?.actions??(onNavigate&&!embedded&&!researchEngine?.active&&!lastScope?.archiveRefId&&<Button size="xs" variant="outline" onClick={()=>{
+                const params=new URLSearchParams({view:'atlas',mode:'smart',q:lastScope?.query||research.query,focus:lastScope?.purpose||'',comments:String(lastScope?.includeComments??true)})
+                if(lastScope?.from)params.set('from',lastScope.from.slice(0,10))
+                if(lastScope?.to)params.set('to',new Date(Date.parse(lastScope.to)-1).toISOString().slice(0,10))
+                if(lastScope?.platforms)params.set('channels',lastScope.platforms.join(','))
+                if(lastScope?.sourceMode==='archive')params.set('channels','reddit')
+                if(lastScope?.projectId){params.set('source','library');params.set('workspace',lastScope.projectId)}
+                onNavigate('/explore?'+params)
+              }} >智能精读</Button>)}
               dateControl={canRedate ? (
                 <StudyDates
                   from={fromDate}
@@ -990,12 +1036,12 @@ export function ExploreInsightsWorkspace({
                   }, { from, to })}
                 />
               ) : undefined}
-              canSaveProject={Boolean(research && !resultProjectId && onNavigate && research.sourceProfile.analyzedDocuments > 0)}
+              canSaveProject={extension?!!extension.save:Boolean(research && !resultProjectId && onNavigate && research.sourceProfile.analyzedDocuments > 0)}
               savingProject={saveProject.isPending}
-              onGenerateReport={openReport}
-              onSaveProject={() => saveProject.mutate({ study: research })}
-              onEditScope={editScope}
-              editLabel={savedProjectStudy ? t('Update analysis', '更新分析') : t('Edit scope', '修改条件')}
+              onGenerateReport={extension?extension.report:openReport}
+              onSaveProject={extension?extension.save:() => saveProject.mutate({ study: research })}
+              onEditScope={extension?.edit??editScope}
+              editLabel={extension?'修改条件':savedProjectStudy ? t('Update analysis', '更新分析') : t('Edit scope', '修改条件')}
               onSelectPlatform={selectSource}
               onDrillMeaning={(choice) => {
                 setSelectedMeaning(choice);
@@ -1015,12 +1061,13 @@ export function ExploreInsightsWorkspace({
               }}
             />
 
-            {result?.semanticContext?.consumer && <ConsumerBoard key={result.studyId} review={result.semanticContext.consumer}
+            {reading?reading.content:extension&&!availablePanels.length?extension.pending:<>
+            {!activeScenario&&!focusPanel&&result?.semanticContext?.consumer && <ConsumerBoard key={result.studyId} review={result.semanticContext.consumer}
               source={result.sourceProfile.sourceLabel} onOpen={(ref,title)=>setEvidenceState({studyId:result.studyId,evidenceId:ref,title})}/>}
-            {result?.semanticContext?.consumer&&<ExploreResearchSummary key={result.studyId} studyId={result.studyId}
+            {!activeScenario&&!focusPanel&&result?.semanticContext?.consumer&&<ExploreResearchSummary key={result.studyId} studyId={result.studyId}
                 title="跨案例核查 · 触发条件、实际结果与反例"/>}
             {/* Compact Cross-Source Synthesis Highlight (only in multi-platform overview when valid leads exist) */}
-            {crossChecks.length > 0 && crossChecks[0].status !== 'gap' && (
+            {!activeScenario&&!focusPanel&&crossChecks.length > 0 && crossChecks[0].status !== 'gap' && (
               <div className="ex-highlights">
                 <ExploreSynthesis
                   checks={crossChecks}
@@ -1035,10 +1082,13 @@ export function ExploreInsightsWorkspace({
               <div className="ex-canvas-head">
                 <div className="ex-canvas-head-left">
                   <Sparkles size={15} className="text-primary" aria-hidden="true" />
-                  <h2 className="ex-canvas-title">{result?.semanticContext?.consumer?'补充统计 · '+canvasHeading:canvasHeading}</h2>
+                  <h2 className="ex-canvas-title">{!extension&&result?.semanticContext?.consumer?'补充统计 · '+canvasHeading:canvasHeading}</h2>
                   <span className="ex-canvas-sub">{canvasSubtitle}</span>
                 </div>
                 <div className="ex-canvas-tools">
+                  {extension&&selectedPanel==='P13'&&<Button type="button" size="xs" variant="outline" onClick={()=>extension.dimensions.choose('study-3')}>
+                    <Layers size={13}/>{t('Compare in context','同条件比较')}
+                  </Button>}
                   {(activeScenario || selectedPanel) && (
                     <Button
                       type="button"
@@ -1234,10 +1284,12 @@ export function ExploreInsightsWorkspace({
                 />
               )}
             </div>
+            </>}
           </>
         );
       })()}
 
+      {!result&&!analyzeMut.isPending&&researchEngine?.bottom}
       {evidenceState && (
         <ExploreEvidenceModal
           key={`${evidenceState.studyId}:${evidenceState.evidenceId}`}
