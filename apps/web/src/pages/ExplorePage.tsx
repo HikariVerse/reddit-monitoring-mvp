@@ -1,4 +1,6 @@
-import { lazy, Suspense } from 'react';
+import {ResearchNav,Statistics,sections} from '../components/explore/ResearchWorkbench'
+import './atlas.css'
+import { lazy, Suspense, useState } from 'react';
 import { ExploreInsightsWorkspace } from '../components/explore/ExploreInsightsWorkspace';
 import { ExploreProgressPanel } from '../components/explore/ExploreProgressPanel';
 import { useSavedQueriesQuery } from '../api/hooks';
@@ -31,6 +33,7 @@ export function ExplorePage({ search, onNavigate }: { search: string; onNavigate
 }
 
 function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams; search: string; onNavigate: (path: string) => void }) {
+  const [view,setView]=useState(0);
   const studyId = params.get('studyId');
   const savedId = studyId ? null : params.get('savedQuery');
   const queries = useSavedQueriesQuery(Boolean(savedId));
@@ -70,7 +73,12 @@ function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams;
        onNavigate('/explore?'+q)
       }}>用相同主题开始智能研究</Button>}
     </div>
-    <ExploreInsightsWorkspace
+    {params.get('view')==='workbench'&&studyId?
+     <div className="ax ds-page"><ResearchNav value={view} change={setView}/><h1>{sections[view].question}</h1>
+      <p>{request?.purpose||request?.query}</p><Statistics id={studyId} view={view} go={onNavigate}/>
+      <div className="ax-row"><Button onClick={()=>onNavigate('/reports/new?'+new URLSearchParams({from:'explore',studyId,topic:request?.query||''}))}>创建报告</Button>
+      <Button onClick={()=>onNavigate('/assistant?'+new URLSearchParams({path:'/explore?studyId='+studyId}))}>追问助手</Button></div>
+     </div>:<ExploreInsightsWorkspace
       key={search}
       initialSavedQuery={savedQuery}
       initialPlatforms={params.get('platform') === 'web' || params.get('platform') === 'reddit' || params.get('platform') === 'x' ? [params.get('platform') as 'web' | 'reddit' | 'x'] : undefined}
@@ -85,6 +93,6 @@ function ExploreStudy({ params, search, onNavigate }: { params: URLSearchParams;
       initialQuery={params.get('query') ?? params.get('q') ?? undefined}
       returnTo={/^\/(?:projects|reports|workspace)(?:[/?#]|$)/.test(params.get('returnTo') ?? '') ? params.get('returnTo')! : undefined}
       onNavigate={onNavigate}
-    /></>
+    />}</>
   );
 }

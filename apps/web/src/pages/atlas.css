@@ -63,3 +63,12 @@
 .ax-table :is(th,td):first-child{max-width:120px}
 }
 @media print{.ax-grid>aside,.ax button,.ax details,.ax .ax-head,.ax label,.ax input{display:none!important}.ax-grid{display:block}.ax-grid section{break-inside:avoid;border:0}.ax-table{overflow:visible}}
+
+.ax .ax-nav{display:flex;flex-wrap:wrap;gap:3px;padding:4px 0 9px;margin:12px 0 18px;border-bottom:1px solid var(--b)}
+.ax .ax-nav button{border:0;background:transparent;flex:1 1 auto;padding:9px 11px;font-size:14px;white-space:nowrap}
+.ax .ax-nav button[aria-current],.ax .ax-nav button:hover,.ax .ax-stat-panel button[aria-pressed=true]{background:var(--s);color:var(--a);font-weight:650}
+.ax .ax-stat-panel{min-width:0;max-width:100%}
+.ax .ax-stat-panel .ex-bento-grid{display:block}
+.ax .ax-stat-panel .ex-bento-item{max-width:100%;min-width:0}
+@media(max-width:650px){.ax .ax-nav button{font-size:13px;flex:1 0 23%;padding:8px 3px}}
+

@@ -3,6 +3,7 @@ import * as echarts from 'echarts/core'
 import {GraphChart,SankeyChart} from 'echarts/charts'
 import Chart from '../components/charts/EChartCanvas'
 import {ReportChartRenderer} from '../components/reports/ReportChartRenderer'
+import {ResearchNav,Statistics,sections} from '../components/explore/ResearchWorkbench'
 import {ExploreProgressPanel} from '../components/explore/ExploreProgressPanel'
 import {reportsApi} from '../api/reports'
 import {ApiError} from '../contracts/api'
@@ -46,10 +47,10 @@ function SourceReview({study,months,inspect}:{study:Row,months:string[],inspect:
   try{setResults(await api('studies/'+study.id+'/windows?'+query))}
   catch(e){setError((e as Error).message)}finally{setPending(false)}
  }
- return <details open={!study.quality.retained||undefined}>
+ return <details open>
  <summary>样本回查与自动稿复核 · {study.quality.evidence} 条</summary>
  {review?.actions.map((a:Row)=><button key={a.id} onClick={()=>inspect(a.id)}>{a.reason} ↗</button>)}
- {review?.independent&&<p>基础分析另行检索了 {review.independent.posts} 篇帖子、{review.independent.comments} 条评论，其中复核样例有 {review.independent.conflicts} 条冲突信号。两个样本的分母分开计算。</p>}
+ {review?.independent&&<p>数据分析另行检索了 {review.independent.posts} 篇帖子、{review.independent.comments} 条评论，其中复核样例有 {review.independent.conflicts} 条冲突信号。两个样本的分母分开计算。</p>}
  {review?.independent?.signals.map((s:Row,i:number)=><small key={i}>{s.day} · {s.product} · {s.topic} · {s.status==='conflict'?'冲突':'不确定'}</small>)}
  <p>搜索全部精读窗口，匹配原文、已核验事实的中文标签和常见近义词。未命中仅代表当前样本。这里也包含未通过事实核验的材料，仅用于检查遗漏和反例。</p>
  <form className="ax-row" onSubmit={e=>{e.preventDefault();search()}}>
@@ -70,6 +71,8 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  const [dataRun,setDataRun]=useState(''),[tasks,setTasks]=useState<Row[]>([])
  const [mode,setMode]=useState(params.get('mode')||'smart')
  const data=mode==='data'
+ const [view,setView]=useState(0)
+ const sectionView=sections[view]
  const [scheduleMode,scheduleAs]=useState('snapshot')
  const [paid,setPaid]=useState(false),[exclude,setExclude]=useState(draft.exclude||''),[historySize,setHistorySize]=useState(5)
  const [caps,setCaps]=useState<Row>({}),[objective,setObjective]=useState(params.get('objective')||draft.objective||'report'),[section,setSection]=useState(params.get('template')??draft.section??'')
@@ -97,7 +100,7 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
   if(sid)api('studies/'+sid+'?fields=manifest,parent,disposition,plan,quality,coverage,report,analysis,charts,usage,review,basic,relations').then(s=>{
     if(cancel)return
     setStudy(s);setQ(s.manifest.question);setTopic(s.manifest.topic);setDepth(s.manifest.depth)
-    const k=s.charts[0]?.key||Object.keys(s.analysis)[0];setOp(k);setPart(s.analysis[k])
+    const k=s.analysis.audit?.rows.length?'audit':s.charts[0]?.key||Object.keys(s.analysis)[0];setOp(k);setPart(s.analysis[k])
     const point=params.get('point')||params.get('evidenceId')
     if(point)open({evidenceId:point},Math.max(0,Number(params.get('offset')||params.get('evidenceOffset'))||0))
     else if(params.has('window')){
@@ -134,13 +137,31 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
   action(async()=>{
    try{
     const result=await liveFetch<Row>('/explore/analyze',{method:'POST',body:JSON.stringify(payload)})
-    if(new URLSearchParams(window.location.search).get('runId')===runId)go('/explore?studyId='+encodeURIComponent(result.studyId))
+    if(new URLSearchParams(window.location.search).get('runId')===runId)go('/explore?view=workbench&studyId='+encodeURIComponent(result.studyId))
    }catch(e){
     setDataRun('')
     if(new URLSearchParams(window.location.search).get('runId')===runId)window.history.replaceState(window.history.state,'','/explore')
     throw e
    }
   })
+ }
+ useEffect(()=>{
+   if(study?.basic?.state!=='running')return
+   let canceled=false,timer:number
+   async function refresh(){
+    try{
+     const basic=await api('studies/'+sid+'/basic')
+     if(!canceled)setStudy((prev:Row|undefined)=>prev?{...prev,basic}:prev)
+     if(!canceled&&basic.state==='running')timer=window.setTimeout(refresh,3000)
+    }catch(e){if(!canceled)fail(e)}
+   }
+   timer=window.setTimeout(refresh,2500)
+   return ()=>{canceled=true;clearTimeout(timer)}
+ },[study?.basic?.state,sid])
+ function switchView(index:number){
+   const k=sections[index].operators.find(k=>study?.analysis[k]?.rows.length)
+   setView(index);setDirect(false);setPersonal(false);setWord('')
+   setPart(k?study?.analysis[k]:undefined);setOp(k||'')
  }
  function preview(strategy='fresh'){
   const scope={sourceMode:'archive',includeComments:comments,communities:subs.split(/[,， ]+/).filter(Boolean),fromUtc:start?start+'T00:00:00Z':undefined,toExclusiveUtc:until?new Date(Date.parse(until)+(sid?0:86400000)).toISOString():undefined}
@@ -194,10 +215,10 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
  {plan.intent.modelPolicy==='approved'?<div className="ax-note"><b>DeepSeek Flash · 单题费用上限 ¥{plan.plan.maxMicroCny/1e6}</b><p>本次将问题、归档短摘录（每条至多 710 字符，含标题和上下文，另含日期和角色）及研究中间结果发送至 api.deepseek.com。可能包含发言人自述。按用量记账，超限中止。</p></div>:<p>本地执行 · ¥0 · 不发给模型</p>}
  <div className="ax-row"><button disabled={!caps.canWrite||busy} className="primary" onClick={submit}>{plan.intent.modelPolicy==='approved'?'授权本次研究并开始':plan.intent.objective==='analysis'?'确认并创建快照':'确认并生成报告'}</button><button onClick={()=>setPlan(undefined)}>返回调整</button></div></section>}
  {!sid&&!run&&!dataRun&&tasks.length>0&&<div className="ax-history"><h2>研究与报告任务</h2>{tasks.map(r=><button onClick={()=>go('/reports/runs/'+r.id)} key={r.id}><span>{r.title}</span><small>{r.stageLabel||r.state}</small><ChevronRight size={16}/></button>)}</div>}
- {!sid&&!run&&!dataRun&&items.length>0&&<div className="ax-history"><h2>{t('Recent studies','最近研究')}</h2>{items.slice(0,historySize).map(i=><button onClick={()=>go(i.disposition==='data'?'/explore?studyId='+encodeURIComponent(i.id):goId(i.id))} key={i.id}><span>{i.question}</span><small>{i.created_at.slice(0,10)} · {i.disposition==='data'?'数据分析':i.disposition==='approved'?'自动研究稿':'待复核'}</small><ChevronRight size={16}/></button>)}{items.length>historySize&&<button onClick={()=>setHistorySize(historySize+8)}>显示更多研究</button>}</div>}
-  {study&&<><section><small>{study.manifest.start} — {study.manifest.end} / {({quick:'快速',standard:'标准',deep:'深入'} as Row)[study.manifest.depth]} / {study.disposition==='approved'?'自动研究稿':'部分结果 · 待复核'}</small>
- <h1>{report.headline}</h1><p>{study.manifest.question}</p>{qual.retained>0&&<div className="ax-stats">{[['精读发言',qual.evidence],[qual.pending?'可检索条目':'保留事实',qual.retained],[qual.pending?'已索引发言':'有事实的发言',qual.sources],['不同讨论串',qual.threads]].map(([name,n])=><div key={name}><strong>{n}</strong><small>{name}</small></div>)}</div>}
- <p className="ax-lead">{report.summary}</p>{!qual.retained&&<p>{report.next}</p>}
+ {!sid&&!run&&!dataRun&&items.length>0&&<div className="ax-history"><h2>{t('Recent studies','最近研究')}</h2>{items.slice(0,historySize).map(i=><button onClick={()=>go(i.disposition==='data'?'/explore?view=workbench&studyId='+encodeURIComponent(i.id):goId(i.id))} key={i.id}><span>{i.question}</span><small>{i.created_at.slice(0,10)} · {i.disposition==='data'?'数据分析':i.disposition==='approved'?'自动研究稿':'待复核'}</small><ChevronRight size={16}/></button>)}{items.length>historySize&&<button onClick={()=>setHistorySize(historySize+8)}>显示更多研究</button>}</div>}
+  {study&&<><ResearchNav value={view} change={i=>{if(!busy)switchView(i)}}/><section><small>{study.manifest.start} — {study.manifest.end} / {({quick:'快速',standard:'标准',deep:'深入'} as Row)[study.manifest.depth]} / {study.disposition==='approved'?'自动研究稿':'部分结果 · 待复核'}</small>
+ <h1>{view===0?report.headline:sectionView.question}</h1><p>{study.manifest.question}</p>{qual.retained>0&&<div className="ax-stats">{[['精读发言',qual.evidence],[qual.pending?'可检索条目':'保留事实',qual.retained],[qual.pending?'已索引发言':'有事实的发言',qual.sources],['不同讨论串',qual.threads]].map(([name,n])=><div key={name}><strong>{n}</strong><small>{name}</small></div>)}</div>}
+ {view===0&&<><p className="ax-lead">{report.summary}</p>{!qual.retained&&<p>{report.next}</p>}
  {study.review?.notes?.length>0&&<div className="ax-note"><b>审阅提示</b> {study.review.notes.join(' · ')}</div>}
  {study.relations?.length>0&&<div className="ax-row ax-relations">{study.relations.map((r:Row)=><button key={r.role} onClick={()=>open(r.point)}>{r.role} · {r.point.total} 条发言 ↗</button>)}</div>}
  <div className="ax-row">{current?.report&&<button className="primary" onClick={()=>go('/reports/'+current.report)}>{t('Read report','阅读报告')} ↗</button>}
@@ -213,21 +234,26 @@ export default function AtlasPage({search,go,owner}:{owner:string,search:string,
    const result=await liveFetch<Row>('/reports/schedules',{method:'POST',body:JSON.stringify({name:(scheduleMode==='snapshot'?'复核 · ':'增量 · ')+study.manifest.question.slice(0,110),template:study.manifest.template||'commerce',cadence:'weekly',enabled:false,config:{kind:'report',atlasMode:scheduleMode,topic:study.manifest.topic,primarySource:'explore_study',reuseStudyId:sid,skipLlm:true}})})
    setError('已保存未启用的周计划 · '+result.schedule.name+'，可在自动化中心管理。')
  })}>保存周计划草稿</button></div>:<small>当前部署未启用周计划。</small>}</details>
- <SourceReview study={study} months={caps.months||[]} inspect={inspect}/>
+
  <details><summary>方法、用量与增量研究</summary><p>{study.plan.terms.join(' · ')}</p><p>{study.plan.required}</p><p>请求 {study.usage.calls} 次 · {study.usage.tokens||0} tokens · 按账本估算 ¥{(Number(study.usage.micro_cny)/1e6).toFixed(4)}</p>
  {qual.delta&&<p>新增 {qual.delta.added} · 沿用 {qual.delta.same} · 移除 {qual.delta.removed}</p>}
  {study.coverage.map((c:Row)=><p key={c.round}>第 {c.round} 轮 · 选取 {c.selected} · {c.facts} 条候选事实 {c.stop}</p>)}
- {caps.months?.length&&new Date(Date.parse(study.manifest.end)+86400000).toISOString().slice(0,7)>caps.months.at(-1)?<p>已覆盖当前归档末尾，等待下一期数据。</p>:<div className="ax-row">扩展至（不含）<input type="date" value={until} onChange={e=>{setUntil(e.target.value);setPlan(undefined)}}/><button disabled={!caps.canWrite||busy||!until||until<=study.manifest.end} onClick={()=>preview('extend')}>增量检索 · 本地</button></div>}</details></section>
- {qual.retained>0&&<div className="ax-row"><button className="chosen" onClick={()=>document.getElementById('ax-panel')?.scrollIntoView()}>查看证据分布 ↓</button><small>{study.charts.map((c:Row)=>names[c.key]).join(' · ')}</small></div>}
+ {caps.months?.length&&new Date(Date.parse(study.manifest.end)+86400000).toISOString().slice(0,7)>caps.months.at(-1)?<p>已覆盖当前归档末尾，等待下一期数据。</p>:<div className="ax-row">扩展至（不含）<input type="date" value={until} onChange={e=>{setUntil(e.target.value);setPlan(undefined)}}/><button disabled={!caps.canWrite||busy||!until||until<=study.manifest.end} onClick={()=>preview('extend')}>增量检索 · 本地</button></div>}</details></>}
+ {view===6&&<SourceReview study={study} months={caps.months||[]} inspect={inspect}/>}</section>
+ {view===0&&<div className="ax-row"><button className="chosen" onClick={()=>switchView(6)}>检索原声与反例</button>
+ <button onClick={()=>document.getElementById('ax-stats-panel')?.scrollIntoView()}>查看统计面板 ↓</button></div>}
+ {view===0&&<>
  {report.findings.map((f:Row,i:number)=><section className="ax-finding" key={i}><small>0{i+1} / {f.section} · {f.threads} 串</small><h2>{f.title}</h2>{f.modes&&<small>支持材料按事实计 · {Object.entries(f.modes).map(([label,n])=>label+' '+n).join(' · ')}</small>}<p>{f.why}</p>
  {f.boundary&&<p className="ax-note">{f.boundary}</p>}{(f.action||f.test)&&<div className="ax-verify">{f.action&&<div><small>业务建议</small><p>{f.action}</p></div>}{f.test&&<div><small>验证方法</small><p>{f.test}</p></div>}</div>}<div className="ax-row">{[...f.support,...f.against].map((k:string,j:number)=><button key={k} onClick={()=>inspect(k)}>{f.support.includes(k)?'支持':'反例'} {j+1} ↗</button>)}</div></section>)}
- {qual.retained>0&&<section id="ax-panel"><h2>按问题探索证据</h2><div className="ax-row">{Object.entries(names).filter(([k])=>study.charts.some((c:Row)=>c.key===k)||k===op).map(([k,t])=><button disabled={busy} key={k} onClick={()=>choose(k)} className={op===k?'chosen':''}>{t}</button>)}</div>
+ </>}
+ {qual.retained>0&&(op||!qual.pending)?<section id="ax-panel"><h2>精读证据 · {names[op]||'请选择分析维度'}</h2><div className="ax-row">{Object.entries(names).filter(([k])=>sectionView.operators.includes(k)&&(!qual.pending||study.analysis[k]?.rows.length)||k===op).map(([k,t])=><button disabled={busy} key={k} onClick={()=>choose(k)} className={op===k?'chosen':''}>{t}{study.analysis[k]?'':' · 按需计算'}</button>)}</div>
  <div className="ax-row"><input aria-label="限定对象或场景" placeholder="限定对象或场景" value={word} onChange={e=>setWord(e.target.value)}/><label><input type="checkbox" checked={direct} onChange={e=>setDirect(e.target.checked)}/> 直接匹配</label><label><input type="checkbox" checked={personal} onChange={e=>setPersonal(e.target.checked)}/> 亲历或已行动</label><button disabled={busy||!op} onClick={()=>choose(op)}>应用筛选</button></div>
- {busy&&<p role="status">正在读取已保存的材料…</p>}{part&&<><p>{part.notes.join(' ')}</p><Visualization key={op+JSON.stringify(part.filters)} part={part} open={open}/></>}</section>}
- <details className="ax-basic"><summary>基础分析 · {({ready:'已完成',running:'计算中',failed:'可重试'} as Row)[study.basic?.state]||'按需运行'}</summary>
- <p>单独计算 R4 统计，样本与研究分开计数。无需模型。</p>
- {study.basic?.state==='ready'?<button onClick={()=>go('/explore?studyId='+study.basic.studyId)}>打开基础分析 · {study.basic.documents} 篇</button>:<button disabled={busy||!caps.canWrite} onClick={()=>action(async()=>{const basic=await api('studies/'+sid+'/basic',study.basic.state==='running'?undefined:{});setStudy({...study,basic})})}>{study.basic?.state==='running'?'刷新状态':study.basic?.state==='failed'?'重试基础分析':'计算基础统计'}</button>}</details>
- {report.next&&qual.retained>0&&<section><small>下一步验证</small><h2>{report.next}</h2></section>}</>}
+ {busy&&<p role="status">正在读取已保存的材料…</p>}{part&&<><p>{part.notes.join(' ')}</p><Visualization key={op+JSON.stringify(part.filters)} part={part} open={open}/></>}</section>:view!==0&&view!==6&&<p className="ax-note">当前精读样本缺少这一视角所需的结构化事实，可查阅统计面板和原声。缺少信息不等于没有需求。</p>}
+ <section id="ax-stats-panel">
+ {study.basic?.state==='ready'?<Statistics id={study.basic.studyId} view={view} go={go}/>:<>
+ <h2>数据分析 · {sectionView.label}</h2><p>按相同主题独立抽样，计算统计面板。精读与统计样本不能合并计数。</p>
+ <button disabled={busy||!caps.canWrite} onClick={()=>action(async()=>{const basic=await api('studies/'+sid+'/basic',study.basic.state==='running'?undefined:{});setStudy({...study,basic})})}>{study.basic?.state==='running'?'正在计算 · 刷新进度':study.basic?.state==='failed'?'重试统计':'计算统计面板'}</button></>}</section>
+ {view===0&&report.next&&qual.retained>0&&<section><small>下一步验证</small><h2>{report.next}</h2></section>}</>}
  </main></div>
  <dialog ref={modal} className="ax-dialog"><div className="ax-head"><b>原声核对 · {page?.total} 条发言{page?.offset>0?' · 从第 '+(page?.offset+1)+' 条开始':''}</b><button onClick={()=>modal.current?.close()}>关闭</button></div>
  {page?.items.map((x:Row,i:number)=><article key={i}><small>{x.day} · r/{x.group}</small><h3>{x.title}</h3>{x.claim.context&&<p>上文 {x.claim.context}</p>}<p>{x.claim.facts.length?x.text:<mark>{x.text}</mark>}</p>{x.claim.facts.map((f:Row)=><blockquote key={f.id}><mark>{f.raw}</mark><p>{f.relation?.role} {f.mode} {f.argument}</p>{f.relation&&<small>{f.relation.reason} {Object.values(f.relation.slots||{}).join(' · ')}</small>}</blockquote>)}</article>)}
