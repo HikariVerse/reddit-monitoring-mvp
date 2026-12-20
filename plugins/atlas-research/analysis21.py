@@ -258,6 +258,14 @@ def compose(req, p, doc, parts):
 严格要求：只允许使用输入材料字典中的 8 位原键；严禁在正文中直接出现 8 位哈希编号。"""
 
     payload = [clean(req.question), req.outputs, p['required'], aggregates, memos, lines] if memos else [clean(req.question), req.outputs, p['required'], aggregates, lines]
+    # Keep total serialized payload comfortably within the 180KB model input budget on massive deep studies.
+    max_payload_chars = 162000
+    if len(json.dumps(payload, ensure_ascii=False)) > max_payload_chars:
+        keys = list(lines.keys())
+        while len(keys) > 80 and len(json.dumps(payload, ensure_ascii=False)) > max_payload_chars:
+            drop = keys.pop()
+            lines.pop(drop, None)
+            by.pop(drop, None)
     def resolve_keys(raw_keys):
         out = []
         for raw in raw_keys or []:

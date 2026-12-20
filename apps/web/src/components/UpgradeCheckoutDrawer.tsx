@@ -58,7 +58,7 @@ export function UpgradeCheckoutDrawer({
   const [method, setMethod] = useState<PaymentMethod>('wechat');
   const [needInvoice, setNeedInvoice] = useState(false);
   const [teamNote, setTeamNote] = useState('');
-  const [receipt, setReceipt] = useState<{ orderId: string; amount: string; methodLabel: string; createdAt: string } | null>(null);
+  const [receipt, setReceipt] = useState<{ orderId: string; amount: string; methodLabel: string; createdAt: string; needInvoice?: boolean; note?: string } | null>(null);
 
   const catalog = publicPlans?.length ? publicPlans : DEFAULT_PUBLIC_PLANS;
   const freeSpec = catalog.find((item) => item.tier === 'free') ?? DEFAULT_PUBLIC_PLANS[0];
@@ -77,7 +77,18 @@ export function UpgradeCheckoutDrawer({
     mutationFn: (action: 'request' | 'withdraw') =>
       liveFetch('/workspace/subscription-preference', {
         method: 'POST',
-        body: JSON.stringify({ action }),
+        body: JSON.stringify(
+          action === 'request'
+            ? {
+                action,
+                targetTier: selectedTier,
+                billingCycle,
+                paymentMethod: method,
+                needInvoice,
+                ...(teamNote.trim() ? { note: teamNote.trim() } : {}),
+              }
+            : { action },
+        ),
       }),
     onSuccess: (_, action) => {
       void queryClient.invalidateQueries({ queryKey: ['subscription'] });
@@ -87,6 +98,8 @@ export function UpgradeCheckoutDrawer({
           amount: selectedTier === 'pro' ? proTotalLabel : isYearly ? '¥1,896 / 年起（定制报价）' : '¥198 / 月起（定制报价）',
           methodLabel: methodLabels[method],
           createdAt: new Date().toLocaleString('zh-CN'),
+          needInvoice,
+          note: teamNote.trim() || undefined,
         });
       } else {
         setReceipt(null);
@@ -130,7 +143,7 @@ export function UpgradeCheckoutDrawer({
     },
     {
       label: t('Sample Limit', '单次样本上限'),
-      from: `${freeSpec.workspace.maxBatchLimit.toLocaleString()} 条`,
+      from: `${(plan?.tier === 'pro' ? proSpec.workspace.maxBatchLimit : freeSpec.workspace.maxBatchLimit).toLocaleString()} 条`,
       to: selectedTier === 'pro' ? `${proSpec.workspace.maxBatchLimit.toLocaleString()} 条` : '私有归档无上限',
     },
   ];
@@ -267,6 +280,18 @@ export function UpgradeCheckoutDrawer({
               <span>{t('Selected Billing', '方案与计费')}</span>
               <strong>{receipt?.amount ?? (selectedTier === 'pro' ? proTotalLabel : isYearly ? '¥158+/月' : '¥198+/月')}</strong>
             </div>
+            {receipt?.needInvoice && (
+              <div className="checkout-receipt-row">
+                <span>{t('Invoice Receipt', '电子发票凭证')}</span>
+                <span>{t('Simulated VAT receipt attached', '已标记附带模拟电子普票')}</span>
+              </div>
+            )}
+            {receipt?.note && (
+              <div className="checkout-receipt-row">
+                <span>{t('Team Note', '定制备注')}</span>
+                <span>{receipt.note}</span>
+              </div>
+            )}
             {plan?.renewalRequestedAt && (
               <div className="checkout-receipt-row">
                 <span>{t('Submitted At', '提交时间')}</span>
@@ -290,7 +315,7 @@ export function UpgradeCheckoutDrawer({
               >
                 {t('Open My Quotas', '查看我的订阅')}
               </button>
-              {actor.role !== 'viewer' && (
+              {actor.role === 'owner' && (
                 <button
                   type="button"
                   className="ds-btn ds-btn--ghost"

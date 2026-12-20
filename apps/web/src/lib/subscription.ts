@@ -1,7 +1,7 @@
 export const fields = {
   dailySmart:['每日智能研究',0,5000],
   dailyDeep:['每日深入研究',0,5000],
-  studyCents:['单题模型上限（分）',0,300],
+  studyCents:['单题模型上限（分）',0,1500],
   monthCents:['每月模型上限（分）',0,1000000],
   studyWindows:['单题精读上限',0,1350],
   parallelStudies:['并发研究上限',0,20],

@@ -180,7 +180,7 @@ function PlanForm({plan,params,close,saved,onNavigate,seed}:EditorProps & {seed?
       <label className="wb-field">运行频率<select className="wb-select" value={freq} onChange={e=>setFreq(e.target.value as Plan['cadence'])}>
         {Object.entries(cadence).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select></label>
       {freq==='custom_interval'&&<label className="wb-field">间隔分钟（启用时校验账户权益）
-        <input type="number" required min={60} max={43200} value={interval} onChange={e=>setIntervalMinutes(Number(e.target.value))}/></label>}
+        <input type="number" className="wb-input" required min={60} max={43200} value={interval} onChange={e=>setIntervalMinutes(Number(e.target.value))}/></label>}
       <label className="wb-field">时区<input className="wb-input" list="schedule-zones" required value={zone} onChange={e=>setZone(e.target.value)}/></label>
       <datalist id="schedule-zones">{[...new Set([browserZone,'Asia/Shanghai','Asia/Tokyo','Asia/Singapore','America/New_York','America/Los_Angeles','Europe/London','Europe/Berlin','UTC'])].map(z=><option key={z} value={z}/>)}</datalist>
       {!collection && !pinned && <label className="wb-field">时间范围<select className="wb-select" value={mode} onChange={e=>setMode(e.target.value)}>
@@ -303,6 +303,9 @@ function Center({search,onNavigate}:Props) {
   const clampedOffset = list.data && offset > 0 && offset >= list.data.total
     ? Math.max(0, Math.ceil(list.data.total / pageSize) - 1) * pageSize
     : offset;
+  useEffect(() => {
+    if (clampedOffset !== offset) setOffset(clampedOffset);
+  }, [clampedOffset, offset]);
   function openEditor(value:Plan|'new') {
     setEditLinkDismissed(true);
     setEdit(value);

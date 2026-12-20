@@ -1,17 +1,8 @@
 """Ground using opaque fact keys and an independently returned substring."""
+from claims import snap_proof as _snap_proof
 from extract import *
 
 EMPTY = {'', '未说明', '不详', '无', '无明确', '未提及', '未知', 'null', 'None', '其他', '-', '0', '无明确结果', '无明确动作'}
-
-
-def _proof_match(proof, quote):
-    if not proof or not quote:
-        return False
-    if proof in quote:
-        return True
-    norm_p = ' '.join(proof.lower().split())
-    norm_q = ' '.join(quote.lower().split())
-    return len(norm_p) >= min(8, len(norm_q)) and norm_p in norm_q
 
 
 def ground(req, p, lex, ev, group):
@@ -51,8 +42,8 @@ def ground(req, p, lex, ev, group):
             continue
         x = lookup[fid]
         quote = x['quote']
-        proof = proof.strip('“”" ')
-        if len(proof) < min(6, len(quote)) or not _proof_match(proof, quote):
+        proof = _snap_proof(proof.strip('“”" '), quote)
+        if len(proof) < min(6, len(quote)):
             continue
         family, theme, scene, step, effect = [decoded(v, col) for v, col in zip((sub, att, ctx, act, effect), menu)]
         if mode not in MODES or stance not in STANCES or not theme or not family or not argument:

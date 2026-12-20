@@ -55,7 +55,9 @@ def link(p,raw,kg):
         row=ev[f['ref']]
         text=excerpt(row)
         if text[f['at']:f['at']+len(f['quote'])]!=f['quote']:raise ValueError('span mismatch')
-        if f.get('proof') and f['proof'] not in f['quote']:raise ValueError('key mismatch')
+        if f.get('proof') and f['proof'] not in f['quote']:
+            if ' '.join(f['proof'].lower().split()) not in ' '.join(f['quote'].lower().split()):
+                raise ValueError('key mismatch')
         family=match(f['family'])
         ent=match(f['entity'])
         if ent in subjects and family not in subjects:family=ent

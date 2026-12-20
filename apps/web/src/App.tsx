@@ -191,11 +191,11 @@ export function App() {
   }, []);
 
   const navigate = useCallback((pathWithQuery: string, options?: { replace?: boolean }) => {
-    const prevPath = `\\`;
+    const prevPath = `${window.location.pathname}${window.location.search}`;
     const prevHash = window.location.hash;
     if (options?.replace) window.history.replaceState(null, '', pathWithQuery);
     else window.history.pushState(null, '', pathWithQuery);
-    const nextPath = `\\`;
+    const nextPath = `${window.location.pathname}${window.location.search}`;
     const nextHash = window.location.hash;
     setLoc(parseLocation());
     if (nextHash && (nextHash !== prevHash || nextPath === prevPath)) {
@@ -281,13 +281,26 @@ export function App() {
     );
   }, [currentFullPath, loc.pathname]);
   const fromStudy=full?new URLSearchParams(loc.search).get('path'):null;
-  const context = fromStudy&&/^\/explore\?view=atlas&studyId=atlas_[a-f0-9-]{36}$/.test(fromStudy)
-    ? fromStudy : matched && (full||thread.open) ? thread.path : snapshot(currentFullPath,null);
+  const validFromStudy=fromStudy&&/^\/explore\?view=atlas&studyId=atlas_[a-f0-9-]{36}(?:&point=[a-zA-Z0-9_.:-]+)?$/.test(fromStudy)?fromStudy:null;
+  const lastStudyContextRef=useRef<string|null>(null);
+  useEffect(() => {
+    if (validFromStudy && validFromStudy !== lastStudyContextRef.current) {
+      lastStudyContextRef.current = validFromStudy;
+      setThread({ owner: identity, path: validFromStudy, page: currentFullPath, id: undefined, guest: [], open: false });
+    } else if (!validFromStudy) {
+      lastStudyContextRef.current = null;
+    }
+  }, [validFromStudy, identity, currentFullPath]);
+  const context = validFromStudy
+    ? validFromStudy : matched && (full||thread.open) ? thread.path : snapshot(currentFullPath,null);
   const id=matched?thread.id:undefined;
   const guest=matched?thread.guest:[];
   const ask = () => setThread({owner:identity,path:snapshot(currentFullPath,selection.current),page:currentFullPath,id,guest,open:true});
   const close = () => setThread(prev=>({...prev,open:false}));
-  const select=(next?:string)=>setThread({owner:identity,path:next?context:full?'/assistant':context,page:currentFullPath,id:next,guest:[],open:!full});
+  const select=(next?:string)=>{
+    if (full && fromStudy) navigate('/assistant', { replace: true });
+    setThread({owner:identity,path:next?(full?'/assistant':context):full?'/assistant':context,page:currentFullPath,id:next,guest:[],open:!full});
+  };
   const register=useCallback((value:Selection)=>{
     selection.current=value;
     return ()=>{if(selection.current===value)selection.current=null};
@@ -483,13 +496,7 @@ export function App() {
     );
   }
 
-const PUBLIC_SITE_ROUTES = new Set(['/', '/focus', '/product', '/ai', '/pricing', '/docs', '__not_found__']);
-
-function isPublicSitePath(pathname: string): boolean {
-  return PUBLIC_SITE_ROUTES.has(pathname);
-}
-
-  if (isPublicSitePath(loc.pathname) && !(actor && loc.pathname === '/ai')) {
+  if ((PUBLIC_ROUTES.includes(loc.pathname as PublicRoute) || loc.pathname === '__not_found__') && !(actor && loc.pathname === '/ai')) {
     return (
       <LangContext.Provider value={{ lang, setLang, t }}>
         <ThemeProvider>

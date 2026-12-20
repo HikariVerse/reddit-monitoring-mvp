@@ -282,12 +282,22 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
   const [comments] = useState(params.has('comments') ? params.get('comments') === 'true' : draft.comments ?? true);
   const [subs, setSubs] = useState(params.get('subs') ?? draft.subs ?? '');
 
+  const safeShiftIso = (raw?: string | null, days = 0): string | undefined => {
+    if (!raw) return undefined;
+    const ts = Date.parse(raw);
+    return Number.isFinite(ts) ? new Date(ts + days * 86400000).toISOString() : undefined;
+  };
+
   useEffect(() => {
     if (!sid && !run) {
-      sessionStorage.setItem(
-        draftKey,
-        JSON.stringify({ q, topic, depth, section, objective, until, start, comments, subs, exclude, library, projectId }),
-      );
+      try {
+        sessionStorage.setItem(
+          draftKey,
+          JSON.stringify({ q, topic, depth, section, objective, until, start, comments, subs, exclude, library, projectId }),
+        );
+      } catch {
+        // ignore storage quota/privacy failures
+      }
     }
   }, [q, topic, depth, section, objective, until, start, comments, subs, exclude, library, projectId, draftKey, sid, run]);
 
@@ -501,7 +511,7 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
       includeComments: req?.includeComments ?? comments,
       communities: subs.split(/[,， ]+/).filter(Boolean),
       fromUtc: req?.from || undefined,
-      toExclusiveUtc: req?.to || (until ? new Date(Date.parse(until) + (sid ? 0 : 86400000)).toISOString() : undefined),
+      toExclusiveUtc: req?.to || safeShiftIso(until, sid ? 0 : 1),
     };
     const split = (s: string) => s.split(/[,，]/).map((x) => x.trim()).filter(Boolean).slice(0, 8);
     const aliases = split(topic);
@@ -555,12 +565,15 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
 
   function choose(k: string, overrides?: { min?: number; dir?: boolean; pers?: boolean; text?: string }) {
     const currentView = generation.current;
-    const filters = {
-      min_threads: overrides?.min ?? minimum,
-      direct: overrides?.dir ?? direct,
-      modes: (overrides?.pers ?? personal) ? ['亲测', '已行动'] : [],
-      text: overrides?.text ?? word,
-    };
+    const nextMin = overrides?.min ?? minimum;
+    const nextDir = overrides?.dir ?? direct;
+    const nextPers = overrides?.pers ?? personal;
+    const nextText = (overrides?.text ?? word).trim();
+    const filters: Record<string, unknown> = {};
+    if (nextMin > 1) filters.min_threads = nextMin;
+    if (nextDir) filters.direct = true;
+    if (nextPers) filters.modes = ['亲测', '已行动'];
+    if (nextText) filters.text = nextText;
     action(async () => {
       const d = await api('studies/' + sid + '/analysis/' + k, { filters });
       if (currentView !== generation.current) return;
@@ -656,7 +669,7 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
             </div>
             {plan.intent.modelPolicy === 'approved' ? (
               <div className="ax-note">
-                <b>DeepSeek Flash · 单题费用上限 ¥{plan.plan.maxMicroCny / 1e6}</b>
+                <b>Atlas 智能模型 · 单题费用上限 ¥{Number.isFinite(Number(plan.plan.maxMicroCny)) ? (Number(plan.plan.maxMicroCny) / 1e6).toFixed(2) : '0.00'}</b>
                 <p>
                   本次将问题、{plan.plan.source === 'library' ? '已入库材料' : '归档'}短摘录（每条至多 710 字符，含标题与上下文）发送至 api.deepseek.com，按实际用量记账、超限自动中止。
                 </p>
@@ -814,7 +827,7 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
               (!data && !library ? ['reddit'] : undefined),
             includeComments: params.has('comments') ? comments : undefined,
             from: start || null,
-            to: until ? new Date(Date.parse(until) + 86400000).toISOString() : null,
+            to: safeShiftIso(until, 1) ?? null,
           }}
           researchEngine={{
             active: !data,
@@ -890,7 +903,13 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
                           </button>
                         </>
                       )}
-                      <small>{online ? '仅使用上方所选平台的已入库材料' : '仅 Reddit · ' + caps.months?.[0] + ' 至 ' + caps.months?.at(-1)}</small>
+                      <small>
+                        {online
+                          ? '仅使用上方所选平台的已入库材料'
+                          : caps.months?.length
+                            ? `仅 Reddit · ${caps.months[0]} 至 ${caps.months[caps.months.length - 1]}`
+                            : '仅 Reddit 历史归档（正在读取可用月份…）'}
+                      </small>
                     </div>
                   </div>
                   {online && options && (
@@ -964,7 +983,7 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
                       <small>
                         {caps.modelEnabled
                           ? paid
-                            ? '单题上限 ¥' + caps.modelLimit / 1e6
+                            ? '单题上限 ¥' + (Number.isFinite(Number(caps.modelLimit)) ? (Number(caps.modelLimit) / 1e6).toFixed(2) : '0.00')
                             : '不外发资料'
                           : !rights?.dailySmart
                             ? '当前套餐未授权智能抽取'
@@ -1312,7 +1331,7 @@ export default function ResearchSession({ owner, search, go }: { owner: string; 
                     ))}
                     {study.manifest.source === 'library' ? (
                       <p>资料库使用固定样本，请重新检索以获取更新。</p>
-                    ) : caps.months?.length && new Date(Date.parse(study.manifest.end) + 86400000).toISOString().slice(0, 7) > caps.months.at(-1) ? (
+                    ) : caps.months?.length && (safeShiftIso(study.manifest.end, 1)?.slice(0, 7) ?? '') > caps.months[caps.months.length - 1] ? (
                       <p>已覆盖当前归档末尾，等待下一期数据。</p>
                     ) : (
                       <div className="ax-row">

@@ -125,7 +125,7 @@ export async function recentStudies(pool:Pool,archive:ArchiveRuntimeFacade,actor
         studies.push({id,projectId,title:atlas?.manifest.question||r.retrieval?.purpose || r.query,generatedAt:r.generatedAt,url:atlas?origin+'/explore?view=atlas&studyId='+id:explore(origin,id),
         source:r.sourceProfile.sourceLabel,analyzed:atlas?.knowledge.quality.evidence??r.sourceProfile.analyzedDocuments});
     } catch (e) {
-      if (!(e instanceof AppError && [403,404].includes(e.statusCode))) throw e;
+      if (!(e instanceof AppError && [403,404,409,503].includes(e.statusCode))) throw e;
     }
   }
   return {studies};
@@ -170,7 +170,7 @@ export async function readBrief(pool: Pool, archive: ArchiveRuntimeFacade, actor
     function population(p?:ReportEvidencePopulation|null) {
       if (!p) return;
       const key=p.studyId+"/"+p.evidenceId;
-      if (!populations.has(key)) populations.set(key,{...p,url:p.snapshotOnly ? undefined : explore(origin,p.studyId,p.evidenceId)});
+      if (!populations.has(key)) populations.set(key,{...p,url:p.snapshotOnly ? undefined : (p.studyId.startsWith('atlas_') ? origin+'/explore?view=atlas&studyId='+encodeURIComponent(p.studyId)+'&point='+encodeURIComponent(p.evidenceId) : explore(origin,p.studyId,p.evidenceId))});
       return key;
     }
     const sections=r.sections.map(s=>{
@@ -212,16 +212,18 @@ export async function readBrief(pool: Pool, archive: ArchiveRuntimeFacade, actor
       await registerPoints(pool,id,doc,{finding:{operator:'finding',rows,filters:{}}})
       report.findings.forEach((f:any,j:number)=>{f.point=rows[j].point})
     }
+    const isLibrary = entry.manifest?.source === 'library';
+    const sourceLabel = isLibrary ? (result.sourceProfile?.sourceLabel || '站内资料') : 'Reddit';
     const findings=report.findings.map((f:any)=>{
       const eid=f.point?.evidenceId
-      if(eid)refs.set(eid,{id:eid,title:f.title,source:'Reddit',url:link+'&point='+eid,studyId:id,total:f.point.total})
+      if(eid)refs.set(eid,{id:eid,title:f.title,source:sourceLabel,url:link+'&point='+eid,studyId:id,total:f.point.total})
       const counter=f.againstPoint
-      if(counter)refs.set(counter.evidenceId,{id:counter.evidenceId,title:'反例 · '+f.title,source:'Reddit',url:link+'&point='+counter.evidenceId,studyId:id,total:counter.total})
+      if(counter)refs.set(counter.evidenceId,{id:counter.evidenceId,title:'反例 · '+f.title,source:sourceLabel,url:link+'&point='+counter.evidenceId,studyId:id,total:counter.total})
       return {status:'探索',title:f.title,detail:[f.why,f.boundary,f.action,f.test].filter(Boolean).join(' '),panel:f.section,reference:eid?id+'/'+eid:undefined,counts:[]}
     })
     const p=result.sourceProfile,title=entry.manifest.question
-    const windows=[{studyId:id,source:'Reddit',range:p.timeRange,raw:doc.quality.evidence,analyzed:doc.quality.sources,unit:'发言',sampled:true,engine:'AtlasLab 2.1',dataVersion:result.dataVersion,warnings:doc.quality.warnings,findings}]
-    const limitations=['仅限归档样本，发言与讨论串分开计数。',...doc.quality.warnings]
+    const windows=[{studyId:id,source:sourceLabel,range:p.timeRange,raw:doc.quality.evidence,analyzed:doc.quality.sources,unit:'发言',sampled:true,engine:'AtlasLab 2.1',dataVersion:result.dataVersion,warnings:doc.quality.warnings,findings}]
+    const limitations=[isLibrary?'仅限已选站内资料样本，发言与讨论串分开计数。':'仅限归档样本，发言与讨论串分开计数。',...doc.quality.warnings]
     const text=[title,report.headline,report.summary,...findings.map((f:any)=>f.title+' '+f.detail),...limitations].join('\n')
     return {kind,id,title,url:link,text,canonical,windows,limitations,references:[...refs.values()],createdAt:result.generatedAt,version:result.dataVersion}
   }

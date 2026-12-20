@@ -70,7 +70,7 @@ const SOLUTIONS_DATA = [
   },
   {
     key: 'schedule',
-    tag: 'Reports',
+    tag: 'Schedules',
     titleZh: '定期复查同一研究主题',
     titleEn: 'Revisit a question over time',
     descZh: '用同一套条件定期生成报告。启用计划前查看可用来源、执行时间和费用设置。',
@@ -405,7 +405,7 @@ function MiniCardVisual({ type }: { type: string }) {
   if (type === 'bars') {
     return (
       <div className="hp-sol-mock-inner">
-        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)' }}>DAILY SIGNAL BUCKETS</div>
+        <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)' }}>按日声量分桶</div>
         <svg viewBox="0 0 210 112" style={{ width: '100%', height: 'auto' }}>
           {[42, 68, 0, 84, 56, 92, 64].map((h, i) =>
             h === 0 ? (
@@ -430,8 +430,8 @@ function MiniCardVisual({ type }: { type: string }) {
   return (
     <div className="hp-sol-mock-inner">
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 700, color: 'var(--muted)' }}>
-        <span>OBSERVATION SNAPSHOTS</span>
-        <span style={{ color: 'var(--purple)' }}>kaix · scrapebadger</span>
+        <span>跨平台观测快照</span>
+        <span style={{ color: 'var(--purple)' }}>Reddit · X · Bluesky</span>
       </div>
       <svg viewBox="0 0 210 110" style={{ width: '100%', height: 'auto' }}>
         <line x1="12" y1="24" x2="198" y2="24" stroke="#eef1ef" />

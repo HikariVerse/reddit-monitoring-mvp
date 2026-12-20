@@ -87,11 +87,20 @@
   --wb-on-accent: #20271f;
   --wb-purple: #1f7471;
   --wb-purple-deep: #175754;
+  --brand: var(--wb-purple, #1f7471);
   --wb-teal: #258c89;
   --wb-teal-deep: #1a6f6d;
   --wb-tint: #e6f3f2;
   --wb-teal-tint: #e1f3f2;
   --wb-dark-bg: #151b14;
+
+  /* Source Tier Badge Tokens (Feed & Stories T1 / T1.5 / T2) */
+  --tier-t1-bg: #e3f5ee;
+  --tier-t1-fg: #176b50;
+  --tier-t15-bg: #ebf1fc;
+  --tier-t15-fg: #2859a0;
+  --tier-t2-bg: #f0f2ea;
+  --tier-t2-fg: #485247;
 
   /* DESIGN.md Semantic Aliases — 已迁移至文件末尾的 V3.2 语义令牌区 */
 

@@ -1177,7 +1177,7 @@ export async function executeReportRun(
           ...(typeof runRow.plan_json.parentReportId === 'string' ? { parentReportId: runRow.plan_json.parentReportId,
             regeneratedSectionId: runRow.plan_json.regeneratedSectionId, reusedCompletedNarratives: Object.keys(runRow.narrative_checkpoint_json ?? {}).length } : {}),
           ...(atlas?{atlasStudyId:atlas.study_id}:{}),
-          model:atlas?.manifest.modelPolicy==='approved'?'deepseek-flash': mode === "pure_data"  ? null : llmCfg.model,
+          model:atlas?.manifest.modelPolicy==='approved'?(process.env.ATLAS_LLM_MODEL||process.env.REPORT_LLM_MODEL||llmCfg.model||'deepseek-chat'): mode === "pure_data"  ? null : llmCfg.model,
           promptVersion: [...new Set(calls.map((call) => call.promptVersion ?? 'legacy-unversioned'))].join(' / ') || null,
           schemaVersion: "1.1",
           question: plan.question || plan.topic,

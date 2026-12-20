@@ -565,7 +565,7 @@ export function FeedV2View({ route, actor, modeView, channelScope, params, filte
           )}
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            {channelScope !== 'info' && (
+            {channelScope === 'all' && (
               <select
                 className="wb-select"
                 aria-label={t('Platform filter', '平台筛选')}
@@ -573,11 +573,11 @@ export function FeedV2View({ route, actor, modeView, channelScope, params, filte
                 onChange={(e) => { change('platform', e.target.value); }}
                 style={{ minWidth: 110 }}
               >
-                <option value="">{channelScope === 'social' ? t('All social platforms', '全部社媒') : t('All platforms', '全平台')}</option>
+                <option value="">{t('All platforms', '全平台')}</option>
                 <option value="reddit">Reddit</option>
                 <option value="x">X</option>
                 <option value="bluesky">Bluesky</option>
-                {channelScope === 'all' && <option value="web">Web / Feed</option>}
+                <option value="web">Web / Feed</option>
               </select>
             )}
 

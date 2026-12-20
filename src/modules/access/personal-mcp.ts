@@ -12,6 +12,7 @@ import { quickSearch } from "../archive-analysis/quick-search";
 import { assertStoredReportAccess, listReports, listRuns } from "../reports/sql";
 import { readFeedStream } from "../feed/sql";
 import { assertBrowserExportAllowed, contentVisibility, loadEffectivePolicyForUser } from "../collection/index";
+import { transaction } from "../../storage/db";
 import { AppError, fail } from "../../shared/errors";
 import { tokenHash } from "./sql";
 import { personalPrincipal } from "./personal-principal";
@@ -131,7 +132,8 @@ async function execute(pool: Pool, archive: ArchiveRuntimeFacade, actor: Actor, 
     };
   }
   if (name === "start_explore") {
-    const study = await archive.runExplore(actor, {
+    const requester = await currentActor(pool, actor, "project.save");
+    const study = await archive.runExplore(requester, {
       query: args.query.trim(),
       ...(args.purpose?.trim() ? { purpose: args.purpose.trim() } : {}),
       sourceMode: "platforms",
@@ -140,6 +142,8 @@ async function execute(pool: Pool, archive: ArchiveRuntimeFacade, actor: Actor, 
       useModelTerms: false,
       limit: 500,
     });
+    const key = "mcp_explore_" + hash([requester.sessionId, study.studyId]);
+    await transaction(pool, (client) => recordWrite(client, requester, "project.save", study.studyId, key));
     return {
       studyId: study.studyId,
       query: study.query,

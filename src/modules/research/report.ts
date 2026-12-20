@@ -83,7 +83,7 @@ export function atlasBundle(a:Row,access:ReportScopeSummary['researchAccess']):A
    target.metrics.push({
     id:metric,label:f.title,value:n,formatted:String(n),unit:'串',
     denominator:'支持该判断的去重讨论串',evidenceIds:support,
-    population:{...f.point,label:f.title,savedEvidenceIds:support},detailOnly:true
+    population:{...(f.point ?? { studyId: id, evidenceId: metric, total: support.length }),label:f.title,savedEvidenceIds:support},detailOnly:true
    })
    target.evidenceIds.push(...support,...against)
    const bind={scopeIds:[id],metricIds:[metric],evidenceIds:support}
@@ -131,7 +131,7 @@ export function atlasBundle(a:Row,access:ReportScopeSummary['researchAccess']):A
    top.evidenceIds.push(...support)
    top.narrative!.findings.push({
     scopeIds:[id],metricIds:[],evidenceIds:support,
-    title:`${f.section} · ${f.title}`,
+    title:`${(f.section||'核心发现').trim()} · ${f.title}`,
     text:f.action?`${f.why} 建议：${f.action}`:f.why,
     kind:'interpretation'
    })

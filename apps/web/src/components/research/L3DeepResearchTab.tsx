@@ -685,7 +685,7 @@ export function L3DeepResearchTab({
                           variant="outline"
                           size="xs"
                           disabled={cancelMut.isPending}
-                          onClick={() => void cancelMut.mutateAsync(tk.id)}
+                          onClick={() => cancelMut.mutate(tk.id)}
                         >
                           <Square size={10} />
                           <span>{t('Cancel', '取消')}</span>
@@ -697,7 +697,7 @@ export function L3DeepResearchTab({
                           variant="outline"
                           size="xs"
                           disabled={retryMut.isPending}
-                          onClick={() => void retryMut.mutateAsync(tk.id)}
+                          onClick={() => retryMut.mutate(tk.id)}
                         >
                           <RotateCcw size={11} />
                           <span>{tk.isStale ? t('Re-run', '重跑') : t('Retry', '重试')}</span>
@@ -708,7 +708,7 @@ export function L3DeepResearchTab({
                         variant="ghost"
                         size="icon-xs"
                         disabled={deleteMut.isPending}
-                        onClick={() => void deleteMut.mutateAsync(tk.id)}
+                        onClick={() => deleteMut.mutate(tk.id)}
                         title={t('Delete task', '删除任务')}
                       >
                         <Trash2 size={12} />
@@ -735,7 +735,7 @@ export function L3DeepResearchTab({
             type="button"
             variant="outline"
             size="xs"
-            onClick={() => void retryMut.mutateAsync(activeTask.id)}
+            onClick={() => retryMut.mutate(activeTask.id)}
           >
             <RotateCcw size={11} />
             <span>{t('Re-run Now', '立即重跑')}</span>

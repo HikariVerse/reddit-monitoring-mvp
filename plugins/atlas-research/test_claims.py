@@ -59,4 +59,12 @@ class TestRelations(unittest.TestCase):
         self.assertEqual(f_cnt['admission'],'counter')
         self.assertEqual(f_cnt['exclude'],'反向')
 
+    def test_snap_proof_preserves_exact_quote_slice(self):
+        from claims import snap_proof
+        quote='Battery life dropped after   Three Months of daily use'
+        snapped=snap_proof('dropped after three months',quote)
+        self.assertEqual(snapped,'dropped after   Three Months')
+        self.assertIn(snapped,quote)
+        self.assertEqual(snap_proof('completely unrelated text',quote),'')
+
 if __name__=='__main__':unittest.main()

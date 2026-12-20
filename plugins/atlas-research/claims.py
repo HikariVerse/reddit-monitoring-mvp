@@ -20,6 +20,21 @@ PROMPT = """你是独立核验员，复核同一发言内多条候选主张的�
 不涉动作、结果或缺失填空串。每个片段最多140字符，严禁拼接。"""
 
 
+def snap_proof(proof, quote):
+    if not proof or not quote:
+        return ''
+    if proof in quote:
+        return proof
+    tokens = proof.split()
+    norm_p = ' '.join(tokens).lower()
+    norm_q = ' '.join(quote.split()).lower()
+    if len(norm_p) < min(8, len(norm_q)) or norm_p not in norm_q:
+        return ''
+    pat = r'\s+'.join(re.escape(tok) for tok in tokens)
+    m = re.search(pat, quote, re.I)
+    return m.group(0) if m else ''
+
+
 def denied_target(own, targets):
     # An action span can be genuine while the speaker explicitly disowns its claimed object.
     # Use the complete utterance. A conflicting correction calls for review, never auto-inversion.

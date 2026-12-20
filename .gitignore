@@ -12,6 +12,8 @@ output/
 *.log
 *.db
 *.sqlite
+__pycache__/
+*.pyc
 
 # Per-user agent configuration and local reference material
 .codex/

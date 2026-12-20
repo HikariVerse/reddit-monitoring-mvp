@@ -445,7 +445,7 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
           <div className="pricing-quota-pills">
             <div className="pricing-quota-pill">
               <span>{t('Group Quotas', '分组配额')}</span>
-              <strong>自定义 6 维上限</strong>
+              <strong>自定义全维上限</strong>
             </div>
             <div className="pricing-quota-pill">
               <span>{t('Exceptions', '成员例外')}</span>
@@ -601,7 +601,7 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
           <details className="pricing-faq-item" open>
             <summary>模拟升级提交后，账号权益如何真正生效？</summary>
             <p>
-              本系统采用“模拟结算前台 + 真实工作区审批后台”的闭环设计：用户提交升级申请后，请求会真实写入 PostgreSQL（<code>renewal_requested_at</code>）并记录审计日志；工作区所有者（Owner）在「设置 → 成员与权限」即可看到待处理申请，一键开通 Pro 或授予试用期，全部 6 项日配额立即动态生效。
+              本系统采用“模拟结算前台 + 真实工作区审批后台”的闭环设计：用户提交升级申请后，请求会真实写入 PostgreSQL（<code>renewal_requested_at</code>）并记录审计日志；工作区所有者（Owner）在「设置 → 成员与权限」即可看到待处理申请，一键开通 Pro 或授予试用期，全部研究与协作配额立即动态生效。
             </p>
           </details>
           <details className="pricing-faq-item">

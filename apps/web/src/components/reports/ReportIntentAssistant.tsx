@@ -24,34 +24,56 @@ const BILINGUAL_EXPANSIONS: readonly { match: RegExp; terms: string[] }[] = [
   { match: /\bshoe|跑鞋|越野跑鞋/i, terms: ['running shoes', 'sizing', '宽楦', '缓震', '耐磨', '退换货'] },
 ];
 
-function analyzeReportIntent(topic: string, focus: string): IntentSuggestion | null {
+function analyzeReportIntent(topic: string, focus: string, isEn: boolean): IntentSuggestion | null {
   const raw = `${topic} ${focus}`.trim();
   if (raw.length < 2) return null;
+  const subject = topic.trim() || (isEn ? 'this topic' : '该主题');
 
   let template: ReportTemplateType = 'commerce';
-  let templateLabel = '电商市场研究';
-  let reason = '识别到产品/品类研究主题，推荐重点分析用户需求、痛点、价格带与竞品对比';
-  let focusSuggestions = [
-    `梳理 ${topic.trim()} 的核心使用场景、高频吐槽痛点与购买顾虑`,
-    `对比 ${topic.trim()} 与主要竞品的口碑差异与价格敏感度`,
-  ];
+  let templateLabel = isEn ? 'E-Commerce Market Study' : '电商市场研究';
+  let reason = isEn
+    ? 'Detected product/category research intent — focus on demand, pain points, pricing bands, and competitor comparisons.'
+    : '识别到产品/品类研究主题，推荐重点分析用户需求、痛点、价格带与竞品对比';
+  let focusSuggestions = isEn
+    ? [
+        `Map core usage scenarios, recurring pain points, and purchase blockers for ${subject}`,
+        `Compare ${subject} against top competitors on sentiment, durability, and price sensitivity`,
+      ]
+    : [
+        `梳理 ${subject} 的核心使用场景、高频吐槽痛点与购买顾虑`,
+        `对比 ${subject} 与主要竞品的口碑差异与价格敏感度`,
+      ];
 
   if (/简报|日报|周报|行业|资讯|发布|动态|政策|趋势|release|brief|industry|news|policy/i.test(raw)) {
     template = 'industry';
-    templateLabel = '行业情报简报';
-    reason = '识别到行业动态/事件追踪意图，推荐按资讯事件归并、时间线与核心变化组织报告';
-    focusSuggestions = [
-      `汇总近期 ${topic.trim()} 的关键发布事件、行业动向与媒体观点`,
-      `追踪 ${topic.trim()} 的重要版本更新、合作动态与市场反响`,
-    ];
+    templateLabel = isEn ? 'Industry Briefing' : '行业情报简报';
+    reason = isEn
+      ? 'Detected industry/news tracking intent — organize by event clusters, timeline, and key shifts.'
+      : '识别到行业动态/事件追踪意图，推荐按资讯事件归并、时间线与核心变化组织报告';
+    focusSuggestions = isEn
+      ? [
+          `Summarize recent launches, industry shifts, and media coverage around ${subject}`,
+          `Track major releases, partnerships, and market reception for ${subject}`,
+        ]
+      : [
+          `汇总近期 ${subject} 的关键发布事件、行业动向与媒体观点`,
+          `追踪 ${subject} 的重要版本更新、合作动态与市场反响`,
+        ];
   } else if (/舆情|口碑|危机|热点|声量|吐槽|评价|品牌|mentions|sentiment|social|chatgpt|claude|openai|tesla|apple/i.test(raw)) {
     template = 'social';
-    templateLabel = '社媒舆情洞察';
-    reason = '识别到品牌/热点讨论主题，推荐重点观察跨平台声量趋势、正负口碑与代表原声';
-    focusSuggestions = [
-      `分析 ${topic.trim()} 在 Reddit 与 X 上的正负口碑结构、核心争议与热门功能反馈`,
-      `追踪 ${topic.trim()} 近期讨论声量变化、竞品对比及用户迁移原因`,
-    ];
+    templateLabel = isEn ? 'Social Sentiment Insights' : '社媒舆情洞察';
+    reason = isEn
+      ? 'Detected brand/buzz discussion intent — prioritize cross-platform volume, sentiment split, and verbatim voices.'
+      : '识别到品牌/热点讨论主题，推荐重点观察跨平台声量趋势、正负口碑与代表原声';
+    focusSuggestions = isEn
+      ? [
+          `Analyze positive/negative sentiment, key controversies, and feature feedback on ${subject} across Reddit & X`,
+          `Track recent buzz shifts, competitor comparisons, and user switching triggers for ${subject}`,
+        ]
+      : [
+          `分析 ${subject} 在 Reddit 与 X 上的正负口碑结构、核心争议与热门功能反馈`,
+          `追踪 ${subject} 近期讨论声量变化、竞品对比及用户迁移原因`,
+        ];
   }
 
   const termSet = new Set<string>();
@@ -100,9 +122,9 @@ export function ReportIntentAssistant({
   onSelectFocus: (next: string) => void;
   onUpdatePlan: (next?: ResearchRetrievalPlan) => void;
 }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [customTerm, setCustomTerm] = useState('');
-  const intent = useMemo(() => analyzeReportIntent(topic, focus), [topic, focus]);
+  const intent = useMemo(() => analyzeReportIntent(topic, focus, lang === 'en'), [topic, focus, lang]);
   if (!intent) return null;
 
   const activeTerms = retrievalPlan?.related ?? [];

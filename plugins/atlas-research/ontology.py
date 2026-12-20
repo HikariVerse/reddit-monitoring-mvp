@@ -15,13 +15,13 @@ def repair(req, p, data):
         if not (rej.get('fields') or rej.get('quarantined') or rej.get('schema')):
             continue
         extra = 0
-        # Use smaller 8-item sub-batches for recovery so previously malformed/truncated batches succeed cleanly.
-        step = 8 if rej.get('quarantined') else 16
+        # Use smaller 8-item sub-batches so repair never replays the exact 16-item step_key cache.
+        step = 8
+        existing_refs = {x['ref'] for x in data['facts']}
         for j in range(0, len(part), step):
             chunk = part[j:j + step]
-            # Only retry chunks that yielded very few facts (< 1 per 4 excerpts) or had field rejections.
-            existing_refs = {x['ref'] for x in data['facts']}
-            if rej.get('quarantined') and sum(1 for r in chunk if r['ref'] in existing_refs) >= len(chunk) // 2:
+            # Only retry chunks that yielded very few facts (< 50% excerpt coverage).
+            if sum(1 for r in chunk if r['ref'] in existing_refs) >= max(1, len(chunk) // 2):
                 continue
             try:
                 fs, _ = batch(req, p, chunk)

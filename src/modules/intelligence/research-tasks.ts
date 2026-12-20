@@ -13,7 +13,7 @@ import type {
 import { fail } from "../../shared/errors";
 import { transaction } from "../../storage/db";
 import { contentVisibility } from "../collection/index";
-import { buildScopedSql, resolveResearchContext } from "../projects/index";
+import { assertProjectWritable, buildScopedSql, resolveResearchContext } from "../projects/index";
 import {
   runSentimentAnalysisTask,
   runTopicDiscoveryTask,
@@ -333,6 +333,7 @@ export async function createResearchTask(
   projectId: string,
   input: CreateResearchTaskRequest,
 ): Promise<L3ResearchTaskRecord> {
+  await assertProjectWritable(pool, actor, projectId);
   const ctx = await resolveResearchContext(pool, actor, projectId, input.scope);
   if (ctx.scope.emptySelection) {
     fail(422, "请至少选择一个关键词或数据批次后再启动深入分析任务。");
@@ -392,6 +393,7 @@ export async function cancelResearchTask(
   projectId: string,
   taskId: string,
 ): Promise<L3ResearchTaskRecord> {
+  await assertProjectWritable(pool, actor, projectId);
   const ctx = await resolveResearchContext(pool, actor, projectId, {});
   const ctrl = activeControllers.get(taskId);
   if (ctrl) ctrl.abort();
@@ -418,6 +420,7 @@ export async function retryResearchTask(
   projectId: string,
   taskId: string,
 ): Promise<L3ResearchTaskRecord> {
+  await assertProjectWritable(pool, actor, projectId);
   const ctx = await resolveResearchContext(pool, actor, projectId, {});
   const { rows: [existing] } = await pool.query<TaskRow>(
     `SELECT * FROM intel_research_task WHERE id = $1 AND project_id = $2`,
@@ -456,6 +459,7 @@ export async function deleteResearchTask(
   projectId: string,
   taskId: string,
 ): Promise<{ deleted: true; taskId: string }> {
+  await assertProjectWritable(pool, actor, projectId);
   await resolveResearchContext(pool, actor, projectId, {});
   const ctrl = activeControllers.get(taskId);
   if (ctrl) ctrl.abort();

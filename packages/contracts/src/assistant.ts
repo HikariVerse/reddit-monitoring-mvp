@@ -39,7 +39,7 @@ export type Conversation = {
 };
 
 const pages = new Set(['/','/focus','/product','/app/feed','/ai','/assistant','/content','/projects','/explore','/reports','/reports/new','/sources','/workspace','/settings','/docs','/guide','/admin/queue']);
-const keys = ['view','scope','tab','guide','channel','studyId','evidenceId','evidenceStudyId','projectId','monitorId','window','mode','includeNews','compare',
+const keys = ['view','scope','tab','guide','channel','studyId','evidenceId','evidenceStudyId','point','projectId','monitorId','window','mode','includeNews','compare',
   'feedIds','offset','orderVersion','storyTopic','storyFrom','storyTo','drillTier','drillSourceId','drillGroup','drillLang','includeTrends','diverse',
   'sourceGroup','storyTerm','query','q','sourceId','platform','event','vendor','eventType','eventStatus','precision','from','to','language','tier','date','asOf','panel','topic'];
 
@@ -77,7 +77,7 @@ export function pageTarget(path: string) {
   const platform = params.get('platform');
   return {route,projectId,reportId,reportPair:params.get('compare')?.split(','),studyId,topic:topic?.slice(0,256),
     platform: (platform==='reddit'||platform==='x'||platform==='web' ? platform : undefined) as Plan['platform'],
-    evidenceId:params.get('evidenceId')??undefined, evidenceStudyId:params.get('evidenceStudyId')??undefined};
+    evidenceId:params.get('evidenceId')??params.get('point')??undefined, evidenceStudyId:params.get('evidenceStudyId')??undefined};
 }
 
 function topicIn(question:string) {

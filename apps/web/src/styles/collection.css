@@ -665,7 +665,7 @@
 .archive-fields-wrap { border: 0; min-width: 0; padding: 0; }
 .archive-months { display: flex; flex-wrap: wrap; gap: .75rem 1rem; border: 0; padding: 0; }
 .archive-months legend { margin-bottom: .5rem; }
-.archive-months small { display: block; color: var(--muted-foreground); }
+.archive-months small { display: block; color: var(--muted); }
 .archive-results { display: grid; gap: .75rem; list-style: none; padding: 0; }
 .archive-results li { display: grid; gap: .4rem; border: 1px solid var(--border); border-radius: .6rem; padding: .85rem; }
 .archive-results li > button, .archive-thread > button { justify-self: start; }

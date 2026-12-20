@@ -7,19 +7,18 @@
   position: fixed;
   inset: 0;
   z-index: 950;
-  background: var(--paper);
+  background: var(--paper, #f7f8f4);
+  isolation: isolate;
   overflow-y: auto;
   overflow-x: hidden;
-  animation: authFadeIn 0.24s var(--e-out, cubic-bezier(0.22, 0.68, 0, 1));
+  animation: authFadeIn 0.14s var(--e-out, cubic-bezier(0.22, 0.68, 0, 1));
 }
 
 @keyframes authFadeIn {
   from {
-    opacity: 0;
     transform: translateY(6px);
   }
   to {
-    opacity: 1;
     transform: none;
   }
 }

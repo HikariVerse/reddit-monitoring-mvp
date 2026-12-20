@@ -17,7 +17,7 @@ import {hydrateActorByUserId} from '../reports/report-actor'
 import {transaction} from '../../storage/db'
 import {AppError,fail} from '../../shared/errors'
 import {inferIntent} from './intent'
-import {compute,hash,paidAllowed,modelReady,budgetLimit} from './worker'
+import {compute,hash,paidAllowed,modelReady,modelReadyAsync,budgetLimit} from './worker'
 type Row=Record<string,any>
 const enabled=()=>process.env.ATLAS_ENABLED==='1'
 async function source(d:Deps,a:Actor){
@@ -244,8 +244,13 @@ export function registerResearch(app:FastifyInstance,d:Deps){
   if(!Number.isSafeInteger(until)||until<Date.now()||seal(actor,p,until)!==r.body.planToken)fail(409,'plan_changed')
   const k=r.headers['idempotency-key']
   if(typeof k!=='string'||!/^[a-zA-Z0-9_-]{4,110}$/.test(k))fail(400,'idempotency_required')
+  let resolvedProjectId=p.scope?.projectId
+  if(!resolvedProjectId&&p.baseStudyId){
+   const {rows:[savedStudy]}=await d.pool.query<{project_id:string|null}>('SELECT project_id FROM report_explore_study WHERE study_id=$1 AND owner_user_id=$2',[p.baseStudyId,actor.userId])
+   if(savedStudy?.project_id)resolvedProjectId=savedStudy.project_id
+  }
   const run=await startOrReuseReportRun(d,actor,{title:p.question.slice(0,100),topic:p.topic,question:p.question,
-    template:p.template||'commerce',primarySource:p.source==='library'?'pg_content':'archive',projectId:p.scope?.projectId,idempotencyKey:'atlas_'+(p.modelPolicy==='approved'?hash(r.body.planToken):k),skipLlm:true,useModelTerms:false},
+    template:p.template||'commerce',primarySource:p.source==='library'?'pg_content':'archive',projectId:resolvedProjectId,idempotencyKey:'atlas_'+(p.modelPolicy==='approved'?hash(r.body.planToken):k),skipLlm:true,useModelTerms:false},
     {executionKind:p.objective,atlas:p})
   return res.code(202).send({runId:run.id,state:run.state,pollUrl:'/v1/reports/runs/'+run.id})
  })
@@ -278,8 +283,9 @@ export function registerResearch(app:FastifyInstance,d:Deps){
    const usage=await researchUsage(d.pool,a.userId)
    const {dailySmart,dailyDeep,studyCents,monthCents,parallelStudies,studyWindows,multiSource,tier}=plan
    const modelLimit=Math.min(budgetLimit(),15000000,studyCents*10000,Math.max(0,monthCents*10000-usage.spent))
+   const providerReady=await modelReadyAsync(d)
    items.sort((x,y)=>+y.created_at - +x.created_at)
-   return {items,rights:{dailySmart,dailyDeep,studyCents,monthCents,parallelStudies,studyWindows,multiSource,tier,usage},providerAvailable:modelReady(),canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:modelReady()&&dailySmart>usage.smart&&modelLimit>=100000,modelLimit,canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
+   return {items,rights:{dailySmart,dailyDeep,studyCents,monthCents,parallelStudies,studyWindows,multiSource,tier,usage},providerAvailable:providerReady,canWrite:process.env.ATLAS_WRITE==='1',modelEnabled:providerReady&&dailySmart>usage.smart&&modelLimit>=100000,modelLimit,canSchedule:process.env.ATLAS_SCHEDULE==='1',months:current?.months??[],archiveAvailable:!!current}
  })
  api.post('/v1/research/studies/:id/project',{config:write,schema:{params}},async r=>{
    if(process.env.ATLAS_WRITE!=='1')fail(403,'research_read_only')
@@ -317,7 +323,12 @@ export function registerResearch(app:FastifyInstance,d:Deps){
   const filters=r.body.filters||{}
   if(filters.start&&filters.end&&filters.start>filters.end)fail(422,'filter_range_invalid')
   const cached=x.knowledge.analysis[op]
-  if(cached&&!Object.values(filters).some(v=>Array.isArray(v)?v.length:v)){
+  const hasActiveFilter=Object.entries(filters).some(([k,v])=>{
+   if(k==='min_threads')return typeof v==='number'&&v>1
+   if(Array.isArray(v))return v.length>0
+   return Boolean(v)
+  })
+  if(cached&&!hasActiveFilter){
    return {...cached,chart:x.knowledge.charts.find((c:Row)=>c.key===op)?.type}
   }
   const result=await compute(d,'',{operation:op,intent:x.manifest,base:{plan:x.knowledge.plan,facts:x.knowledge.facts},filters:r.body.filters},async()=>{},async()=>{})

@@ -29,18 +29,26 @@ function atlasEndpoint(baseUrl?:string){
  const raw=(process.env.ATLAS_LLM_BASE_URL||(process.env.DEEPSEEK_API_KEY?'https://api.deepseek.com':baseUrl||process.env.REPORT_LLM_BASE_URL||'https://api.deepseek.com')).trim().replace(/\/+$/,'')
  return raw.endsWith('/chat/completions')?raw:raw+'/chat/completions'
 }
-function atlasModel(fallback?:string){
- return (process.env.ATLAS_LLM_MODEL||process.env.REPORT_LLM_MODEL||fallback||'deepseek-flash').trim()
+export function atlasModel(fallback?:string){
+ return (process.env.ATLAS_LLM_MODEL||process.env.REPORT_LLM_MODEL||fallback||'deepseek-chat').trim()
 }
 export const modelReady=()=>process.env.ATLAS_MODEL_ENABLED==='1'&&!!atlasApiKey()&&budgetLimit()>0
-export const paidAllowed=(arg:Payload)=>modelReady()&&arg.strategy==='fresh'&&arg.modelPolicy==='approved'&&arg.maxTokens>0
+export async function modelReadyAsync(deps?:Pick<ReportOrchestratorDeps,'resolveReportLlm'>){
+ if(process.env.ATLAS_MODEL_ENABLED!=='1'||budgetLimit()<=0)return false
+ if(atlasApiKey())return true
+ if(!deps?.resolveReportLlm)return false
+ const cfg=readReportLlmConfig(await deps.resolveReportLlm().catch(()=>undefined))
+ return cfg.source!=='disabled'&&cfg.enabled&&!!cfg.apiKey
+}
+export const paidAllowed=(arg:Payload,ready=modelReady())=>ready&&arg.strategy==='fresh'&&arg.modelPolicy==='approved'&&arg.maxTokens>0
 const stages=['plan','plan-short','focus','challenge','extract','ground-keyed','concepts','lexical-scope','admission','relations','predicate','actions','synthesize-cluster','brief','review']
 export async function generate(deps:ReportOrchestratorDeps,id:string,arg:Payload,m:Payload,verify:()=>Promise<void>){
  const {pool}=deps
- if(!paidAllowed(arg)||arg.modelPolicy!=='approved'||!stages.includes(m.stage))fail(403,'model_not_granted')
  const cfg=readReportLlmConfig(await deps.resolveReportLlm?.())
  if(cfg.source==='disabled')fail(403,'provider_override')
  const apiKey=atlasApiKey()||(cfg.enabled?cfg.apiKey:'')
+ const ready=process.env.ATLAS_MODEL_ENABLED==='1'&&!!apiKey&&budgetLimit()>0
+ if(!paidAllowed(arg,ready)||arg.modelPolicy!=='approved'||!stages.includes(m.stage))fail(403,'model_not_granted')
  if(!apiKey)fail(403,'model_not_granted')
  const endpoint=atlasEndpoint(cfg.enabled?cfg.baseUrl:undefined)
  const model=atlasModel(cfg.enabled?cfg.model:undefined)
@@ -65,7 +73,7 @@ export async function generate(deps:ReportOrchestratorDeps,id:string,arg:Payload
   fail(409,'no_model_replay')
  }
  const ceiling=estimateMaximumTokens(messages,m.limit)+2048
- const cap=2*ceiling+6*m.limit
+ const cap=2*ceiling+8*m.limit
  const hold=await sharedModelBudget(pool,{runId:id,purpose:['synthesize-cluster','brief','review'].includes(m.stage)?'report':m.stage==='plan'||m.stage==='plan-short'?'terms':'evidence'}).reserve(ceiling,Math.max(cfg.maxDailyTokens,10000000),180000)
  try {
   await verify()

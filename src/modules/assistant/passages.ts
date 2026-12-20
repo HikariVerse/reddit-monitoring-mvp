@@ -44,11 +44,14 @@ export const words=(s:string)=>{
   return [...terms].slice(0,90);
 };
 
-// Index verified fact labels locally. Never add generated translations to the quoted text.
-export function factLabels(facts:ReadonlyArray<{ref:string;object:string;theme:string;scene:string;argument:string;effect:string;exclude?:string;duplicateOf?:string}>){
+// Index verified fact labels locally (including admitted counter-examples and contextual signals). Never add generated translations to the quoted text.
+export function factLabels(facts:ReadonlyArray<{ref:string;object:string;theme:string;scene:string;argument:string;effect:string;exclude?:string;admission?:string;duplicateOf?:string}>){
   const labels=new Map<string,string>();
-  for(const f of facts)if(!f.exclude&&!f.duplicateOf){
-    labels.set(f.ref, [labels.get(f.ref),f.object,f.theme,f.scene,f.argument,f.effect].join(' ').toLowerCase());
+  for(const f of facts){
+    const admitted=!f.exclude||f.admission==='counter'||f.admission==='contextual'||f.exclude==='反向'||f.exclude==='旁证';
+    if(admitted&&!f.duplicateOf){
+      labels.set(f.ref, [labels.get(f.ref),f.object,f.theme,f.scene,f.argument,f.effect].join(' ').toLowerCase());
+    }
   }
   return labels;
 }
@@ -86,8 +89,9 @@ export async function readPack(deps:Reader,actor:Actor,doc:DocumentTarget,questi
     const {readArtifact}=await import('../research/service.js')
     const item=await readArtifact({pool,archiveRuntime:archive},actor,doc.id)
     const labels=factLabels(item.knowledge.facts)
+    const isLibrary = item.manifest?.source === 'library';
     const passages:Passage[]=item.knowledge.evidence.map((e:any,i:number)=>({
-      indexTerms:labels.get(e.ref)??'',number:i+1,source:'Reddit · '+e.role,text:cleanExcerpt([e.title,e.context,e.body].filter(Boolean).join(' · '),720),
+      indexTerms:labels.get(e.ref)??'',number:i+1,source:(isLibrary?(e.platform||'站内资料'):'Reddit')+' · '+e.role,text:cleanExcerpt([e.title,e.context,e.body].filter(Boolean).join(' · '),720),
       day:e.date,href:'/explore?view=atlas&studyId='+encodeURIComponent(doc.id)+'&window='+i
     }))
     return {title:cleanExcerpt(brief.title,120),passages,sampled:true,groups:new Set(item.knowledge.evidence.map((e:any)=>e.thread)).size,

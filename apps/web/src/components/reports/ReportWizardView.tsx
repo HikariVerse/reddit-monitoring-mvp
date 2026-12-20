@@ -947,9 +947,15 @@ export function ReportWizardView({
                   template={template}
                   retrievalPlan={retrievalPlan}
                   onSelectTemplate={(next) => {
+                    if (next === template) return;
                     setTemplate(next);
-                    if (next === 'industry') setPlatforms(['web']);
+                    setSelectedSections([]);
+                    setConfirmedPlan(null);
+                    setExtraCollect(false);
+                    setMode('comprehensive');
+                    if (template === 'industry' && primarySource === 'platforms') setPlatforms(['web', 'reddit', 'x']);
                     setDiscovery(null);
+                    if (next === 'industry' && primarySource === 'platforms') setPlatforms(['web']);
                   }}
                   onSelectFocus={(next) => setFocus(next)}
                   onUpdatePlan={(next) => {

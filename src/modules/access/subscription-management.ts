@@ -7,15 +7,22 @@ import { Limits, getEffectiveEntitlements } from "./subscriptions";
 
 export const Preference = Type.Object({
   action: Type.Union([Type.Literal("request"),Type.Literal("withdraw"),Type.Literal("end")]),
+  targetTier: Type.Optional(Type.Union([Type.Literal("pro"), Type.Literal("team")])),
+  billingCycle: Type.Optional(Type.Union([Type.Literal("monthly"), Type.Literal("yearly")])),
+  paymentMethod: Type.Optional(Type.Union([Type.Literal("wechat"), Type.Literal("alipay"), Type.Literal("bank")])),
+  needInvoice: Type.Optional(Type.Boolean()),
+  note: Type.Optional(Type.String({ maxLength: 500 })),
 }, {additionalProperties:false});
 
-export async function changePreference(pool:Pool, actor:Actor, {action}:Static<typeof Preference>) {
+export async function changePreference(pool:Pool, actor:Actor, input:Static<typeof Preference>) {
+  const { action, targetTier, billingCycle, paymentMethod, needInvoice, note } = input;
   if (actor.clientKind !== "browser") fail(403,"Browser required");
   return transaction(pool,async db=>{
     const plan = await getEffectiveEntitlements(db,actor.userId,true);
-    if (action==="request" && plan.tier==="pro" && !plan.expiresAt) fail(409,"长期 Pro 无需续期");
+    const isTeamInquiry = action === "request" && targetTier === "team";
+    if (action==="request" && !isTeamInquiry && plan.tier==="pro" && !plan.expiresAt) fail(409,"长期 Pro 无需续期");
     if (action==="end" && (plan.tier!=="pro" || !plan.expiresAt)) fail(409,"当前没有限期 Pro");
-    if ((action==="request" && plan.renewalRequestedAt) ||
+    if ((!isTeamInquiry && action==="request" && plan.renewalRequestedAt) ||
         (action==="withdraw" && !plan.renewalRequestedAt) ||
         (action==="end" && plan.endRequested && !plan.renewalRequestedAt)) return {changed:false};
     await db.query(`UPDATE app_user SET
@@ -24,7 +31,7 @@ export async function changePreference(pool:Pool, actor:Actor, {action}:Static<t
       WHERE id=$1`, [actor.userId,action]);
     await db.query(`INSERT INTO app_audit_log(id,actor_user_id,action,resource_type,resource_id,meta_json)
       VALUES(gen_random_uuid(),$1,'subscription.preference','app_user',$1::uuid::text,$2)`,
-      [actor.userId,{action,tier:plan.tier,expiry:plan.expiresAt}]);
+      [actor.userId,{action,tier:plan.tier,expiry:plan.expiresAt,targetTier:targetTier??'pro',billingCycle:billingCycle??null,paymentMethod:paymentMethod??null,needInvoice:Boolean(needInvoice),note:note?.trim()||null}]);
     return {changed:true};
   });
 }

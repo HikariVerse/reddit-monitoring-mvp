@@ -38,11 +38,14 @@ async function describe(pool: Pool, runtime: AssetResearchRuntime, actor: Actor,
   }
   const dimensions = Object.entries(page.predicate).filter(([key, value]) => /^(brand|attribute|scenario|stage|period|sentiment|state|group|day|pain_theme)/.test(key) && typeof value === "string")
     .map(([, value]) => value).join(" · ");
+  const firstDoc = document ?? page.items[0] ?? null;
+  const selectionLabel = typeof (page as { selection?: { label?: unknown } }).selection?.label === "string"
+    ? (page as { selection?: { label?: string } }).selection!.label : "";
   return {
     id: row.id, kind: row.kind, studyId: row.study_id, evidenceId: row.evidence_id,
     intersectEvidenceIds: row.intersection_ids, documentId: row.document_id, documentOffset: row.document_offset, projectId: row.project_id,
-    title: document?.title || [study.response.query, metric?.title, dimensions].filter(Boolean).join(" · ") || "Research finding",
-    excerpt: document ? (document.focus || document.text).slice(0, 800) : "",
+    title: document?.title || [study.response.query, metric?.title || selectionLabel, dimensions].filter(Boolean).join(" · ") || firstDoc?.title || "Research finding",
+    excerpt: firstDoc ? (firstDoc.focus || firstDoc.text).slice(0, 800) : "",
     count: row.document_id ? 1 : page.total, dataVersion: study.dataVersion,
     result: row.kind === "finding" && metric ? { title: metric.title, unit: metric.unit, method: metric.method, values: selectedValues(metric.data) ?? {} } : null,
     createdAt: row.created_at.toISOString(),
@@ -50,7 +53,8 @@ async function describe(pool: Pool, runtime: AssetResearchRuntime, actor: Actor,
 }
 
 export async function saveResearchAsset(pool: Pool, runtime: AssetResearchRuntime, actor: Actor, input: ResearchAssetInput) {
-  if ((input.kind === "evidence") !== Boolean(input.documentId)) fail(422, "asset_document_required");
+  const isAtlasEvidencePoint = input.kind === "evidence" && input.studyId.startsWith("atlas_") && Boolean(input.evidenceId);
+  if (!isAtlasEvidencePoint && (input.kind === "evidence") !== Boolean(input.documentId)) fail(422, "asset_document_required");
   if (input.projectId) await assertProjectWritable(pool, actor, input.projectId);
   const row: AssetRow = { id: randomUUID(), kind: input.kind, study_id: input.studyId, evidence_id: input.evidenceId,
     intersection_ids: [...(input.intersectEvidenceIds ?? [])].sort(), document_id: input.documentId ?? null,

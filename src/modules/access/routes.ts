@@ -377,6 +377,13 @@ export async function accessRoutes(
             dailyEmails: Number(row.limits?.dailyEmails ?? (row.tier === "pro" ? 30 : 3)),
             maxSchedules: Number(row.limits?.maxSchedules ?? (row.tier === "pro" ? 20 : 3)),
             minMinutes: Number(row.limits?.minMinutes ?? (row.tier === "pro" ? 60 : 1440)),
+            dailySmart: Number(row.limits?.dailySmart ?? (row.tier === "pro" ? 5 : 1)),
+            dailyDeep: Number(row.limits?.dailyDeep ?? (row.tier === "pro" ? 2 : 0)),
+            studyCents: Number(row.limits?.studyCents ?? (row.tier === "pro" ? 400 : 80)),
+            monthCents: Number(row.limits?.monthCents ?? (row.tier === "pro" ? 4000 : 500)),
+            studyWindows: Number(row.limits?.studyWindows ?? (row.tier === "pro" ? 500 : 180)),
+            parallelStudies: Number(row.limits?.parallelStudies ?? (row.tier === "pro" ? 2 : 1)),
+            multiSource: Boolean(row.limits?.multiSource ?? (row.tier === "pro")),
           },
           workspace: {
             maxProjects: Number(row.max_projects ?? (row.tier === "pro" ? 20 : 3)),

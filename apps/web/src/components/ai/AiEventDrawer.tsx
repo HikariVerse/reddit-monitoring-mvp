@@ -2,7 +2,7 @@
 import '../../styles/workbench-ui.css';
 import { Drawer, DrawerContent, DrawerTitle } from '../ui/drawer';
 import { aiLabel, displayEventDate, eventStatuses, eventTypes, sourceTiers } from './aiReading';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Check, Compass, Copy, ExternalLink, ShieldCheck } from 'lucide-react';
 import { useAiEventDetailQuery } from '../../api/ai-client';
 import { useI18n } from '../../i18n/translations';
@@ -21,13 +21,15 @@ export function AiEventDrawer({ eventId, onClose, onSelectEvent, onOpenContent,o
   const { t, lang } = useI18n();
   const [renderNow] = useState(() => Date.now());
   const detailQ = useAiEventDetailQuery(eventId);
+  const lastEventRef = useRef(detailQ.data);
+  if (detailQ.data) lastEventRef.current = detailQ.data;
   const [share, setShare] = useState<'copied' | 'failed'>();
   useEffect(() => {
     if (!share) return;
     const timer = window.setTimeout(() => setShare(undefined), 2400);
     return () => window.clearTimeout(timer);
   }, [share]);
-  const ev = detailQ.data;
+  const ev = eventId ? detailQ.data : lastEventRef.current;
   const copyShareUrl = async () => {
     if (!eventId) return;
     try {
