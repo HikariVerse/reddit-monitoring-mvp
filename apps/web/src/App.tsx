@@ -22,6 +22,7 @@ const AiNewsPage = lazy(() => import('./pages/AiNewsPage').then((m) => ({ defaul
 const GuidePage = lazy(() => import('./pages/GuidePage').then((m) => ({ default: m.GuidePage })));
 const DocsPage = lazy(() => import('./pages/DocsPage').then((m) => ({ default: m.DocsPage })));
 const PricingPage = lazy(() => import('./pages/PricingPage').then((m) => ({ default: m.PricingPage })));
+const CommerceSimulatorPage = lazy(() => import('./pages/CommerceSimulatorPage').then((m) => ({ default: m.CommerceSimulatorPage })));
 const Homepage = lazy(() => import('./pages/Homepage').then((m) => ({ default: m.Homepage })));
 const StoriesPage = lazy(() =>
   import('./pages/StoriesPage').then((m) => ({ default: m.StoriesPage })),
@@ -57,12 +58,13 @@ const ReportsPage = lazy(() =>
 
 type AppRoute = PublicRoute | '/guide' | WorkbenchRoute;
 
-const PUBLIC_ROUTES: PublicRoute[] = ['/', '/focus', '/product', '/ai', '/pricing', '/docs'];
+const PUBLIC_ROUTES: PublicRoute[] = ['/', '/focus', '/product', '/ai', '/pricing', '/simulator', '/docs'];
 
 const WORKBENCH_ROUTES: WorkbenchRoute[] = [
   '/reports',
   '/app/feed',
   '/explore',
+  '/simulator',
   '/projects',
   '/content',
   '/sources',
@@ -496,7 +498,7 @@ export function App() {
     );
   }
 
-  if ((PUBLIC_ROUTES.includes(loc.pathname as PublicRoute) || loc.pathname === '__not_found__') && !(actor && loc.pathname === '/ai')) {
+  if ((PUBLIC_ROUTES.includes(loc.pathname as PublicRoute) || loc.pathname === '__not_found__') && !(actor && (loc.pathname === '/ai' || loc.pathname === '/simulator'))) {
     return (
       <LangContext.Provider value={{ lang, setLang, t }}>
         <ThemeProvider>
@@ -543,6 +545,12 @@ export function App() {
               {loc.pathname === '/pricing' && (
                 <Suspense fallback={<PageFallback label={t('Loading subscription plans...', '正在加载方案与定价…')} />}>
                   <PricingPage actor={actor} onNavigate={navigate} onOpenAuth={openAuth} />
+                </Suspense>
+              )}
+
+              {loc.pathname === '/simulator' && (
+                <Suspense fallback={<PageFallback label={t('Loading profit simulator...', '正在加载选品利润沙盘…')} />}>
+                  <CommerceSimulatorPage search={loc.search} onNavigate={navigate} />
                 </Suspense>
               )}
 
@@ -694,6 +702,12 @@ export function App() {
               )}
 
               {workbenchRoute === '/explore' && actor && <ExplorePage key={loc.search} owner={actor.userId} search={loc.search} onNavigate={navigate} />}
+
+              {workbenchRoute === '/simulator' && (
+                <Suspense fallback={<PageFallback label={t('Loading profit simulator...', '正在加载选品利润沙盘…')} />}>
+                  <CommerceSimulatorPage embedded search={loc.search} onNavigate={navigate} />
+                </Suspense>
+              )}
 
               {workbenchRoute === '/projects' && actor && (
                 <ProjectsPage

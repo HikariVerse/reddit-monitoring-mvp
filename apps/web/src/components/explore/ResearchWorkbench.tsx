@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { BookOpenCheck, ChartNoAxesCombined, MessagesSquare, Plus, Quote, RefreshCw } from 'lucide-react';
+import { BookOpenCheck, Calculator, ChartNoAxesCombined, MessagesSquare, Plus, Quote, RefreshCw } from 'lucide-react';
 import { Button } from '../ui/button';
 import { useExploreStudy } from '../../api/exploreStudy';
 import { ExploreInsightsWorkspace } from './ExploreInsightsWorkspace';
@@ -121,6 +121,22 @@ export function ResearchWorkbench({
             <Button size="xs" variant="outline" onClick={ask}>
               <MessagesSquare size={14} />
               追问助手
+            </Button>
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() =>
+                go(
+                  '/simulator?' +
+                    new URLSearchParams({
+                      topic: snapshot.query || '',
+                      studyId: id,
+                    }).toString(),
+                )
+              }
+            >
+              <Calculator size={14} />
+              利润沙盘
             </Button>
             <Button size="xs" variant="ghost" onClick={() => go('/explore?mode=data')}>
               <Plus size={14} />

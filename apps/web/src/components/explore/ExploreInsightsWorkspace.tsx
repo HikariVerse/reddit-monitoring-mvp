@@ -3,6 +3,7 @@ import { ExploreMeaningPicker } from './ExploreMeaningPicker';
 import { consumerQuestion } from '../../../../../packages/contracts/src/consumer';
 import { ConsumerBoard } from '../ConsumerBoard';
 import { ExploreOverviewMatrix } from './ExploreOverviewMatrix';
+import { CommerceActionCard } from './CommerceActionCard';
 import { ExploreSidebarNav } from './ExploreSidebarNav';
 import { ExploreSynthesis } from './ExploreSynthesis';
 import { recommendExplorePanels } from './explorePanelRecommend';
@@ -1072,6 +1073,9 @@ export function ExploreInsightsWorkspace({
               source={result.sourceProfile.sourceLabel} onOpen={(ref,title)=>setEvidenceState({studyId:result.studyId,evidenceId:ref,title})}/>}
             {!activeScenario&&!focusPanel&&result?.semanticContext?.consumer&&<ExploreResearchSummary key={result.studyId} studyId={result.studyId}
                 title="跨案例核查 · 触发条件、实际结果与反例"/>}
+            {!activeScenario&&!focusPanel&&result.sourceProfile.sampleUnit !== 'article_event' && (
+              <CommerceActionCard study={result} onNavigate={onNavigate} />
+            )}
             {/* Compact Cross-Source Synthesis Highlight (only in multi-platform overview when valid leads exist) */}
             {!activeScenario&&!focusPanel&&crossChecks.length > 0 && crossChecks[0].status !== 'gap' && (
               <div className="ex-highlights">

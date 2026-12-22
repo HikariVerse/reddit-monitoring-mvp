@@ -184,7 +184,7 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
           team: '完整 RBAC + 强制 MFA',
         },
         {
-          name: t('Subscription Group & Personal Exceptions', '分组批量配额（subscription_group）与个人例外'),
+          name: t('Team Group Quotas & Member Exceptions', '多店铺/团队分组批量配额与成员临时扩容'),
           free: false,
           pro: false,
           team: true,
@@ -273,10 +273,29 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
 
         <p className="pricing-sim-note">
           {t(
-            'Simulated commercialization environment: pricing and checkout are for showcase; quota enforcement and admin approvals run on live PostgreSQL policies.',
-            '说明：当前报价与结账流程为商业化模拟展示（不接入真实支付扣款），所有配额数值、升级申请与管理员核准均实时运行在平台真实订阅引擎之上。',
+            'Simulated commercialization environment: pricing and checkout are for showcase; quota enforcement and admin approvals run on live platform subscription policies.',
+            '说明：当前报价与结账流程为 SaaS 商业化模拟展示（不接入真实支付扣款），所有配额数值、升级申请与管理员核准均实时运行在平台真实订阅引擎之上。',
           )}
         </p>
+
+        <ol className="pricing-loop-stepper" aria-label={t('SaaS commercialization simulation flow', 'SaaS 商业化模拟闭环步骤')}>
+          <li>
+            <strong>01</strong>
+            <span>{t('Compare plans & ROI', '对比套餐与调研 ROI')}</span>
+          </li>
+          <li>
+            <strong>02</strong>
+            <span>{t('Simulate checkout', '微信/支付宝/对公模拟下单')}</span>
+          </li>
+          <li>
+            <strong>03</strong>
+            <span>{t('Live admin approval', '工作区管理员实时核准')}</span>
+          </li>
+          <li>
+            <strong>04</strong>
+            <span>{t('Live quota enforcement', '工作台研究与自动化配额生效')}</span>
+          </li>
+        </ol>
       </section>
 
       {/* 2. Three-Tier Plan Cards */}
@@ -429,8 +448,8 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
           </div>
           <p className="pricing-price-sub">
             {isYearly
-              ? t('Annual contract · Custom seat & archive expansion', '年付方案 · 支持按需增购席位与私有 R4 归档')
-              : t('Flexible team seats · Dedicated onboarding', '支持分组配额覆盖（subscription_group）与专属支持')}
+              ? t('Annual contract · Custom seat & archive expansion', '年付方案 · 支持按需增购席位与私有历史归档')
+              : t('Flexible team seats · Dedicated onboarding', '支持团队分组配额统一管理与专属上手支持')}
           </p>
 
           <button
@@ -462,10 +481,10 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
           </div>
 
           <ul className="pricing-feature-list">
-            <li><Check size={15} /><span>基于 <code>subscription_group</code> 的团队批量权益下发与到期管理</span></li>
-            <li><Check size={15} /><span>支持为重点分析师配置周期性个人例外配额（<code>plan_exception</code>）</span></li>
-            <li><Check size={15} /><span>独立 LLM / 采集 API 凭证加密存储、主密钥轮换与预算熔断</span></li>
-            <li><Check size={15} /><span>私有化 Docker 部署、专属 R4 归档扩容与全站操作审计日志</span></li>
+            <li><Check size={15} /><span>支持按店铺或业务线创建团队分组，批量下发与续期管理成员权益</span></li>
+            <li><Check size={15} /><span>大促或选品高峰期支持为重点运营配置限时个人扩容配额</span></li>
+            <li><Check size={15} /><span>独立大模型与采集 API 凭证加密托管、密钥轮换与预算熔断护栏</span></li>
+            <li><Check size={15} /><span>支持私有化部署、专属历史买家归档库扩容与全站操作审计追踪</span></li>
           </ul>
         </article>
       </section>
@@ -476,8 +495,8 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
           <h2>{t('Complete Capability & Entitlement Matrix', '完整能力与配额权益对比')}</h2>
           <p>
             {t(
-              'Every quota figure below reflects live server policy settings in plan_collection_policy.',
-              '下表中的全部定量配额均直接同步自后台 plan_collection_policy 策略表，与工作台实时校验一致。',
+              'Every quota figure below is synced directly from the live platform entitlement policy engine.',
+              '下表中的全部定量配额均实时同步自平台订阅策略引擎，与工作台实际拦截和放行规则完全一致。',
             )}
           </p>
         </div>
@@ -601,7 +620,7 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
           <details className="pricing-faq-item" open>
             <summary>模拟升级提交后，账号权益如何真正生效？</summary>
             <p>
-              本系统采用“模拟结算前台 + 真实工作区审批后台”的闭环设计：用户提交升级申请后，请求会真实写入 PostgreSQL（<code>renewal_requested_at</code>）并记录审计日志；工作区所有者（Owner）在「设置 → 成员与权限」即可看到待处理申请，一键开通 Pro 或授予试用期，全部研究与协作配额立即动态生效。
+              本系统采用“模拟结算前台 + 真实工作区审批后台”的闭环设计：用户提交升级申请后，请求会实时写入后台待审批队列并记录操作审计日志；工作区所有者（Owner）在「设置 → 成员与权限」即可看到待处理申请，一键开通 Pro 或授予试用期，全部选品研究与协作配额立即动态生效。
             </p>
           </details>
           <details className="pricing-faq-item">
@@ -619,7 +638,7 @@ export function PricingPage({ actor, onNavigate, onOpenAuth }: PricingPageProps)
           <details className="pricing-faq-item">
             <summary>个人 MCP 额度如何计算？只读查询会扣额度吗？</summary>
             <p>
-              个人 MCP 仅对触发研究/写入类操作（如发起探索、保存资产等）计入 <code>dailyMcpWrites</code> 每日配额，且相同操作编号自动幂等去重，只计一次；普通只读检索报告和查询资讯不消耗写入额度。
+              个人 MCP 仅对触发研究/写入类操作（如发起探索、保存资产等）计入每日写入配额，且相同请求自动幂等去重，只计一次；普通只读检索报告和查询资讯不消耗写入额度。
             </p>
           </details>
         </div>

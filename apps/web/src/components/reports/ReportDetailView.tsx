@@ -6,6 +6,7 @@ import { DecisionReader } from './DecisionReader';
 import { BriefExport } from '../BriefExport';
 import { chapterGroups, chapterLimitations, distinctFindings, evidenceContexts, findingContext, readingBrief, readingPurpose, repeatsDecision, sameObservations, shouldCollapse } from '../../../../../packages/contracts/src/report-reading';
 import { ConsumerBoard } from '../ConsumerBoard';
+import { CommerceActionCard } from '../explore/CommerceActionCard';
 import { ReportBrief, EvidenceLinks, EvidencePassages, type InspectEvidence } from './ReportBrief';
 import './reader.css';
 import { evidenceExcerpt, evidenceSource, reportCoverageLine } from '../../../../../packages/contracts/src/report-presentation';
@@ -492,6 +493,9 @@ function Reader({reportId,onNavigate}: {reportId:string; onNavigate:(path:string
           {report.sections.flatMap(section=>section.accounts??[]).map(({scopeId,review})=>
             <ConsumerBoard key={scopeId} review={review} source={report.scopes.find(s=>s.id===scopeId)?.sourceLabel??scopeId}
               onOpen={(_,title,e)=>openEvidence(e.saved??[],title)} archived/>)}
+          {!printing && (report.template === 'commerce' || report.template === 'custom' || report.template === 'social') && (
+            <CommerceActionCard report={report} onNavigate={onNavigate} />
+          )}
           {showBrief && <ReportBrief brief={brief} open={openEvidence} jump={jump} expand={() => jump("executive_summary")}/>}
           <EvidenceBreakdown items={report.evidence} open={openEvidence}/>
           {/* Finding Filter & Search Toolbar */}

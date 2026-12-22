@@ -178,91 +178,91 @@ interface ChannelShowcaseItem {
 
 const CHANNEL_PREVIEW_GROUPS: ChannelShowcaseItem[] = [
   {
-    id: 'ai-firsthand',
-    category: 'news',
-    titleZh: 'AI 一手与研发',
-    titleEn: 'AI Firsthand & Research',
-    badgeZh: 'T1 一手信源',
-    badgeEn: 'T1 Official',
-    descZh: '从已收录的官方博客与发布公告中跟踪模型能力、评测数据和技术路线。',
-    descEn: 'Official AI lab blogs, model release notes, and benchmark updates tracked straight from the source.',
-    tagsZh: ['官方博客', '模型发布', '研发笔记'],
-    tagsEn: ['Official Blogs', 'Releases', 'Research'],
-    footZh: '支持 AI 资讯专题追踪',
-    footEn: 'Linked to AI News Center',
+    id: 'social-trends',
+    category: 'social',
+    titleZh: '海外真实买家社区与口碑',
+    titleEn: 'Overseas Buyer Communities & VOC',
+    badgeZh: '核心选品阵地',
+    badgeEn: 'Core VOC Source',
+    descZh: '直连 Reddit 历史归档与 X 社媒讨论，挖掘消费者购买前纠结、使用后吐槽、退货触发点与真实价格预期。',
+    descEn: 'Compare Reddit discussions and saved social posts to uncover pre-purchase hesitation, pain points, return drivers and price anchors.',
+    tagsZh: ['Reddit 买家社区', 'X 口碑动态', '退货归因', '价格带洞察'],
+    tagsEn: ['Reddit Archive', 'X Sentiment', 'Return Drivers', 'Price Anchors'],
+    footZh: '一键进入智能探索、Listing 卖点提炼与利润沙盘',
+    footEn: 'One-click Explore, Listing briefs & Simulator',
     accent: '#287f75',
     tint: '#e6f3ef',
-    action: 'focus',
-  },
-  {
-    id: 'dev-infra',
-    category: 'news',
-    titleZh: '工程与基础架构',
-    titleEn: 'Engineering & Infrastructure',
-    badgeZh: '高密度讨论',
-    badgeEn: 'Deep Tech',
-    descZh: '聚焦 Hacker News 与一线工程社区，捕捉云原生、开发者工具选型、性能瓶颈与真实实践反馈。',
-    descEn: 'Systems engineering, developer tools, cloud architecture, and real-world practitioner discussions.',
-    tagsZh: ['云原生', '开发工具', '系统实战'],
-    tagsEn: ['Cloud Native', 'DevTools', 'Systems'],
-    footZh: '多源印证 · 原文直达',
-    footEn: 'Cross-source verified',
-    accent: '#635599',
-    tint: '#f0edf8',
-    action: 'focus',
+    wide: true,
+    action: 'explore',
   },
   {
     id: 'tech-media',
     category: 'news',
-    titleZh: '科技与数码媒体',
-    titleEn: 'Tech & Consumer Media',
+    titleZh: '消费电子与新品评测媒体',
+    titleEn: 'Consumer Tech & Hardware Reviews',
     badgeZh: '多源去重聚合',
     badgeEn: 'Deduplicated',
-    descZh: '覆盖 T1/T2 权威科技媒体与消费电子评测报道，将同一事件的多方报道自动归并为一条脉络。',
-    descEn: 'T1/T2 tech journalism and hardware coverage automatically clustered by underlying story.',
-    tagsZh: ['新品发布', '硬件评测', '产业动态'],
-    tagsEn: ['Launches', 'Reviews', 'Industry'],
-    footZh: '支持每日 08:00 自动简报',
+    descZh: '跟踪权威消费电子与硬件评测媒体，掌握海外爆款新品上市节奏、竞品参数升级与卖点风向。',
+    descEn: 'T1/T2 consumer hardware reviews and product launches clustered by story to track competitor differentiation.',
+    tagsZh: ['新品上市', '硬件横评', '卖点风向'],
+    tagsEn: ['Product Launches', 'Hardware Reviews', 'Differentiation'],
+    footZh: '支持每日 08:00 跨境品类简报',
     footEn: 'Daily 08:00 digest ready',
     accent: '#3c70a8',
     tint: '#eaf1fa',
     action: 'focus',
   },
   {
+    id: 'ai-firsthand',
+    category: 'news',
+    titleZh: 'AI 工具与出海效率动态',
+    titleEn: 'AI Tools & E-Commerce Productivity',
+    badgeZh: 'T1 官方信源',
+    badgeEn: 'T1 Official',
+    descZh: '跟踪主流 AI 厂商官方发布与多模态能力更新，评估在选品分析、详情页文案与客服自动化中的应用。',
+    descEn: 'Official AI lab updates and capability releases relevant to product research, listing workflows and automation.',
+    tagsZh: ['官方发布', 'AI 选品工具', '自动化能力'],
+    tagsEn: ['Official Releases', 'AI Workflows', 'Automation'],
+    footZh: '联动 AI 发布日历与专题追踪',
+    footEn: 'Linked to AI Release Calendar',
+    accent: '#635599',
+    tint: '#f0edf8',
+    action: 'focus',
+  },
+  {
+    id: 'dev-infra',
+    category: 'news',
+    titleZh: '独立站与技术生态讨论',
+    titleEn: 'DTC Tech & Builder Communities',
+    badgeZh: '高密度实战',
+    badgeEn: 'Practitioner',
+    descZh: '聚合一线工程与独立站开发者讨论，捕捉海外支付、站群架构、转化工具与 SaaS 选型的真实反馈。',
+    descEn: 'Practitioner discussions on commerce tooling, web performance, payment reliability and SaaS selection.',
+    tagsZh: ['独立站工具', '转化性能', '实战反馈'],
+    tagsEn: ['DTC Tooling', 'Conversion Perf', 'Real Feedback'],
+    footZh: '多源印证 · 原文直达',
+    footEn: 'Cross-source verified',
+    accent: '#a5773e',
+    tint: '#f8f0e4',
+    action: 'focus',
+  },
+  {
     id: 'science-frontier',
     category: 'news',
-    titleZh: '科研与前沿科普',
-    titleEn: 'Science & Frontier Research',
-    badgeZh: '可信学术来源',
-    badgeEn: 'Verified Science',
-    descZh: '聚合权威科研期刊、预印本与高质量科学报道，帮助研究团队在商业化之前洞察底层技术突破。',
-    descEn: 'Scientific journals, preprints, and verified science journalism surfacing early technical shifts.',
-    tagsZh: ['学术前沿', '期刊速递', '底层技术'],
-    tagsEn: ['Journals', 'Preprints', 'Deep Science'],
+    titleZh: '材料工艺与消费趋势前沿',
+    titleEn: 'Materials & Frontier Product Trends',
+    badgeZh: '可信前沿来源',
+    badgeEn: 'Verified Frontier',
+    descZh: '关注电池储能、声学传感、新材料与人体工学等底层技术突破，在品类爆发前预判下一代高溢价卖点。',
+    descEn: 'Track breakthroughs in battery chemistry, acoustics, sensors and ergonomics before they reach mass-market shelves.',
+    tagsZh: ['电池储能', '新材料工艺', '未来爆品'],
+    tagsEn: ['Battery Tech', 'Materials', 'Next-Gen SKUs'],
     footZh: '来源分级清晰 · 可溯源原文',
     footEn: 'Tiered & traceable sources',
     accent: '#0f766e',
     tint: '#e7f5f3',
     wide: true,
     action: 'focus',
-  },
-  {
-    id: 'social-trends',
-    category: 'social',
-    titleZh: '跨平台社媒与社区热榜',
-    titleEn: 'Cross-Platform Social & Communities',
-    badgeZh: '历史归档与补采',
-    badgeEn: 'Archive + Live API',
-    descZh: '对比 Reddit 历史讨论和已收录的社媒反馈。能查看的月份与数据量取决于本机归档和账号权限。',
-    descEn: 'Compare Reddit discussions and saved social posts. Coverage depends on the configured archive and your access.',
-    tagsZh: ['Reddit 归档', 'X 平台', 'Bluesky', '消费者痛点'],
-    tagsEn: ['Reddit Archive', 'X', 'Bluesky', 'Buyer Pain'],
-    footZh: '一键进入智能洞察探索与报告生成',
-    footEn: 'One-click Explore & Report generation',
-    accent: '#a5773e',
-    tint: '#f8f0e4',
-    wide: true,
-    action: 'explore',
   },
 ];
 
@@ -909,7 +909,7 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
         <section className="hp-hero">
           <div className="hp-hero-kicker">
             <span className="hp-live-dot" aria-hidden="true" />
-            <span>{t('Cross-border commerce research', '跨境电商 · 消费者研究')}</span>
+            <span>{t('Cross-border commerce research & simulation', '跨境电商 · 消费者洞察与经营模拟')}</span>
           </div>
           <h1>{t('What matters to your buyers?', '买家为什么选它，又为什么退货？')}</h1>
           <p className="hp-hero-sub">
@@ -964,8 +964,8 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
           <div className="hp-hero-hint">
             <span>{t('Try a topic', '试试这些主题')}</span>
             {(lang === 'zh'
-              ? ['开放式耳机用户痛点', '便携式储能电源', 'Claude 编程助手口碑', 'AI 行业动态']
-              : ['open ear headphones', 'power station', 'Claude coding workflow', 'AI releases']
+              ? ['开放式耳机退货痛点', '便携储能电源价格带', '扫地机器人差评归因', '人体工学椅海外口碑']
+              : ['open ear headphones', 'portable power station', 'robot vacuum returns', 'ergonomic office chair']
             ).map((sample) => (
               <button
                 key={sample}
@@ -983,8 +983,9 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
           </div>
           <nav className="hp-public-paths" aria-label={t('Explore public resources', '浏览公开内容')}>
             <span>{isAuthenticated ? t('Quick access', '快捷入口') : t('No sign-in needed', '无需登录')}</span>
-            <a href="/focus"><Newspaper size={16} aria-hidden />{t('News & posts', '资讯与讨论')}</a>
-            <a href="/ai"><Cpu size={16} aria-hidden />{t('AI releases', 'AI 动态')}</a>
+            <a href="/simulator"><Sparkles size={16} aria-hidden />{t('Profit & return simulator', '选品利润与退货沙盘')}</a>
+            <a href="/pricing"><Cpu size={16} aria-hidden />{t('Plans & ROI', 'SaaS 商业方案与 ROI')}</a>
+            <a href="/focus"><Newspaper size={16} aria-hidden />{t('Market pulse', '行业聚焦资讯')}</a>
             <button type="button" onClick={() => {
               const report = document.getElementById('home-example-report');
               report?.focus({preventScroll:true});
@@ -1037,9 +1038,9 @@ export function Homepage({ isAuthenticated, onOpenAuth, onEnterWorkbench, onGoFe
             {/* Subtle Animated Live Channel Feed Preview */}
             <div className="hp-focus-mini-list" aria-hidden="true">
               {[
-                { tag: 'T1', title: t('AI Labs & Model Releases', 'AI 一手发布与研发动态'), meta: t('Grouped by event', '按事件合并报道') },
-                { tag: 'HOT', title: t('Tech Media & Industry Pulse', '科技媒体与产业焦点'), meta: t('Rising terms tracked', '热词升温识别') },
-                { tag: 'BRIEF', title: t('Daily summaries', '查看已生成的日报'), meta: t('Browse by date', '按日浏览') },
+                { tag: 'NEW', title: t('Consumer Hardware & Launch Watch', '消费电子新品上市与评测动向'), meta: t('Grouped by product story', '按事件合并多源报道') },
+                { tag: 'HOT', title: t('Cross-Border Category Pulse', '海外爆品热词与品类升温'), meta: t('Rising terms tracked', '热词升温识别') },
+                { tag: 'BRIEF', title: t('Daily Market Digests', '每日 08:00 跨境品类简报'), meta: t('Browse by date', '按日浏览复盘') },
               ].map((row, idx) => (
                 <div key={row.tag} className="hp-focus-mini-row" style={{ animationDelay: `${idx * 160}ms` }}>
                   <span className="hp-focus-mini-tag">{row.tag}</span>

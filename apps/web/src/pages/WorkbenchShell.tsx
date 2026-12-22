@@ -11,6 +11,7 @@ import {
   Bell,
   Bookmark,
   BookOpen,
+  Calculator,
   ChevronDown,
   ChevronRight,
   Clock,
@@ -66,7 +67,7 @@ import { type Actor, type CapabilitiesResponse } from '../contracts/api';
 import { useI18n } from '../i18n/translations';
 import { isResearchSource } from '../lib/collectionLimits';
 
-export type WorkbenchRoute = '/reports' | '/app/feed' | '/ai' | '/explore' | '/projects' | '/content' | '/sources' | '/workspace' | '/assistant' | '/settings' | '/admin/queue';
+export type WorkbenchRoute = '/reports' | '/app/feed' | '/ai' | '/explore' | '/simulator' | '/projects' | '/content' | '/sources' | '/workspace' | '/assistant' | '/settings' | '/admin/queue';
 
 interface WorkbenchShellProps {
   actor: Actor | null;
@@ -107,9 +108,10 @@ function computeQuotaStats(
   return { pct, used: fmt(totalUsed), cap: fmt(totalCap), status: pct >= 100 ? 'exhausted' : pct >= 80 ? 'warning' : 'normal' };
 }
 
-function resolveShellActiveDomain(route: string, canWrite: boolean): 'reports' | 'feed' | 'research' | 'explore' | 'ops' | 'assistant' | 'settings' {
+function resolveShellActiveDomain(route: string, canWrite: boolean): 'reports' | 'feed' | 'research' | 'explore' | 'simulator' | 'ops' | 'assistant' | 'settings' {
   if (route === '/reports' || route.startsWith('/reports/')) return 'reports';
   if (route === '/explore') return 'explore';
+  if (route === '/simulator') return 'simulator';
   if (route === '/assistant') return 'assistant';
   if (route === '/settings') return 'settings';
   if (route === '/app/feed' || route === '/ai') return 'feed';
@@ -440,6 +442,8 @@ export function WorkbenchShell({
       { group: t('Navigate', '页面跳转'), label: t('All Research Studies', '全部研究'), run: () => navigateAndClose('/projects?view=list') },
       { group: t('Navigate', '页面跳转'), label: t('Task Records', '任务记录'), run: () => navigateAndClose('/projects?view=my-jobs') },
       { group: t('Navigate', '页面跳转'), label: t('Explore', '智能洞察探索'), run: () => navigateAndClose('/explore') },
+      { group: t('Navigate', '页面跳转'), label: t('Profit & Return Simulator', '选品利润与降退货沙盘'), run: () => navigateAndClose('/simulator') },
+      { group: t('Navigate', '页面跳转'), label: t('Plans & ROI Calculator', 'SaaS 商业方案与 ROI'), run: () => navigateAndClose('/pricing') },
       { group: t('Navigate', '页面跳转'), label: t('Content Search', '原文检索'), run: () => navigateAndClose('/content') },
       ...(canWrite
         ? [
@@ -573,6 +577,17 @@ export function WorkbenchShell({
           >
             <Search size={22} strokeWidth={1.75} aria-hidden="true" />
             <span>{t('Explore', '探索')}</span>
+          </button>
+          <button
+            type="button"
+            className={`rail-btn rail-domain ${activeDomain === 'simulator' ? 'is-active' : ''}`}
+            onClick={() => navigateDomain('/simulator')}
+            title={t('Profit & Return Simulator', '选品利润与退货沙盘')}
+            aria-label={t('Profit Simulator', '沙盘')}
+            aria-current={activeDomain === 'simulator' ? 'page' : undefined}
+          >
+            <Calculator size={22} strokeWidth={1.75} aria-hidden="true" />
+            <span>{t('Sandbox', '沙盘')}</span>
           </button>
           <button
             type="button"
@@ -738,7 +753,9 @@ export function WorkbenchShell({
                 ? t('Report Workbench', '报告工作台')
                 : activeDomain === 'explore'
                   ? t('Explore', '探索')
-                  : activeDomain === 'ops'
+                  : activeDomain === 'simulator'
+                    ? t('Profit Sandbox', '经营模拟沙盘')
+                    : activeDomain === 'ops'
                     ? t('Operations Admin', '运维管理')
                     : activeDomain === 'settings'
                       ? t('Account & Settings', '账户与设置')
@@ -757,7 +774,9 @@ export function WorkbenchShell({
                 ? t('Turn research goals into verified, evidence-backed reports.', '围绕研究目标自动发现资料、完成统计分析并交付证据报告。')
                 : activeDomain === 'explore'
                   ? t('Multi-source keyword analytics & historical Reddit archives.', '自由分析历史归档与站内讨论，也可带着研究范围深入钻取。')
-                  : activeDomain === 'ops'
+                  : activeDomain === 'simulator'
+                    ? t('Model cross-border pricing, FBA margins, return-reduction uplift & two-period audits.', '测算跨境单品毛利、ACOS 红线、痛点降退货增益与两期退货复盘。')
+                    : activeDomain === 'ops'
                     ? t('Manage collection sources, schedules & channel policies.', '管理采集来源、调度与渠道策略。')
                     : activeDomain === 'settings'
                       ? t('Manage account access, quotas & appearance.', '管理账户、权限和工作台外观。')
@@ -859,6 +878,45 @@ export function WorkbenchShell({
               </details>
             </>
           )}
+          {activeDomain === 'simulator' && (
+            <div className="nav-group">
+              <p className="nav-label">{t('E-Commerce Sandbox', '电商经营模拟')}</p>
+              <button
+                type="button"
+                className="nav-item is-active"
+                aria-current="page"
+                onClick={() => navigateAndClose('/simulator')}
+              >
+                <Calculator size={17} className="nav-ic" aria-hidden="true" />
+                <span>{t('Unit Economics & Returns', '单品利润与降退货沙盘')}</span>
+              </button>
+              <button
+                type="button"
+                className="nav-item"
+                onClick={() => navigateAndClose('/explore')}
+              >
+                <Search size={17} className="nav-ic" aria-hidden="true" />
+                <span>{t('Verify VOC Evidence', '核查海外买家原声')}</span>
+              </button>
+              <button
+                type="button"
+                className="nav-item"
+                onClick={() => navigateAndClose('/reports/new?template=commerce')}
+              >
+                <FileText size={17} className="nav-ic" aria-hidden="true" />
+                <span>{t('New E-Commerce Report', '新建电商选品报告')}</span>
+              </button>
+              <button
+                type="button"
+                className="nav-item"
+                onClick={() => navigateAndClose('/pricing')}
+              >
+                <Crown size={17} className="nav-ic" aria-hidden="true" />
+                <span>{t('SaaS Plans & ROI', '商业化方案与 ROI')}</span>
+              </button>
+            </div>
+          )}
+
           {activeDomain === 'feed' && (
             <div className="nav-group">
               {[

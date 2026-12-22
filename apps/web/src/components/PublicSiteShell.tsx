@@ -5,7 +5,7 @@ import { useI18n } from '../i18n/translations';
 import { SiftlineLogo } from './BrandMark';
 import { EditorialFooter } from './EditorialFooter';
 
-export type PublicRoute = '/' | '/focus' | '/product' | '/ai' | '/pricing' | '/docs' | '__not_found__';
+export type PublicRoute = '/' | '/focus' | '/product' | '/ai' | '/pricing' | '/simulator' | '/docs' | '__not_found__';
 
 interface PublicSiteShellProps {
   actor: Actor | null;
@@ -35,11 +35,11 @@ export function PublicSiteShell({
 
   const navItems: Array<{ path: Exclude<PublicRoute, '__not_found__' | '/product'> | '/content'; label: string; match?: PublicRoute[] }> = [
     { path: '/', label: t('Product', '产品介绍'), match: ['/', '/product'] },
-    { path: '/focus', label: t('Signal Focus', '信息聚焦'), match: ['/focus'] },
-    { path: '/content', label: t('Research', '研究分析') },
-    { path: '/ai', label: t('AI News', 'AI 资讯'), match: ['/ai'] },
-    { path: '/pricing', label: t('Pricing', '定价方案'), match: ['/pricing'] },
-    { path: '/docs', label: t('Docs', '文档'), match: ['/docs'] },
+    { path: '/simulator', label: t('Profit Simulator', '利润沙盘'), match: ['/simulator'] },
+    { path: '/content', label: t('Buyer Research', '选品调研') },
+    { path: '/focus', label: t('Market Pulse', '行业聚焦'), match: ['/focus', '/ai'] },
+    { path: '/pricing', label: t('Plans & ROI', '商业方案'), match: ['/pricing'] },
+    { path: '/docs', label: t('Guide', '实战指南'), match: ['/docs'] },
   ];
 
   const isNavActive = (item: (typeof navItems)[number]) =>
@@ -208,8 +208,8 @@ export function PublicSiteShell({
             <SiftlineLogo size={34} fontSize={32} />
             <p>
               {t(
-                'Research social conversations and follow stories from trusted sources, with evidence you can trace.',
-                '研究社媒讨论、追踪可信信源的资讯，并回到原始证据。',
+                'Cross-border consumer insights, traceable VOC evidence, and unit-economics simulation for e-commerce teams.',
+                '面向跨境电商的海外消费者原声研究、竞品口碑复核与单品经营模拟平台。',
               )}
             </p>
           </div>

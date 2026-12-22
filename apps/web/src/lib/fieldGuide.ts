@@ -4,10 +4,14 @@ export type Lesson = {
   steps: [string, string, string]; notes: [string, string, string]; limit: string
 }
 export const lessons: Lesson[] = [
-  {id:'start',group:'开始使用',name:'第一次市场研究',task:'用一个产品问题，走完从检索到交付的路径。',path:'/explore?q=running%20shoes',terms:'入门 快速 开始 注册 市场 跑鞋 新手 示例',
-   steps:['明确问题','检查样本','交付报告'],
-   notes:['例如想知道跑鞋的退货原因。登录后从「running shoes」开始，先看来源、时间和样本数量，再收窄到尺码或磨损。','打开一条高相关讨论，区分购买前咨询和使用后反馈。检查是否有重复转载，再找一条相反的意见。','保存研究后从研究结果进入报告，确认引用仍能打开。把样本局限写进结论，方便团队复查。'],
-   limit:'示例只预填关键词。结果取决于账户可见的资料和所选时间范围。'},
+  {id:'start',group:'开始使用',name:'跨境电商选品与模拟实践',task:'从海外买家原声检索、痛点归因到单品利润沙盘与报告交付。',path:'/explore?q=open-ear%20headphones',terms:'入门 快速 开始 注册 选品 跨境 电商 模拟 实践 耳机 新手 示例',
+   steps:['验证需求与痛点','带入利润沙盘','交付证据报告'],
+   notes:['登录后从「open-ear headphones」或任意跨境品类开始，核对来源、日期与样本量，查看痛点簇、价格带和竞品口碑。','在结果页打开「跨境电商落地决策卡」，复制 Listing 优化清单，并一键带入「单品利润与退货沙盘」测算毛利、ACOS 红线和降退货收益。','保存研究并生成带原声引用的电商市场研究报告，可导出离线交互 HTML 用于团队评审或实践汇报。'],
+   limit:'示例只预填关键词；沙盘测算基于设定经营假设，不代表真实平台销量。'},
+  {id:'simulator',group:'开始使用',name:'单品利润与降退货沙盘',task:'把价格带与退货线索转化为 Amazon FBA / TikTok Shop / DTC 盈亏测算。',path:'/simulator',terms:'沙盘 利润 定价 毛利 ACOS FBA 退货 成本 ROI 模拟 测算 CSV',
+   steps:['设定渠道与成本','模拟痛点降退货','两期 CSV 复盘'],
+   notes:['选择渠道预设（Amazon US FBA、TikTok Shop 或独立站）或从探索/报告一键带入价格与痛点，核对单件净利与盈亏平衡 ACOS。','调节「预期退货率压降」与「详情页优化单量提升」，查看月净利净增、年化增收与一次性改版投入的预计回本周期。','优化落地后，在页面底部使用本地两期退货汇总 CSV 核查器（或运行示例），在浏览器本地复盘目标退货原因是否下降。'],
+   limit:'所有模拟计算与 CSV 核查均在浏览器本地完成，不上传订单明细，亦不作为真实成交承诺。'},
   {id:'sources',group:'研究与交付',name:'来源与原文',task:'判断一则信息来自哪里，能回答什么问题。',path:'/content',terms:'数据 接入 权限 内容 搜索 归档 Reddit 采集',
    steps:['选择来源','限定范围','回到原文'],notes:['产品体验可先查社区讨论，发布事实优先查官方公告。已有归档适合追溯历史，近期动态先查资讯。','在内容检索中按关键词和时间缩小范围。需要补充来源时，请有运维权限的成员检查来源配置与任务状态。','对照发布时间、作者与上下文。相同声明的多次转发只能作为传播线索。'],limit:'没有结果时先放宽筛选并确认来源权限。采集时间和发布时间可能不同。'},
   {id:'explore',group:'研究与交付',name:'读懂探索图表',task:'从趋势变化定位到具体讨论，判断信号是否可信。',path:'/explore',terms:'分析 情绪 扩词 趋势 峰值 分布 占比 指标 样本',
@@ -60,6 +64,7 @@ export function guideFor(path:string){
     :route.startsWith('/reports/runs/')||route==='/projects'&&view==='my-jobs'?'tasks'
     :route.startsWith('/reports')?'reports'
     :route==='/explore'&&p.has('evidenceId')?'evidence'
+    :route==='/simulator'?'simulator'
     :['/focus','/app/feed'].includes(route)?'news'
     :route==='/content'||route==='/projects'&&view==='resources'?'sources':route.slice(1)
   return lessons.find(l=>l.id===key)??lessons[0]
@@ -105,7 +110,7 @@ export function guideSection(lesson:Lesson,part:string|null):LessonHit{
 
 export function relatedLessons(lesson:Lesson){
   const related:Record<string,string[]>={
-    start:['explore','news','assistant'],sources:['explore','methods','operations'],
+    start:['simulator','explore','reports'],simulator:['explore','reports','quota'],sources:['explore','methods','operations'],
     explore:['methods','projects','reports'],projects:['workspace','reports','automation'],reports:['evidence','tasks','automation'],
     methods:['explore','evidence','reports'],evidence:['reports','mcp','methods'],tasks:['reports','automation','troubleshooting'],
     workspace:['projects','automation','evidence'],news:['ai','explore','automation'],ai:['news','automation','evidence'],

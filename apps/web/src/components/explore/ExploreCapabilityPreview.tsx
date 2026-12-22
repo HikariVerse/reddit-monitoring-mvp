@@ -63,46 +63,46 @@ const PREVIEW_TILES: readonly {
 }[] = [
   {
     id: 'pulse',
-    titleEn: 'Market Trend & Volume',
-    titleZh: '市场热度与趋势变化',
-    descEn: 'Track discussion spikes, active days, and source distribution',
-    descZh: '查看讨论声量走势、异常波动与平台分布',
-    sampleQuery: 'ChatGPT',
-    samplePurposeEn: 'Track discussion trend and platform share',
-    samplePurposeZh: '追踪近期讨论声量趋势与跨平台分布',
+    titleEn: 'Category Demand & Seasonality',
+    titleZh: '蓝海选品与声量趋势',
+    descEn: 'Track category demand spikes, seasonal windows, and platform share',
+    descZh: '验证品类讨论声量走势、旺季波动与跨平台热度分布',
+    sampleQuery: 'portable power station',
+    samplePurposeEn: 'Validate category demand trend, peak seasons, and cross-platform volume',
+    samplePurposeZh: '验证品类需求趋势、季节性高峰与跨平台讨论占比',
     icon: TrendingUp,
   },
   {
     id: 'audience',
-    titleEn: 'Audience & Hot Words',
-    titleZh: '受众社区与高频表达',
-    descEn: 'See which communities talk most and what terms stand out',
-    descZh: '了解核心讨论社区、人群分布与高频关键词',
+    titleEn: 'Buyer Communities & Listing Keywords',
+    titleZh: '受众社区与 Listing 核心卖点词',
+    descEn: 'Discover target buyer groups and high-frequency feature language',
+    descZh: '定位海外高意向社区人群，提炼真实买家的自然表达与卖点词',
     sampleQuery: 'mechanical keyboard',
-    samplePurposeEn: 'Compare community preferences and common terms',
-    samplePurposeZh: '对比不同社区受众分布与高频讨论词汇',
+    samplePurposeEn: 'Identify buyer communities and extract high-intent listing keywords',
+    samplePurposeZh: '定位核心买家社区并提炼可用于 Listing 标题与五点的卖点词',
     icon: Users,
   },
   {
     id: 'topics',
-    titleEn: 'Topics & Viewpoints',
-    titleZh: '核心话题与代表观点',
-    descEn: 'Group discussions into clear themes with representative posts',
-    descZh: '自动归纳核心讨论主题并定位代表性原帖',
+    titleEn: 'Negative Reviews & Return Drivers',
+    titleZh: '差评痛点与退货归因',
+    descEn: 'Cluster complaints, defects, and real return triggers with evidence',
+    descZh: '归类高频产品缺陷、使用落差与退货诱因，直接定位原声证据',
     sampleQuery: 'robot vacuum',
-    samplePurposeEn: 'Summarize main discussion themes and opinions',
-    samplePurposeZh: '归纳主要讨论话题与用户关注焦点',
+    samplePurposeEn: 'Cluster recurring complaints, quality defects, and return triggers',
+    samplePurposeZh: '归类高频产品吐槽、故障缺陷与导致退货的核心诱因',
     icon: Network,
   },
   {
     id: 'voice',
-    titleEn: 'Pain Points & Buying Decisions',
-    titleZh: '用户痛点、口碑与价格关注',
-    descEn: 'Discover complaints, unmet needs, and price sensitivity',
-    descZh: '发现产品吐槽痛点、使用场景、价格带与竞品对比',
+    titleEn: 'Price Anchors & Competitor Benchmarks',
+    titleZh: '价格带卡位与竞品口碑对标',
+    descEn: 'Compare willingness-to-pay cohorts, purchase intent, and brand sentiment',
+    descZh: '核对消费者心理价格带、购买顾虑与主流竞品属性口碑对比',
     sampleQuery: 'open-ear headphones',
-    samplePurposeEn: 'Compare consumer pain points, pricing, and brand sentiment',
-    samplePurposeZh: '对比消费者痛点、价格敏感度与品牌口碑',
+    samplePurposeEn: 'Compare consumer price anchors, buying friction, and competitor brand sentiment',
+    samplePurposeZh: '对比消费者价格锚点、购买顾虑与主流竞品属性口碑表现',
     icon: Target,
   },
 ];
@@ -121,7 +121,7 @@ export function ExploreCapabilityPreview({
           <div>
             <h2 className="explore-preview-title">
               <Sparkles size={16} className="text-primary" />
-              <span>{t('Common research angles', '常见研究方向')}</span>
+              <span>{t('Cross-border research templates', '跨境电商常用研究方向')}</span>
             </h2>
             <p className="explore-card-desc">
               {hasTopic?t('Keep your topic and replace the research goal.', '保留已输入的主题，选择方向后替换研究目标。'):t(
@@ -131,7 +131,7 @@ export function ExploreCapabilityPreview({
             </p>
           </div>
           <Badge variant="outline" className="rounded-full px-3 py-1 text-xs font-medium text-muted-foreground">
-            {t('4 Templates', '4 类常见场景')}
+            {t('4 E-Commerce Playbooks', '4 类电商实战场景')}
           </Badge>
         </div>
 

@@ -411,7 +411,7 @@ export function UpgradeCheckoutDrawer({
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11.5, color: 'var(--faint)', justifyContent: 'center' }}>
               <ShieldCheck size={13} />
-              <span>{t('Zero real charge · Full audit trail in PostgreSQL', '模拟支付 0 扣款 · 全程写入真实审计日志')}</span>
+              <span>{t('Zero real charge · Full operational audit trail', '模拟支付 0 扣款 · 全程写入平台真实审批与审计日志')}</span>
             </div>
           </div>
         )}

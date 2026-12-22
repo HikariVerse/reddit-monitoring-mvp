@@ -9,20 +9,20 @@ type Route={
 }
 function routes(t:(en:string,zh:string)=>string):Route[]{
   return [
-    {key:'start',name:t('Market research','市场研究'),example:'start',stages:[
-      [t('Choose a topic','确定选题'),t('Start with “running shoes”. This example only fills the search box. Results depend on your available sources.','用「running shoes」查找跑鞋讨论。示例只会预填关键词，你可以先调整时间和来源。'),t('Try a search','试用跑鞋检索'),'/explore?q=running%20shoes'],
-      [t('Review evidence','核查样本'),t('Read a thread in context. Check whether a question about sizing comes from a buyer or a prospective customer.','打开讨论，区分购买前咨询和使用后评价。再找一条相反的意见，检查它们是否来自同一个讨论串。'),t('How to read charts','查看读图示例'),'/docs?guide=explore'],
-      [t('Create a report','生成报告'),t('Save a snapshot and use its report action to keep the same sample. Check evidence links before sharing.','在探索结果里保存快照，再用同一份样本生成报告。分享前请抽查引用能否回到原文。'),t('Report guide','查看报告指南'),'/docs?guide=reports'],
+    {key:'start',name:t('Product & pain validation','跨境选品与痛点验证'),example:'start',stages:[
+      [t('Choose a category','选定品类'),t('Start with “open-ear headphones”. This example only fills the search box so you can adjust platforms and dates first.','用「open-ear headphones」查找海外讨论。示例只会预填关键词，你可以先核对平台与日期窗口。'),t('Try a search','试用耳机选品检索'),'/explore?q=open-ear%20headphones'],
+      [t('Review buyer evidence','核查买家原声'),t('Read threads in context. Separate pre-purchase questions from real post-purchase complaints or returns.','打开讨论，区分购买前咨询与使用后吐槽/退货。再查看反例，避免被单条极端评论误导。'),t('How to read charts','查看读图与决策卡'),'/docs?guide=explore'],
+      [t('Simulate & report','利润沙盘与报告'),t('Send price anchors and top pain points to the Profit Simulator, then generate an evidence-backed commerce report.','将价格带和核心痛点一键带入单品利润沙盘测算增益，再生成带引用的电商研究报告。'),t('Open profit simulator','打开单品利润沙盘'),'/simulator?preset=open-ear'],
     ]},
-    {key:'ai',name:t('Track AI releases','追踪 AI 动态'),example:'ai',stages:[
-      [t('Choose a vendor','选择厂商'),t('Filter the calendar by vendor and date. A future announcement does not imply availability.','按厂商和日期筛选日历。先区分预告、已发布和计划停用，再判断是否需要跟进。'),t('Open AI calendar','打开 AI 日历'),'/ai'],
-      [t('Verify a release','核对发布'),t('Read the source announcement and compare its date with coverage by other publishers.','查看事件的原始公告，再对照资讯中的独立报道。多次转载同一声明只能算一条来源线索。'),t('Browse news','阅读资讯'),'/app/feed'],
-      [t('Plan updates','定期接收'),t('Create a plan from the filtered calendar. Preview its schedule, then enable it. Email requires a separate confirmation.','从日历带入筛选条件，预览执行时间并启用计划。自动邮件需要已验证的本人邮箱和单独授权。'),t('Automation guide','了解自动化'),'/docs?guide=automation'],
+    {key:'pricing',name:t('Pricing & return audit','定价模拟与退货复盘'),example:'simulator',stages:[
+      [t('Model unit economics','核算单品盈亏'),t('Pick Amazon FBA, TikTok Shop or DTC, then test retail price, COGS, freight, ACOS and return drag.','选择 Amazon FBA / TikTok Shop / 独立站，测算售价、采购、物流、ACOS 红线与退货损耗。'),t('Launch simulator','进入经营模拟沙盘'),'/simulator'],
+      [t('Simulate VOC uplift','模拟降退货增益'),t('Estimate how fixing top listing or QC pain points lowers return rate and lifts monthly profit.','输入改善痛点后预期的退货率压降与转化提升，直观计算月净利增量与改版回本周期。'),t('Try robot vacuum case','体验扫地机退货模拟'),'/simulator?preset=robot-vacuum'],
+      [t('Audit two cohorts','两期退货 CSV 复盘'),t('Compare two closed order months locally in your browser to verify whether target return causes dropped.','优化上线后，在浏览器本地比对两期月度退货汇总 CSV，复盘目标退货原因是否下降。'),t('View SaaS plans & ROI','查看商业方案与 ROI'),'/pricing'],
     ]},
-    {key:'mcp',name:t('Connect an agent','连接外部助手'),example:'mcp',stages:[
-      [t('Limit access','限定权限'),t('Choose the narrowest read scopes for this client and set an expiry date.','为每个外部助手单独授权。先选择需要的读取范围和期限，只有确实需要保存或创建任务时才开放写入。'),t('Set up personal MCP','配置个人 MCP'),'/settings?tab=mcp'],
-      [t('Connect','连接客户端'),t('Use Streamable HTTP with a private bearer token, or register an OAuth callback for a compatible client.','通过 Streamable HTTP 连接。支持请求头的客户端可使用个人令牌，需要 OAuth 的客户端请先登记固定回调。'),t('Connection examples','查看配置示例'),'/docs?guide=mcp'],
-      [t('Verify','核验结果'),t('Check the tools the client can see and compare the cited sources with your own report. Revoke unused connections.','核对客户端实际发现的工具，再打开一条返回的报告引用。设备停用时请及时吊销授权。'),t('Manage connections','管理授权'),'/settings?tab=mcp'],
+    {key:'automation',name:t('Recurring tracking','定期复盘与自动化'),example:'automation',stages:[
+      [t('Save a study scope','固化监测范围'),t('Turn a verified exploration into a project or recurring schedule so your team compares apples to apples.','将验证好的选品探索保存为项目或周期计划，按统一口径持续跟踪竞品口碑变化。'),t('Create commerce report','创建选品研究报告'),'/reports/new?template=commerce'],
+      [t('Preview schedule','预览推送节奏'),t('Preview upcoming runs and verify your email before enabling automated digests.','在自动化中心预览未来三次执行窗口，并按需完成本人邮箱授权。'),t('Open automation center','打开自动化中心'),'/settings?tab=automation'],
+      [t('Connect personal MCP','按需连接外部助手'),t('Optional: grant narrow read/write tokens so Claude or Cursor can query your saved studies.','可选：为可信 AI 客户端配置最小权限的个人 MCP 令牌，辅助整理选品资料。'),t('Configure MCP','配置个人 MCP'),'/settings?tab=mcp'],
     ]},
   ]
 }

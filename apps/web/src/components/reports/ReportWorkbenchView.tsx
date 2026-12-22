@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import {
-  ArrowRight, ArrowUpRight, BookOpen, Check, ChevronRight, CircleAlert, Clock3,
-  FileBarChart2, FilePenLine, FolderOpen, ListFilter, PanelsTopLeft, Plus, RotateCw, Search, X,
+  ArrowRight, ArrowUpRight, BookOpen, Calculator, Check, ChevronRight, CircleAlert, Clock3,
+  FileBarChart2, FilePenLine, FolderOpen, ListFilter, PanelsTopLeft, Plus, RotateCw, Search, Sparkles, X,
 } from 'lucide-react'
 import { useReportDraftsQuery,useReportRunsQuery,useReportsListQuery,type ReportTemplateType } from '../../api/reports'
 import { formatApiError,useProjectsQuery,useSessionQuery } from '../../api/hooks'
@@ -21,10 +21,47 @@ const dateOf=(value?:string)=>value?new Date(value).toLocaleDateString(undefined
 
 function scenes(t:T) {
   return [
-    {id:'commerce',title:t('Market research','电商市场研究'),note:t('Needs, pricing and friction','需求、价格与购买顾虑'),tone:'var(--chart-1)',examples:[t('Open-ear headphones','开放式耳机消费者需求'),t('Travel power banks','便携电源选购痛点')]},
-    {id:'industry',title:t('Industry briefing','行业情报简报'),note:t('News and release timelines','资讯、发布与行业动向'),tone:'var(--chart-2)',examples:[t('AI coding agents','AI 编程代理行业观察'),t('Retail news','海外零售行业周报')]},
-    {id:'social',title:t('Social listening','社媒舆情洞察'),note:t('Mentions and sentiment','声量、口碑与异常波动'),tone:'var(--chart-4)',examples:[t('Grok mentions','Grok 社媒讨论动态'),t('Smart home brands','智能家居品牌口碑对比')]},
-    {id:'custom',title:t('Custom report','自定义研究报告'),note:t('Choose sources and chapters','自由选择来源和章节'),tone:'var(--ds-warning)',examples:[t('Mechanical keyboards','机械键盘价格带分析'),t('Trail running shoes','越野跑鞋尺码与磨损')]},
+    {id:'commerce',title:t('Market research','电商市场研究'),note:t('Needs, pricing and friction','选品需求、价格带与退货顾虑'),tone:'var(--chart-1)',examples:[t('Open-ear headphones','开放式耳机消费者需求与退货痛点'),t('Travel power banks','便携储能电源价格带与选购顾虑')]},
+    {id:'industry',title:t('Industry briefing','行业情报简报'),note:t('Category launches and retail trends','消费电子新品、跨境零售动向'),tone:'var(--chart-2)',examples:[t('Consumer hardware launches','海外消费电子新品趋势周报'),t('Cross-border retail news','欧美跨境零售行业动态')]},
+    {id:'social',title:t('Social listening','社媒舆情洞察'),note:t('Brand mentions and return spikes','品牌口碑、差评波动与社媒声量'),tone:'var(--chart-4)',examples:[t('Robot vacuum returns','扫地机器人海外口碑与退货归因'),t('Smart home brands','智能家居品牌社媒口碑对比')]},
+    {id:'custom',title:t('Custom report','自定义研究报告'),note:t('Choose sources and chapters','自由组合跨境选品与竞品章节'),tone:'var(--ds-warning)',examples:[t('Mechanical keyboards','客制化机械键盘价格带分析'),t('Ergonomic office chairs','人体工学椅欧美尺码与退换线索')]},
+  ] as const
+}
+
+function playbooks(t:T) {
+  return [
+    {
+      id: 'selection',
+      badge: t('01 · Product Selection', '01 · 蓝海选品'),
+      title: t('Demand & Pain Validation', '选品需求与痛点验证'),
+      desc: t('Verify real buyer complaints & unmet needs on Reddit/X before sourcing.', '下单备货前，用海外真实讨论核对核心刚需与未满足诉求。'),
+      cta: t('Explore open-ear audio', '验证开放式耳机'),
+      href: '/explore?query=open-ear%20headphones',
+    },
+    {
+      id: 'returns',
+      badge: t('02 · Return Diagnosis', '02 · 退货归因'),
+      title: t('Negative Reviews & Defect Audit', '竞品差评与退货诱因排查'),
+      desc: t('Pinpoint recurring return reasons to fix QC & PDP expectation gaps.', '定位高频故障与使用落差，提前规避高退货红线。'),
+      cta: t('Diagnose robot vacuums', '排查扫地机退货'),
+      href: '/reports/new?template=commerce&topic=robot%20vacuum&question=%E6%8E%92%E6%9F%A5%E6%B5%B7%E5%A4%96%E4%B9%B0%E5%AE%B6%E9%AB%98%E9%A2%91%E5%B7%AE%E8%AF%84%E3%80%81%E6%95%85%E9%9A%9C%E7%BC%BA%E9%99%B7%E4%B8%8E%E9%80%80%E8%B4%A7%E8%AF%B1%E5%9B%A0',
+    },
+    {
+      id: 'pricing',
+      badge: t('03 · Pricing & Profit', '03 · 定价沙盘'),
+      title: t('Unit Economics & Return Savings', '单品定价与降退货利润模拟'),
+      desc: t('Model FBA/DTC margins, break-even ACOS & VOC improvement uplift.', '测算 FBA/独立站毛利、盈亏 ACOS 与优化痛点后的月增收。'),
+      cta: t('Open profit simulator', '打开利润沙盘'),
+      href: '/simulator?preset=power-station',
+    },
+    {
+      id: 'listing',
+      badge: t('04 · Listing Prep', '04 · Listing 筹备'),
+      title: t('Hero Selling Points & FAQ Report', '新品 Listing 卖点与竞品报告'),
+      desc: t('Generate an evidence-backed report with citations & exportable HTML.', '一键生成带原声引用的选品报告，提炼首屏卖点与避坑话术。'),
+      cta: t('Build power station brief', '筹备储能电源报告'),
+      href: '/reports/new?template=commerce&topic=portable%20power%20station&question=%E6%8F%90%E7%82%BC%E6%A0%B8%E5%BF%83%E8%B4%AD%E4%B9%B0%E5%8A%A8%E5%9B%A0%E3%80%81%E4%BB%B7%E6%A0%BC%E5%B8%A6%E9%94%9A%E7%82%B9%E4%B8%8E%E6%96%B0%E5%93%81%20Listing%20%E9%A6%96%E5%B1%8F%E5%8D%96%E7%82%B9',
+    },
   ] as const
 }
 
@@ -61,7 +98,7 @@ function Launcher({go}:{go:Navigate}){
       <div className="rh-entry">
         <Search size={20} aria-hidden="true"/>
         <input type="text" ref={input} maxLength={300} aria-label={t('Research question or topic','研究问题或研究主题')}
-          placeholder={chosen==='industry'?t('Topic, or leave blank for all channels','输入主题，留空汇总全部可用频道'):t('A product, market or research question','输入品牌、品类或研究主题，如 ChatGPT')}
+          placeholder={chosen==='industry'?t('Topic, or leave blank for all channels','输入跨境品类或行业主题，留空汇总全部可用频道'):t('A product, category, or e-commerce question','输入选品品类、竞品品牌或经营问题，如 开放式耳机退货原因')}
           value={question} aria-invalid={error} onChange={e=>{setQuestion(e.target.value);setError(false)}}/>
         {question&&<button type="button" aria-label={t('Clear topic','清除主题')} onClick={()=>{setQuestion('');setError(false);input.current?.focus()}}><X size={16}/></button>}
         <button type="submit" className="rh-submit">{t('Start research','开始创建报告')}<ArrowRight size={16}/></button>
@@ -125,13 +162,28 @@ export function ReportWorkbenchView({onNavigate:go}:{onNavigate:Navigate}){
   }))
   const hits=entries.filter(r=>(r.title+' '+r.data).toLowerCase().includes(filter.trim().toLowerCase()))
   const tools=[
-    {name:t('Browse news','阅读资讯'),body:t('Start from a story','从热点和原文中找选题'),link:'/app/feed',icon:PanelsTopLeft},
-    {name:t('Explore evidence','探索样本'),body:t('Check sources before writing','按关键词和来源核查证据'),link:'/explore',icon:Search},
-    {name:t('Schedule a report','安排周期报告'),body:t('Preview a recurring update','预览内容、时间和投递方式'),link:'/settings?tab=automation',icon:Clock3},
+    {name:t('Profit & return simulator','单品利润与退货沙盘'),body:t('Model FBA/DTC margin & return-reduction uplift','测算单品毛利、ACOS 红线与降退货增益'),link:'/simulator',icon:Calculator},
+    {name:t('Explore buyer voice','探索买家原声'),body:t('Check VOC evidence & price bands before writing','按关键词核查痛点、价格带与竞品口碑'),link:'/explore',icon:Search},
+    {name:t('Browse market pulse','阅读行业聚焦'),body:t('Spot category shifts & product launches','从海外新品与行业热点中发掘选品线索'),link:'/app/feed',icon:PanelsTopLeft},
+    {name:t('Schedule a report','安排周期复盘'),body:t('Preview a recurring competitor update','定期追踪竞品口碑变化并支持邮件投递'),link:'/settings?tab=automation',icon:Clock3},
   ]
   const switchTab=(next:Tab)=>{setTab(next);setShowAll(false);setShowFilter(false);setFilter('')}
   return <PageContainer className="rh-home">
     <Launcher go={go}/>
+    <section className="rh-playbooks" aria-label={t('Cross-border e-commerce practice playbooks','跨境电商实战任务包')}>
+      <div className="rh-heading">
+        <h2><Sparkles size={16} style={{display:'inline',verticalAlign:'-2px',marginRight:6,color:'var(--rh-tone)'}}/>{t('Cross-border e-commerce practice playbooks','跨境电商模拟实战任务包')}</h2>
+        <button type="button" onClick={()=>go('/simulator')}>{t('Open profit sandbox','进入经营利润沙盘')}<ArrowUpRight size={14}/></button>
+      </div>
+      <div className="rh-playbook-grid">
+        {playbooks(t).map(item=><button key={item.id} type="button" className="rh-playbook-card" onClick={()=>go(item.href)}>
+          <span className="rh-playbook-badge">{item.badge}</span>
+          <b>{item.title}</b>
+          <small>{item.desc}</small>
+          <span className="rh-playbook-cta">{item.cta}<ArrowRight size={13}/></span>
+        </button>)}
+      </div>
+    </section>
     {active.length>0&&<div className="rh-notice">
       <CircleAlert size={17}/><div><b>{active[0].dataAccess==='revoked'?t('Restricted task','已受限任务'):active[0].title}</b>
       <span>{active[0].stageLabel}</span></div>

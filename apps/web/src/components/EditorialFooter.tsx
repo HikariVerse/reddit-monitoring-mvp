@@ -15,19 +15,21 @@ export function EditorialFooter({ brand, onNavigate, onOpenWorkbench }: Editoria
   const { lang, setLang, t } = useI18n();
   const groups = [
     {
-      title: t('Explore', '探索'),
+      title: t('Explore', '电商实战入口'),
       links: [
         { path: '/', label: t('Product Overview', '产品介绍') },
-        { path: '/focus', label: t('Signal Focus', '信息聚焦') },
-        { path: '/ai', label: t('AI News', 'AI 资讯') },
+        { path: '/simulator', label: t('Profit & Return Simulator', '选品利润与退货沙盘') },
+        { path: '/focus', label: t('Market Pulse', '行业聚焦') },
+        { path: '/ai', label: t('AI Release Calendar', 'AI 发布日历') },
       ],
     },
     {
-      title: t('Product & Resources', '产品与资源'),
+      title: t('Product & Resources', '工作台与商业方案'),
       links: [
-        { path: workbenchPath, label: t('Reports & Workbench', '报告与工作台') },
-        { path: '/docs', label: t('Documentation', '文档中心') },
-        { path: '/guide', label: t('Product Guide', '产品指南') },
+        { path: workbenchPath, label: t('Reports & Workbench', '选品报告工作台') },
+        { path: '/pricing', label: t('Plans & ROI Calculator', '商业化方案与 ROI') },
+        { path: '/docs', label: t('Field Guide', '实战指南与文档') },
+        { path: '/guide', label: t('Product Guide', '产品使用说明') },
       ],
     },
     {
@@ -57,20 +59,20 @@ export function EditorialFooter({ brand, onNavigate, onOpenWorkbench }: Editoria
     <footer className="ef-footer" lang={lang === 'zh' ? 'zh-Hans' : 'en'}>
       <section className="ef-cta" aria-labelledby="ef-cta-title">
         <div className="ef-inner">
-          <p className="ef-eyebrow" lang="en">SIFTLINE · SIGNAL INTELLIGENCE</p>
-          <h2 id="ef-cta-title">{t('Make every important change traceable.', '让每一次重要变化，都有迹可循。')}</h2>
+          <p className="ef-eyebrow" lang="en">SIFTLINE · CROSS-BORDER E-COMMERCE PRACTICE</p>
+          <h2 id="ef-cta-title">{t('Turn real buyer voices into profitable decisions.', '把海外真实买家原声，转化为可落地的电商经营决策。')}</h2>
           <p className="ef-lede">
             {t(
-              'From real-time discussions to model releases, connect what matters with sources you can trust.',
-              '从实时讨论到模型发布，连接值得关注的信息与可信来源。',
+              'Validate product demand, trace return drivers, optimize listings, and simulate unit economics before scaling.',
+              '从选品需求验证、差评与退货归因、Listing 卖点优化到单品毛利与降退货模拟，全链路可追溯核查。',
             )}
           </p>
           <div className="ef-actions">
             <a className="ef-action ef-action-primary" href={workbenchPath} onClick={(event) => follow(event, workbenchPath)}>
-              {t('Open Workbench', '打开工作台')} <ArrowRight aria-hidden="true" size={20} />
+              {t('Open Workbench', '打开选品工作台')} <ArrowRight aria-hidden="true" size={20} />
             </a>
-            <a className="ef-action" href="/ai" onClick={(event) => follow(event, '/ai')}>
-              {t('Explore AI News', '探索 AI 资讯')} <ArrowRight aria-hidden="true" size={20} />
+            <a className="ef-action" href="/simulator" onClick={(event) => follow(event, '/simulator')}>
+              {t('Launch Profit Simulator', '打开经营利润沙盘')} <ArrowRight aria-hidden="true" size={20} />
             </a>
           </div>
         </div>

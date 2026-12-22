@@ -87,10 +87,10 @@ export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,c
     if(target.studyId||target.projectId||latestTurn?.receipts.analyze)prompts.push('保存到项目','生成报告')
     else if(!object)prompts.push('我的项目')
   }
-  const actions=target.reportPair?['比较两份报告的范围与指标','如何核对原始证据？']:lesson.id==='explore'&&target.studyId?['总结当前探索结论并列出核心证据','把本次探索保存为研究并生成报告']:object?['读取本页简报并列出证据','查看任务进度和剩余额度']:
-    !signedIn?['如何开展研究？','资讯简报','AI 发布动态']:
+  const actions=target.reportPair?['比较两份选品报告的痛点与指标差异','如何核对原始买家证据？']:lesson.id==='explore'&&target.studyId?['总结当前探索结论并列出 Listing 改进重点','把本次探索保存为研究并生成电商报告']:object?['读取本页简报并列出核心买家证据','查看任务进度和剩余额度']:
+    !signedIn?['如何开展跨境选品与痛点研究？','近期行业聚焦简报','商业化套餐与配额说明']:
     lesson.id==='ai'?['列出本页的官方来源','AI 动态并创建计划']:
-    ['调研「机械键盘」，保存到项目并生成报告','对比最近两份报告','查看我的自动化和剩余额度']
+    ['调研「开放式耳机」，保存到项目并生成报告','对比最近两份选品研究报告','查看我的定时复盘和剩余额度']
   const panel=<div className="fg-chat">
     <header>
       <strong><Sparkles size={17}/>{close?'研究助手':threadId?'研究会话':'新会话'}</strong>
@@ -144,7 +144,7 @@ export function AssistantPage({path,signedIn,threadId,guest,setGuest,select,go,c
       <div className="ast-prompts">{signedIn&&draft.trim().length>=2&&<button type="button" disabled={ask.isPending||awaiting} onClick={()=>go('/explore?'+new URLSearchParams({view:'atlas',q:draft.trim()}))}>以此问题发起智能研究 ↗</button>}{prompts.map(s=><button key={s} disabled={ask.isPending||awaiting} onClick={()=>send(s,model)}>{s}</button>)}</div>
       <form onSubmit={e=>{e.preventDefault();send(draft,model)}}>
         <textarea rows={2} maxLength={600} value={draft} aria-label="问题" disabled={ask.isPending}
-          placeholder={object?'例如，列出前三条原文依据':'输入问题或任务，例如「搜索 旅行背包」'} onChange={e=>setDraft(e.target.value)}
+          placeholder={object?'例如，列出前三条退货相关原文依据':'输入选品或研究任务，例如「搜索 开放式耳机退货痛点」'} onChange={e=>setDraft(e.target.value)}
           onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send(draft,model)}}}/>
         <button type="submit" className="fg-main" disabled={!draft.trim()||ask.isPending||awaiting} aria-label="发送"><ArrowUp size={18}/></button>
       </form>
